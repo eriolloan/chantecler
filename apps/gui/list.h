@@ -101,6 +101,15 @@ struct list_putlineinfo_t {
 };
 
 typedef void list_draw_item(struct list_putlineinfo_t *list_info);
+
+/*
+ * Selectability callback, for lists with decorative rows (group headers,
+ * separators): return false and the cursor skips the item, continuing in
+ * its direction of travel.
+ *  - item : the index of the item to test
+ *  - data : the data pointer given to the list at init
+ */
+typedef bool list_is_selectable(int item, void *data);
 /*
  * Voice callback
  *  - selected_item : an integer that tells the number of the item to speak
@@ -169,6 +178,7 @@ struct gui_synclist
     list_get_name *callback_get_item_name;
     list_speak_item *callback_speak_item;
     list_draw_item *callback_draw_item;
+    list_is_selectable *callback_is_selectable;
 
     /* The data that will be passed to the callback function YOU implement */
     void * data;

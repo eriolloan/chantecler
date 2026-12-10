@@ -482,7 +482,7 @@ static const struct root_items items[] = {
     [GO_TO_DBBROWSER] =     { browser, (void*)GO_TO_DBBROWSER, &tagcache_menu },
 #endif
     [GO_TO_WPS] =           { wpsscrn, NULL, &playback_settings },
-    [GO_TO_MAINMENU] =      { miscscrn, (struct menu_item_ex*)&main_menu_,
+    [GO_TO_MAINMENU] =      { settings_panel_screen, NULL,
                                                             &manage_settings },
 
 #ifdef HAVE_RECORDING

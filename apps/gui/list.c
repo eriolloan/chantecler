@@ -157,6 +157,7 @@ void gui_synclist_init(struct gui_synclist * gui_list,
     gui_list->callback_get_item_name = callback_get_item_name;
     gui_list->callback_speak_item = NULL;
     gui_list->callback_draw_item = NULL;
+    gui_list->callback_is_selectable = NULL;
     gui_list->nb_items = 0;
     gui_list->selected_item = 0;
     gui_synclist_init_display_settings(gui_list);
@@ -360,15 +361,41 @@ void gui_synclist_speak_item(struct gui_synclist *lists)
     }
 }
 
+/* Whether the cursor may rest on this item (header rows etc. refuse) */
+static bool gui_list_item_selectable(struct gui_synclist *gui_list, int item)
+{
+    return !gui_list->callback_is_selectable
+        || gui_list->callback_is_selectable(item, gui_list->data);
+}
+
 /*
  * Selects an item in the list
  *  - gui_list : the list structure
  *  - item_number : the number of the item which will be selected
+ * If the item refuses the cursor, the nearest following (then preceding)
+ * selectable item gets it instead.
  */
 void gui_synclist_select_item(struct gui_synclist * gui_list, int item_number)
 {
     if (item_number >= gui_list->nb_items || item_number < 0)
         return;
+    if (!gui_list_item_selectable(gui_list, item_number))
+    {
+        int item = item_number;
+        while (++item < gui_list->nb_items)
+            if (gui_list_item_selectable(gui_list, item))
+                break;
+        if (item >= gui_list->nb_items)
+        {
+            item = item_number;
+            while (--item >= 0)
+                if (gui_list_item_selectable(gui_list, item))
+                    break;
+            if (item < 0)
+                return; /* nothing selectable at all */
+        }
+        item_number = item;
+    }
     if (item_number != gui_list->selected_item)
     {
         gui_list->selected_item = item_number;
@@ -399,6 +426,29 @@ static void gui_list_select_at_offset(struct gui_synclist * gui_list,
         new_selection = allow_wrap ? remain : 0;
         edge_beep(gui_list, allow_wrap);
     }
+
+    /* skip unselectable items (group headers) in the travel direction,
+     * bouncing back off the list edges when wrapping is not allowed */
+    int dir = offset >= 0 ? 1 : -1;
+    int guard = gui_list->nb_items;
+    while (guard-- > 0
+           && !gui_list_item_selectable(gui_list, new_selection))
+    {
+        int next = new_selection + dir;
+        if (next >= gui_list->nb_items || next < 0)
+        {
+            if (allow_wrap)
+                next = next < 0 ? gui_list->nb_items - 1 : 0;
+            else
+            {
+                dir = -dir;
+                next = new_selection + dir;
+            }
+        }
+        new_selection = next;
+    }
+    if (!gui_list_item_selectable(gui_list, new_selection))
+        return;
 
     gui_synclist_select_item(gui_list, new_selection);
 }

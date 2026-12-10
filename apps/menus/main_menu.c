@@ -50,7 +50,7 @@
 #include "disk.h"
 
 static const struct browse_folder_info config = {ROCKBOX_DIR, SHOW_CFG};
-static int show_info(void);
+int rockbox_info_screen(void);
 /***********************************/
 /*    MANAGE SETTINGS MENU        */
 
@@ -116,16 +116,16 @@ MAKE_MENU(manage_settings, ID2P(LANG_MANAGE_MENU), NULL, Icon_Config,
 static int show_credits(void)
 {
     if (plugin_load(VIEWERS_DIR "/credits.rock", NULL) != PLUGIN_OK)
-        show_info();
+        rockbox_info_screen();
     return 0;
 }
 
 static int show_legal(void)
 {
     if (plugin_load(VIEWERS_DIR "/text_viewer.rock", ROCKBOX_DIR "/docs/COPYING.txt") != PLUGIN_OK)
-        show_info();
+        rockbox_info_screen();
     if (plugin_load(VIEWERS_DIR "/text_viewer.rock", ROCKBOX_DIR "/docs/LICENSES.txt") != PLUGIN_OK)
-        show_info();
+        rockbox_info_screen();
     return 0;
 }
 
@@ -453,7 +453,7 @@ static int info_action_callback(int action, struct gui_synclist *lists)
     return action;
 }
 
-static int show_info(void)
+int rockbox_info_screen(void)
 {
     struct info_data data = {.new_data = true };
     struct simplelist_info info;
@@ -468,7 +468,7 @@ static int show_info(void)
 
 
 MENUITEM_FUNCTION(show_info_item, 0, ID2P(LANG_ROCKBOX_INFO),
-                  show_info, NULL, Icon_NOICON);
+                  rockbox_info_screen, NULL, Icon_NOICON);
 
 #if CONFIG_RTC
 int time_screen(void* ignored);
