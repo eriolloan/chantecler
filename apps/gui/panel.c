@@ -37,6 +37,7 @@
 
 #define PANEL_MARGIN      4   /* gap between widgets and the right edge */
 #define PANEL_SLIDER_W   50   /* slider track width */
+#define PANEL_VALUE_GAP   6   /* gap between value text and its widget */
 
 struct panel {
     const struct panel_row *rows;
@@ -126,15 +127,15 @@ static int panel_widget_width(struct screen *display, struct panel *p,
         case PANEL_SETTING:
         {
             const struct settings_list *setting = row_setting(row);
-            if ((setting->flags & F_BOOL_SETTING) == F_BOOL_SETTING)
-                return 2 * MIN(line_height - 4, 14) - 4;
-            if (row_is_slider(row))
-                return PANEL_SLIDER_W + 4; /* + room for the edit frame */
             char buf[32];
             const char *str = option_get_valuestring(setting, buf,
                     sizeof(buf), *(int *)setting->setting);
             display->getstringsize(str, &tw, &th);
-            return tw;
+            if ((setting->flags & F_BOOL_SETTING) == F_BOOL_SETTING)
+                return tw + PANEL_VALUE_GAP + 2 * MIN(line_height - 4, 14) - 4;
+            if (row_is_slider(row))
+                return tw + PANEL_VALUE_GAP + PANEL_SLIDER_W + 4;
+            return tw; /* choice/table: value text only */
         }
         default:
             return 0;
@@ -207,26 +208,36 @@ static void panel_listdraw(struct list_putlineinfo_t *info)
         case PANEL_SETTING:
         {
             const struct settings_list *setting = row_setting(row);
-            if ((setting->flags & F_BOOL_SETTING) == F_BOOL_SETTING)
+            char buf[32];
+            const char *str = option_get_valuestring(setting, buf,
+                    sizeof(buf), *(int *)setting->setting);
+            bool is_bool = (setting->flags & F_BOOL_SETTING) == F_BOOL_SETTING;
+            bool is_slider = row_is_slider(row);
+
+            if (is_bool || is_slider)
             {
-                draw_switch(display, vp, y, line_height,
-                            *(bool *)setting->setting);
-            }
-            else if (row_is_slider(row))
-            {
-                int count, val;
-                if (get_setting_info_for_bar(setting, 0, &count, &val))
-                    draw_slider(display, vp, y, line_height, count, val,
-                                p->editing && info->is_selected);
+                /* value text, right-aligned against the widget's left edge */
+                int gw = is_bool ? 2 * MIN(line_height - 4, 14) - 4
+                                 : PANEL_SLIDER_W;
+                int tw, th;
+                display->getstringsize(str, &tw, &th);
+                display->put_line(vp->width - PANEL_MARGIN - gw
+                                  - PANEL_VALUE_GAP - tw, y, &overlay,
+                                  "$t", str);
+                if (is_bool)
+                    draw_switch(display, vp, y, line_height,
+                                *(bool *)setting->setting);
+                else
+                {
+                    int count, val;
+                    if (get_setting_info_for_bar(setting, 0, &count, &val))
+                        draw_slider(display, vp, y, line_height, count, val,
+                                    p->editing && info->is_selected);
+                }
             }
             else /* choice/table: the value, as text */
-            {
-                char buf[32];
-                const char *str = option_get_valuestring(setting, buf,
-                        sizeof(buf), *(int *)setting->setting);
                 display->put_line(vp->width - widget_w - PANEL_MARGIN, y,
                                   &overlay, "$t", str);
-            }
             break;
         }
     }
