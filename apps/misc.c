@@ -91,6 +91,7 @@
 #endif /* !__PCTOOL__ */
 #include "bookmark.h"
 #include "wps.h"
+#include "cuesheet.h"
 #include "playback.h"
 #include "voice_thread.h"
 
@@ -657,6 +658,66 @@ static void lo_unplug_change(bool inserted)
 }
 #endif /*HAVE_LINEOUT_DETECTION*/
 
+void media_play_pause(void)
+{
+    int status = audio_status();
+    if (status & AUDIO_STATUS_PLAY)
+    {
+        if (status & AUDIO_STATUS_PAUSE)
+            unpause_action(true);
+        else
+            pause_action(true);
+    }
+    else if (playlist_resume() != -1)
+    {
+        playlist_start(global_status.resume_index,
+                       global_status.resume_elapsed,
+                       global_status.resume_offset);
+    }
+}
+
+void skip_to_prev_track(unsigned long skip_thresh)
+{
+    struct mp3entry *id3 = audio_current_track();
+    if (id3->elapsed < skip_thresh)
+    {
+        audio_prev();
+        return;
+    }
+
+    if (id3->cuesheet)
+    {
+        curr_cuesheet_skip(id3->cuesheet, -1, id3->elapsed);
+        return;
+    }
+
+    audio_pre_ff_rewind();
+    audio_ff_rewind(0);
+}
+
+void skip_to_next_track(void)
+{
+    struct mp3entry *id3 = audio_current_track();
+    /* within a cuesheet, skip to its next track; past its last one
+     * curr_cuesheet_skip() fails and the real next track is wanted */
+    if (id3->cuesheet
+        && curr_cuesheet_skip(id3->cuesheet, 1, id3->elapsed))
+        return;
+
+    audio_next();
+}
+
+void media_skip(int direction)
+{
+    if (!(audio_status() & AUDIO_STATUS_PLAY) || global_settings.prevent_skip)
+        return;
+
+    if (direction < 0)
+        skip_to_prev_track(DEFAULT_SKIP_THRESH);
+    else
+        skip_to_next_track();
+}
+
 long default_event_handler_ex(long event, void (*callback)(void *), void *parameter)
 {
 #if CONFIG_PLATFORM & (PLATFORM_ANDROID)
@@ -801,24 +862,8 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
 #ifdef HAVE_MULTIMEDIA_KEYS
         /* multimedia keys on keyboards, headsets */
         case BUTTON_MULTIMEDIA_PLAYPAUSE:
-        {
-            int status = audio_status();
-            if (status & AUDIO_STATUS_PLAY)
-            {
-                if (status & AUDIO_STATUS_PAUSE)
-                    unpause_action(true);
-                else
-                    pause_action(true);
-            }
-            else
-                if (playlist_resume() != -1)
-                {
-                    playlist_start(global_status.resume_index,
-                                   global_status.resume_elapsed,
-                                   global_status.resume_offset);
-                }
+            media_play_pause();
             return event;
-        }
         case BUTTON_MULTIMEDIA_NEXT:
             audio_next();
             return event;

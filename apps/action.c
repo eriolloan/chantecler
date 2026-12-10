@@ -1096,6 +1096,28 @@ static inline int do_backlight(action_last_t *last, action_cur_t *cur, int actio
 #endif /* !HAVE_BACKLIGHT */
 }
 
+/* Keys with one meaning everywhere (play/pause, previous and next
+ * track) are carried out here, so they work on every screen whose
+ * keymap falls through to them without each screen handling them. */
+static int do_global_action(int action)
+{
+    switch (action)
+    {
+        case ACTION_STD_PLAYPAUSE:
+            media_play_pause();
+            break;
+        case ACTION_STD_SKIPPREV:
+            media_skip(-1);
+            break;
+        case ACTION_STD_SKIPNEXT:
+            media_skip(1);
+            break;
+        default:
+            return action;
+    }
+    return ACTION_NONE;
+}
+
 /********************************************************************
 * get_action_worker() searches the button list of the passed context
 * for the just pressed button. If there is a match it returns the
@@ -1138,7 +1160,7 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
 
     do_softlock(last, cur);
 
-    return update_action_last(last, cur);
+    return do_global_action(update_action_last(last, cur));
 }
 /*
 *******************************************************************************

@@ -409,44 +409,6 @@ static void change_dir(int direction)
     action_wait_for_release();
 }
 
-static void prev_track(unsigned long skip_thresh)
-{
-    struct wps_state *state = get_wps_state();
-    if (state->id3->elapsed < skip_thresh)
-    {
-        audio_prev();
-        return;
-    }
-    else
-    {
-        if (state->id3->cuesheet)
-        {
-            curr_cuesheet_skip(state->id3->cuesheet, -1, state->id3->elapsed);
-            return;
-        }
-
-        audio_pre_ff_rewind();
-        audio_ff_rewind(0);
-    }
-}
-
-static void next_track(void)
-{
-    struct wps_state *state = get_wps_state();
-    /* take care of if we're playing a cuesheet */
-    if (state->id3->cuesheet)
-    {
-        if (curr_cuesheet_skip(state->id3->cuesheet, 1, state->id3->elapsed))
-        {
-            /* if the result was false, then we really want
-               to skip to the next track */
-            return;
-        }
-    }
-
-    audio_next();
-}
-
 static void play_hop(int direction)
 {
     struct wps_state *state = get_wps_state();
@@ -468,12 +430,12 @@ static void play_hop(int direction)
     {
         if (direction < 0)
         {
-            prev_track(DEFAULT_SKIP_THRESH);
+            skip_to_prev_track(DEFAULT_SKIP_THRESH);
             return;
         }
         else if (remaining < DEFAULT_SKIP_THRESH*2)
         {
-            next_track();
+            skip_to_next_track();
             return;
         }
         else
@@ -485,7 +447,7 @@ static void play_hop(int direction)
             (direction < 0 && elapsed < DEFAULT_SKIP_THRESH)))
     {   /* Do normal track skipping */
         if (direction > 0)
-            next_track();
+            skip_to_next_track();
         else if (direction < 0)
         {
             if (step > 0 && global_settings.rewind_across_tracks && elapsed < DEFAULT_SKIP_THRESH && playlist_check(-1))
@@ -500,7 +462,7 @@ static void play_hop(int direction)
                 return;
             }
 
-            prev_track(DEFAULT_SKIP_THRESH);
+            skip_to_prev_track(DEFAULT_SKIP_THRESH);
         }
         return;
     }
@@ -519,6 +481,84 @@ static void play_hop(int direction)
     }
     audio_pre_ff_rewind();
     audio_ff_rewind(elapsed);
+}
+
+/* Scrubber (Apple style): Center opens it, and while it is open the
+ * wheel moves a seek target that the progress display follows. The seek
+ * happens once the wheel rests, and the scrubber closes by itself after a
+ * few idle seconds or on any other key, which sees the seek done first. */
+#define SCRUB_SEEK_DELAY    (HZ/2)  /* wheel rest before the seek */
+#define SCRUB_IDLE_TIMEOUT  (3*HZ)  /* idle time that closes the scrubber */
+#define SCRUB_STEP_MIN      1000    /* ms per wheel step, short tracks */
+#define SCRUB_STEP_MAX      10000   /* ms per wheel step, long tracks */
+
+struct scrubber {
+    bool active;
+    bool seeking;       /* playback held for a pending seek */
+    long last_move;     /* tick of the opening or of the last wheel step */
+};
+
+static void scrub_commit(struct scrubber *s)
+{
+    struct wps_state *state = get_wps_state();
+    if (!s->seeking)
+        return;
+
+    state->id3->elapsed += state->ff_rewind_count;
+    audio_ff_rewind(state->id3->elapsed);
+    state->ff_rewind_count = 0;
+    s->seeking = false;
+}
+
+static void scrub_close(struct scrubber *s)
+{
+    scrub_commit(s);
+    s->active = false;
+    status_set_ffmode(0);
+}
+
+static void scrub_open(struct scrubber *s)
+{
+    struct wps_state *state = get_wps_state();
+    if (!state->id3 || !state->id3->length)
+        return;
+
+    s->active = true;
+    s->seeking = false;
+    s->last_move = current_tick;
+    status_set_ffmode(STATUS_FASTFORWARD);
+}
+
+static void scrub_move(struct scrubber *s, int direction)
+{
+    struct wps_state *state = get_wps_state();
+    long length = state->id3->length;
+    long step = MIN(MAX(length / 100, SCRUB_STEP_MIN), SCRUB_STEP_MAX);
+
+    if (!s->seeking)
+    {
+        audio_pre_ff_rewind();
+        s->seeking = true;
+    }
+
+    long target = (long)state->id3->elapsed + state->ff_rewind_count
+                + step * direction;
+    target = MIN(MAX(target, 0), length);
+    state->ff_rewind_count = target - (long)state->id3->elapsed;
+    s->last_move = current_tick;
+
+    status_set_ffmode(direction > 0 ? STATUS_FASTFORWARD : STATUS_FASTBACKWARD);
+    FOR_NB_SCREENS(i)
+        skin_update(WPS, i, SKIN_REFRESH_PLAYER_PROGRESS | SKIN_REFRESH_DYNAMIC);
+}
+
+/* Run the scrubber's timers; called on every idle WPS loop pass. */
+static void scrub_tick(struct scrubber *s)
+{
+    if (s->seeking && TIME_AFTER(current_tick, s->last_move + SCRUB_SEEK_DELAY))
+        scrub_commit(s);
+    if (TIME_AFTER(current_tick, s->last_move + SCRUB_IDLE_TIMEOUT))
+        scrub_close(s);
 }
 
 #if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
@@ -656,10 +696,11 @@ static long do_party_mode(long action)
         {
 #ifdef ACTION_WPSAB_SINGLE
             case ACTION_WPSAB_SINGLE:
-                if (!ab_repeat_mode_enabled())
+                /* a single A-B key that otherwise browses stays usable in
+                 * party mode; one that otherwise scrubs is a seek */
+                if (ACTION_WPSAB_SINGLE == ACTION_WPS_BROWSE
+                    && !ab_repeat_mode_enabled())
                     break;
-                /* Note: currently all targets use ACTION_WPS_BROWSE
-                 * if mapped to any of below actions this will cause problems */
 #endif
             case ACTION_WPS_PLAY:
             case ACTION_WPS_SEEKFWD:
@@ -729,6 +770,7 @@ long gui_wps_show(void)
     bool update = false;
     bool theme_enabled = true;
     long last_left = 0, last_right = 0;
+    struct scrubber scrub = { .active = false };
     struct wps_state *state = get_wps_state();
 
     ab_reset_markers();
@@ -791,6 +833,7 @@ long gui_wps_show(void)
 
         if (exit)
         {
+            scrub_close(&scrub);
             return do_wps_exit(button, bookmark);
         }
 
@@ -810,6 +853,27 @@ long gui_wps_show(void)
         button = do_party_mode(button); /* block select actions in party mode */
 
         button = action_wpsab_single(button); /* iPods/X5/M5 */
+
+        if (scrub.active)
+        {
+            if (button == ACTION_WPS_VOLUP || button == ACTION_WPS_VOLDOWN)
+            {
+                scrub_move(&scrub, button == ACTION_WPS_VOLUP ? 1 : -1);
+                continue;
+            }
+            if (button == ACTION_WPS_SCRUB)
+            {
+                scrub_close(&scrub);
+                continue;
+            }
+            /* idle passes, redraws, system events and unmapped buttons
+             * (such as wheel releases) leave the scrubber open */
+            if (button == ACTION_NONE || button == ACTION_UNKNOWN
+                || button == ACTION_REDRAW || IS_SYSEVENT(button))
+                scrub_tick(&scrub);
+            else
+                scrub_close(&scrub); /* seek first, then run the key */
+        }
 
         switch(button)
         {
@@ -866,6 +930,10 @@ long gui_wps_show(void)
             case ACTION_WPS_BROWSE:
                 gwps_leave_wps(true);
                 return GO_TO_PREVIOUS_BROWSER;
+                break;
+
+            case ACTION_WPS_SCRUB:
+                scrub_open(&scrub);
                 break;
 
                 /* play/pause */
@@ -988,10 +1056,10 @@ long gui_wps_show(void)
                     change_dir(-1);
                 }
                 break;
-            /* menu key functions */
+            /* menu key: back to the screen the WPS was opened from */
             case ACTION_WPS_MENU:
                 gwps_leave_wps(true);
-                return GO_TO_ROOT;
+                return GO_TO_PREVIOUS;
                 break;
 
 
@@ -1083,7 +1151,8 @@ long gui_wps_show(void)
                 break;
             case ACTION_NONE: /* Timeout, do a partial update */
                 update = true;
-                ffwd_rew(button, false); /* hopefully fix the ffw/rwd bug */
+                if (!scrub.active) /* it shows the scrubber in the status */
+                    ffwd_rew(button, false); /* hopefully fix the ffw/rwd bug */
                 break;
 #ifdef HAVE_RECORDING
             case ACTION_WPS_REC:

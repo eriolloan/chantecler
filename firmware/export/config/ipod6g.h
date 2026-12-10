@@ -113,7 +113,8 @@
 #define HAVE_GUI_BOOST
 
 #define AB_REPEAT_ENABLE
-#define ACTION_WPSAB_SINGLE ACTION_WPS_BROWSE
+/* Center opens the scrubber; in A-B mode it sets the markers instead */
+#define ACTION_WPSAB_SINGLE ACTION_WPS_SCRUB
 
 /* define this if you have a disk storage, i.e. something
    that needs spinups and can cause skips when shaked */

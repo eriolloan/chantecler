@@ -548,18 +548,6 @@ bool option_screen(const struct settings_list *setting,
         }
         else if (action == ACTION_NONE)
             continue;
-        else if (action == ACTION_STD_CANCEL || action == ACTION_STD_MENU)
-        {
-            /* setting canceled, restore old value if changed */
-            if (*variable != oldvalue)
-            {
-                *variable = oldvalue;
-                if (var_type == F_T_BOOL && !use_temp_var)
-                    *(bool*)setting->setting = (oldvalue==1);
-                splash(HZ/2, ID2P(LANG_CANCEL));
-            }
-            done = true;
-        }
         else if (action == ACTION_STD_CONTEXT)
         {
             /* reset setting to default */
@@ -572,9 +560,11 @@ bool option_screen(const struct settings_list *setting,
             gui_synclist_draw(&lists);
             gui_synclist_speak_item(&lists);
         }
-        else if (action == ACTION_STD_OK)
+        else if (action == ACTION_STD_OK || action == ACTION_STD_CANCEL
+                 || action == ACTION_STD_MENU)
         {
-            /* setting accepted, store now if it used a temp var */
+            /* leaving keeps the value shown, whichever key leaves (as in
+             * Apple's firmware); store it now if it used a temp var */
             if (use_temp_var)
             {
                 if (var_type == F_T_INT || var_type == F_T_UINT)

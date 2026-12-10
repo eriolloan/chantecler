@@ -169,6 +169,16 @@ int get_normalized_volume(void);
 void adjust_volume(int steps);
 void adjust_volume_ex(int steps, enum volume_adjust_mode mode);
 
+/* Playback keys shared by every screen: toggle play/pause (resuming the
+ * last playlist when stopped), and skip tracks. A previous-skip within
+ * skip_thresh ms of the track start goes to the previous track,
+ * otherwise it restarts the current one. media_skip() does nothing
+ * while stopped or when skipping is prevented. */
+void media_play_pause(void);
+void media_skip(int direction);
+void skip_to_prev_track(unsigned long skip_thresh);
+void skip_to_next_track(void);
+
 #ifdef HAVE_LCD_COLOR
 int hex_to_rgb(const char* hex, int* color);
 #endif
