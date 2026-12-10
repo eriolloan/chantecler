@@ -96,4 +96,10 @@ struct mp3entry* get_temp_mp3entry(struct mp3entry *free);
 void allocate_playback_log(void);
 void add_playbacklog(struct mp3entry *id3);
 
+/* one-shot "pause after" (set from the WPS context menu) */
+enum { PAUSE_AFTER_OFF = 0, PAUSE_AFTER_TRACK, PAUSE_AFTER_ALBUM,
+       PAUSE_AFTER_NUM_MODES };
+void audio_set_pause_after(int mode);
+int audio_get_pause_after(void);
+
 #endif /* _PLAYBACK_H */

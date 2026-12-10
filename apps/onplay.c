@@ -26,6 +26,7 @@
 #include "debug.h"
 #include "lcd.h"
 #include "audio.h"
+#include "playback.h"
 #include "menu.h"
 #include "lang.h"
 #include "playlist.h"
@@ -133,57 +134,8 @@ static bool clipboard_clip(struct clipboard *clip, const char *path,
     }
 }
 
-/* ----------------------------------------------------------------------- */
-/* Displays the bookmark menu options for the user to decide.  This is an  */
-/* interface function.                                                     */
-/* ----------------------------------------------------------------------- */
-
-static int bookmark_menu_callback(int action,
-                                  const struct menu_item_ex *this_item,
-                                  struct gui_synclist *this_list);
-MENUITEM_FUNCTION(bookmark_create_menu_item, 0,
-                  ID2P(LANG_BOOKMARK_MENU_CREATE),
-                  bookmark_create_menu,
-                  bookmark_menu_callback, Icon_Bookmark);
-MENUITEM_FUNCTION(bookmark_load_menu_item, 0,
-                  ID2P(LANG_BOOKMARK_MENU_LIST),
-                  bookmark_load_menu,
-                  bookmark_menu_callback, Icon_Bookmark);
-MAKE_ONPLAYMENU(bookmark_menu, ID2P(LANG_BOOKMARK_MENU),
-                bookmark_menu_callback, Icon_Bookmark,
-                &bookmark_create_menu_item, &bookmark_load_menu_item);
-static int bookmark_menu_callback(int action,
-                                  const struct menu_item_ex *this_item,
-                                  struct gui_synclist *this_list)
-{
-    (void) this_list;
-    if (action == ACTION_REQUEST_MENUITEM)
-    {
-        /* hide loading bookmarks menu if no bookmarks exist */
-        if (this_item == &bookmark_load_menu_item)
-        {
-            if (!bookmark_exists())
-                return ACTION_EXIT_MENUITEM;
-        }
-    }
-    else if (action == ACTION_EXIT_MENUITEM)
-        settings_save();
-
-    return action;
-}
 
 /* CONTEXT_WPS playlist options */
-static bool shuffle_playlist(void)
-{
-    if (!yesno_pop_confirm(ID2P(LANG_SHUFFLE)))
-        return false;
-    playlist_sort(NULL, true);
-    playlist_randomise(NULL, 0, true);
-    playlist_set_modified(NULL, true);
-
-    return false;
-}
-
 static bool save_playlist(void)
 {
     /* save_playlist_screen should load the newly saved playlist and resume */
@@ -198,11 +150,6 @@ static int wps_view_cur_playlist(void)
     return 0;
 }
 
-static void playing_time(void)
-{
-    plugin_load(PLUGIN_APPS_DIR"/playing_time.rock", NULL);
-}
-
 #ifdef HAVE_ALBUMART
 static void view_album_art(void)
 {
@@ -210,21 +157,33 @@ static void view_album_art(void)
 }
 #endif
 
-MENUITEM_FUNCTION(wps_view_cur_playlist_item, 0, ID2P(LANG_VIEW_DYNAMIC_PLAYLIST),
-                  wps_view_cur_playlist, NULL, Icon_NOICON);
-MENUITEM_FUNCTION(search_playlist_item, 0, ID2P(LANG_SEARCH_IN_PLAYLIST),
-                  search_playlist, NULL, Icon_Playlist);
+MENUITEM_FUNCTION(wps_view_cur_playlist_item, 0, ID2P(LANG_PLAYLIST),
+                  wps_view_cur_playlist, NULL, Icon_Playlist);
 MENUITEM_FUNCTION(playlist_save_item, 0, ID2P(LANG_SAVE_DYNAMIC_PLAYLIST),
                   save_playlist, NULL, Icon_Playlist);
-MENUITEM_FUNCTION(reshuffle_item, 0, ID2P(LANG_SHUFFLE_PLAYLIST),
-                  shuffle_playlist, NULL, Icon_Playlist);
-MENUITEM_FUNCTION(playing_time_item, 0, ID2P(LANG_PLAYING_TIME),
-                  playing_time, NULL, Icon_Playlist);
-MAKE_ONPLAYMENU( wps_playlist_menu, ID2P(LANG_CURRENT_PLAYLIST),
-                 NULL, Icon_Playlist,
-                 &wps_view_cur_playlist_item, &playlist_save_item,
-                 &search_playlist_item, &reshuffle_item, &playing_time_item
-               );
+
+/* one-shot "pause after", cycled in place (stays in the menu) */
+static char *pause_after_get_name(int selected_item, void *data,
+                                  char *buffer, size_t buffer_len)
+{
+    (void)selected_item; (void)data;
+    static const char *const names[PAUSE_AFTER_NUM_MODES] =
+        { "Off", "This Track", "This Album" };
+    snprintf(buffer, buffer_len, "Pause After: %s",
+             names[audio_get_pause_after()]);
+    return buffer;
+}
+
+static int pause_after_cycle(void)
+{
+    audio_set_pause_after((audio_get_pause_after() + 1)
+                          % PAUSE_AFTER_NUM_MODES);
+    return 0;
+}
+
+MENUITEM_FUNCTION_DYNTEXT(pause_after_item, MENU_EXITAFTERTHISMENU, pause_after_cycle,
+                          pause_after_get_name, NULL, NULL, NULL,
+                          Icon_NOICON);
 
 /* argument for add_to_playlist (for use by menu callbacks) */
 #define PL_NONE    0x00
@@ -736,21 +695,10 @@ static int wps_context_item_cb(int,const struct menu_item_ex *,struct gui_syncli
 WPSCTX_RETURNVALUE_DYNTEXT(context_item_0, GO_TO_PREVIOUS, wps_context_item_cb,
   wps_context_get_item_name, wps_context_item_speak_item, (void*)0, Icon_NOICON);
 
-WPSCTX_RETURNVALUE_DYNTEXT(context_item_1, GO_TO_PREVIOUS, wps_context_item_cb,
-  wps_context_get_item_name, wps_context_item_speak_item, (void*)1, Icon_NOICON);
-
-WPSCTX_RETURNVALUE_DYNTEXT(context_item_2, GO_TO_PREVIOUS, wps_context_item_cb,
-  wps_context_get_item_name, wps_context_item_speak_item, (void*)2, Icon_NOICON);
-
-WPSCTX_RETURNVALUE_DYNTEXT(context_item_3, GO_TO_PREVIOUS, wps_context_item_cb,
-  wps_context_get_item_name, wps_context_item_speak_item, (void*)3, Icon_NOICON);
-
-WPSCTX_RETURNVALUE_DYNTEXT(context_item_4, GO_TO_PREVIOUS, wps_context_item_cb,
-  wps_context_get_item_name, wps_context_item_speak_item, (void*)4, Icon_NOICON);
-
-/* map item number to menu_get_name_and_icon structs so we can change icons */
-static struct menu_get_name_and_icon * const ctx_item_map[HK_CTX_ITEMS]=
-  {&context_item_0_, &context_item_1_, &context_item_2_, &context_item_3_, &context_item_4_};
+/* only slot 0 (the hotkey) remains; the other four configurable
+ * slots were dropped from the menu */
+static struct menu_get_name_and_icon * const ctx_item_map[] =
+  {&context_item_0_};
 
 #ifdef HAVE_PITCHCONTROL
 MENUITEM_FUNCTION(pitch_screen_item, 0, ID2P(LANG_PITCH),
@@ -1255,20 +1203,17 @@ static int onplaymenu_callback(int action,
 /* used when onplay() is called in the CONTEXT_WPS context */
 MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_ONPLAY_MENU_TITLE),
            onplaymenu_callback, Icon_Audio,
-           &wps_playlist_menu, &cat_playlist_menu,
-           &sound_settings, &playback_settings,
+           &wps_view_cur_playlist_item, &playlist_save_item,
+           &cat_playlist_menu,
+           &pause_after_item,
 #ifdef HAVE_TAGCACHE
            &rating_item,
 #endif
-           &bookmark_menu,
            &view_cue_item,
+           &browse_id3_item,
 #ifndef HAVE_HOTKEY
            &context_item_0,
 #endif
-           &context_item_1,
-           &context_item_2,
-           &context_item_3,
-           &context_item_4,
          );
 
 int sort_playlists_callback(int action,

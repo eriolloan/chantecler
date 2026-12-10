@@ -2680,49 +2680,39 @@ static void audio_on_handle_finished(int hid)
     }
 }
 
-static inline char* single_mode_get_id3_tag(struct mp3entry *id3)
+/* One-shot "pause after": set from the WPS context menu, cleared once it
+ * fires. Only automatic track transitions pause; manual skips keep it. */
+static int pause_after = PAUSE_AFTER_OFF;
+
+void audio_set_pause_after(int mode)
 {
-    struct mp3entry *valid_id3 = valid_mp3entry(id3);
-    if (valid_id3 == NULL)
-        return NULL;
-
-    switch (global_settings.single_mode)
-    {
-        case SINGLE_MODE_ALBUM:
-            return valid_id3->album;
-        case SINGLE_MODE_ALBUM_ARTIST:
-            return valid_id3->albumartist;
-        case SINGLE_MODE_ARTIST:
-            return valid_id3->artist;
-        case SINGLE_MODE_COMPOSER:
-            return valid_id3->composer;
-        case SINGLE_MODE_GROUPING:
-            return valid_id3->grouping;
-        case SINGLE_MODE_GENRE:
-            return valid_id3->genre_string;
-    }
-
-    return NULL;
+    pause_after = mode;
 }
 
-static bool single_mode_do_pause(int id3_hid)
+int audio_get_pause_after(void)
 {
-    if (global_settings.single_mode != SINGLE_MODE_OFF && global_settings.party_mode == 0 &&
-        ((skip_pending == TRACK_SKIP_AUTO) || (skip_pending == TRACK_SKIP_AUTO_NEW_PLAYLIST))) {
+    return pause_after;
+}
 
-        if (global_settings.single_mode == SINGLE_MODE_TRACK)
-            return true;
+static bool pause_after_do_pause(int id3_hid)
+{
+    if (pause_after == PAUSE_AFTER_OFF || global_settings.party_mode != 0 ||
+        (skip_pending != TRACK_SKIP_AUTO &&
+         skip_pending != TRACK_SKIP_AUTO_NEW_PLAYLIST))
+        return false;
 
-        if (global_settings.single_mode == SINGLE_MODE_PLAYLIST)
-            return (skip_pending == TRACK_SKIP_AUTO_NEW_PLAYLIST);
-
-        char *previous_tag = single_mode_get_id3_tag(id3_get(PLAYING_ID3));
-        char *new_tag = single_mode_get_id3_tag(bufgetid3(id3_hid));
-        return previous_tag == NULL ||
-               new_tag == NULL ||
-               strcmp(previous_tag, new_tag) != 0;
+    bool pause = true;
+    if (pause_after == PAUSE_AFTER_ALBUM)
+    {
+        struct mp3entry *prev = valid_mp3entry(id3_get(PLAYING_ID3));
+        struct mp3entry *next = valid_mp3entry(bufgetid3(id3_hid));
+        pause = !prev || !next || !prev->album || !next->album ||
+                strcmp(prev->album, next->album) != 0;
     }
-    return false;
+
+    if (pause)
+        pause_after = PAUSE_AFTER_OFF;
+    return pause;
 }
 
 /* Called to make an outstanding track skip the current track and to send the
@@ -2780,7 +2770,7 @@ static void audio_finalise_track_change(void)
         /* When pause_on_track_change is calculated, next track_info may be missing
          * (due to a low buffer or an automatic directory change),
          * so we need to recalculate it. */
-        if (pause_on_track_change || single_mode_do_pause(info.id3_hid))
+        if (pause_on_track_change || pause_after_do_pause(info.id3_hid))
         {
             play_status = PLAY_PAUSED;
             iap_on_play_status(play_status);
@@ -2871,7 +2861,7 @@ static bool audio_can_change_track(int *trackstat, enum pcm_track_change_type *t
     struct track_info info;
     bool have_track = track_list_advance_current(1, &info);
 
-    pause_on_track_change = have_track && single_mode_do_pause(info.id3_hid);
+    pause_on_track_change = have_track && pause_after_do_pause(info.id3_hid);
     *type = pause_on_track_change
                 ? TRACK_CHANGE_END_OF_DATA
                 : TRACK_CHANGE_AUTO;
