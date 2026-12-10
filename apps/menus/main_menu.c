@@ -470,12 +470,6 @@ int rockbox_info_screen(void)
 MENUITEM_FUNCTION(show_info_item, 0, ID2P(LANG_ROCKBOX_INFO),
                   rockbox_info_screen, NULL, Icon_NOICON);
 
-#if CONFIG_RTC
-int time_screen(void* ignored);
-MENUITEM_FUNCTION(timedate_item, MENU_FUNC_CHECK_RETVAL, ID2P(LANG_TIME_MENU),
-                  time_screen,  NULL, Icon_Menu_setting );
-#endif
-
 MENUITEM_FUNCTION(show_credits_item, 0, ID2P(LANG_CREDITS),
                   show_credits, NULL, Icon_NOICON);
 
@@ -494,19 +488,10 @@ MAKE_MENU(info_menu, ID2P(LANG_SYSTEM), 0, Icon_System_menu,
 /*      INFO MENU                  */
 /***********************************/
 
-static int main_menu_config(void)
-{
-    plugin_load(PLUGIN_APPS_DIR "/main_menu_config.rock", NULL);
-    return 0;
-}
-
-MENUITEM_FUNCTION(main_menu_config_item, 0, ID2P(LANG_MAIN_MENU),
-                  main_menu_config, NULL, Icon_Rockbox);
-
 /***********************************/
 /*    MAIN MENU                    */
 
-MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
+MAKE_MENU(main_menu_, (unsigned char *)"Advanced", NULL,
         Icon_Submenu_Entered,
         &sound_settings,
         &playback_settings,
@@ -514,10 +499,6 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
 #ifdef HAVE_RECORDING
         &recording_settings,
 #endif
-#if CONFIG_RTC
-        &timedate_item,
-#endif
-        &main_menu_config_item,
         &manage_settings,
         );
 /*    MAIN MENU                    */

@@ -781,30 +781,6 @@ MENUITEM_FUNCTION_DYNTEXT_W_PARAM(wps_set_context_item_0, 0,
                                   wps_context_menu_speak_item,
                                   (void*)0, NULL, Icon_Menu_setting);
 #endif
-MENUITEM_FUNCTION_DYNTEXT_W_PARAM(wps_set_context_item_1, 0,
-                                  wps_context_menu_do_setting, (void*)1,
-                                  wps_context_menu_get_name,
-                                  wps_context_menu_speak_item,
-                                  (void*)1, NULL, Icon_Menu_setting);
-
-MENUITEM_FUNCTION_DYNTEXT_W_PARAM(wps_set_context_item_2, 0,
-                                  wps_context_menu_do_setting, (void*)2,
-                                  wps_context_menu_get_name,
-                                  wps_context_menu_speak_item,
-                                  (void*)2, NULL, Icon_Menu_setting);
-
-MENUITEM_FUNCTION_DYNTEXT_W_PARAM(wps_set_context_item_3, 0,
-                                  wps_context_menu_do_setting, (void*)3,
-                                  wps_context_menu_get_name,
-                                  wps_context_menu_speak_item,
-                                  (void*)3, NULL, Icon_Menu_setting);
-
-MENUITEM_FUNCTION_DYNTEXT_W_PARAM(wps_set_context_item_4, 0,
-                                  wps_context_menu_do_setting, (void*)4,
-                                  wps_context_menu_get_name,
-                                  wps_context_menu_speak_item,
-                                  (void*)4, NULL, Icon_Menu_setting);
-
 static void reset_wps_items(void)
 {
     reset_setting(find_setting(&global_settings.context_wps), NULL);
@@ -819,10 +795,6 @@ MAKE_MENU(wps_settings, ID2P(LANG_WHILE_PLAYING), 0, Icon_Playback_menu
 #else
             ,&wps_set_context_item_0
 #endif
-            ,&wps_set_context_item_1
-            ,&wps_set_context_item_2
-            ,&wps_set_context_item_3
-            ,&wps_set_context_item_4
             ,&reset_wps_item
             );
 /*    WPS Settings MENU            */
@@ -831,11 +803,6 @@ MAKE_MENU(wps_settings, ID2P(LANG_WHILE_PLAYING), 0, Icon_Playback_menu
 
 /***********************************/
 /*    SETTINGS MENU                */
-
-static struct browse_folder_info langs = { LANG_DIR, SHOW_LNG };
-
-MENUITEM_FUNCTION_W_PARAM(browse_langs, 0, ID2P(LANG_LANGUAGE),
-                          browse_folder, (void*)&langs, NULL, Icon_Language);
 
 MAKE_MENU(settings_menu_item, ID2P(LANG_GENERAL_SETTINGS), 0,
           Icon_General_settings_menu,
@@ -846,11 +813,10 @@ MAKE_MENU(settings_menu_item, ID2P(LANG_GENERAL_SETTINGS), 0,
 #endif
           &display_menu, &system_menu,
           &startup_shutdown_menu,
-          &bookmark_settings_menu,
 #ifdef HAVE_TAGCACHE
           &autoresume_menu,
 #endif
-          &browse_langs, &voice_settings_menu,
+          &voice_settings_menu,
           );
 /*    SETTINGS MENU                */
 /***********************************/
