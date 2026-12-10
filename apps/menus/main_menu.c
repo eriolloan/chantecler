@@ -491,7 +491,7 @@ MAKE_MENU(info_menu, ID2P(LANG_SYSTEM), 0, Icon_System_menu,
 /***********************************/
 /*    MAIN MENU                    */
 
-MAKE_MENU(main_menu_, (unsigned char *)"Advanced", NULL,
+MAKE_MENU(main_menu_, ID2P(LANG_ADVANCED), NULL,
         Icon_Submenu_Entered,
         &sound_settings,
         &playback_settings,

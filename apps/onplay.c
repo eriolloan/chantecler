@@ -167,10 +167,10 @@ static char *pause_after_get_name(int selected_item, void *data,
                                   char *buffer, size_t buffer_len)
 {
     (void)selected_item; (void)data;
-    static const char *const names[PAUSE_AFTER_NUM_MODES] =
-        { "Off", "This Track", "This Album" };
-    snprintf(buffer, buffer_len, "Pause After: %s",
-             names[audio_get_pause_after()]);
+    static const int names[PAUSE_AFTER_NUM_MODES] =
+        { LANG_OFF, LANG_THIS_TRACK, LANG_THIS_ALBUM };
+    snprintf(buffer, buffer_len, "%s: %s", str(LANG_PAUSE_AFTER),
+             str(names[audio_get_pause_after()]));
     return buffer;
 }
 

@@ -17327,3 +17327,143 @@
     headphone_detection: "Resume when plugged in"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_SOUND
+  desc: settings category
+  user: core
+  <source>
+    *: "Sound"
+  </source>
+  <dest>
+    *: "Sound"
+  </dest>
+  <voice>
+    *: "Sound"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ADVANCED
+  desc: settings category: the legacy settings tree
+  user: core
+  <source>
+    *: "Advanced"
+  </source>
+  <dest>
+    *: "Advanced"
+  </dest>
+  <voice>
+    *: "Advanced"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HEADPHONES
+  desc: group header in the sound settings panel
+  user: core
+  <source>
+    *: "Headphones"
+  </source>
+  <dest>
+    *: "Headphones"
+  </dest>
+  <voice>
+    *: "Headphones"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_APPEARANCE
+  desc: group header in the display settings panel
+  user: core
+  <source>
+    *: "Appearance"
+  </source>
+  <dest>
+    *: "Appearance"
+  </dest>
+  <voice>
+    *: "Appearance"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LIBRARY
+  desc: group header in the system settings panel
+  user: core
+  <source>
+    *: "Library"
+  </source>
+  <dest>
+    *: "Library"
+  </dest>
+  <voice>
+    *: "Library"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT
+  desc: group header in the system settings panel
+  user: core
+  <source>
+    *: "About"
+  </source>
+  <dest>
+    *: "About"
+  </dest>
+  <voice>
+    *: "About"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CLOSE
+  desc: quickscreen: what the menu button does
+  user: core
+  <source>
+    *: "Close"
+  </source>
+  <dest>
+    *: "Close"
+  </dest>
+  <voice>
+    *: "Close"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_PAUSE_AFTER
+  desc: playback context menu: one-shot pause after the current track or album
+  user: core
+  <source>
+    *: "Pause After"
+  </source>
+  <dest>
+    *: "Pause After"
+  </dest>
+  <voice>
+    *: "Pause after"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_THIS_TRACK
+  desc: pause after value
+  user: core
+  <source>
+    *: "This Track"
+  </source>
+  <dest>
+    *: "This Track"
+  </dest>
+  <voice>
+    *: "This track"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_THIS_ALBUM
+  desc: pause after value
+  user: core
+  <source>
+    *: "This Album"
+  </source>
+  <dest>
+    *: "This Album"
+  </dest>
+  <voice>
+    *: "This album"
+  </voice>
+</phrase>

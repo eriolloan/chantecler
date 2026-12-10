@@ -26,6 +26,7 @@
 #include "icons.h"
 #include "lang.h"
 #include "misc.h"
+#include "talk.h"
 #include "option_select.h"
 #include "panel.h"
 #include "powermgmt.h"
@@ -156,14 +157,16 @@ static void qs_draw(void)
 
         int sleep_left = get_sleep_timer();
         if (sleep_left)
-            snprintf(buf, sizeof(buf), "%d min", (sleep_left + 59) / 60);
+            snprintf(buf, sizeof(buf), "%d %s", (sleep_left + 59) / 60,
+                     unit_strings_core[UNIT_MIN]);
         else
             snprintf(buf, sizeof(buf), "%s", str(LANG_OFF));
         qs_draw_card(display, QS_MARGIN, cy + ch + QS_GAP, cw, ch,
                      Icon_DownArrow, str(LANG_SLEEP_TIMER), buf);
 
+        /* "Menu" names the physical button, it is not translated */
         qs_draw_card(display, QS_MARGIN + cw + QS_GAP, cy + ch + QS_GAP,
-                     cw, ch, Icon_UpArrow, "Menu", "Close");
+                     cw, ch, Icon_UpArrow, "Menu", str(LANG_CLOSE));
 
         display->update_viewport();
         display->set_viewport(last_vp);
