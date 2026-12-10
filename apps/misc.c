@@ -589,30 +589,29 @@ void car_adapter_mode_init(void)
 #endif
 
 #ifdef HAVE_HEADPHONE_DETECTION
+/* Unplugging always pauses; plugging back in resumes a pause it caused
+ * when global_settings.unplug_resume is on. */
 static void hp_unplug_change(bool inserted)
 {
     static bool headphone_caused_pause = true;
 
-    if (global_settings.unplug_mode)
+    int audio_stat = audio_status();
+    if (inserted)
     {
-        int audio_stat = audio_status();
-        if (inserted)
+        backlight_on();
+        if ((audio_stat & AUDIO_STATUS_PLAY) &&
+                headphone_caused_pause &&
+                global_settings.unplug_resume)
         {
-            backlight_on();
-            if ((audio_stat & AUDIO_STATUS_PLAY) &&
-                    headphone_caused_pause &&
-                    global_settings.unplug_mode > 1 )
-            {
-                unpause_action(true);
-            }
-            headphone_caused_pause = false;
-        } else {
-            if ((audio_stat & AUDIO_STATUS_PLAY) &&
-                    !(audio_stat & AUDIO_STATUS_PAUSE))
-            {
-                headphone_caused_pause = true;
-                pause_action(false);
-            }
+            unpause_action(true);
+        }
+        headphone_caused_pause = false;
+    } else {
+        if ((audio_stat & AUDIO_STATUS_PLAY) &&
+                !(audio_stat & AUDIO_STATUS_PAUSE))
+        {
+            headphone_caused_pause = true;
+            pause_action(false);
         }
     }
 
@@ -634,24 +633,21 @@ static void lo_unplug_change(bool inserted)
 #endif
     static bool lineout_caused_pause = true;
 
-    if (global_settings.unplug_mode)
+    int audio_stat = audio_status();
+    if (inserted)
     {
-        int audio_stat = audio_status();
-        if (inserted)
+        backlight_on();
+        if ((audio_stat & AUDIO_STATUS_PLAY) &&
+                lineout_caused_pause &&
+                global_settings.unplug_resume)
+            unpause_action(true);
+        lineout_caused_pause = false;
+    } else {
+        if ((audio_stat & AUDIO_STATUS_PLAY) &&
+                !(audio_stat & AUDIO_STATUS_PAUSE))
         {
-            backlight_on();
-            if ((audio_stat & AUDIO_STATUS_PLAY) &&
-                    lineout_caused_pause &&
-                    global_settings.unplug_mode > 1 )
-                unpause_action(true);
-            lineout_caused_pause = false;
-        } else {
-            if ((audio_stat & AUDIO_STATUS_PLAY) &&
-                    !(audio_stat & AUDIO_STATUS_PAUSE))
-            {
-                lineout_caused_pause = true;
-                pause_action(false);
-            }
+            lineout_caused_pause = true;
+            pause_action(false);
         }
     }
 #endif /*HAVE_LINEOUT_POWEROFF*/

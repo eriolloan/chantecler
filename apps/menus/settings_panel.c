@@ -58,26 +58,56 @@ static int go_advanced(void)
     return do_menu(&main_menu_, NULL, NULL, false);
 }
 
-static const struct panel_row settings_rows[] = {
-    PANEL_ROW_HEADER("Sound"),
+/* Settings: a root list of categories, each one a panel of inline
+ * widgets. Nothing nests deeper, except dedicated screens (equalizer,
+ * browsers, clock, info). Headers group rows inside a category. */
+
+static const struct panel_row sound_rows[] = {
     PANEL_ROW_GO(ID2P(LANG_EQUALIZER), go_equalizer),
     PANEL_ROW_GO(ID2P(LANG_VOLUME_LIMIT), go_volume_limit),
-    PANEL_ROW_HEADER("Display"),
+    PANEL_ROW_HEADER("Headphones"),
+    PANEL_ROW_SETTING(ID2P(LANG_HEADPHONE_PLUG_RESUME),
+                      &global_settings.unplug_resume),
+};
+
+static const struct panel_row display_rows[] = {
     PANEL_ROW_SETTING(ID2P(LANG_BRIGHTNESS), &global_settings.brightness),
     PANEL_ROW_SETTING(ID2P(LANG_BACKLIGHT), &global_settings.backlight_timeout),
+    PANEL_ROW_HEADER("Appearance"),
     PANEL_ROW_GO(ID2P(LANG_CUSTOM_THEME), go_themes),
     PANEL_ROW_GO(ID2P(LANG_CUSTOM_FONT), go_fonts),
-    PANEL_ROW_HEADER("Library"),
-    PANEL_ROW_SETTING(ID2P(LANG_TAGCACHE_AUTOUPDATE),
-                      &global_settings.tagcache_autoupdate),
-    PANEL_ROW_HEADER("Headphones"),
-    PANEL_ROW_SETTING(ID2P(LANG_HEADPHONE_UNPLUG),
-                      &global_settings.unplug_mode),
-    PANEL_ROW_HEADER("System"),
+};
+
+static const struct panel_row system_rows[] = {
     PANEL_ROW_SETTING(ID2P(LANG_POWEROFF_IDLE), &global_settings.poweroff),
     PANEL_ROW_GO(ID2P(LANG_TIME_MENU), go_time),
     PANEL_ROW_GO(ID2P(LANG_LANGUAGE), go_langs),
+    PANEL_ROW_HEADER("Library"),
+    PANEL_ROW_SETTING(ID2P(LANG_TAGCACHE_AUTOUPDATE),
+                      &global_settings.tagcache_autoupdate),
+    PANEL_ROW_HEADER("About"),
     PANEL_ROW_GO(ID2P(LANG_ROCKBOX_INFO), go_about),
+};
+
+static int go_sound(void)
+{
+    return panel_screen((const unsigned char *)"Sound", sound_rows, ARRAYLEN(sound_rows));
+}
+
+static int go_display(void)
+{
+    return panel_screen((const unsigned char *)"Display", display_rows, ARRAYLEN(display_rows));
+}
+
+static int go_system(void)
+{
+    return panel_screen((const unsigned char *)"System", system_rows, ARRAYLEN(system_rows));
+}
+
+static const struct panel_row settings_rows[] = {
+    PANEL_ROW_GO("Sound", go_sound),
+    PANEL_ROW_GO("Display", go_display),
+    PANEL_ROW_GO("System", go_system),
     PANEL_ROW_GO("Advanced", go_advanced),
 };
 

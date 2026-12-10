@@ -145,10 +145,10 @@ MENUITEM_SETTING(constrain_next_folder,
                  &global_settings.constrain_next_folder, NULL);
 
 #ifdef HAVE_HEADPHONE_DETECTION
-MENUITEM_SETTING(unplug_mode, &global_settings.unplug_mode, NULL);
+MENUITEM_SETTING(unplug_resume, &global_settings.unplug_resume, NULL);
 MENUITEM_SETTING(unplug_autoresume, &global_settings.unplug_autoresume, NULL);
 MAKE_MENU(unplug_menu, ID2P(LANG_HEADPHONE_UNPLUG), 0, Icon_NOICON,
-          &unplug_mode, &unplug_autoresume);
+          &unplug_resume, &unplug_autoresume);
 #endif
 
 MENUITEM_SETTING(skip_length, &global_settings.skip_length, NULL);

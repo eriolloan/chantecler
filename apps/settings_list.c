@@ -2217,10 +2217,9 @@ const struct settings_list settings[] = {
 #endif
 #endif
 #ifdef HAVE_HEADPHONE_DETECTION
-    CHOICE_SETTING(0, unplug_mode, LANG_HEADPHONE_UNPLUG, 1,
-                   "pause on headphone unplug", "off,pause,pause and resume",
-                   NULL, 3, ID2P(LANG_OFF), ID2P(LANG_PAUSE),
-                   ID2P(LANG_HEADPHONE_UNPLUG_RESUME)),
+    /* unplugging always pauses; only resuming on re-plug is a choice */
+    OFFON_SETTING(0, unplug_resume, LANG_HEADPHONE_PLUG_RESUME, false,
+                  "resume on headphone plug", NULL),
     OFFON_SETTING(0, unplug_autoresume,
                   LANG_HEADPHONE_UNPLUG_DISABLE_AUTORESUME, false,
                   "disable autoresume if phones not present",NULL),

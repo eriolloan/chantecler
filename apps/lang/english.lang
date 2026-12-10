@@ -1799,19 +1799,16 @@
 </phrase>
 <phrase>
   id: LANG_HEADPHONE_UNPLUG_RESUME
-  desc: in pause_phones_menu.
+  desc: deprecated
   user: core
   <source>
-    *: none
-    headphone_detection: "Pause and Resume"
+    *: ""
   </source>
   <dest>
-    *: none
-    headphone_detection: "Pause and Resume"
+    *: ""
   </dest>
   <voice>
-    *: none
-    headphone_detection: "Pause and Resume"
+    *: ""
   </voice>
 </phrase>
 <phrase>
@@ -17311,5 +17308,22 @@
   </dest>
   <voice>
     *: "Equalizer optimizer"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HEADPHONE_PLUG_RESUME
+  desc: setting: resume playback paused by unplugging once headphones are back
+  user: core
+  <source>
+    *: none
+    headphone_detection: "Resume When Plugged In"
+  </source>
+  <dest>
+    *: none
+    headphone_detection: "Resume When Plugged In"
+  </dest>
+  <voice>
+    *: none
+    headphone_detection: "Resume when plugged in"
   </voice>
 </phrase>

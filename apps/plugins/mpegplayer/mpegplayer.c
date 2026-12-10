@@ -2128,20 +2128,15 @@ static bool get_videofile(int direction, char* videofile, size_t bufsize)
 /* Handle SYS_PHONE_PLUGGED/UNPLUGGED */
 static void osd_handle_phone_plug(bool inserted)
 {
-    if (rb->global_settings->unplug_mode == 0)
-        return;
-
     /* Wait for any incomplete state transition to complete first */
     stream_wait_status();
 
     int status = osd_stream_status();
 
     if (inserted) {
-        if (rb->global_settings->unplug_mode > 1) {
-            if (status == STREAM_PAUSED &&
-                (osd.flags & OSD_HP_PAUSE)) {
-                osd_resume();
-            }
+        if (rb->global_settings->unplug_resume &&
+            status == STREAM_PAUSED && (osd.flags & OSD_HP_PAUSE)) {
+            osd_resume();
         }
     } else {
         if (status == STREAM_PLAYING) {
