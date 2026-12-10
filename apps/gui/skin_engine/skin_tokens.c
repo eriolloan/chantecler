@@ -1117,52 +1117,10 @@ static const char* get_rtc_token_value(struct wps_token *token,
 #ifdef HAVE_QUICKSCREEN
 static const char* get_qs_token_value(struct wps_token *token, char *buf, int buf_size)
 {
-    enum quickscreen_item item;
-    bool data_token = true;
-
-    switch(token->type)
-    {
-        case SKIN_TOKEN_TOP_QUICKSETTING_NAME:
-            data_token = false;
-            /*fall-through*/
-        case SKIN_TOKEN_TOP_QUICKSETTING_VALUE:
-            item = QUICKSCREEN_TOP;
-            break;
-
-        case SKIN_TOKEN_RIGHT_QUICKSETTING_NAME:
-            data_token = false;
-            /*fall-through*/
-        case SKIN_TOKEN_RIGHT_QUICKSETTING_VALUE:
-            item = QUICKSCREEN_RIGHT;
-            break;
-
-        case SKIN_TOKEN_BOTTOM_QUICKSETTING_NAME:
-            data_token = false;
-            /*fall-through*/
-        case SKIN_TOKEN_BOTTOM_QUICKSETTING_VALUE:
-            item = QUICKSCREEN_BOTTOM;
-            break;
-
-        case SKIN_TOKEN_LEFT_QUICKSETTING_NAME:
-            data_token = false;
-            /*fall-through*/
-        case SKIN_TOKEN_LEFT_QUICKSETTING_VALUE:
-            item = QUICKSCREEN_LEFT;
-            break;
-
-        default:
-            return NULL;
-    }
-    const struct settings_list *qs_setting = global_settings.qs_items[item];
-
-    if (qs_setting == NULL)
-        return "ERR";
-
-    if (data_token)
-        return option_get_valuestring(qs_setting, buf, buf_size,
-                                      option_value_as_int(qs_setting));
-
-    return P2STR(ID2P(qs_setting->lang_id));
+    /* the quickscreen has a fixed layout now; the per-corner setting
+     * tokens have nothing to report */
+    (void)token; (void)buf; (void)buf_size;
+    return NULL;
 }
 #endif /*def HAVE_QUICKSCREEN */
 

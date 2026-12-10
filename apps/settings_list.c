@@ -907,37 +907,6 @@ static void treesort_callback(int value)
     reload_directory();
 }
 
-#ifdef HAVE_QUICKSCREEN
-static void qs_load_from_cfg(void *var, char *value)
-{
-    const struct settings_list **item = var;
-
-    if (*value == '-')
-        *item = NULL;
-    else
-        *item = find_setting_by_cfgname(value);
-}
-
-static char* qs_write_to_cfg(void *var, char *buf, int buf_len)
-{
-    const struct settings_list *setting = *(const struct settings_list **)var;
-
-    strmemccpy(buf, setting ? setting->cfg_name : "-", buf_len);
-    return buf;
-}
-
-static bool qs_is_changed(void* var, void* defaultval)
-{
-    const struct settings_list *defaultsetting = find_setting(defaultval);
-
-    return var != defaultsetting;
-}
-
-static void qs_set_default(void* var, void* defaultval)
-{
-    *(const struct settings_list **)var = find_setting(defaultval);
-}
-#endif
 
 #ifdef HAVE_TOUCHSCREEN
 static void tsc_load_from_cfg(void* setting, char*value)
@@ -2430,22 +2399,7 @@ const struct settings_list settings[] = {
 #endif
 
 #ifdef HAVE_QUICKSCREEN
-   CUSTOM_SETTING(0, qs_items[QUICKSCREEN_TOP], LANG_TOP_QS_ITEM,
-                  NULL, "qs top",
-                  qs_load_from_cfg, qs_write_to_cfg,
-                  qs_is_changed, qs_set_default),
-   CUSTOM_SETTING(0, qs_items[QUICKSCREEN_LEFT], LANG_LEFT_QS_ITEM,
-                  &global_settings.playlist_shuffle, "qs left",
-                  qs_load_from_cfg, qs_write_to_cfg,
-                  qs_is_changed, qs_set_default),
-   CUSTOM_SETTING(0, qs_items[QUICKSCREEN_RIGHT], LANG_RIGHT_QS_ITEM,
-                  &global_settings.repeat_mode, "qs right",
-                  qs_load_from_cfg, qs_write_to_cfg,
-                  qs_is_changed, qs_set_default),
-   CUSTOM_SETTING(0, qs_items[QUICKSCREEN_BOTTOM], LANG_BOTTOM_QS_ITEM,
-                  NULL, "qs bottom",
-                  qs_load_from_cfg, qs_write_to_cfg,
-                  qs_is_changed, qs_set_default),
+   /* fixed-layout quickscreen: the four configurable corner items are gone */
    OFFON_SETTING(0, shortcuts_replaces_qs, LANG_USE_SHORTCUTS_INSTEAD_OF_QS,
                   false, "shortcuts instead of quickscreen", NULL),
 #endif

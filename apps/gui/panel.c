@@ -245,7 +245,7 @@ static void panel_listdraw(struct list_putlineinfo_t *info)
 
 /* step an int/sound setting without the wrap option_select_next_val does:
  * a slider pinned at an end stays there */
-static void panel_step_setting(const struct settings_list *setting, int dir)
+void panel_step_setting(const struct settings_list *setting, int dir)
 {
     int *value = setting->setting;
     if ((setting->flags & F_INT_SETTING) == F_INT_SETTING)

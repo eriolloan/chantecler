@@ -528,10 +528,6 @@ struct user_settings
     bool unplug_autoresume; /* disable auto-resume if no phones */
 #endif
 
-#ifdef HAVE_QUICKSCREEN
-    const struct settings_list *qs_items[QUICKSCREEN_ITEM_COUNT];
-#endif
-
     int timeformat;    /* time format: 0=24 hour clock, 1=12 hour clock */
 
 #ifdef HAVE_DISK_STORAGE

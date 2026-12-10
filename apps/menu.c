@@ -535,30 +535,10 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
                     MENUITEM_STRINGLIST(settings_op_menu,
                                         ID2P(LANG_ONPLAY_MENU_TITLE), NULL,
                                         ID2P(LANG_RESET_SETTING),
-#ifndef HAVE_QUICKSCREEN
-                                       );
-                    context_menu = &settings_op_menu;
-#else
-                                        ID2P(LANG_TOP_QS_ITEM),
-                                        ID2P(LANG_LEFT_QS_ITEM),
-                                        ID2P(LANG_BOTTOM_QS_ITEM),
-                                        ID2P(LANG_RIGHT_QS_ITEM),
                                         ID2P(LANG_ADD_CURRENT_TO_FAVES),
                                         ID2P(LANG_ADD_TO_FAVES));
+                    context_menu = &settings_op_menu;
 
-                    /* re-use the strings and desc from the settings_op_menu */
-                    static const struct menu_item_ex non_quickscreen_op_menu =
-                    {MT_RETURN_ID|MENU_HAS_DESC|MENU_ITEM_COUNT(1),
-                    { .strings = settings_op_menu_},
-                    {.callback_and_desc = &settings_op_menu__}};
-
-                    if (is_setting_quickscreenable(setting))
-                        context_menu = &settings_op_menu;
-                    else
-                    {
-                        context_menu = &non_quickscreen_op_menu;
-                    }
-#endif
                     int msel = do_menu(context_menu, NULL, NULL, false);
 
                     switch (msel)
@@ -570,29 +550,12 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
                             settings_save();
                             settings_apply(false);
                             break;
-#ifdef HAVE_QUICKSCREEN
-                        case 1: /* set as top QS item */
-                            global_settings.qs_items[QUICKSCREEN_TOP] = setting;
-                            break;
-                        case 2: /* set as left QS item */
-                            global_settings.qs_items[QUICKSCREEN_LEFT] = setting;
-                            break;
-                        case 3: /* set as bottom QS item */
-                            global_settings.qs_items[QUICKSCREEN_BOTTOM] = setting;
-                            break;
-                        case 4: /* set as right QS item */
-                            global_settings.qs_items[QUICKSCREEN_RIGHT] = setting;
-                            break;
-                        case 5: /* Add current value of setting to faves.
-                                   Same limitation on which can be
-                                   added to the shortcuts menu as the quickscreen */
+                        case 1: /* add current value of setting to faves */
                             shortcuts_add(SHORTCUT_SETTING_APPLY, (void*)setting);
                             break;
-                        case 6: /* Add to faves. Same limitation on which can be
-                                  added to the shortcuts menu as the quickscreen */
+                        case 2: /* add to faves */
                             shortcuts_add(SHORTCUT_SETTING, (void*)setting);
                             break;
-#endif
                     } /* switch(do_menu()) */
                     if (menu->flags & MENU_EXITAFTERTHISMENU)
                         done = true; /* in case onplay menu contains setting */

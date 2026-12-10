@@ -27,26 +27,18 @@
 
 #include "screen_access.h"
 
-struct settings_list;
-
-enum quickscreen_item {
-    QUICKSCREEN_TOP = 0,
-    QUICKSCREEN_LEFT,
-    QUICKSCREEN_RIGHT,
-    QUICKSCREEN_BOTTOM,
-    QUICKSCREEN_ITEM_COUNT,
-};
+/* Fixed-layout quickscreen: volume and brightness gauges driven by the
+ * wheel (select switches between them), shuffle on left, repeat on
+ * right, sleep timer on play. Nothing on it is configurable. */
 
 enum quickscreen_return {
     QUICKSCREEN_OK = 0,
     QUICKSCREEN_IN_USB = 0x1,
     QUICKSCREEN_GOTO_SHORTCUTS_MENU = 0x2,
-    QUICKSCREEN_CHANGED = 0x4,
 };
 
 int quickscreen_show(int button_enter);
 void quickscreen_set_skinned(enum screen_type screen, bool skinned);
-bool is_setting_quickscreenable(const struct settings_list *setting);
 
 #endif /*_GUI_QUICK_SCREEN_H_*/
 #endif /* HAVE_QUICKSCREEN */
