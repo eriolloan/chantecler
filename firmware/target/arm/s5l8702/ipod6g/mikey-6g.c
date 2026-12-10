@@ -76,12 +76,22 @@
 /* Center-button handling: click-only. reg4's rising edge is always
  * immediate, but after ~5s of button inactivity the chip's event engine
  * naps and reports the release (reg4 fall, reg6 events) ~1.8s late, so
- * the press duration is unreliable. Every press is therefore reported
- * as a fixed-length click at the rise; there is no hold/long-press. A
- * release must be seen for several consecutive polls before a new rise
- * counts, so bounce or an I2C NAK can't double-fire a click. */
+ * the press duration is unreliable. Every press is therefore counted at
+ * the rise; there is no hold/long-press. A release must be seen for
+ * several consecutive polls before a new rise counts, so bounce or an
+ * I2C NAK can't double-fire a click. */
 #define MIKEY_CENTER_PULSE_POLLS  3     /* reported click length, 60ms */
 #define MIKEY_CENTER_OFF_POLLS    3     /* release debounce, 60ms */
+
+/* One-button remotes (the mic remotes that only have a center button)
+ * reach the volume through click gestures: one click play/pause, two
+ * clicks volume down, three clicks volume up. Clicks are counted on
+ * rises and the gesture is only decided once the button has been quiet
+ * for the window below, which is therefore also the play/pause latency.
+ * Extra clicks saturate at three rather than cancelling the gesture, so
+ * an overshoot still changes the volume. */
+#define MIKEY_GESTURE_WINDOW_POLLS  18  /* quiet time ending a gesture, 360ms */
+#define MIKEY_GESTURE_MAX_CLICKS    3
 
 unsigned char mikey_read(int address)
 {
@@ -165,6 +175,9 @@ struct mikey_decode {
     bool center_down;    /* debounced "press already reported" */
     int center_off;      /* consecutive released polls */
     int center_pulse;    /* click pulse countdown */
+    int center_btn;      /* button code the pulse reports */
+    int clicks;          /* rises counted in the gesture being typed */
+    int gesture_window;  /* polls left before the gesture is decided */
 };
 
 static void mikey_decode_reset(struct mikey_decode *d)
@@ -177,6 +190,9 @@ static void mikey_decode_reset(struct mikey_decode *d)
     d->center_down = false;
     d->center_off = MIKEY_CENTER_OFF_POLLS;
     d->center_pulse = 0;
+    d->center_btn = 0;
+    d->clicks = 0;
+    d->gesture_window = 0;
 }
 
 /* Apply the phantom-load failsafe to one volume button's edge bits:
@@ -195,6 +211,28 @@ static unsigned char mikey_vol_gate(struct mikey_decode *d, unsigned char evt,
     if (*suppressed)
         evt &= ~dn;
     return evt;
+}
+
+/* Click count of the last decoded gesture, shown in the hardware debug
+ * screen: on a remote the chip's event engine fails to keep up with,
+ * the count read there is the one the driver could actually see. */
+static int mikey_last_clicks;
+
+int mikey_gesture_clicks(void)
+{
+    return mikey_last_clicks;
+}
+
+/* Map a finished click gesture to the key it reports. */
+static int mikey_gesture_button(int clicks)
+{
+    switch (clicks)
+    {
+        case 1:  return BUTTON_MULTIMEDIA_PLAYPAUSE;
+        case 2:  return BUTTON_MULTIMEDIA_VOLUME_DOWN;
+        case 3:  return BUTTON_MULTIMEDIA_VOLUME_UP;
+        default: return 0;
+    }
 }
 
 /* Decode one poll's register pair into a button mask. Volume is NOT
@@ -223,11 +261,15 @@ static int mikey_decode_poll(struct mikey_decode *d,
     if (!raw)
         d->armed = true;
 
-    /* click-only: emit a fixed pulse at each debounced rise */
+    /* click-only: count the debounced rises of one gesture */
     if (raw && d->armed)
     {
         if (!d->center_down && d->center_off >= MIKEY_CENTER_OFF_POLLS)
-            d->center_pulse = MIKEY_CENTER_PULSE_POLLS;
+        {
+            if (d->clicks < MIKEY_GESTURE_MAX_CLICKS)
+                d->clicks++;
+            d->gesture_window = MIKEY_GESTURE_WINDOW_POLLS;
+        }
         d->center_down = true;
         d->center_off = 0;
     }
@@ -239,17 +281,26 @@ static int mikey_decode_poll(struct mikey_decode *d,
             d->center_down = false;
     }
 
-    bool center = false;
+    /* the button went quiet: turn the click count into one key pulse */
+    if (d->gesture_window > 0 && --d->gesture_window == 0)
+    {
+        d->center_btn = mikey_gesture_button(d->clicks);
+        d->center_pulse = MIKEY_CENTER_PULSE_POLLS;
+        mikey_last_clicks = d->clicks;
+        d->clicks = 0;
+    }
+
+    int center = 0;
     if (d->center_pulse > 0)
     {
-        center = true;
+        center = d->center_btn;
         d->center_pulse--;
     }
 
     /* All buttons report as multimedia keys: handled globally by
      * default_event_handler on every screen, so volume and play/pause
      * work in menus, WPS and plugins alike, matching the OF. */
-    return (center    ? BUTTON_MULTIMEDIA_PLAYPAUSE   : 0)
+    return center
          | (d->vol_up ? BUTTON_MULTIMEDIA_VOLUME_UP   : 0)
          | (d->vol_dn ? BUTTON_MULTIMEDIA_VOLUME_DOWN : 0);
 }

@@ -141,9 +141,10 @@ bool dbg_hw_info(void)
             /* r4/r5 are live register reads to help characterize the
              * remote-ID behavior across units (it varies; see
              * mikey-6g.c). r4 bit6 = ID bit, r5 = event register. */
-            _DEBUG_PRINTF("mikey remote ctrl: %s r4=%02x r5=%02x",
+            _DEBUG_PRINTF("mikey remote ctrl: %s r4=%02x r5=%02x clicks=%d",
                             mikey_present() ? "ok" : "--",
-                            mikey_read(4), mikey_read(5));
+                            mikey_read(4), mikey_read(5),
+                            mikey_gesture_clicks());
 #endif
             line++;
             _DEBUG_PRINTF("ADC:");

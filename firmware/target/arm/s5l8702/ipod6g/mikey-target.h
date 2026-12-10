@@ -34,11 +34,17 @@ void mikey_set_mic_capture(bool enable);
 
 /* Inline-remote button support. mikey_init() starts a polling thread;
  * mikey_button_read() returns the current button mask (multimedia key
- * codes, handled globally by default_event_handler: PLAYPAUSE for the
- * center click, VOLUME_UP/DOWN for volume; BUTTON_NONE if nothing
- * pressed) and is safe to call from the button tick. */
+ * codes, handled globally by default_event_handler: VOLUME_UP/DOWN for
+ * the volume keys, and for the center button the key its click gesture
+ * means - one click PLAYPAUSE, two VOLUME_DOWN, three VOLUME_UP, so
+ * one-button mic remotes can reach the volume too; BUTTON_NONE if
+ * nothing pressed) and is safe to call from the button tick. */
 void mikey_init(void);
 int  mikey_button_read(void);
+
+/* Clicks counted in the last center-button gesture, for the hardware
+ * debug screen. */
+int  mikey_gesture_clicks(void);
 
 /* True once the controller has ever ACKed the bus (it only responds
  * while the jack is occupied, so this latches on first insertion;
