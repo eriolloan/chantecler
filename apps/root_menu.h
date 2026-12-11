@@ -31,6 +31,12 @@ struct menu_table {
 
 struct menu_table *root_menu_get_options(int *nb_options);
 
+#ifdef HAVE_TAGCACHE
+/* Make the database usable, building it if the user agrees; shows
+ * progress. False if it stays unusable. */
+bool db_ensure_ready(void);
+#endif
+
 enum {
     /* from old menu api, but still required*/
     MENU_ATTACHED_USB = -10,

@@ -110,6 +110,124 @@ static void rootmenu_track_changed_callback(unsigned short id, void* param)
     struct mp3entry *id3 = ((struct track_event *)param)->id3;
     strmemccpy(current_track_path, id3->path, MAX_PATH);
 }
+#ifdef HAVE_TAGCACHE
+/* Make the database usable, offering to build it and showing progress.
+ * Returns false if it stays unusable (user aborted, or a reboot is due). */
+bool db_ensure_ready(void)
+{
+    bool reinit_attempted = false;
+    int last_entries = -1, last_step = -1;
+    long progress_tick = current_tick;
+
+    while (!tagcache_is_usable())
+    {
+        struct tagcache_stat *stat = tagcache_get_stat();
+
+        /* Allow user to exit */
+        if (action_userabort(HZ/2))
+            break;
+
+        /* Check if ready status is known */
+        if (!stat->readyvalid)
+        {
+            splash(0, ID2P(LANG_TAGCACHE_BUSY));
+            continue;
+        }
+
+        /* Build it, after asking once */
+        if (!reinit_attempted && !stat->ready &&
+            stat->processed_entries == 0 && stat->commit_step == 0)
+        {
+            /* Prompt the user */
+            reinit_attempted = true;
+            static const char *lines[]={
+                ID2P(LANG_TAGCACHE_BUSY), ID2P(LANG_TAGCACHE_FORCE_UPDATE)};
+            static const struct text_message message={lines, 2};
+            if(gui_syncyesno_run(&message, NULL, NULL) == YESNO_NO)
+                break;
+            clear_screen_buffer(false);
+
+            /* the commit needs a large buffer, which playback holds;
+               without it the database would only come up after a reboot */
+            audio_hard_stop();
+
+            /* Start initialisation */
+            tagcache_rebuild();
+            progress_tick = current_tick;
+            continue;
+        }
+
+        /* The flag lingers from the attempt made at boot, when the
+           buffer was busy, so only trust it once the build has stopped
+           making progress */
+        if (stat->processed_entries != last_entries
+            || stat->commit_step != last_step)
+        {
+            last_entries = stat->processed_entries;
+            last_step = stat->commit_step;
+            progress_tick = current_tick;
+        }
+        else if (stat->commit_delayed
+                 && TIME_AFTER(current_tick, progress_tick + 10*HZ))
+        {
+            splash(HZ*2, ID2P(LANG_PLEASE_REBOOT));
+            break;
+        }
+
+        /* Display building progress */
+        static long talked_tick = 0;
+        if(global_settings.talk_menu &&
+           (talked_tick == 0
+            || TIME_AFTER(current_tick, talked_tick+7*HZ)))
+        {
+            talked_tick = current_tick;
+            if (stat->commit_step > 0)
+            {
+                talk_id(LANG_TAGCACHE_INIT, false);
+                talk_number(stat->commit_step, true);
+                talk_id(VOICE_OF, true);
+                talk_number(tagcache_get_max_commit_step(), true);
+            } else if(stat->processed_entries)
+            {
+                talk_number(stat->processed_entries, false);
+                talk_id(LANG_BUILDING_DATABASE, true);
+            }
+        }
+        if (stat->commit_step > 0)
+        {
+            /* (prevent redundant voicing by splash_progress */
+            bool tmp = global_settings.talk_menu;
+            global_settings.talk_menu = false;
+
+            if (lang_is_rtl())
+            {
+                splash_progress(stat->commit_step,
+                                tagcache_get_max_commit_step(),
+                                "[%d/%d] %s", stat->commit_step,
+                                tagcache_get_max_commit_step(),
+                                str(LANG_TAGCACHE_INIT));
+            }
+            else
+            {
+                splash_progress(stat->commit_step,
+                                tagcache_get_max_commit_step(),
+                                "%s [%d/%d]", str(LANG_TAGCACHE_INIT),
+                                stat->commit_step,
+                                tagcache_get_max_commit_step());
+            }
+            global_settings.talk_menu = tmp;
+        }
+        else
+        {
+            splashf(0, str(LANG_BUILDING_DATABASE),
+                       stat->processed_entries); /* (voiced above) */
+        }
+    }
+
+    return tagcache_is_usable();
+}
+#endif /* HAVE_TAGCACHE */
+
 static int browser(void* param)
 {
     int ret_val;
@@ -175,101 +293,7 @@ static int browser(void* param)
         break;
 #ifdef HAVE_TAGCACHE
         case GO_TO_DBBROWSER:
-            if (!tagcache_is_usable())
-            {
-                bool reinit_attempted = false;
-
-                /* Now display progress until it's ready or the user exits */
-                while(!tagcache_is_usable())
-                {
-                    struct tagcache_stat *stat = tagcache_get_stat();
-
-                    /* Allow user to exit */
-                    if (action_userabort(HZ/2))
-                        break;
-
-                    /* Maybe just needs to reboot due to delayed commit */
-                    if (stat->commit_delayed)
-                    {
-                        splash(HZ*2, ID2P(LANG_PLEASE_REBOOT));
-                        break;
-                    }
-
-                    /* Check if ready status is known */
-                    if (!stat->readyvalid)
-                    {
-                        splash(0, ID2P(LANG_TAGCACHE_BUSY));
-                        continue;
-                    }
-
-                    /* Re-init if required */
-                    if (!reinit_attempted && !stat->ready &&
-                        stat->processed_entries == 0 && stat->commit_step == 0)
-                    {
-                        /* Prompt the user */
-                        reinit_attempted = true;
-                        static const char *lines[]={
-                            ID2P(LANG_TAGCACHE_BUSY), ID2P(LANG_TAGCACHE_FORCE_UPDATE)};
-                        static const struct text_message message={lines, 2};
-                        if(gui_syncyesno_run(&message, NULL, NULL) == YESNO_NO)
-                            break;
-                        clear_screen_buffer(false);
-
-                        /* Start initialisation */
-                        tagcache_rebuild();
-                    }
-
-                    /* Display building progress */
-                    static long talked_tick = 0;
-                    if(global_settings.talk_menu &&
-                       (talked_tick == 0
-                        || TIME_AFTER(current_tick, talked_tick+7*HZ)))
-                    {
-                        talked_tick = current_tick;
-                        if (stat->commit_step > 0)
-                        {
-                            talk_id(LANG_TAGCACHE_INIT, false);
-                            talk_number(stat->commit_step, true);
-                            talk_id(VOICE_OF, true);
-                            talk_number(tagcache_get_max_commit_step(), true);
-                        } else if(stat->processed_entries)
-                        {
-                            talk_number(stat->processed_entries, false);
-                            talk_id(LANG_BUILDING_DATABASE, true);
-                        }
-                    }
-                    if (stat->commit_step > 0)
-                    {
-                        /* (prevent redundant voicing by splash_progress */
-                        bool tmp = global_settings.talk_menu;
-                        global_settings.talk_menu = false;
-
-                        if (lang_is_rtl())
-                        {
-                            splash_progress(stat->commit_step,
-                                            tagcache_get_max_commit_step(),
-                                            "[%d/%d] %s", stat->commit_step,
-                                            tagcache_get_max_commit_step(),
-                                            str(LANG_TAGCACHE_INIT));
-                        }
-                        else
-                        {
-                            splash_progress(stat->commit_step,
-                                            tagcache_get_max_commit_step(),
-                                            "%s [%d/%d]", str(LANG_TAGCACHE_INIT),
-                                            stat->commit_step,
-                                            tagcache_get_max_commit_step());
-                        }
-                        global_settings.talk_menu = tmp;
-                    }
-                    else
-                    {
-                        splashf(0, str(LANG_BUILDING_DATABASE),
-                                   stat->processed_entries); /* (voiced above) */
-                    }
-                }
-            }
-            if (!tagcache_is_usable())
+            if (!db_ensure_ready())
                 return GO_TO_PREVIOUS;
             if (tagtree_reload_if_pending(tc))
             {

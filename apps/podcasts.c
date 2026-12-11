@@ -36,6 +36,7 @@
 #include "playlist.h"
 #include "audio.h"
 #include "playback.h"
+#include "pathfuncs.h"
 #include "appevents.h"
 #include "core_alloc.h"
 #include "misc.h"
@@ -95,14 +96,46 @@ struct pc_list {
 
 static int pc_handle = -1;
 
-static struct tagcache_search_clause pc_clause = {
-    .tag = tag_filename,
-    .type = clause_begins_with,
-    .numeric = false,
-    .source = source_constant,
-    .numeric_data = 0,
-    .str = "/podcasts",
-};
+/* directories whose files are episodes, ':'-separated, case-insensitive */
+#define PC_DIRS "/podcasts"
+
+/* database paths carry a volume specifier, playback paths don't */
+static const char *pc_relpath(const char *path)
+{
+#ifdef HAVE_MULTIVOLUME
+    path_strip_volume(path, &path, false);
+#endif
+    return path;
+}
+
+/* name of the directory the file sits in, empty at the list root */
+static void pc_folder(const char *relpath, char *buf, size_t buflen)
+{
+    const char *base = strrchr(relpath, '/');
+    if (!base || base == relpath)
+    {
+        buf[0] = '\0';
+        return;
+    }
+    const char *start = base;
+    while (start > relpath && start[-1] != '/')
+        start--;
+    strlcpy(buf, start, MIN(buflen, (size_t)(base - start) + 1));
+}
+
+/* a tag the file doesn't carry reads back as UNTAGGED: treat it as
+ * absent so the caller can fall back */
+static bool pc_retrieve(struct tagcache_search *tcs, int tag,
+                        char *buf, size_t buflen)
+{
+    if (!tagcache_retrieve(tcs, tcs->idx_id, tag, buf, buflen)
+        || !buf[0] || !strcmp(buf, UNTAGGED))
+    {
+        buf[0] = '\0';
+        return false;
+    }
+    return true;
+}
 
 /* ---- data ---- */
 
@@ -139,29 +172,33 @@ static bool pc_scan(struct pc_data *d)
 
     if (!tagcache_search(&tcs, tag_filename))
         return false;
-    tagcache_search_add_clause(&tcs, &pc_clause);
 
     while (d->ep_count < PC_MAX_EPS
            && tagcache_get_next(&tcs, buf, sizeof(buf)))
     {
+        if (!path_in_dir_list(buf, PC_DIRS))
+            continue;
+
         struct pc_episode *ep = &d->eps[d->ep_count];
         memset(ep, 0, sizeof(*ep));
         ep->idx_id = tcs.idx_id;
         strlcpy(ep->path, buf, sizeof(ep->path));
+        const char *rel = pc_relpath(ep->path);
 
-        if (!tagcache_retrieve(&tcs, tcs.idx_id, tag_title,
-                               ep->title, sizeof(ep->title))
-            || !ep->title[0])
+        if (!pc_retrieve(&tcs, tag_title, ep->title, sizeof(ep->title)))
         {
-            const char *base = strrchr(ep->path, '/');
-            strlcpy(ep->title, base ? base + 1 : ep->path,
-                    sizeof(ep->title));
+            const char *base = strrchr(rel, '/');
+            strlcpy(ep->title, base ? base + 1 : rel, sizeof(ep->title));
         }
 
+        /* one show per album tag, else per containing directory */
         char show[sizeof(d->shows[0].name)];
-        if (!tagcache_retrieve(&tcs, tcs.idx_id, tag_album,
-                               show, sizeof(show)) || !show[0])
-            strlcpy(show, str(LANG_PODCASTS), sizeof(show));
+        if (!pc_retrieve(&tcs, tag_album, show, sizeof(show)))
+        {
+            pc_folder(rel, show, sizeof(show));
+            if (!show[0])
+                strlcpy(show, str(LANG_PODCASTS), sizeof(show));
+        }
         ep->show = pc_show_lookup(d, show);
         if (ep->show < 0)
             continue;
@@ -173,7 +210,7 @@ static bool pc_scan(struct pc_data *d)
         long elapsed   = tagcache_get_numeric(&tcs, tag_lastelapsed);
         long offset    = tagcache_get_numeric(&tcs, tag_lastoffset);
 
-        if (cur && !strcasecmp(cur->path, ep->path))
+        if (cur && !strcasecmp(pc_relpath(cur->path), rel))
         {
             elapsed = cur->elapsed;
             offset = elapsed > 0 ? 1 : 0;
@@ -496,11 +533,8 @@ int podcasts_screen(void *param)
 {
     (void)param;
 
-    if (!tagcache_is_usable())
-    {
-        splash(HZ*2, ID2P(LANG_TAGCACHE_BUSY));
+    if (!db_ensure_ready())
         return GO_TO_PREVIOUS;
-    }
 
     pc_handle = core_alloc(sizeof(struct pc_data));
     if (pc_handle < 0)

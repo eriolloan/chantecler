@@ -306,8 +306,9 @@ long from_normalized_volume(long norm, long min_vol, long max_vol, long max_norm
 void clear_screen_buffer(bool update);
 
 #ifdef HAVE_TAGCACHE
-/* Does the file fall under one of the ':'-separated directories in
- * global_settings.autoresume_paths? Case-insensitive. */
+/* Does the file fall under one of the ':'-separated directories in the
+ * list? Case-insensitive; any volume specifier is ignored. */
+bool path_in_dir_list(const char *filepath, const char *dirlist);
 bool path_matches_autoresume(const char *filepath);
 #endif
 

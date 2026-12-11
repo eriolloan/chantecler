@@ -2128,12 +2128,16 @@ void validate_start_directory_init(void) /* INIT_ATTR */
 }
 
 #ifdef HAVE_TAGCACHE
-bool path_matches_autoresume(const char *filepath)
+bool path_in_dir_list(const char *filepath, const char *dirlist)
 {
+#ifdef HAVE_MULTIVOLUME
+    /* database entries carry a volume specifier, playback paths don't */
+    path_strip_volume(filepath, &filepath, false);
+#endif
     if (!*filepath)
         return false;
 
-    for (const char *path = global_settings.autoresume_paths;
+    for (const char *path = dirlist;
          *path;                      /* search terms left? */
          path++)
     {
@@ -2153,6 +2157,11 @@ bool path_matches_autoresume(const char *filepath)
         path += len - 1;
     }
     return false;
+}
+
+bool path_matches_autoresume(const char *filepath)
+{
+    return path_in_dir_list(filepath, global_settings.autoresume_paths);
 }
 #endif /* HAVE_TAGCACHE */
 
