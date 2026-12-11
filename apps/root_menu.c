@@ -198,19 +198,21 @@ bool db_ensure_ready(void)
             /* (prevent redundant voicing by splash_progress */
             bool tmp = global_settings.talk_menu;
             global_settings.talk_menu = false;
+            /* the bar shows the steps finished: a full one would tell
+               splash_progress the job is over, and let the screen behind
+               be redrawn over it */
+            int done = stat->commit_step - 1;
 
             if (lang_is_rtl())
             {
-                splash_progress(stat->commit_step,
-                                tagcache_get_max_commit_step(),
+                splash_progress(done, tagcache_get_max_commit_step(),
                                 "[%d/%d] %s", stat->commit_step,
                                 tagcache_get_max_commit_step(),
                                 str(LANG_TAGCACHE_INIT));
             }
             else
             {
-                splash_progress(stat->commit_step,
-                                tagcache_get_max_commit_step(),
+                splash_progress(done, tagcache_get_max_commit_step(),
                                 "%s [%d/%d]", str(LANG_TAGCACHE_INIT),
                                 stat->commit_step,
                                 tagcache_get_max_commit_step());

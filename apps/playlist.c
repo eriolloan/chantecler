@@ -2115,13 +2115,17 @@ static void wait_for_db_commit(void)
     if (!tagcache_commit_busy())
         return;
 
+    int done = 0;
     splash_progress_set_delay(0);
     while (tagcache_commit_busy())
     {
-        /* splash_progress, unlike splashf, doesn't mark the screen
-         * dirty, so the menu behind isn't redrawn over it each poll */
-        splash_progress(tagcache_get_commit_step(),
-                        tagcache_get_max_commit_step(),
+        /* Show the steps finished, not the one under way: a full bar
+         * tells splash_progress the job is over, and it then lets the
+         * screen behind be redrawn over it on every poll. */
+        int step = tagcache_get_commit_step() - 1;
+        if (step > done)
+            done = step;
+        splash_progress(done, tagcache_get_max_commit_step(),
                         str(LANG_DB_COMMIT_WAIT));
         if (get_action(CONTEXT_STD, HZ/5) == ACTION_STD_CANCEL)
             tagcache_commit_postpone();
@@ -3244,7 +3248,10 @@ int playlist_resume(void)
     int result = -1;
     enum playlist_command (*pl_cmd)(char) = &pl_cmds_start;
 
-    splash(0, ID2P(LANG_WAIT));
+    /* No "Loading" splash up front: splash() marks the screen dirty, so
+     * the first key poll had the screen behind redrawn over it, leaving
+     * a blank gap until the progress bar below shows up. The bar alone
+     * says it, and only when the load is long enough to need it. */
     cpu_boost(true);
     wait_for_db_commit();
 

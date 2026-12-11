@@ -200,7 +200,6 @@ static long tempbuf_pos;
 static int tempbuf_handle;
 #endif
 
-#define SORTED_TAGS_COUNT 9
 #define TAGCACHE_IS_UNIQUE(tag) (BIT_N(tag) & TAGCACHE_UNIQUE_TAGS)
 #define TAGCACHE_IS_SORTED(tag) (BIT_N(tag) & TAGCACHE_SORTED_TAGS)
 #define TAGCACHE_IS_NUMERIC_OR_NONUNIQUE(tag) \
@@ -3528,23 +3527,20 @@ static bool commit(void)
             if (ret == 0)
                 tc_stat.commit_delayed = true;
 
-            tc_stat.commit_step = 0;
             goto commit_error;
         }
         do_timed_yield();
     }
 
+    tc_stat.commit_step++;
     if (!build_numeric_indices(&tch, tmpfd))
     {
         logf("Failure to commit numeric indices");
         close(tmpfd);
-        tc_stat.commit_step = 0;
         goto commit_error;
     }
 
     close(tmpfd);
-
-    tc_stat.commit_step = 0;
 
     if (!USR_CANCEL)
     {
@@ -3606,6 +3602,9 @@ commit_error:
     }
 #endif /* HAVE_DIRCACHE */
 
+    /* only now: the step stays up while the buffer is still held, so a
+     * progress display doesn't fall back to empty before the end */
+    tc_stat.commit_step = 0;
     return rc;
 }
 
@@ -5584,6 +5583,13 @@ int tagcache_get_commit_step(void)
 }
 int tagcache_get_max_commit_step(void)
 {
-    return (int)(SORTED_TAGS_COUNT)+1;
+    /* commit() builds one index per string tag, then the numeric ones */
+    int steps = 1;
+    for (int tag = 0; tag < TAG_COUNT; tag++)
+    {
+        if (!TAGCACHE_IS_NUMERIC(tag))
+            steps++;
+    }
+    return steps;
 }
 #endif /*!defined(PLUGIN)*/
