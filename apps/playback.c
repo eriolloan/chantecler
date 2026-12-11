@@ -1089,6 +1089,19 @@ static void audio_reset_buffer(void)
         talk_buffer_set_policy(TALK_BUFFER_LOOSE); /* back off voice buffer */
     audiobuf_handle = core_alloc_maximum(&filebuflen, &ops);
 
+    if (audiobuf_handle <= 0)
+    {
+        /* A database commit holds every byte of free RAM in a locked
+         * allocation. Push it out of the way (it backs off and retries
+         * on the next boot) rather than panic. */
+        tagcache_commit_postpone();
+        for (int i = 0; audiobuf_handle <= 0 && i < 50; i++)
+        {
+            sleep(HZ/10);
+            audiobuf_handle = core_alloc_maximum(&filebuflen, &ops);
+        }
+    }
+
     if (audiobuf_handle > 0)
         audio_reset_buffer_noalloc(core_get_data(audiobuf_handle));
     else

@@ -17553,3 +17553,17 @@
     *: "No episodes found in /Podcasts"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_DB_COMMIT_WAIT
+  desc: shown while playback waits for the database commit to finish
+  user: core
+  <source>
+    *: "Finishing database %d/%d (MENU to play now)"
+  </source>
+  <dest>
+    *: "Finishing database %d/%d (MENU to play now)"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>

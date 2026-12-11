@@ -96,7 +96,7 @@
 #include "lang.h"
 #include "eeprom_settings.h"
 #endif
-#define USR_CANCEL false
+#define USR_CANCEL (tc_stat.commit_delayed == true)
 #else/*!defined(PLUGIN)*/
 #define USR_CANCEL (tc_stat.commit_delayed == true)
 #endif /*!defined(PLUGIN)*/
@@ -5551,6 +5551,22 @@ bool tagcache_is_in_ram(void)
     return tc_stat.ramcache;
 }
 #endif
+/* The commit borrows every byte of free RAM in a locked allocation;
+ * whoever needs room (starting playback does) must wait for it, or
+ * push it out of the way with tagcache_commit_postpone(). */
+bool tagcache_commit_busy(void)
+{
+    return tempbuf_size != 0;
+}
+
+/* Makes a running commit back off and release its buffer; it is
+ * retried on the next boot (the temp file stays). The database keeps
+ * its dirty mark until a commit completes. */
+void tagcache_commit_postpone(void)
+{
+    tc_stat.commit_delayed = true;
+}
+
 int tagcache_get_commit_step(void)
 {
     return tc_stat.commit_step;

@@ -113,6 +113,7 @@
 #endif
 #include "logf.h"
 #include "panic.h"
+#include "tagcache.h"
 
 #if 0//def ROCKBOX_HAS_LOGDISKF
 #undef DEBUGF
@@ -2105,6 +2106,24 @@ struct playlist_info* playlist_load(const char* dir, const char* file,
     return playlist;
 }
 
+/* The database commit borrows every byte of free RAM in a locked
+ * allocation: starting playback while it runs finds no room for the
+ * audio buffer (a panic) or the playlist index (an OOM splash).
+ * Wait it out; MENU postpones the commit to the next boot instead. */
+static void wait_for_db_commit(void)
+{
+    if (!tagcache_commit_busy())
+        return;
+
+    while (tagcache_commit_busy())
+    {
+        splashf(0, str(LANG_DB_COMMIT_WAIT), tagcache_get_commit_step(),
+                tagcache_get_max_commit_step());
+        if (get_action(CONTEXT_STD, HZ/2) == ACTION_STD_CANCEL)
+            tagcache_commit_postpone();
+    }
+}
+
 /*
  * Create new (current) playlist
  */
@@ -2116,6 +2135,7 @@ int playlist_create(const char *dir, const char *file)
     int handle = 0;
 
     dc_thread_stop(playlist);
+    wait_for_db_commit();
 
     /* Allocate before taking the lock, as playlist_resume() does: making
      * room can stop playback, which takes the lock to save the resume
@@ -3222,6 +3242,7 @@ int playlist_resume(void)
 
     splash(0, ID2P(LANG_WAIT));
     cpu_boost(true);
+    wait_for_db_commit();
 
     struct playlist_info* playlist = &current_playlist;
     dc_thread_stop(playlist);
@@ -3827,6 +3848,7 @@ void playlist_start(int start_index, unsigned long elapsed,
                     unsigned long offset)
 {
     struct playlist_info* playlist = &current_playlist;
+    wait_for_db_commit();
 
     playlist_write_lock(playlist);
 
