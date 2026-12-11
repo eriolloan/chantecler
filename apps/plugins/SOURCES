@@ -194,6 +194,11 @@ fireworks.c
 rockpaint.c
 #endif
 
+#if LCD_DEPTH == 16 && LCD_STRIDEFORMAT == HORIZONTAL_STRIDE
+/* RGB565 crossfade code reads two pixels per word along rows */
+render_bench.c
+#endif
+
 rocklife.c
 
 #if LCD_DEPTH > 1                  /* non-mono bitmap targets */

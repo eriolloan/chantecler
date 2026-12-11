@@ -101,6 +101,7 @@ quake,games
 random_folder_advance_config,apps
 rb_info,demos
 remote_control,apps
+render_bench,apps
 resistor,apps
 reversi,games
 robotfindskitten,games
