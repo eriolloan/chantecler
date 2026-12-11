@@ -261,15 +261,6 @@ static void fade_band(int x0, int x1, int y0, int h)
     }
 }
 
-/* blend one colour into a framebuffer pixel, a 0..256 */
-static inline void blend_px(int x, int y, unsigned c, int a)
-{
-    if (x < 0 || y < 0 || x >= LCD_WIDTH || y >= LCD_HEIGHT || a <= 0)
-        return;
-    fb_data *d = fb + y * fb_stride + x;
-    *d = a >= 256 ? (fb_data)c : (fb_data)mix(*d, c, a);
-}
-
 /* ---------- frame statistics ---------- */
 #define MAX_SESSIONS 80
 #define MAX_HITCHES  40
@@ -1005,10 +996,16 @@ static int angle_cw(int dx, int dy)
     return 1024 - a;                            /* upper left */
 }
 
-/* a 270 degree ring, 7 o'clock to 5 o'clock, filled up to pct */
-static void draw_gauge(int cx, int cy, int ro, int ri, int pct, int vis)
+/* the ring's pixels, computed once: offset, edge coverage, angle */
+#define RING_RO 44
+#define RING_RI 38
+struct ringpx { signed char x, y; unsigned char cov; short u; };
+static struct ringpx ring[2600];
+static int nring;
+
+static void ring_init(void)
 {
-    int lim = 640 + 768 * pct / 100;        /* 640 = 7:30, then clockwise */
+    const int ro = RING_RO, ri = RING_RI;
     for (int y = -ro - 1; y <= ro; y++)
         for (int x = -ro - 1; x <= ro; x++)
         {
@@ -1017,15 +1014,34 @@ static void draw_gauge(int cx, int cy, int ro, int ri, int pct, int vis)
             int d2 = px * px + py * py;                 /* 4 r^2 */
             int co = (4 * ro * ro - d2) * 64 / (4 * ro) + 128;  /* outer edge coverage */
             int ci = (d2 - 4 * ri * ri) * 64 / (4 * ri) + 128;  /* inner edge */
-            int cov = clampi(MIN(co, ci), 0, 256);
+            int cov = clampi(MIN(co, ci), 0, 255);
             if (!cov)
                 continue;
             int a = angle_cw(px, py);
             int u = a >= 640 ? a : a + 1024;            /* unwrap from 7:30 */
-            if (u > 640 + 768)
+            if (u > 640 + 768 || nring >= (int)ARRAYLEN(ring))
                 continue;                               /* the gap at 6 o'clock */
-            blend_px(cx + x, cy + y, u <= lim ? C_ACCENT : C_TRACK, cov * vis / 256);
+            ring[nring++] = (struct ringpx){ x, y, cov, u };
         }
+}
+
+/* a 270 degree ring, 7:30 to 4:30, filled up to pct; vis 0..256 */
+static void draw_gauge(int cx, int cy, int pct, int vis)
+{
+    int lim = 640 + 768 * pct / 100;
+    uint32_t on = spread(C_ACCENT), off = spread(C_TRACK);
+    for (int i = 0; i < nring; i++)
+    {
+        const struct ringpx *r = &ring[i];
+        int x = cx + r->x, y = cy + r->y;
+        if ((unsigned)x >= LCD_WIDTH || (unsigned)y >= LCD_HEIGHT)
+            continue;
+        uint32_t a = (uint32_t)(r->cov * vis) >> 11;    /* 0..32 */
+        fb_data *d = fb + y * fb_stride + x;
+        uint32_t b = spread(*d), c = r->u <= lim ? on : off;
+        uint32_t o = ((((c - b) * a) >> 5) + b) & M_GRB;
+        *d = (fb_data)(o | (o >> 16));
+    }
 }
 
 static void draw_np(int t, bool opening)
@@ -1060,7 +1076,7 @@ static void draw_np(int t, bool opening)
         {
             int vmin = rb->sound_min(SOUND_VOLUME), vmax = rb->sound_max(SOUND_VOLUME);
             int pct = (rb->global_status->volume - vmin) * 100 / (vmax - vmin);
-            draw_gauge(72, y + 56, 44, 38, pct, vv * a / 256);
+            draw_gauge(72, y + 56, pct, vv * a / 256);
             rb->snprintf(buf, sizeof(buf), "%d", pct);
             text(72 - text_w(buf, F_HEAD) / 2, y + 56 - font_h[F_HEAD] / 2, buf, F_HEAD,
                  mix(C_BG, C_FG, vv * a / 256));
@@ -1608,6 +1624,7 @@ enum plugin_status plugin_start(const void *parameter)
     fb = vp_full.buffer->fb_ptr;
     fb_stride = vp_full.buffer->stride;
     load_fonts();
+    ring_init();
 
     for (int i = 0; i < NPROWS; i++)
         prow_items[i].name = prows[i].label;
@@ -1627,7 +1644,8 @@ enum plugin_status plugin_start(const void *parameter)
             anim |= cols[i].pos != cols[i].sel * 256 || cols[i].open_p < 256
                     || cols[i].close_row >= 0;
         anim |= edit_p != (editing ? 256 : 0);
-
+        if (!anim)
+            session_end();      /* idle: the next movement is a new animation */
         long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(HZ / 2);
         unsigned long t_in = NOW_US();
         while (b != BUTTON_NONE)
