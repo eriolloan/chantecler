@@ -34,7 +34,6 @@
 enum quickscreen_return {
     QUICKSCREEN_OK = 0,
     QUICKSCREEN_IN_USB = 0x1,
-    QUICKSCREEN_GOTO_SHORTCUTS_MENU = 0x2,
 };
 
 int quickscreen_show(int button_enter);

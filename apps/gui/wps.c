@@ -1067,24 +1067,9 @@ long gui_wps_show(void)
             case ACTION_WPS_QUICKSCREEN:
             {
                 gwps_leave_wps(true);
-                bool enter_shortcuts_menu = global_settings.shortcuts_replaces_qs;
-                if (!enter_shortcuts_menu)
-                {
-                    int ret = quickscreen_show(button);
-                    if (ret == QUICKSCREEN_IN_USB)
-                        return GO_TO_ROOT;
-                    else if (ret == QUICKSCREEN_GOTO_SHORTCUTS_MENU)
-                        enter_shortcuts_menu = true;
-                    else
-                        restore = true;
-                }
-
-                if (enter_shortcuts_menu) /* enter_shortcuts_menu */
-                {
-                    global_status.last_screen = GO_TO_SHORTCUTMENU;
-                    int ret = do_shortcut_menu(NULL);
-                    return (ret == GO_TO_PREVIOUS ? GO_TO_WPS : ret);
-                }
+                if (quickscreen_show(button) == QUICKSCREEN_IN_USB)
+                    return GO_TO_ROOT;
+                restore = true;
             }
             break;
 #endif /* HAVE_QUICKSCREEN */

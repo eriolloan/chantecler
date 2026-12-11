@@ -1151,15 +1151,9 @@ enum playlist_viewer_result playlist_viewer_ex(const char* filename,
                 goto exit;
 #ifdef HAVE_QUICKSCREEN
             case ACTION_STD_QUICKSCREEN:
-                    /* Shortcuts menu currently disabled in Playlist Viewer */
-                    if (!global_settings.shortcuts_replaces_qs)
-                    {
-                        /* QUICKSCREEN_GOTO_SHORTCUTS_MENU
-                           return value ignored for now */
-                        quickscreen_show(button);
-                        update_playlist(true);
-                        update_gui(&playlist_lists, true);
-                    }
+                    quickscreen_show(button);
+                    update_playlist(true);
+                    update_gui(&playlist_lists, true);
                     break;
 #endif
 #ifdef HAVE_HOTKEY

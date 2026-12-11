@@ -395,10 +395,6 @@ MENUITEM_SETTING(touchpad_sensitivity, &global_settings.touchpad_sensitivity, NU
 MENUITEM_SETTING(touchpad_deadzone, &global_settings.touchpad_deadzone, NULL);
 #endif
 
-#ifdef HAVE_QUICKSCREEN
-MENUITEM_SETTING(shortcuts_replaces_quickscreen, &global_settings.shortcuts_replaces_qs, NULL);
-#endif
-
 #ifndef HAS_BUTTON_HOLD
 
 MENUITEM_SETTING(bt_selective_actions,
@@ -444,9 +440,6 @@ MAKE_MENU(system_menu, ID2P(LANG_SYSTEM),
 #ifdef HAVE_PERCEPTUAL_VOLUME
             &volume_adjust_mode,
             &volume_adjust_norm_steps,
-#endif
-#ifdef HAVE_QUICKSCREEN
-            &shortcuts_replaces_quickscreen,
 #endif
 #ifdef HAVE_MORSE_INPUT
             &morse_input,

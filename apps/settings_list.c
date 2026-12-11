@@ -1873,18 +1873,18 @@ const struct settings_list settings[] = {
                  LANG_SET_BOOL_YES, LANG_SET_BOOL_NO, NULL),
 
 #ifdef HAVE_TAGCACHE
-    BOOL_SETTING(0, autoresume_enable, LANG_AUTORESUME, false,
+    BOOL_SETTING(0, autoresume_enable, LANG_AUTORESUME, true,
                  "autoresume enable", off_on,
                  LANG_SET_BOOL_YES, LANG_SET_BOOL_NO, NULL),
     CHOICE_SETTING(0, autoresume_automatic, LANG_AUTORESUME_AUTOMATIC,
-                   AUTORESUME_NEXTTRACK_NEVER,
+                   AUTORESUME_NEXTTRACK_CUSTOM,
                    "autoresume next track", "never,all,custom",
                    NULL, 3,
                    ID2P(LANG_SET_BOOL_NO),
                    ID2P(LANG_ALWAYS),
                    ID2P(LANG_AUTORESUME_CUSTOM)),
     TEXT_SETTING(0, autoresume_paths, "autoresume next track paths",
-                 "/podcast:/podcasts", NULL, NULL),
+                 "/audiobooks:/podcasts", NULL, NULL),
 
     OFFON_SETTING(0, runtimedb, LANG_RUNTIMEDB_ACTIVE, false,
                   "gather runtime data", NULL),
@@ -2398,11 +2398,7 @@ const struct settings_list settings[] = {
                 NULL, NULL, touchpad_set_deadzone),
 #endif
 
-#ifdef HAVE_QUICKSCREEN
-   /* fixed-layout quickscreen: the four configurable corner items are gone */
-   OFFON_SETTING(0, shortcuts_replaces_qs, LANG_USE_SHORTCUTS_INSTEAD_OF_QS,
-                  false, "shortcuts instead of quickscreen", NULL),
-#endif
+   /* fixed-layout quickscreen: nothing on it is configurable */
 #ifdef HAVE_SPEAKER
     CHOICE_SETTING(0, speaker_mode, LANG_ENABLE_SPEAKER, 0, "speaker mode",
 # ifdef HAVE_HEADPHONE_DETECTION

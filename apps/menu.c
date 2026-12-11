@@ -471,23 +471,9 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
 #ifdef HAVE_QUICKSCREEN
         else if (action == ACTION_STD_QUICKSCREEN)
         {
-            if (global_settings.shortcuts_replaces_qs ||
-                quickscreen_show(action) == QUICKSCREEN_GOTO_SHORTCUTS_MENU)
-            {
-                int last_screen = global_status.last_screen;
-                global_status.last_screen = GO_TO_SHORTCUTMENU;
-                int shortcut_ret = do_shortcut_menu(NULL);
-                if (shortcut_ret == GO_TO_PREVIOUS)
-                    global_status.last_screen = last_screen;
-                else
-                {
-                    ret = shortcut_ret;
-                    done = true;
-                }
-            }
-            if (!done)
-                init_menu_lists(menu, &lists, lists.selected_item, false, vps,
-                                buf, sizeof buf);
+            quickscreen_show(action);
+            init_menu_lists(menu, &lists, lists.selected_item, false, vps,
+                            buf, sizeof buf);
             redraw_lists = true;
         }
 #endif

@@ -871,30 +871,8 @@ static int dirbrowse(void)
 #ifdef HAVE_QUICKSCREEN
             case ACTION_STD_QUICKSCREEN:
             {
-                /* Shortcuts Menu currently disabled in browse filter modes */
-                bool enter_shortcuts_menu = global_settings.shortcuts_replaces_qs;
-                if (enter_shortcuts_menu && *tc.dirfilter >= NUM_FILTER_MODES)
-                    break;
-                else if (!enter_shortcuts_menu)
-                {
-                    int ret = quickscreen_show(button);
-                    if (ret == QUICKSCREEN_IN_USB)
-                        reload_dir = true;
-                    else if (ret == QUICKSCREEN_GOTO_SHORTCUTS_MENU)
-                        enter_shortcuts_menu = true;
-                }
-
-                if (enter_shortcuts_menu && *tc.dirfilter < NUM_FILTER_MODES)
-                {
-                    int last_screen = global_status.last_screen;
-                    global_status.last_screen = GO_TO_SHORTCUTMENU;
-                    int shortcut_ret = do_shortcut_menu(NULL);
-                    if (shortcut_ret == GO_TO_PREVIOUS)
-                        global_status.last_screen = last_screen;
-                    else
-                        return exit_to_new_screen(shortcut_ret);
-                }
-
+                if (quickscreen_show(button) == QUICKSCREEN_IN_USB)
+                    reload_dir = true;
                 restore = do_restore_display;
                 break;
             }

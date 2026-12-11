@@ -894,9 +894,6 @@ struct user_settings
     /* Has the root been customized from the .cfg file? false = no, true = loaded from cfg */
     bool keep_directory;  /* this saves the last path visited in the file browser */
     bool root_menu_customized;
-#ifdef HAVE_QUICKSCREEN
-    bool shortcuts_replaces_qs;
-#endif
 
 #ifdef HAVE_PLAY_FREQ
     int play_frequency; /* core audio output frequency selection */
