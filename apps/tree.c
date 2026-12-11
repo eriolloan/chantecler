@@ -71,7 +71,6 @@
 #include "list.h"
 #include "splash.h"
 #include "quickscreen.h"
-#include "shortcuts.h"
 #include "appevents.h"
 
 #include "root_menu.h"

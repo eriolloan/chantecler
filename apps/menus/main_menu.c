@@ -51,6 +51,7 @@
 
 static const struct browse_folder_info config = {ROCKBOX_DIR, SHOW_CFG};
 int rockbox_info_screen(void);
+int show_legal(void);
 /***********************************/
 /*    MANAGE SETTINGS MENU        */
 
@@ -111,16 +112,9 @@ MAKE_MENU(manage_settings, ID2P(LANG_MANAGE_MENU), NULL, Icon_Config,
 /**********************************/
 
 /***********************************/
-/*      INFO MENU                  */
+/*      INFO SCREENS               */
 
-static int show_credits(void)
-{
-    if (plugin_load(VIEWERS_DIR "/credits.rock", NULL) != PLUGIN_OK)
-        rockbox_info_screen();
-    return 0;
-}
-
-static int show_legal(void)
+int show_legal(void)
 {
     if (plugin_load(VIEWERS_DIR "/text_viewer.rock", ROCKBOX_DIR "/docs/COPYING.txt") != PLUGIN_OK)
         rockbox_info_screen();
@@ -467,25 +461,9 @@ int rockbox_info_screen(void)
 }
 
 
-MENUITEM_FUNCTION(show_info_item, 0, ID2P(LANG_ROCKBOX_INFO),
-                  rockbox_info_screen, NULL, Icon_NOICON);
-
-MENUITEM_FUNCTION(show_credits_item, 0, ID2P(LANG_CREDITS),
-                  show_credits, NULL, Icon_NOICON);
-
-MENUITEM_FUNCTION(show_runtime_item, 0, ID2P(LANG_RUNNING_TIME),
-                  view_runtime, NULL, Icon_NOICON);
-
 MENUITEM_FUNCTION(debug_menu_item, 0, ID2P(LANG_DEBUG),
                   debug_menu, NULL, Icon_NOICON);
-
-MENUITEM_FUNCTION(show_legal_item, 0, ID2P(LANG_LEGAL_NOTICES),
-                  show_legal, NULL, Icon_NOICON);
-
-MAKE_MENU(info_menu, ID2P(LANG_SYSTEM), 0, Icon_System_menu,
-          &show_info_item, &show_credits_item,
-          &show_runtime_item, &show_legal_item, &debug_menu_item);
-/*      INFO MENU                  */
+/*      INFO SCREENS               */
 /***********************************/
 
 /***********************************/
@@ -499,7 +477,7 @@ MAKE_MENU(main_menu_, ID2P(LANG_ADVANCED), NULL,
 #ifdef HAVE_RECORDING
         &recording_settings,
 #endif
-        &manage_settings,
+        &manage_settings, &debug_menu_item,
         );
 /*    MAIN MENU                    */
 /***********************************/

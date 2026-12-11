@@ -85,7 +85,6 @@
 #if (CONFIG_PLATFORM & PLATFORM_ANDROID)
 #include "notification.h"
 #endif
-#include "shortcuts.h"
 
 #ifdef IPOD_ACCESSORY_PROTOCOL
 #include "iap.h"
@@ -470,7 +469,6 @@ static void init(void)
     tree_mem_init();
     filetype_init();
     playlist_init();
-    shortcuts_init();
     audio_init();
     talk_announce_voice_invalid(); /* notify user w/ voice prompt if voice file invalid */
     settings_apply_skins();
@@ -783,8 +781,6 @@ static void init(void)
     playlist_init();
     tree_mem_init();
     filetype_init();
-
-    shortcuts_init();
 
     CHART(">audio_init");
     audio_init();

@@ -17567,3 +17567,17 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_GENERAL
+  desc: System panel category: power, clock, language, library, about
+  user: core
+  <source>
+    *: "General"
+  </source>
+  <dest>
+    *: "General"
+  </dest>
+  <voice>
+    *: "General"
+  </voice>
+</phrase>

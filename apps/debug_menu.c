@@ -42,7 +42,6 @@
 #include "screens.h"
 #include "misc.h"
 #include "splash.h"
-#include "shortcuts.h"
 #include "dircache.h"
 #include "viewport.h"
 #ifdef HAVE_TAGCACHE
@@ -3168,14 +3167,6 @@ static int menu_action_callback(int btn, struct gui_synclist *lists)
         btn = ACTION_REDRAW;
         FOR_NB_SCREENS(i)
             viewportmanager_theme_undo(i, false);
-    }
-    else if (btn == ACTION_STD_CONTEXT)
-    {
-        MENUITEM_STRINGLIST(menu_items, "Debug", NULL, ID2P(LANG_ADD_TO_FAVES));
-        if (do_menu(&menu_items, NULL, NULL, false) == 0)
-            shortcuts_add(SHORTCUT_DEBUGITEM, menuitems[selection].desc);
-
-        return ACTION_STD_CANCEL;
     }
     return btn;
 }

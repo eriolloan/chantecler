@@ -52,7 +52,6 @@
 #include "root_menu.h"
 #include "backdrop.h"
 #include "quickscreen.h"
-#include "shortcuts.h"
 #include "pitchscreen.h"
 #include "appevents.h"
 #include "viewport.h"

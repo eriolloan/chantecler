@@ -51,7 +51,6 @@
 #include "audio.h"
 #include "viewport.h"
 #include "quickscreen.h"
-#include "shortcuts.h"
 #include "statusbar-skinned.h"
 
 #include "icons.h"
@@ -520,9 +519,7 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
 
                     MENUITEM_STRINGLIST(settings_op_menu,
                                         ID2P(LANG_ONPLAY_MENU_TITLE), NULL,
-                                        ID2P(LANG_RESET_SETTING),
-                                        ID2P(LANG_ADD_CURRENT_TO_FAVES),
-                                        ID2P(LANG_ADD_TO_FAVES));
+                                        ID2P(LANG_RESET_SETTING));
                     context_menu = &settings_op_menu;
 
                     int msel = do_menu(context_menu, NULL, NULL, false);
@@ -535,12 +532,6 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
                             reset_setting(setting, setting->setting);
                             settings_save();
                             settings_apply(false);
-                            break;
-                        case 1: /* add current value of setting to faves */
-                            shortcuts_add(SHORTCUT_SETTING_APPLY, (void*)setting);
-                            break;
-                        case 2: /* add to faves */
-                            shortcuts_add(SHORTCUT_SETTING, (void*)setting);
                             break;
                     } /* switch(do_menu()) */
                     if (menu->flags & MENU_EXITAFTERTHISMENU)

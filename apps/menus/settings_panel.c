@@ -26,10 +26,13 @@
 #include "panel.h"
 #include "exported_menus.h"
 #include "option_select.h"
+#include "root_menu.h"
+#include "screens.h"
 
 extern const struct menu_item_ex main_menu_; /* legacy settings tree */
 int time_screen(void *ignored);              /* time_menu.c */
 int rockbox_info_screen(void);               /* main_menu.c */
+int show_legal(void);                        /* main_menu.c */
 
 static int go_equalizer(void)
 {
@@ -52,15 +55,19 @@ static int go_fonts(void)    { return browse_folder(&font_folder); }
 static int go_langs(void)    { return browse_folder(&lang_folder); }
 static int go_time(void)     { return time_screen(NULL); }
 static int go_about(void)    { return rockbox_info_screen(); }
+/* screens of the root loop: the panel hands them over */
+static int go_files(void)    { return GO_TO_FILEBROWSER; }
+static int go_plugins(void)  { return GO_TO_BROWSEPLUGINS; }
 
 static int go_advanced(void)
 {
     return do_menu(&main_menu_, NULL, NULL, false);
 }
 
-/* Settings: a root list of categories, each one a panel of inline
- * widgets. Nothing nests deeper, except dedicated screens (equalizer,
- * browsers, clock, info). Headers group rows inside a category. */
+/* System: a root list of categories, each one a panel of inline
+ * widgets, plus Files and Plugins. Nothing nests deeper, except dedicated
+ * screens (equalizer, browsers, clock, info). Headers group rows inside a
+ * category. */
 
 static const struct panel_row sound_rows[] = {
     PANEL_ROW_GO(ID2P(LANG_EQUALIZER), go_equalizer),
@@ -78,7 +85,7 @@ static const struct panel_row display_rows[] = {
     PANEL_ROW_GO(ID2P(LANG_CUSTOM_FONT), go_fonts),
 };
 
-static const struct panel_row system_rows[] = {
+static const struct panel_row general_rows[] = {
     PANEL_ROW_SETTING(ID2P(LANG_POWEROFF_IDLE), &global_settings.poweroff),
     PANEL_ROW_GO(ID2P(LANG_TIME_MENU), go_time),
     PANEL_ROW_GO(ID2P(LANG_LANGUAGE), go_langs),
@@ -87,6 +94,8 @@ static const struct panel_row system_rows[] = {
                       &global_settings.tagcache_autoupdate),
     PANEL_ROW_HEADER(ID2P(LANG_ABOUT)),
     PANEL_ROW_GO(ID2P(LANG_ROCKBOX_INFO), go_about),
+    PANEL_ROW_GO(ID2P(LANG_RUNNING_TIME), view_runtime),
+    PANEL_ROW_GO(ID2P(LANG_LEGAL_NOTICES), show_legal),
 };
 
 static int go_sound(void)
@@ -100,21 +109,24 @@ static int go_display(void)
                         ARRAYLEN(display_rows));
 }
 
-static int go_system(void)
+static int go_general(void)
 {
-    return panel_screen(ID2P(LANG_SYSTEM), system_rows, ARRAYLEN(system_rows));
+    return panel_screen(ID2P(LANG_GENERAL), general_rows,
+                        ARRAYLEN(general_rows));
 }
 
-static const struct panel_row settings_rows[] = {
+static const struct panel_row system_rows[] = {
     PANEL_ROW_GO(ID2P(LANG_SOUND), go_sound),
     PANEL_ROW_GO(ID2P(LANG_DISPLAY), go_display),
-    PANEL_ROW_GO(ID2P(LANG_SYSTEM), go_system),
+    PANEL_ROW_GO(ID2P(LANG_GENERAL), go_general),
+    PANEL_ROW_GO(ID2P(LANG_DIR_BROWSER), go_files),
+    PANEL_ROW_GO(ID2P(LANG_PLUGINS), go_plugins),
     PANEL_ROW_GO(ID2P(LANG_ADVANCED), go_advanced),
 };
 
-int settings_panel_screen(void *param)
+int system_panel_screen(void *param)
 {
     (void)param;
-    return panel_screen(ID2P(LANG_SETTINGS), settings_rows,
-                        ARRAYLEN(settings_rows));
+    return panel_screen(ID2P(LANG_SYSTEM), system_rows,
+                        ARRAYLEN(system_rows));
 }

@@ -37,7 +37,6 @@
 #include "power.h"
 #include "talk.h"
 #include "audio.h"
-#include "shortcuts.h"
 
 #ifdef HAVE_HOTSWAP
 #include "storage.h"
@@ -412,9 +411,8 @@ static int wpsscrn(void* param)
         || ret_val == GO_TO_PREVIOUS_MUSIC
         || ret_val == GO_TO_PREVIOUS_BROWSER
         || (ret_val == GO_TO_PREVIOUS
-               && (last_screen == GO_TO_MAINMENU /* Settings */
+               && (last_screen == GO_TO_MAINMENU /* System */
                 || last_screen == GO_TO_BROWSEPLUGINS
-                || last_screen == GO_TO_SYSTEM_SCREEN
                 || last_screen == GO_TO_PLAYLISTS_SCREEN)))
     {
         pop_current_activity_without_refresh();
@@ -497,19 +495,16 @@ extern struct menu_item_ex
 #ifdef HAVE_TAGCACHE
         tagcache_menu,
 #endif
-        main_menu_,
         manage_settings,
         plugin_menu,
-        playlist_options,
-        info_menu,
-        system_menu;
+        playlist_options;
 static const struct root_items items[] = {
     [GO_TO_FILEBROWSER] =   { browser, (void*)GO_TO_FILEBROWSER, &file_menu},
 #ifdef HAVE_TAGCACHE
     [GO_TO_DBBROWSER] =     { browser, (void*)GO_TO_DBBROWSER, &tagcache_menu },
 #endif
     [GO_TO_WPS] =           { wpsscrn, NULL, &playback_settings },
-    [GO_TO_MAINMENU] =      { settings_panel_screen, NULL,
+    [GO_TO_MAINMENU] =      { system_panel_screen, NULL,
                                                             &manage_settings },
 
 #ifdef HAVE_RECORDING
@@ -525,8 +520,6 @@ static const struct root_items items[] = {
     [GO_TO_PLAYLISTS_SCREEN] = { playlist_view_catalog, NULL,
                                                         &playlist_options },
     [GO_TO_PLAYLIST_VIEWER] = { playlist_view, NULL, &playlist_options },
-    [GO_TO_SYSTEM_SCREEN] = { miscscrn, &info_menu, &system_menu },
-    [GO_TO_SHORTCUTMENU] = { do_shortcut_menu, NULL, NULL },
 #ifdef HAVE_TAGCACHE
     [GO_TO_PODCASTS] =    { podcasts_screen, NULL, NULL },
 #endif
@@ -538,11 +531,6 @@ static int item_callback(int action,
                          const struct menu_item_ex *this_item,
                          struct gui_synclist *this_list);
 
-MENUITEM_RETURNVALUE(shortcut_menu, ID2P(LANG_SHORTCUTS), GO_TO_SHORTCUTMENU,
-                        NULL, Icon_Bookmark);
-
-MENUITEM_RETURNVALUE(file_browser, ID2P(LANG_DIR_BROWSER), GO_TO_FILEBROWSER,
-                        NULL, Icon_file_view_menu);
 #ifdef HAVE_TAGCACHE
 MENUITEM_RETURNVALUE(db_browser, ID2P(LANG_TAGCACHE), GO_TO_DBBROWSER,
                         NULL, Icon_Audio);
@@ -551,9 +539,6 @@ MENUITEM_RETURNVALUE(db_browser, ID2P(LANG_TAGCACHE), GO_TO_DBBROWSER,
 MENUITEM_RETURNVALUE(podcasts_item, ID2P(LANG_PODCASTS), GO_TO_PODCASTS,
                         NULL, Icon_Audio);
 #endif
-MENUITEM_RETURNVALUE(rocks_browser, ID2P(LANG_PLUGINS), GO_TO_BROWSEPLUGINS,
-                        NULL, Icon_Plugin);
-
 static char *get_wps_item_name(int selected_item, void * data,
                                char *buffer, size_t buffer_len)
 {
@@ -572,15 +557,13 @@ MENUITEM_RETURNVALUE(rec, ID2P(LANG_RECORDING), GO_TO_RECSCREEN,
 MENUITEM_RETURNVALUE(fm, ID2P(LANG_FM_RADIO), GO_TO_FM,
                         item_callback, Icon_Radio_screen);
 #endif
-MENUITEM_RETURNVALUE(menu_, ID2P(LANG_SETTINGS), GO_TO_MAINMENU,
-                        NULL, Icon_Submenu_Entered);
+MENUITEM_RETURNVALUE(menu_, ID2P(LANG_SYSTEM), GO_TO_MAINMENU,
+                        NULL, Icon_System_menu);
 MENUITEM_RETURNVALUE(bookmarks, ID2P(LANG_BOOKMARK_MENU_RECENT_BOOKMARKS),
                         GO_TO_RECENTBMARKS,  item_callback,
                         Icon_Bookmark);
 MENUITEM_RETURNVALUE(playlists, ID2P(LANG_PLAYLISTS), GO_TO_PLAYLISTS_SCREEN,
                      NULL, Icon_Playlist);
-MENUITEM_RETURNVALUE(system_menu_, ID2P(LANG_SYSTEM), GO_TO_SYSTEM_SCREEN,
-                     NULL, Icon_System_menu);
 #if defined(CREATIVE_ZVx) && !defined(SIMULATOR)
 /* clean shutdown ending in the PIC reset pulse (0x35), see
  * power-creativezvm.c: a plain restart into the boot process. */
@@ -602,13 +585,11 @@ static struct menu_callback_with_desc root_menu_desc = {
 static struct menu_table menu_table[] = {
     /* Order here represents the default ordering */
     { "bookmarks", &bookmarks },
-    { "files", &file_browser },
 #ifdef HAVE_TAGCACHE
     { "database", &db_browser },
 #endif
     { "podcasts", &podcasts_item },
     { "wps", &wps_item },
-    { "settings", &menu_ },
 #ifdef HAVE_RECORDING
     { "recording", &rec },
 #endif
@@ -616,9 +597,7 @@ static struct menu_table menu_table[] = {
     { "radio", &fm },
 #endif
     { "playlists", &playlists },
-    { "plugins", &rocks_browser },
-    { "system_menu", &system_menu_ },
-    { "shortcuts", &shortcut_menu },
+    { "settings", &menu_ },
 #if defined(CREATIVE_ZVx) && !defined(SIMULATOR)
     { "reboot", &reboot_item },
 #endif
@@ -781,13 +760,17 @@ static inline int load_screen(int screen)
         activity = ACTIVITY_PLUGINBROWSER;
     else if (screen == GO_TO_MAINMENU)
         activity = ACTIVITY_SETTINGS;
-    else if (screen == GO_TO_SYSTEM_SCREEN)
-        activity =  ACTIVITY_SYSTEMSCREEN;
 
     if (activity != ACTIVITY_UNKNOWN)
         push_current_activity(activity);
 
     ret_val = items[screen].function(items[screen].param);
+
+    /* Files and Plugins open from the System panel: leaving them
+     * returns there, not to the root */
+    if (ret_val == GO_TO_ROOT
+        && (screen == GO_TO_FILEBROWSER || screen == GO_TO_BROWSEPLUGINS))
+        ret_val = GO_TO_MAINMENU;
 
     if (activity != ACTIVITY_UNKNOWN)
     {
@@ -818,11 +801,6 @@ static int load_context_screen(int selection)
     {
         int item = root_menu__[selection]->value;
         context_menu = items[item].context_menu;
-    }
-    /* special cases */
-    else if (root_menu__[selection] == &info_menu)
-    {
-        context_menu = &system_menu;
     }
 
     if (context_menu)
@@ -859,16 +837,7 @@ static int load_plugin_screen(char *key)
         else if (ret == PLUGIN_GOTO_PLUGIN)
         {
             if(op_entry->lang_id == LANG_OPEN_PLUGIN)
-            {
-                if (key == (char*)ID2P(LANG_SHORTCUTS))
-                {
-                    op_entry->lang_id = LANG_SHORTCUTS;
-                }
-                else /* Bugfix ensure proper key */
-                {
-                    key = ID2P(LANG_OPEN_PLUGIN);
-                }
-            }
+                key = ID2P(LANG_OPEN_PLUGIN); /* Bugfix ensure proper key */
             continue;
         }
         else
@@ -922,15 +891,7 @@ static int root_menu_setup_screens(void)
         new_screen = GO_TO_ROOT;
     else if (new_screen == GO_TO_PLUGIN)
     {
-        if (global_status.last_screen == GO_TO_SHORTCUTMENU)
-        {
-            /* Can make this any value other than GO_TO_SHORTCUTMENU
-               otherwise it takes over on startup when the user wanted
-               the plugin at key - LANG_START_SCREEN */
-            global_status.last_screen = GO_TO_PLUGIN;
-        }
-        if(global_status.last_screen == GO_TO_SHORTCUTMENU ||
-           global_status.last_screen == GO_TO_PLUGIN)
+        if (global_status.last_screen == GO_TO_PLUGIN)
         {
             if (global_settings.start_in_screen == 0)
             {  /* Start in: Previous Screen */
@@ -998,7 +959,6 @@ void root_menu(void)
 {
     int previous_browser = global_status.last_browser;
     int selected = 0;
-    int shortcut_origin = GO_TO_ROOT;
 
     push_current_activity(ACTIVITY_MAINMENU);
     next_screen = root_menu_setup_screens();
@@ -1065,56 +1025,31 @@ void root_menu(void)
             {
 
                 char *key;
-                if (global_status.last_screen == GO_TO_SHORTCUTMENU)
+                switch (last_screen)
                 {
-                    struct open_plugin_entry_t *op_entry = open_plugin_get_entry();
-                    if (op_entry->lang_id == LANG_OPEN_PLUGIN)
-                        op_entry->lang_id = LANG_SHORTCUTS;
-                    shortcut_origin = last_screen;
-                    key = ID2P(LANG_SHORTCUTS);
-                }
-                else
-                {
-                    switch (last_screen)
-                    {
-                        case GO_TO_ROOT:
-                            key = ID2P(LANG_START_SCREEN);
-                            break;
-                        case GO_TO_WPS:
-                            key = ID2P(LANG_ONPLAY_MENU_TITLE);
-                            break;
-                        case GO_TO_SHORTCUTMENU:
-                            key = ID2P(LANG_SHORTCUTS);
-                            break;
-                        case GO_TO_PREVIOUS:
-                            key = ID2P(LANG_PREVIOUS_SCREEN);
-                            break;
-                        default:
-                            key = ID2P(LANG_OPEN_PLUGIN);
-                            break;
-                    }
+                    case GO_TO_ROOT:
+                        key = ID2P(LANG_START_SCREEN);
+                        break;
+                    case GO_TO_WPS:
+                        key = ID2P(LANG_ONPLAY_MENU_TITLE);
+                        break;
+                    case GO_TO_PREVIOUS:
+                        key = ID2P(LANG_PREVIOUS_SCREEN);
+                        break;
+                    default:
+                        key = ID2P(LANG_OPEN_PLUGIN);
+                        break;
                 }
 
                 next_screen = load_plugin_screen(key);
 
                 if (next_screen == GO_TO_PREVIOUS)
                 {
-                    /* shortcuts may take several trips through the GO_TO_PLUGIN
-                       case make sure we preserve and restore the origin */
-                    if(tree_get_context()->out_of_tree > 0) /* a shortcut has been selected */
-                    {
+                    /* the plugin had a file selected in the browser: show it
+                       there, the history rewritten as if browsed from the
+                       root, so return there when finished */
+                    if(tree_get_context()->out_of_tree > 0)
                         next_screen = GO_TO_FILEBROWSER;
-                        shortcut_origin = GO_TO_ROOT;
-                        /* note in some cases there is a screen to return to
-                        but the history is rewritten as if you browsed here
-                        from the root so return there when finished */
-                    }
-                    else if (shortcut_origin != GO_TO_ROOT)
-                    {
-                        if (shortcut_origin != GO_TO_WPS)
-                            next_screen = shortcut_origin;
-                        shortcut_origin = GO_TO_ROOT;
-                    }
                     /* skip GO_TO_PREVIOUS */
                     if (last_screen == GO_TO_BROWSEPLUGINS)
                     {

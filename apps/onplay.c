@@ -63,7 +63,6 @@
 #include "pitchscreen.h"
 #include "viewport.h"
 #include "pathfuncs.h"
-#include "shortcuts.h"
 #include "misc.h"
 #ifdef HAVE_DISK_STORAGE
 #include "storage.h"
@@ -1024,23 +1023,6 @@ MENUITEM_FUNCTION_W_PARAM(pictureflow_item, 0, ID2P(LANG_ONPLAY_PICTUREFLOW),
                   onplay_load_plugin, (void *)"pictureflow",
                   clipboard_callback, Icon_NOICON);
 #endif
-static bool onplay_add_to_shortcuts(void)
-{
-    if ((selected_file.attr & ATTR_DIRECTORY) == ATTR_DIRECTORY ||
-            !filetype_supported(selected_file.attr))
-    {
-        shortcuts_add(SHORTCUT_BROWSER, selected_file.path);
-    }
-    else
-    {
-        shortcuts_add(SHORTCUT_FILE, selected_file.path);
-    }
-    return false;
-}
-MENUITEM_FUNCTION(add_to_faves_item, 0, ID2P(LANG_ADD_TO_FAVES),
-                  onplay_add_to_shortcuts,
-                  clipboard_callback, Icon_NOICON);
-
 static void set_dir_helper(char* dirnamebuf, size_t bufsz)
 {
     path_append(dirnamebuf, selected_file.path, PA_SEP_HARD, bufsz);
@@ -1184,8 +1166,7 @@ static int clipboard_callback(int action,
                     (this_item == &track_info_item &&
                         (selected_file.attr & FILE_ATTR_MASK) == FILE_ATTR_AUDIO) ||
                     (this_item == &properties_item &&
-                        (selected_file.attr & FILE_ATTR_MASK) != FILE_ATTR_AUDIO) ||
-                    this_item == &add_to_faves_item)
+                        (selected_file.attr & FILE_ATTR_MASK) != FILE_ATTR_AUDIO))
                 {
                     return action;
                 }
@@ -1293,7 +1274,7 @@ MAKE_ONPLAYMENU( tree_onplay_menu, ID2P(LANG_ONPLAY_MENU_TITLE),
 #if LCD_DEPTH > 1
            &set_backdrop_item,
 #endif
-           &add_to_faves_item, &set_as_dir_menu, &file_menu, &sort_playlists,
+           &set_as_dir_menu, &file_menu, &sort_playlists,
          );
 
 static int onplaymenu_callback(int action,

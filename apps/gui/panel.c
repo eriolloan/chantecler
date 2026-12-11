@@ -266,6 +266,10 @@ void panel_step_setting(const struct settings_list *setting, int dir)
     }
 }
 
+/* the panel that last handed over to another screen, and its row */
+static const struct panel_row *resume_rows;
+static int resume_sel;
+
 int panel_screen(const unsigned char *title, const struct panel_row *rows,
                  int count)
 {
@@ -279,7 +283,9 @@ int panel_screen(const unsigned char *title, const struct panel_row *rows,
     lists.show_icons = false;
     gui_synclist_set_nb_items(&lists, count);
     gui_synclist_set_title(&lists, P2STR(title), Icon_Submenu_Entered);
-    gui_synclist_select_item(&lists, 0);
+    /* back from a screen the panel handed over: same row as when it left */
+    gui_synclist_select_item(&lists, rows == resume_rows ? resume_sel : 0);
+    resume_rows = NULL;
     gui_synclist_draw(&lists);
 
     while (1)
@@ -323,8 +329,14 @@ int panel_screen(const unsigned char *title, const struct panel_row *rows,
                     int ret = row->go();
                     if (ret == GO_TO_WPS || ret == GO_TO_PLUGIN
                         || ret == GO_TO_PLAYLIST_VIEWER
-                        || ret == GO_TO_PREVIOUS_MUSIC)
+                        || ret == GO_TO_PREVIOUS_MUSIC
+                        || ret == GO_TO_FILEBROWSER
+                        || ret == GO_TO_BROWSEPLUGINS)
+                    {
+                        resume_rows = rows;
+                        resume_sel = gui_synclist_get_sel_pos(&lists);
                         return ret;
+                    }
                     gui_synclist_set_title(&lists, P2STR(title),
                                            Icon_Submenu_Entered);
                     gui_synclist_draw(&lists);

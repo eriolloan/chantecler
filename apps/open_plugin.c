@@ -323,7 +323,7 @@ uint32_t open_plugin_add_path(const char *key, const char *plugin, const char *p
             /* get the entry from the opx file */
             op_load_entry(0, OPEN_PLUGIN_LANG_IGNORE, op_entry, plugin);
         }
-        else if(!parameter && lang_id != LANG_SHORTCUTS)
+        else if(!parameter)
         {
             strmemccpy(op_entry->param, plugin, OPEN_PLUGIN_BUFSZ);
             plugin = filetype_get_viewer(op_entry->path, OPEN_PLUGIN_BUFSZ, plugin);
@@ -347,8 +347,7 @@ uint32_t open_plugin_add_path(const char *key, const char *plugin, const char *p
     }
 
     logf("OP add_path Invalid, *Clearing entry*");
-    if (lang_id != LANG_SHORTCUTS) /* from shortcuts menu */
-        splashf(HZ * 2, ID2P(LANG_OPEN_PLUGIN_NOT_A_PLUGIN), pos);
+    splashf(HZ * 2, ID2P(LANG_OPEN_PLUGIN_NOT_A_PLUGIN), pos);
     op_clear_entry(op_entry);
     return 0;
 }
