@@ -2127,4 +2127,33 @@ void validate_start_directory_init(void) /* INIT_ATTR */
     }
 }
 
+#ifdef HAVE_TAGCACHE
+bool path_matches_autoresume(const char *filepath)
+{
+    if (!*filepath)
+        return false;
+
+    for (const char *path = global_settings.autoresume_paths;
+         *path;                      /* search terms left? */
+         path++)
+    {
+        if (*path == ':')            /* skip empty search patterns */
+            continue;
+
+        size_t len = strcspn(path, ":");
+        /* Note: at this point, len is always > 0 */
+
+        if (strncasecmp(filepath, path, len) == 0)
+        {
+            /* Full directory-name matches only.  Trailing '/' in
+               search path OK. */
+            if (filepath[len] == '/' || filepath[len - 1] == '/')
+                return true;
+        }
+        path += len - 1;
+    }
+    return false;
+}
+#endif /* HAVE_TAGCACHE */
+
 #endif /* ndef __PCTOOL__ */

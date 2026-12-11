@@ -56,6 +56,7 @@
 #include "playlist_catalog.h"
 #ifdef HAVE_TAGCACHE
 #include "tagtree.h"
+#include "podcasts.h"
 #endif
 #include "cuesheet.h"
 #include "statusbar-skinned.h"
@@ -184,6 +185,44 @@ static int pause_after_cycle(void)
 MENUITEM_FUNCTION_DYNTEXT(pause_after_item, MENU_EXITAFTERTHISMENU, pause_after_cycle,
                           pause_after_get_name, NULL, NULL, NULL,
                           Icon_NOICON);
+
+#ifdef HAVE_TAGCACHE
+/* playback speed for spoken-word tracks, cycled in place */
+static char *speed_get_name(int selected_item, void *data,
+                            char *buffer, size_t buffer_len)
+{
+    (void)selected_item; (void)data;
+    static const char *names[] = { "1x", "1.25x", "1.5x", "1.75x", "2x" };
+    snprintf(buffer, buffer_len, "%s: %s", str(LANG_PLAYBACK_SPEED),
+             names[(global_settings.podcast_speed - 100) / 25]);
+    return buffer;
+}
+
+static int speed_cycle(void)
+{
+    int v = global_settings.podcast_speed + 25;
+    global_settings.podcast_speed = (v > 200) ? 100 : v;
+    settings_save();
+    podcasts_apply_speed();
+    return 0;
+}
+
+static int speed_item_cb(int action,
+                         const struct menu_item_ex *this_item,
+                         struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+    struct mp3entry *id3 = audio_current_track();
+    if (action == ACTION_REQUEST_MENUITEM
+        && (!id3 || !path_matches_autoresume(id3->path)))
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+
+MENUITEM_FUNCTION_DYNTEXT(speed_item, MENU_EXITAFTERTHISMENU, speed_cycle,
+                          speed_get_name, NULL, NULL, speed_item_cb,
+                          Icon_NOICON);
+#endif /* HAVE_TAGCACHE */
 
 /* argument for add_to_playlist (for use by menu callbacks) */
 #define PL_NONE    0x00
@@ -1206,6 +1245,9 @@ MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_ONPLAY_MENU_TITLE),
            &wps_view_cur_playlist_item, &playlist_save_item,
            &cat_playlist_menu,
            &pause_after_item,
+#ifdef HAVE_TAGCACHE
+           &speed_item,
+#endif
 #ifdef HAVE_TAGCACHE
            &rating_item,
 #endif

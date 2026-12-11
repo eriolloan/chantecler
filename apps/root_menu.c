@@ -69,6 +69,7 @@
 #ifdef HAVE_TAGCACHE
 #include "tagcache.h"
 #include "tagtree.h"
+#include "podcasts.h"
 #endif
 #include "language.h"
 #include "plugin.h"
@@ -500,6 +501,9 @@ static const struct root_items items[] = {
     [GO_TO_PLAYLIST_VIEWER] = { playlist_view, NULL, &playlist_options },
     [GO_TO_SYSTEM_SCREEN] = { miscscrn, &info_menu, &system_menu },
     [GO_TO_SHORTCUTMENU] = { do_shortcut_menu, NULL, NULL },
+#ifdef HAVE_TAGCACHE
+    [GO_TO_PODCASTS] =    { podcasts_screen, NULL, NULL },
+#endif
 
 };
 #define NUM_ITEMS (int)(sizeof(items)/sizeof(*items))
@@ -515,6 +519,10 @@ MENUITEM_RETURNVALUE(file_browser, ID2P(LANG_DIR_BROWSER), GO_TO_FILEBROWSER,
                         NULL, Icon_file_view_menu);
 #ifdef HAVE_TAGCACHE
 MENUITEM_RETURNVALUE(db_browser, ID2P(LANG_TAGCACHE), GO_TO_DBBROWSER,
+                        NULL, Icon_Audio);
+#endif
+#ifdef HAVE_TAGCACHE
+MENUITEM_RETURNVALUE(podcasts_item, ID2P(LANG_PODCASTS), GO_TO_PODCASTS,
                         NULL, Icon_Audio);
 #endif
 MENUITEM_RETURNVALUE(rocks_browser, ID2P(LANG_PLUGINS), GO_TO_BROWSEPLUGINS,
@@ -572,6 +580,7 @@ static struct menu_table menu_table[] = {
 #ifdef HAVE_TAGCACHE
     { "database", &db_browser },
 #endif
+    { "podcasts", &podcasts_item },
     { "wps", &wps_item },
     { "settings", &menu_ },
 #ifdef HAVE_RECORDING

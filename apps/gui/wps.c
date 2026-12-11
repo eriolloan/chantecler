@@ -414,6 +414,10 @@ static void play_hop(int direction)
     struct wps_state *state = get_wps_state();
     struct cuesheet *cue = state->id3->cuesheet;
     long step = global_settings.skip_length*1000;
+    /* spoken-word tracks (podcasts, audiobooks) hop +30s/-10s instead
+     * of skipping tracks */
+    if (path_matches_autoresume(state->id3->path))
+        step = (direction > 0 ? 30 : 10) * 1000;
     long elapsed = state->id3->elapsed;
     long remaining = state->id3->length - elapsed;
 

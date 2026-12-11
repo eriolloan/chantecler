@@ -61,6 +61,7 @@ talk.c
 tree.c
 #ifdef HAVE_TAGCACHE
 tagtree.c
+podcasts.c
 #endif
 filetree.c
 #ifdef IPOD_ACCESSORY_PROTOCOL

@@ -305,4 +305,10 @@ long from_normalized_volume(long norm, long min_vol, long max_vol, long max_norm
  * will be written to the lcd */
 void clear_screen_buffer(bool update);
 
+#ifdef HAVE_TAGCACHE
+/* Does the file fall under one of the ':'-separated directories in
+ * global_settings.autoresume_paths? Case-insensitive. */
+bool path_matches_autoresume(const char *filepath);
+#endif
+
 #endif /* MISC_H */

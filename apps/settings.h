@@ -621,6 +621,7 @@ struct user_settings
     int autoresume_automatic; /* resume next track? 0=never, 1=always,
                                  2=custom */
     unsigned char autoresume_paths[MAX_PATHLIST+1]; /* colon-separated list */
+    int podcast_speed;        /* spoken-word playback speed, percent */
     bool runtimedb;           /* runtime database active? */
     unsigned char tagcache_scan_paths[MAX_PATHLIST+1];
     unsigned char tagcache_db_path[MAX_PATHNAME+1];

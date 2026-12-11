@@ -17467,3 +17467,87 @@
     *: "This album"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_PODCASTS
+  desc: podcasts screen
+  user: core
+  <source>
+    *: "Podcasts"
+  </source>
+  <dest>
+    *: "Podcasts"
+  </dest>
+  <voice>
+    *: "Podcasts"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_IN_PROGRESS
+  desc: podcasts screen
+  user: core
+  <source>
+    *: "In Progress"
+  </source>
+  <dest>
+    *: "In Progress"
+  </dest>
+  <voice>
+    *: "In progress"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MARKED_PLAYED
+  desc: podcasts screen
+  user: core
+  <source>
+    *: "Marked as played"
+  </source>
+  <dest>
+    *: "Marked as played"
+  </dest>
+  <voice>
+    *: "Marked as played"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MARKED_UNPLAYED
+  desc: podcasts screen
+  user: core
+  <source>
+    *: "Marked as unplayed"
+  </source>
+  <dest>
+    *: "Marked as unplayed"
+  </dest>
+  <voice>
+    *: "Marked as unplayed"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_PLAYBACK_SPEED
+  desc: spoken-word playback speed
+  user: core
+  <source>
+    *: "Speed"
+  </source>
+  <dest>
+    *: "Speed"
+  </dest>
+  <voice>
+    *: "Speed"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_PODCASTS_EMPTY
+  desc: podcasts screen
+  user: core
+  <source>
+    *: "No podcasts in the database"
+  </source>
+  <dest>
+    *: "No podcasts in the database"
+  </dest>
+  <voice>
+    *: "No podcasts in the database"
+  </voice>
+</phrase>

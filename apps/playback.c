@@ -1778,16 +1778,16 @@ static bool audio_start_codec(bool auto_skip)
 
     if (autoresume_enable && !(cur_id3->elapsed || cur_id3->offset))
     {
-        /* Resume all manually selected tracks */
-        bool resume = !auto_skip;
+        /* A resume position is restored only for tracks the resume-path
+           filter accepts (or always/never, per the setting), whether the
+           track was selected manually or by an automatic transition */
+        bool resume = false;
+        (void)auto_skip;
 
         /* Send the "buffer" event to obtain the resume position for the codec */
         send_track_event(PLAYBACK_EVENT_TRACK_BUFFER, 0, cur_id3);
 
-        if (!resume)
         {
-            /* Automatic skip - do further tests to see if we should just
-               ignore any autoresume position */
             int autoresume_automatic = global_settings.autoresume_automatic;
 
             switch (autoresume_automatic)

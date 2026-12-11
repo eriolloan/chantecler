@@ -65,6 +65,7 @@
 #ifdef HAVE_TAGCACHE
 #include "tagcache.h"
 #include "tagtree.h"
+#include "podcasts.h"
 #endif
 #include "lang.h"
 #include "string.h"
@@ -386,6 +387,7 @@ static void init_tagcache(void)
         sleep(HZ/4);
     }
     tagtree_init();
+    podcasts_init();
 
     if (clear)
     {
