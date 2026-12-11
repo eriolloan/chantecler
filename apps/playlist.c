@@ -2115,11 +2115,15 @@ static void wait_for_db_commit(void)
     if (!tagcache_commit_busy())
         return;
 
+    splash_progress_set_delay(0);
     while (tagcache_commit_busy())
     {
-        splashf(0, str(LANG_DB_COMMIT_WAIT), tagcache_get_commit_step(),
-                tagcache_get_max_commit_step());
-        if (get_action(CONTEXT_STD, HZ/2) == ACTION_STD_CANCEL)
+        /* splash_progress, unlike splashf, doesn't mark the screen
+         * dirty, so the menu behind isn't redrawn over it each poll */
+        splash_progress(tagcache_get_commit_step(),
+                        tagcache_get_max_commit_step(),
+                        str(LANG_DB_COMMIT_WAIT));
+        if (get_action(CONTEXT_STD, HZ/5) == ACTION_STD_CANCEL)
             tagcache_commit_postpone();
     }
 }

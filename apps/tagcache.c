@@ -3431,8 +3431,19 @@ static bool commit(void)
         return false;
     }
 
-    if (tch.entry_count == 0)
+    /* Every boot's update scan ends here, most often having found no
+     * new file (deleted ones are flagged in place). Grabbing every free
+     * byte, which stops playback, to rewrite identical files would be
+     * pointless, and would age "recently added" by one commit. Only a
+     * database left dirty by an interrupted commit needs the full run. */
+    if (tch.entry_count == 0 && check_all_headers())
+    {
         logf("nothing to commit");
+        close(tmpfd);
+        remove_db_file(TAGCACHE_FILE_TEMP);
+        tagcache_commit_finalize();
+        return true;
+    }
 
     /* Fully initialize existing headers (if any) before going further. */
     tc_stat.ready = check_all_headers();
