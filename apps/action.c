@@ -93,6 +93,7 @@ typedef struct
 
 #endif
 
+    int           claimed_press;
     bool          repeated;
     bool          wait_for_release;
 
@@ -116,6 +117,7 @@ static action_last_t action_last =
                                                      work on startup */
     .context          = CONTEXT_STD,
     .data             = 0,
+    .claimed_press    = BUTTON_NONE,
     .repeated         = false,
     .tick             = 0,
     .wait_for_release = false,
@@ -1098,23 +1100,50 @@ static inline int do_backlight(action_last_t *last, action_cur_t *cur, int actio
 
 /* Keys with one meaning everywhere (play/pause, previous and next
  * track) are carried out here, so they work on every screen whose
- * keymap falls through to them without each screen handling them. */
-static int do_global_action(int action)
+ * keymap falls through to them without each screen handling them.
+ *
+ * They fire on release, so a screen that gives the same key a meaning
+ * of its own (the quick screen, the pitch screen) would see its action
+ * run on the press and the global one on the release. Whoever claimed
+ * the press owns the key: the release is then dropped. */
+static int do_global_action(action_last_t *last, action_cur_t *cur, int action)
 {
+    int button = cur->button & ~(BUTTON_REL | BUTTON_REPEAT);
+
+    if (cur->button & BUTTON_REL)
+    {
+        if (last->claimed_press == button)
+            last->claimed_press = BUTTON_NONE;
+        else
+            button = BUTTON_NONE; /* nobody claimed it: globals may run */
+    }
+    else
+    {
+        /* ACTION_UNKNOWN means no keymap entry took the press */
+        last->claimed_press = (action != ACTION_NONE
+                               && action != ACTION_UNKNOWN) ? button
+                                                            : BUTTON_NONE;
+        button = BUTTON_NONE;
+    }
+
     switch (action)
     {
         case ACTION_STD_PLAYPAUSE:
-            media_play_pause();
-            break;
         case ACTION_STD_SKIPPREV:
-            media_skip(-1);
-            break;
         case ACTION_STD_SKIPNEXT:
-            media_skip(1);
             break;
         default:
             return action;
     }
+
+    if (button != BUTTON_NONE) /* the screen already acted on the press */
+        return ACTION_NONE;
+
+    if (action == ACTION_STD_PLAYPAUSE)
+        media_play_pause();
+    else
+        media_skip(action == ACTION_STD_SKIPNEXT ? 1 : -1);
+
     return ACTION_NONE;
 }
 
@@ -1160,7 +1189,7 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
 
     do_softlock(last, cur);
 
-    return do_global_action(update_action_last(last, cur));
+    return do_global_action(last, cur, update_action_last(last, cur));
 }
 /*
 *******************************************************************************
