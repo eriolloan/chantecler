@@ -926,20 +926,25 @@ static int scene_build(struct node *out)
     struct node *p;
     bool playing = tk_on && tkind == TK_PLAY;
 
-    p = nd(out, &n, NID(ND_TITLE, 0), false);
-    p->title.d = depth;
-
-    p = nd(out, &n, NID(ND_HDR, depth), false);
-    p->hdr.d = depth;
-    p->hdr.x = HOME_X;
-    p->hdr.y = hdr_y(depth);
-
-    for (int i = 0; i <= depth; i++)
+    /* the browser is not part of Now Playing: under the sheet it is
+       covered anyway, and starting playback sends it off to the left */
+    if (!np_open)
     {
-        p = nd(out, &n, NID(ND_LIST, i), false);
-        p->list.col = i;
-        p->list.act = i == depth ? 256 : 0;
-        p->list.s = slot(i, depth);
+        p = nd(out, &n, NID(ND_TITLE, 0), false);
+        p->title.d = depth;
+
+        p = nd(out, &n, NID(ND_HDR, depth), false);
+        p->hdr.d = depth;
+        p->hdr.x = HOME_X;
+        p->hdr.y = hdr_y(depth);
+
+        for (int i = 0; i <= depth; i++)
+        {
+            p = nd(out, &n, NID(ND_LIST, i), false);
+            p->list.col = i;
+            p->list.act = i == depth ? 256 : 0;
+            p->list.s = slot(i, depth);
+        }
     }
     if (np_open && !playing)
     {
@@ -1058,6 +1063,40 @@ static struct fx fx_for(int id, int role, int kind)
             f.dur = T_QUEUE;
             if (k == ND_QUEUE)
                 f.dx = LCD_WIDTH;
+            break;
+        case TK_PLAY:
+            /* the browser leaves to the left, the cover flies into place
+               and Now Playing gathers around it */
+            f.dur = T_NP_STAGE;
+            if (k == ND_HDR)
+            {
+                f.dur = 130;
+                f.dx = -48;
+                f.fade = 1;
+            }
+            else if (k == ND_LIST)
+            {
+                f.dur = 240;
+                f.dx = -LCD_WIDTH;
+            }
+            else if (k == ND_ART)
+            {
+                if (role == FX_PAIR)
+                    f.dur = T_NP_OPEN;
+                else { f.dy = 48; f.fade = 1; }
+            }
+            else if (k == ND_NPMETA)
+            {
+                f.delay = 60; f.dur = 220; f.dx = 64; f.fade = 1;
+            }
+            else if (k == ND_NPPROG)
+            {
+                f.delay = 120; f.dur = 200; f.dy = 48; f.fade = 1;
+            }
+            else if (k == ND_NPCHIPS)
+            {
+                f.delay = 160; f.dur = 200; f.dy = 48; f.fade = 1;
+            }
             break;
         default:
             break;
@@ -1933,6 +1972,14 @@ static void enter(void)
                 rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
             rb->playlist_sync(NULL);
             rb->playlist_start(c->sel, 0, 0);
+            scene_capture();
+            np_open = true;
+            np_quick = false;
+            seek_on = false;
+            seek_hold = 0;
+            q_open = false;
+            vol_shown = false;
+            go(TK_PLAY, "play");
         }
         return;
     }
@@ -2294,7 +2341,11 @@ static void handle(long b)
             if (cols[depth].kind == K_PANEL)
                 panel_select();
             else if (!tk_on)
+            {
                 enter();
+                if (np_open)
+                    sel_long = true;    /* the release belongs to this press */
+            }
             break;
         case BUTTON_PLAY:
             if (rep && !play_long)
