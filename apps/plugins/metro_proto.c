@@ -828,16 +828,46 @@ static void art_rect(int d, int *x, int *y, int *w, int *h)
 
 static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
 
-/* ---------- animation state ---------- */
-static int tr_from, tr_to;
-static unsigned long tr_t0;
-static bool tr_on;
-static int tr_p = 256;      /* eased progress of the level change */
+/* ---------- scene graph ---------- */
+/* A screen is a list of nodes with stable ids, emitted in drawing order.
+   A transition pairs the nodes of the scene it leaves with those of the
+   scene it enters and interpolates each pair; a node on one side only
+   enters (or leaves) through a preset: an offset, a fade, a stagger. */
+enum nkind { ND_TITLE, ND_HDR, ND_LIST, ND_SHEET, ND_ART, ND_NPMETA,
+             ND_NPPROG, ND_NPCHIPS, ND_QUEUE, ND_QS, ND_SB, ND_KINDS };
+#define NID(k, i)   ((k) << 4 | (i))
+#define NKIND(id)   ((id) >> 4)
+
+struct node {
+    unsigned char id;
+    bool rel;                           /* y measured from the NP sheet */
+    union {
+        struct { int d; } title;
+        struct { int d, x, y; } hdr;
+        struct { int col, act; struct slotpos s; } list;
+        struct { int x, y, w, h; } rect;        /* cover art, queue */
+        struct { int relx, rely; } band;        /* NP parts, quick screen */
+        struct { int py; } sheet;
+        struct { int w; } sb;
+    };
+};
+#define SCENE_MAX   16
+static struct node sc_a[SCENE_MAX], sc_b[SCENE_MAX];
+static int n_a, n_b;
+static int cur_py;                      /* the sheet's top edge, this frame */
+
+enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
+          TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE };
+static const short tk_total[] = { 0, 260, 260, 300, 230, 360, 260, 260, 200, 200 };
+static int tkind;
+static unsigned long tk_t0;
+static bool tk_on;
+
+enum fxrole { FX_PAIR, FX_IN, FX_OUT };
+enum fxmode { FXM_NONE, FXM_RIGHT_EDGE, FXM_LEFT_EDGE };
+struct fx { short delay, dur, dx, dy; unsigned char fade, mode, stagger; };
 
 static bool np_open;        /* target */
-static bool np_anim;
-static unsigned long np_t0;
-static int np_t = 0;        /* ms into the current open/close */
 static bool np_quick;
 static int np_chip;
 static bool chip_edit;      /* the brightness chip has the wheel */
@@ -864,8 +894,182 @@ static struct column qcol;
 static struct arena qarena;
 static int q_first, q_amount;
 static bool q_open;
-static unsigned long q_t0;
-static int q_p, q_from;     /* 0..256 eased, towards q_open */
+
+static void go(int kind, const char *what)
+{
+    tkind = kind;
+    tk_t0 = NOW_US();
+    tk_on = true;
+    session_end();
+    session_mark(what);
+}
+
+static struct node *nd(struct node *out, int *n, int id, bool rel)
+{
+    struct node *p = &out[(*n)++];
+    rb->memset(p, 0, sizeof(*p));
+    p->id = id;
+    p->rel = rel;
+    return p;
+}
+
+/* the current state, as nodes, in drawing order */
+static int scene_build(struct node *out)
+{
+    int n = 0;
+    struct node *p;
+    bool playing = tk_on && tkind == TK_PLAY;
+
+    p = nd(out, &n, NID(ND_TITLE, 0), false);
+    p->title.d = depth;
+
+    p = nd(out, &n, NID(ND_HDR, depth), false);
+    p->hdr.d = depth;
+    p->hdr.x = HOME_X;
+    p->hdr.y = hdr_y(depth);
+
+    for (int i = 0; i <= depth; i++)
+    {
+        p = nd(out, &n, NID(ND_LIST, i), false);
+        p->list.col = i;
+        p->list.act = i == depth ? 256 : 0;
+        p->list.s = slot(i, depth);
+    }
+    if (np_open && !playing)
+    {
+        p = nd(out, &n, NID(ND_SHEET, 0), false);
+        p->sheet.py = SB_H;
+    }
+    if (np_open)
+    {
+        p = nd(out, &n, NID(ND_ART, 0), true);
+        p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
+    }
+    else if (art_at(depth))
+    {
+        p = nd(out, &n, NID(ND_ART, 0), false);
+        art_rect(depth, &p->rect.x, &p->rect.y, &p->rect.w, &p->rect.h);
+    }
+    if (np_open)
+    {
+        static const short rely[3] = { 8, 132, 172 };
+        for (int i = 0; i < 3; i++)
+        {
+            p = nd(out, &n, NID(ND_NPMETA + i, 0), true);
+            p->band.rely = rely[i];
+        }
+    }
+    if (q_open)
+    {
+        p = nd(out, &n, NID(ND_QUEUE, 0), true);
+        p->rect.x = 0;
+    }
+    p = nd(out, &n, NID(ND_SB, 0), false);
+    p->sb.w = np_open ? LCD_WIDTH : sb_width(depth);
+    return n;
+}
+
+static void scene_capture(void) { n_a = scene_build(sc_a); }
+
+/* how a node that is only in one of the two scenes gets there */
+static struct fx fx_for(int id, int role, int kind)
+{
+    struct fx f = { 0, tk_total[kind], 0, 0, 0, FXM_NONE, 0 };
+    int k = NKIND(id);
+    switch (kind)
+    {
+        case TK_IN:
+        case TK_OUT:
+            f.dur = T_LEVEL;
+            if (k == ND_LIST && role != FX_PAIR)
+                f.mode = FXM_RIGHT_EDGE;
+            else if (k == ND_HDR && role != FX_PAIR)
+            {
+                f.fade = 1;                 /* cross-fade in place */
+                f.delay = role == FX_IN ? 54 : 0;
+                f.dur = role == FX_IN ? T_LEVEL - 54 : 54;
+            }
+            break;
+        case TK_NP_OPEN:
+            f.dur = T_NP_STAGE;
+            if (k == ND_SHEET)
+                f.dy = LCD_HEIGHT - SB_H;
+            else if (k == ND_ART)
+            {
+                if (role == FX_PAIR)
+                    f.dur = T_LEVEL;        /* the cover flies to its place */
+                else { f.dy = 48; f.fade = 1; }
+            }
+            else if (k == ND_NPMETA || k == ND_NPPROG || k == ND_NPCHIPS)
+            {
+                f.delay = k == ND_NPMETA ? 40 : k == ND_NPPROG ? 60 : 80;
+                f.dy = 48;
+                f.fade = 1;
+            }
+            break;
+        case TK_NP_CLOSE:
+            f.dur = T_NP_CLOSE;
+            if (k == ND_SHEET)
+                f.dy = LCD_HEIGHT - SB_H;
+            else if (k == ND_QUEUE)
+                f.dx = LCD_WIDTH;
+            else if (k == ND_NPMETA || k == ND_NPPROG || k == ND_NPCHIPS
+                     || (k == ND_ART && role != FX_PAIR))
+                f.fade = 1;
+            break;
+        case TK_QUEUE_OPEN:
+        case TK_QUEUE_CLOSE:
+            f.dur = T_QUEUE;
+            if (k == ND_QUEUE)
+                f.dx = LCD_WIDTH;
+            break;
+        default:
+            break;
+    }
+    if (f.dur <= 0)
+        f.dur = 1;
+    return f;
+}
+
+/* where a one-sided node comes from, or goes to */
+static void node_delta(struct node *n, const struct fx *f)
+{
+    switch (NKIND(n->id))
+    {
+        case ND_HDR:
+            n->hdr.x += f->dx;
+            n->hdr.y += f->dy;
+            break;
+        case ND_LIST:
+            if (f->mode == FXM_RIGHT_EDGE)
+                n->list.s.x = LCD_WIDTH + 8;
+            else if (f->mode == FXM_LEFT_EDGE)
+                n->list.s.x = -(n->list.s.w + 16);
+            else
+                n->list.s.x += f->dx;
+            break;
+        case ND_SHEET:
+            n->sheet.py += f->dy;
+            break;
+        case ND_ART:
+        case ND_QUEUE:
+            n->rect.x += f->dx;
+            n->rect.y += f->dy;
+            break;
+        case ND_NPMETA:
+        case ND_NPPROG:
+        case ND_NPCHIPS:
+        case ND_QS:
+            n->band.relx += f->dx;
+            n->band.rely += f->dy;
+            break;
+        case ND_SB:
+            n->sb.w += f->dx;
+            break;
+        default:
+            break;
+    }
+}
 
 static int vol_vis(void)
 {
@@ -931,11 +1135,9 @@ static void queue_show(bool open)
         c->open_p = 256;
         c->close_row = -1;
     }
+    scene_capture();
     q_open = open;
-    q_from = q_p;
-    q_t0 = NOW_US();
-    session_end();
-    session_mark(open ? "queue open" : "queue close");
+    go(open ? TK_QUEUE_OPEN : TK_QUEUE_CLOSE, open ? "queue open" : "queue close");
 }
 
 static void queue_play(void)
@@ -945,22 +1147,22 @@ static void queue_play(void)
 }
 
 /* ---------- drawing: widgets ---------- */
-static void draw_slider(int x, int y, int w, int frac, bool on, bool ed)
+static void draw_slider(int x, int y, int w, int frac, bool on, bool ed, int al)
 {
     int th = ed ? 6 : 4, h = ed ? 18 : 14;
     int ty = y + (h - th) / 2, fw = w * frac / 256, tw = ed ? 6 : 4;
-    fill(x, ty, w, th, on ? mix(C_SEL, C_ONSEL, 90) : C_SURFACE);
-    fill(x, ty, fw, th, on ? C_ONSEL : C_ACCENT);
-    fill(x + MIN(fw, w - tw), y, tw, h, on ? C_ONSEL : C_FG);
+    fill(x, ty, w, th, mix(C_BG, on ? mix(C_SEL, C_ONSEL, 90) : C_SURFACE, al));
+    fill(x, ty, fw, th, mix(C_BG, on ? C_ONSEL : C_ACCENT, al));
+    fill(x + MIN(fw, w - tw), y, tw, h, mix(C_BG, on ? C_ONSEL : C_FG, al));
 }
 
-static void draw_switch(int x, int y, bool val, bool on)
+static void draw_switch(int x, int y, bool val, bool on, int al)
 {
-    unsigned ink = on ? C_ONSEL : C_FG;
+    unsigned ink = mix(C_BG, on ? C_ONSEL : C_FG, al);
     if (val)
     {
-        fill(x, y, 28, 14, on ? C_ONSEL : C_ACCENT);
-        fill(x + 16, y + 2, 10, 10, on ? C_SEL : C_BG);
+        fill(x, y, 28, 14, mix(C_BG, on ? C_ONSEL : C_ACCENT, al));
+        fill(x + 16, y + 2, 10, 10, mix(C_BG, on ? C_SEL : C_BG, al));
     }
     else
     {
@@ -972,11 +1174,12 @@ static void draw_switch(int x, int y, bool val, bool on)
 
 /* ---------- drawing: lists ---------- */
 static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
-                           int cover, int open)
+                           int cover, int open, int al)
 {
     struct prow *p = &prows[k];
     char buf[24];
-    unsigned fg = mix(C_FG, C_ONSEL, cover), muted = mix(C_MUTED, C_ONSEL, cover);
+    unsigned fg = mix(C_BG, mix(C_FG, C_ONSEL, cover), al);
+    unsigned muted = mix(C_BG, mix(C_MUTED, C_ONSEL, cover), al);
     bool on = cover > 128;
     int lx = ox + TEXT_INSET + SEL_INDENT * open / 256;
     int ty = y + (h - font_h[F_LIST]) / 2;
@@ -984,7 +1187,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
 
     if (p->kind == P_HEADER)
     {
-        text(ox + TEXT_INSET, y + 8, p->label, F_CAP, C_MUTED);
+        text(ox + TEXT_INSET, y + 8, p->label, F_CAP, mix(C_BG, C_MUTED, al));
         return;
     }
     if (k == c->sel && p->kind == P_SLIDER && edit_p > 128)
@@ -992,7 +1195,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
         text(lx, y + 3, p->label, F_CAP, fg);
         rb->snprintf(buf, sizeof(buf), "%d min", p->val * 5);
         text_right(xr, y + 17, buf, F_LIST, fg);
-        draw_slider(lx, y + 19, w - 72 - (lx - ox), p->val * 256 / p->max, on, true);
+        draw_slider(lx, y + 19, w - 72 - (lx - ox), p->val * 256 / p->max, on, true, al);
         return;
     }
     text(lx, ty, p->label, on ? F_LISTB : F_LIST, fg);
@@ -1007,10 +1210,10 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
             text_right(xr, ty, crossfeed_vals[p->val], F_LIST, fg);
             break;
         case P_SWITCH:
-            draw_switch(xr - 28, y + (h - 14) / 2, p->val, on);
+            draw_switch(xr - 28, y + (h - 14) / 2, p->val, on, al);
             break;
         case P_SLIDER:
-            draw_slider(xr - 72, y + (h - 14) / 2, 72, p->val * 256 / p->max, on, false);
+            draw_slider(xr - 72, y + (h - 14) / 2, 72, p->val * 256 / p->max, on, false, al);
             rb->snprintf(buf, sizeof(buf), "%d min", p->val * 5);
             text_right(xr - 80, ty, buf, F_LIST, muted);
             break;
@@ -1019,33 +1222,46 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     }
 }
 
-static void draw_column(struct column *c, struct slotpos s, int act)
+/* where row a's top sits in a given slot */
+static int slot_top(const struct slotpos *s, int above, int f, int ha, int hb)
 {
-    if (s.x >= LCD_WIDTH || s.x + s.w <= 0 || c->count == 0)
-        return;
-    use_clip(0, s.top, LCD_WIDTH, LCD_HEIGHT - s.top);
-    int ox = s.x - clip_x, w = s.w;
+    int centred = s->focus - ha / 2 - f * (ha + hb) / 2 / 256;
+    int anchored = s->top + 4 + above;      /* row 0 top for a list at rest */
+    int t = lerp(anchored, centred, s->anchor);
+    return lerp(t, MIN(anchored, centred), s->fol);
+}
 
-    /* row tops around the animated position */
+/* the rows of a list that is coming in arrive in a staircase */
+static int stagger_p(int st_ms, int st_step, int r)
+{
+    if (st_step <= 0)
+        return 256;
+    return ease(clampi((st_ms - MIN(r, 8) * st_step) * 256 / 160, 0, 256));
+}
+
+static void draw_column(struct column *c, const struct slotpos *sa,
+                        const struct slotpos *sb, int p, int act,
+                        int st_ms, int st_step)
+{
+    int sx = lerp(sa->x, sb->x, p), w = lerp(sa->w, sb->w, p);
+    int stop = lerp(sa->top, sb->top, p), spas = lerp(sa->pas, sb->pas, p);
+    if (sx >= LCD_WIDTH || sx + w <= 0 || c->count == 0)
+        return;
+    use_clip(0, stop, LCD_WIDTH, LCD_HEIGHT - stop);
+    int ox = sx - clip_x;
+
+    /* row tops around the animated position: the vertical position is
+       resolved in each slot and the two results interpolated, so the list
+       travels in a straight line instead of following a mix of anchors */
     int a = clampi(c->pos >> 8, 0, c->count - 1);
     int f = c->pos & 255;
     int ha = row_h(c, a);
     int hb = a + 1 < c->count ? row_h(c, a + 1) : ha;
-    int top_a;
-    {
-        int centred = s.focus - ha / 2 - f * (ha + hb) / 2 / 256;
-        int anchored = s.top + 4;     /* row 0 top for a list at rest */
-        for (int k = 0; k < a; k++)
-            anchored += row_h(c, k);
-        top_a = lerp(anchored, centred, s.anchor);
-        top_a = lerp(top_a, MIN(anchored, centred), s.fol);
-    }
-    top_a -= clip_y;
-
-    /* the selection box slides from row to row */
-    int by = top_a + f * ha / 256, bh = lerp(ha, hb, f);
-    if (row_is_header(c, a)) { by = top_a + ha; bh = hb; }
-    fill(ox, by, w, bh, mix(C_PASSIVE, C_SEL, act));
+    int above = 0;
+    for (int i = 0; i < a; i++)
+        above += row_h(c, i);
+    int top_a = lerp(slot_top(sa, above, f, ha, hb),
+                     slot_top(sb, above, f, ha, hb), p) - clip_y;
 
     /* walk up to the first visible row */
     int k = a, y = top_a;
@@ -1055,25 +1271,40 @@ static void draw_column(struct column *c, struct slotpos s, int act)
         y -= row_h(c, k);
     }
     bool cut = y < 0;           /* a row runs up past the cut edge */
-    for (; k < c->count && y < LCD_HEIGHT - clip_y; y += row_h(c, k), k++)
+
+    /* the selection box slides from row to row, always one row high */
+    int bh = row_sel(c);
+    if (c->kind == K_PANEL && a == c->sel && prows[a].kind == P_SLIDER && edit_p)
+        bh = row_h(c, a);
+    int by = row_is_header(c, a) ? top_a + ha : top_a + f * ha / 256;
+    int bp = stagger_p(st_ms, st_step, a - k);
+    if (bp)
+        fill(ox + 24 * (256 - bp) / 256, by, w, bh,
+             mix(C_BG, mix(C_PASSIVE, C_SEL, act), bp));
+
+    for (int r = 0; k < c->count && y < LCD_HEIGHT - clip_y; y += row_h(c, k), k++, r++)
     {
         int h = row_h(c, k);
         int raw = row_cover(c, k);
         int cover = raw * act / 256;
         int open = row_open(c, k);
+        int rp = stagger_p(st_ms, st_step, r);
+        int rx = ox + 24 * (256 - rp) / 256;
+        if (!rp)
+            continue;
 
         /* separators: hidden where they touch or cross the box */
         if (!SEL_HIDES_SEPARATORS || y < by - 1 || y > by + bh + 1)
         {
             if (!row_is_header(c, k))
             {
-                rb->lcd_set_foreground(C_SEP);
-                rb->lcd_hline(ox, ox + w - 1, y);
+                rb->lcd_set_foreground(mix(C_BG, C_SEP, rp));
+                rb->lcd_hline(rx, rx + w - 1, y);
             }
         }
         if (c->kind == K_PANEL)
         {
-            draw_panel_row(c, k, ox, y, w, h, cover, open);
+            draw_panel_row(c, k, rx, y, w, h, cover, open, rp);
             continue;
         }
 
@@ -1083,9 +1314,9 @@ static void draw_column(struct column *c, struct slotpos s, int act)
         struct item *it = &c->items[k];
         if (!it->name)
             queue_fill(c, k);
-        unsigned ink = mix(C_FG, C_MUTED, s.pas * (256 - raw) / 256);
+        unsigned ink = mix(C_FG, C_MUTED, spas * (256 - raw) / 256);
         int fnt = raw > 128 ? F_LISTB : F_LIST;
-        int indent = SEL_INDENT * open / 256 * (256 - s.pas) / 256;
+        int indent = SEL_INDENT * open / 256 * (256 - spas) / 256;
         int maxw = w - 2 * TEXT_INSET - indent;
         int key = maxw * 2 + (fnt == F_LISTB);
         if (it->fit_w != key)
@@ -1095,10 +1326,10 @@ static void draw_column(struct column *c, struct slotpos s, int act)
         }
         const char *label = fitted(it->name, it->fit_len);
         int tw = text_w(label, fnt);
-        int lx = lerp(TEXT_INSET + indent, w - TEXT_INSET - tw, s.pas);
+        int lx = lerp(TEXT_INSET + indent, w - TEXT_INSET - tw, spas);
         int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_SUB]) / 2
                         : y + (h - font_h[F_LIST]) / 2;
-        text(ox + lx, ly, label, fnt, mix(ink, C_ONSEL, cover));
+        text(rx + lx, ly, label, fnt, mix(C_BG, mix(ink, C_ONSEL, cover), rp));
         if (c->two && it->sub)
         {
             if (it->sfit_w != maxw)
@@ -1107,14 +1338,15 @@ static void draw_column(struct column *c, struct slotpos s, int act)
                 it->sfit_len = fit_len(it->sub, F_SUB, maxw);
             }
             const char *sl = fitted(it->sub, it->sfit_len);
-            int sx = lerp(TEXT_INSET + indent, w - TEXT_INSET - text_w(sl, F_SUB), s.pas);
-            text(ox + sx, ly + lead(F_LIST), sl, F_SUB, mix(C_MUTED, C_ONSEL, cover));
+            int bx = lerp(TEXT_INSET + indent, w - TEXT_INSET - text_w(sl, F_SUB), spas);
+            text(rx + bx, ly + lead(F_LIST), sl, F_SUB,
+                 mix(C_BG, mix(C_MUTED, C_ONSEL, cover), rp));
         }
     }
     use_full();
     /* soft edge where the list is cut */
     if (cut)
-        fade_band(s.x, s.x + s.w, s.top, FADE_H);
+        fade_band(sx, sx + w, stop, FADE_H);
 }
 
 /* ---------- drawing: chrome ---------- */
@@ -1202,15 +1434,6 @@ static void draw_header(int d, int x, int y, int alpha)
 }
 
 /* ---------- drawing: Now Playing panel ---------- */
-struct stage { int p, dy; };
-static struct stage stage_at(int t, int delay)
-{
-    struct stage s;
-    s.p = ease((t - delay) * 256 / T_NP_STAGE);
-    s.dy = 48 * (256 - s.p) / 256;
-    return s;
-}
-
 /* integer atan2: angle clockwise from 12 o'clock, 1024 per turn */
 static const unsigned char atan_tab[65] = {
     0, 3, 5, 8, 10, 13, 15, 18, 20, 23, 25, 28, 30, 33, 35, 38, 40, 42, 45, 47,
@@ -1333,214 +1556,248 @@ static int light_pct(void)
 #endif
 }
 
-static void draw_np(int t, bool opening)
+/* the cover, with the volume ring over it while the wheel is in use */
+static void draw_art(int x, int y, int w, int h, int a)
 {
-    int pp = opening ? ease(t * 256 / T_NP_STAGE) : 256 - ease(t * 256 / T_NP_CLOSE);
-    int py = SB_H + (LCD_HEIGHT - SB_H) * (256 - pp) / 256;
-    struct stage s_art = { pp, 0 }, s_meta, s_prog, s_quick;
-    if (opening)
-    {
-        s_meta = stage_at(t, 40);
-        s_prog = stage_at(t, 60);
-        s_quick = stage_at(t, 80);
-    }
-    else
-        s_meta = s_prog = s_quick = s_art;      /* closing: no stagger */
+    char buf[12];
+    int vv = vol_vis();
+    int cov = a * (256 - vv / 2) / 256;
+    unsigned bg = mix(C_BG, C_SURFACE, cov);
+    fill(x, y, w, h, bg);
+    draw_note(x, MAX(y, 0), w, h + MIN(y, 0), mix(C_BG, C_MUTED, a * (256 - vv) / 256));
+    if (!vv)
+        return;
+    int vmin = rb->sound_min(SOUND_VOLUME), vmax = rb->sound_max(SOUND_VOLUME);
+    int pct = (rb->global_status->volume - vmin) * 100 / (vmax - vmin);
+    int va = vv * a / 256, cx = x + w / 2, cy = y + 50;
+    draw_gauge(cx, cy, pct, va);
+    draw_speaker(cx, cy, pct == 0 ? 0 : pct <= 33 ? 1 : pct <= 66 ? 2 : 3, bg, va);
+    rb->snprintf(buf, sizeof(buf), "%d%%", pct);
+    text(cx - text_w(buf, F_SUB) / 2, cy + RING_RO + 1, buf, F_SUB, mix(bg, C_FG, va));
+}
 
-    use_full();
-    darken(SB_H, py, 32 - 16 * pp / 256);
-    fill(0, py, LCD_WIDTH, LCD_HEIGHT - py, C_BG);
+static void draw_np_meta(int x0, int y, int a)
+{
+    struct mp3entry *id3 = playing_id3();
+    char buf[32], l[2][64];
+    int lines;
+    const char *title = id3 && id3->title ? id3->title
+                      : id3 ? rb->strrchr(id3->path, '/') + 1 : "Nothing playing";
+    wrap2(title, F_HEAD, 164, l, &lines);
+    for (int i = 0; i < lines; i++, y += font_h[F_HEAD])
+        text(x0 + 140, y, l[i], F_HEAD, mix(C_BG, C_FG, a));
+    y += 2;
+    if (!id3)
+        return;
+    const char *ar = id3->artist ? id3->artist : "";
+    const char *alb = id3->album ? id3->album : "";
+    text(x0 + 140, y, fitted(ar, fit_len(ar, F_SUB, 164)), F_SUB, mix(C_BG, C_FG, a));
+    y += font_h[F_SUB] + 2;
+    text(x0 + 140, y, fitted(alb, fit_len(alb, F_SUB, 164)), F_SUB, mix(C_BG, C_MUTED, a));
+    y += font_h[F_SUB] + 8;
+    rb->snprintf(buf, sizeof(buf), "%d of %d",
+                 rb->playlist_get_display_index(), rb->playlist_amount());
+    text(x0 + 140, y, buf, F_CAP, mix(C_BG, C_MUTED, a));
+}
 
+/* transport; a lookup thickens the bar and moves a thumb */
+static void draw_np_prog(int x0, int y, int a)
+{
     struct mp3entry *id3 = playing_id3();
     char buf[32];
+    unsigned long el = id3 ? id3->elapsed : 0, len = id3 ? id3->length : 0;
+    if (seek_on)
+        el = seek_ms;
+    int fw = len ? (int)(288ull * el / len) : 0;
+    int th = seek_on ? 6 : 4, ty = y + 2 - th / 2;
+    fill(x0 + 16, ty, 288, th, mix(C_BG, C_SURFACE, a));
+    fill(x0 + 16, ty, fw, th, mix(C_BG, C_ACCENT, a));
+    if (seek_on)
+        fill(x0 + 16 + MIN(fw, 284), y - 5, 4, 14, mix(C_BG, C_FG, a));
+    rb->snprintf(buf, sizeof(buf), "%lu:%02lu", el / 60000, el / 1000 % 60);
+    text(x0 + 16, y + 10, buf, seek_on ? F_LISTB : F_CAP,
+         mix(C_BG, seek_on ? C_FG : C_MUTED, a));
+    unsigned long rem = len > el ? len - el : 0;
+    rb->snprintf(buf, sizeof(buf), "-%lu:%02lu", rem / 60000, rem / 1000 % 60);
+    text_right(x0 + 304, y + 10, buf, F_CAP, mix(C_BG, C_MUTED, a));
+}
 
-    /* art; turning the wheel fades it and brings up the volume ring */
+static void draw_np_chips(int x0, int y, int a)
+{
+    char buf[16];
+    rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
+    rb->lcd_hline(x0 + 16, x0 + 303, y);
+    for (int i = 0; i < NCHIPS; i++)
     {
-        int a = s_art.p, vv = vol_vis();
-        int y = py + 8 + s_art.dy;
-        int cov = a * (256 - vv / 2) / 256;
-        unsigned bg = mix(C_BG, C_SURFACE, cov);
-        fill(16, y, 112, 112, bg);
-        draw_note(16, y, 112, 112, mix(C_BG, C_MUTED, a * (256 - vv) / 256));
-        if (vv)
+        int x = x0 + 16 + i * 288 / NCHIPS, cw = 288 / NCHIPS;
+        bool on = np_quick && i == np_chip;
+        if (on)
+            fill(x, y + 2, cw, 48, mix(C_BG, C_SEL, a));
+        text(x + 6, y + (on ? 8 : 6), chip_label[i], F_CAP,
+             mix(C_BG, on ? C_ONSEL : C_MUTED, a));
+        unsigned ink = mix(C_BG, on ? C_ONSEL : C_FG, a);
+        if (i != CHIP_LIGHT)
+            text(x + 6, y + (on ? 24 : 22), chip_vals[i][chip_val[i]], F_LIST, ink);
+        else if (on && chip_edit)
+            draw_slider(x + 6, y + 26, cw - 12, light_pct() * 256 / 100, true, false, a);
+        else
         {
-            int vmin = rb->sound_min(SOUND_VOLUME), vmax = rb->sound_max(SOUND_VOLUME);
-            int pct = (rb->global_status->volume - vmin) * 100 / (vmax - vmin);
-            int va = vv * a / 256, cy = y + 50;
-            draw_gauge(72, cy, pct, va);
-            draw_speaker(72, cy, pct == 0 ? 0 : pct <= 33 ? 1 : pct <= 66 ? 2 : 3, bg, va);
-            rb->snprintf(buf, sizeof(buf), "%d%%", pct);
-            text(72 - text_w(buf, F_SUB) / 2, cy + RING_RO + 1, buf, F_SUB, mix(bg, C_FG, va));
+            rb->snprintf(buf, sizeof(buf), "%d%%", light_pct());
+            text(x + 6, y + (on ? 24 : 22), buf, F_LIST, ink);
         }
     }
-    /* metadata */
-    {
-        unsigned a = s_meta.p;
-        int y = py + 8 + s_meta.dy;
-        char l[2][64];
-        int lines;
-        const char *title = id3 && id3->title ? id3->title : id3 ? rb->strrchr(id3->path, '/') + 1 : "Nothing playing";
-        wrap2(title, F_HEAD, 164, l, &lines);
-        for (int i = 0; i < lines; i++, y += font_h[F_HEAD])
-            text(140, y, l[i], F_HEAD, mix(C_BG, C_FG, a));
-        y += 2;
-        if (id3)
-        {
-            const char *ar = id3->artist ? id3->artist : "", *al = id3->album ? id3->album : "";
-            text(140, y, fitted(ar, fit_len(ar, F_SUB, 164)), F_SUB, mix(C_BG, C_FG, a));
-            y += font_h[F_SUB] + 2;
-            text(140, y, fitted(al, fit_len(al, F_SUB, 164)), F_SUB, mix(C_BG, C_MUTED, a));
-            y += font_h[F_SUB] + 8;
-            rb->snprintf(buf, sizeof(buf), "%d of %d", rb->playlist_get_display_index(), rb->playlist_amount());
-            text(140, y, buf, F_CAP, mix(C_BG, C_MUTED, a));
-        }
-    }
-    /* transport; a lookup thickens the bar and moves a thumb */
-    {
-        unsigned a = s_prog.p;
-        int y = py + 132 + s_prog.dy;
-        unsigned long el = id3 ? id3->elapsed : 0, len = id3 ? id3->length : 0;
-        if (seek_on)
-            el = seek_ms;
-        int fw = len ? (int)(288ull * el / len) : 0;
-        int th = seek_on ? 6 : 4, ty = y + 2 - th / 2;
-        fill(16, ty, 288, th, mix(C_BG, C_SURFACE, a));
-        fill(16, ty, fw, th, mix(C_BG, C_ACCENT, a));
-        if (seek_on)
-            fill(16 + MIN(fw, 284), y - 5, 4, 14, mix(C_BG, C_FG, a));
-        rb->snprintf(buf, sizeof(buf), "%lu:%02lu", el / 60000, el / 1000 % 60);
-        text(16, y + 10, buf, seek_on ? F_LISTB : F_CAP, mix(C_BG, seek_on ? C_FG : C_MUTED, a));
-        unsigned long rem = len > el ? len - el : 0;
-        rb->snprintf(buf, sizeof(buf), "-%lu:%02lu", rem / 60000, rem / 1000 % 60);
-        text_right(304, y + 10, buf, F_CAP, mix(C_BG, C_MUTED, a));
-    }
-    /* quick settings */
-    {
-        unsigned a = s_quick.p;
-        int y = py + 172 + s_quick.dy;
-        rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
-        rb->lcd_hline(16, 303, y);
-        for (int i = 0; i < NCHIPS; i++)
-        {
-            int x = 16 + i * 288 / NCHIPS, cw = 288 / NCHIPS;
-            bool on = np_quick && i == np_chip;
-            if (on)
-                fill(x, y + 2, cw, 48, mix(C_BG, C_SEL, a));
-            text(x + 6, y + (on ? 8 : 6), chip_label[i], F_CAP,
-                 mix(C_BG, on ? C_ONSEL : C_MUTED, a));
-            unsigned ink = mix(C_BG, on ? C_ONSEL : C_FG, a);
-            if (i != CHIP_LIGHT)
-                text(x + 6, y + (on ? 24 : 22), chip_vals[i][chip_val[i]], F_LIST, ink);
-            else if (on && chip_edit)
-                draw_slider(x + 6, y + 26, cw - 12, light_pct() * 256 / 100, true, false);
-            else
-            {
-                rb->snprintf(buf, sizeof(buf), "%d%%", light_pct());
-                text(x + 6, y + (on ? 24 : 22), buf, F_LIST, ink);
-            }
-        }
-    }
-    /* the queue slides in from the right, over everything */
-    if (q_p > 0)
-    {
-        int x0 = LCD_WIDTH * (256 - q_p) / 256;
-        use_full();
-        fill(x0, py, LCD_WIDTH - x0, LCD_HEIGHT - py, C_BG);
-        int y = py + 6;
-        text(x0 + HOME_X, y, "Up next", F_HEAD, C_FG);
-        y += lead(F_HEAD);
-        rb->snprintf(buf, sizeof(buf), "%d of %d", rb->playlist_get_display_index(), q_amount);
-        text(x0 + HOME_X, y, buf, F_SUB, C_MUTED);
-        struct slotpos s = { x0 + HOME_X - TEXT_INSET, LCD_WIDTH - 2 * (HOME_X - TEXT_INSET),
-                             y + font_h[F_SUB] + 6, 150, 256, 256, 0 };
-        draw_column(&qcol, s, 256);
-    }
+}
+
+/* the queue, over Now Playing */
+static void draw_queue(int x0, int py)
+{
+    char buf[24];
+    fill(x0, py, LCD_WIDTH - x0, LCD_HEIGHT - py, C_BG);
+    int y = py + 6;
+    text(x0 + HOME_X, y, "Up next", F_HEAD, C_FG);
+    y += lead(F_HEAD);
+    rb->snprintf(buf, sizeof(buf), "%d of %d",
+                 rb->playlist_get_display_index(), q_amount);
+    text(x0 + HOME_X, y, buf, F_SUB, C_MUTED);
+    struct slotpos s = { x0 + HOME_X - TEXT_INSET, LCD_WIDTH - 2 * (HOME_X - TEXT_INSET),
+                         y + font_h[F_SUB] + 6, 150, 256, 256, 0 };
+    draw_column(&qcol, &s, &s, 256, 256, 0, 0);
 }
 
 /* ---------- full frame ---------- */
-static int np_visible_t(bool *opening)
+static int title_x(int d) { return d == 0 ? HOME_X : d == 1 ? HOME_X - TITLE_STEP : -240; }
+
+/* one node, between its state in the scene being left and the one being
+   entered; alpha 0..256, st_* drive the staircase of an entering list */
+static void draw_node(const struct node *a, const struct node *b, int p, int alpha,
+                      int st_ms, int st_step)
 {
-    *opening = np_open;
-    if (!np_anim)
-        return np_open ? T_NP_OPEN : -1;
-    return np_t;
+    switch (NKIND(b->id))
+    {
+        case ND_TITLE:
+        {
+            /* the title slides 48 px per level, cross-fading when its
+               text changes */
+            int tx = lerp(title_x(a->title.d), title_x(b->title.d), p);
+            const char *pa, *na, *pb, *nb;
+            title_of(a->title.d, &pa, &na);
+            title_of(b->title.d, &pb, &nb);
+            if (!rb->strcmp(pa, pb) && !rb->strcmp(na, nb))
+                draw_title(tx, b->title.d, alpha);
+            else
+            {
+                int fo = clampi(256 - 2 * p, 0, 256), fi = clampi(2 * p - 256, 0, 256);
+                if (fo) draw_title(tx, a->title.d, fo * alpha / 256);
+                if (fi) draw_title(tx, b->title.d, fi * alpha / 256);
+            }
+            break;
+        }
+        case ND_HDR:
+            draw_header(b->hdr.d, lerp(a->hdr.x, b->hdr.x, p),
+                        lerp(a->hdr.y, b->hdr.y, p), alpha);
+            break;
+        case ND_LIST:
+            draw_column(&cols[b->list.col], &a->list.s, &b->list.s, p,
+                        lerp(a->list.act, b->list.act, p), st_ms, st_step);
+            break;
+        case ND_SHEET:
+        {
+            /* the Now Playing sheet sweeps up over the browser */
+            int py = lerp(a->sheet.py, b->sheet.py, p);
+            int op = clampi((LCD_HEIGHT - py) * 256 / (LCD_HEIGHT - SB_H), 0, 256);
+            darken(SB_H, py, 32 - 16 * op / 256);
+            fill(0, py, LCD_WIDTH, LCD_HEIGHT - py, C_BG);
+            cur_py = py;
+            break;
+        }
+        case ND_ART:
+        {
+            int ay = (a->rel ? cur_py : 0) + a->rect.y;
+            int by = (b->rel ? cur_py : 0) + b->rect.y;
+            int x = lerp(a->rect.x, b->rect.x, p);
+            if (x < LCD_WIDTH)
+                draw_art(x, lerp(ay, by, p), lerp(a->rect.w, b->rect.w, p),
+                         lerp(a->rect.h, b->rect.h, p), alpha);
+            break;
+        }
+        case ND_NPMETA:
+        case ND_NPPROG:
+        case ND_NPCHIPS:
+        {
+            int ay = (a->rel ? cur_py : 0) + a->band.rely;
+            int by = (b->rel ? cur_py : 0) + b->band.rely;
+            int x = lerp(a->band.relx, b->band.relx, p), y = lerp(ay, by, p);
+            if (NKIND(b->id) == ND_NPMETA)
+                draw_np_meta(x, y, alpha);
+            else if (NKIND(b->id) == ND_NPPROG)
+                draw_np_prog(x, y, alpha);
+            else
+                draw_np_chips(x, y, alpha);
+            break;
+        }
+        case ND_QUEUE:
+            draw_queue(lerp(a->rect.x, b->rect.x, p), cur_py);
+            break;
+        case ND_SB:
+            draw_statusbar(lerp(a->sb.w, b->sb.w, p));
+            break;
+        default:
+            break;
+    }
 }
 
-static int title_x(int d) { return d == 0 ? HOME_X : d == 1 ? HOME_X - TITLE_STEP : -240; }
+static int scene_find(const struct node *s, int n, int id)
+{
+    for (int i = 0; i < n; i++)
+        if (s[i].id == id)
+            return i;
+    return -1;
+}
 
 static void draw_frame(void)
 {
     use_full();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);   /* clear_display skips in DRMODE_FG */
+    cur_py = SB_H;
+    n_b = scene_build(sc_b);
 
-    int p = tr_on ? tr_p : 256;
-    int d0 = tr_on ? tr_from : depth, d1 = tr_on ? tr_to : depth;
-    int fo = d0 != d1 ? clampi(256 - 2 * p, 0, 256) : 0;          /* old fades out */
-    int fi = d0 != d1 ? clampi(2 * p - 256, 0, 256) : 256;        /* new fades in */
-
-    /* columns, each between its slot at the old and the new level */
-    int last = MAX(d0, d1);
-    for (int i = 0; i <= last && i < MAX_LEVELS; i++)
+    if (!tk_on)
     {
-        struct slotpos a = slot(i, d0), b = slot(i, d1), s;
-        s.x = lerp(a.x, b.x, p);
-        s.w = lerp(a.w, b.w, p);
-        s.top = lerp(a.top, b.top, p);
-        s.focus = lerp(a.focus, b.focus, p);
-        s.anchor = lerp(a.anchor, b.anchor, p);
-        s.fol = lerp(a.fol, b.fol, p);
-        s.pas = lerp(a.pas, b.pas, p);
-        int act = lerp(i == d0 ? 256 : 0, i == d1 ? 256 : 0, p);
-        draw_column(&cols[i], s, act);
+        for (int i = 0; i < n_b; i++)
+            draw_node(&sc_b[i], &sc_b[i], 256, 256, 0, 0);
+        return;
     }
-
-    /* title slides 48 px per level; it cross-fades when its text changes */
+    int ms = (int)((now_us - tk_t0) / 1000);
+    /* kind by kind, so the drawing order holds across the two scenes:
+       what leaves first, then what stays or arrives */
+    for (int kind = 0; kind < ND_KINDS; kind++)
     {
-        int tx = lerp(title_x(d0), title_x(d1), p);
-        const char *pa, *na, *pb, *nb;
-        title_of(d0, &pa, &na);
-        title_of(d1, &pb, &nb);
-        bool same = !rb->strcmp(pa, pb) && !rb->strcmp(na, nb);
-        if (same)
-            draw_title(tx, d1, 256);
-        else
+        for (int i = 0; i < n_a; i++)
         {
-            if (fo) draw_title(tx, d0, fo);
-            if (fi) draw_title(tx, d1, fi);
+            const struct node *a = &sc_a[i];
+            if (NKIND(a->id) != kind || scene_find(sc_b, n_b, a->id) >= 0)
+                continue;
+            struct fx f = fx_for(a->id, FX_OUT, tkind);
+            struct node out = *a;
+            node_delta(&out, &f);
+            int p = ease(clampi((ms - f.delay) * 256 / f.dur, 0, 256));
+            draw_node(a, &out, p, f.fade ? 256 - p : 256, 0, 0);
+        }
+        for (int i = 0; i < n_b; i++)
+        {
+            const struct node *b = &sc_b[i];
+            if (NKIND(b->id) != kind)
+                continue;
+            int j = scene_find(sc_a, n_a, b->id);
+            struct fx f = fx_for(b->id, j >= 0 ? FX_PAIR : FX_IN, tkind);
+            int p = ease(clampi((ms - f.delay) * 256 / f.dur, 0, 256));
+            struct node in = j >= 0 ? sc_a[j] : *b;
+            if (j < 0)
+                node_delta(&in, &f);
+            draw_node(&in, b, p, j < 0 && f.fade ? p : 256,
+                      ms - f.delay, j < 0 ? f.stagger : 0);
         }
     }
-    /* header blocks: old out in the first half, new in the second */
-    {
-        int y = lerp(hdr_y(d0), hdr_y(d1), p);
-        if (fo) draw_header(d0, HOME_X, y, fo);
-        if (fi) draw_header(d1, HOME_X, y, fi);
-    }
-
-    /* cover art */
-    {
-        int ax, ay, aw, ah, bx, by, bw, bh;
-        art_rect(d0, &ax, &ay, &aw, &ah);
-        art_rect(d1, &bx, &by, &bw, &bh);
-        int x = lerp(ax, bx, p), y = lerp(ay, by, p), w = lerp(aw, bw, p), h = lerp(ah, bh, p);
-        if (x < LCD_WIDTH)
-        {
-            fill(x, y, w, h, C_SURFACE);
-            draw_note(x, MAX(y, 0), w, h + MIN(y, 0), C_MUTED);
-        }
-    }
-
-    /* the panel slides under the status bar, which widens back to the
-       full screen as the panel covers the cover art */
-    int sbw = lerp(sb_width(d0), sb_width(d1), p);
-    bool opening;
-    int t = np_visible_t(&opening);
-    if (t >= 0)
-    {
-        draw_np(t, opening);
-        int pp = opening ? ease(t * 256 / T_NP_STAGE) : 256 - ease(t * 256 / T_NP_CLOSE);
-        sbw = lerp(sbw, LCD_WIDTH, pp);
-    }
-    draw_statusbar(sbw);
 }
 
 /* ---------- navigation ---------- */
@@ -1588,14 +1845,10 @@ static void header_for(int d)
 
 static void start_level(int to, const char *what)
 {
-    tr_from = depth;
-    tr_to = to;
-    tr_t0 = NOW_US();
-    tr_on = true;
-    tr_p = 0;
+    scene_capture();
+    int from = depth;
     depth = to;
-    session_end();
-    session_mark(what);
+    go(to > from ? TK_IN : TK_OUT, what);
 }
 
 static void reset_column(struct column *n, int level)
@@ -1711,20 +1964,16 @@ static void panel_select(void)
 
 static void np_toggle(bool open)
 {
-    if (np_open == open && !np_anim)
+    if (np_open == open)
         return;
+    scene_capture();
     np_open = open;
-    np_anim = true;
-    np_t0 = NOW_US();
-    np_t = 0;
     np_quick = chip_edit = false;
     seek_on = false;
     seek_hold = 0;
     q_open = false;
-    q_p = 0;
     vol_shown = false;
-    session_end();
-    session_mark(open ? "np open" : "np close");
+    go(open ? TK_NP_OPEN : TK_NP_CLOSE, open ? "np open" : "np close");
 }
 
 static void np_volume(int dir)
@@ -1844,18 +2093,10 @@ static bool update(unsigned long now)
     last = now;
     bool anim = false;
 
-    if (tr_on)
+    if (tk_on)
     {
-        int ms = (now - tr_t0) / 1000;
-        tr_p = ease(ms * 256 / T_LEVEL);
-        if (ms >= T_LEVEL) { tr_on = false; tr_p = 256; }
-        anim = true;
-    }
-    if (np_anim)
-    {
-        np_t = (now - np_t0) / 1000;
-        if (np_t >= (np_open ? T_NP_OPEN : T_NP_CLOSE))
-            np_anim = false;
+        if ((int)((now - tk_t0) / 1000) >= tk_total[tkind])
+            tk_on = false;
         anim = true;
     }
     {
@@ -1865,16 +2106,6 @@ static bool update(unsigned long now)
         {
             edit_p = lerp(edit_from, target, ease(ms * 256 / T_EDIT));
             if (ms >= T_EDIT) edit_p = target;
-            anim = true;
-        }
-    }
-    {
-        int ms = (now - q_t0) / 1000;
-        int target = q_open ? 256 : 0;
-        if (q_p != target)
-        {
-            q_p = lerp(q_from, target, ease(ms * 256 / T_QUEUE));
-            if (ms >= T_QUEUE) q_p = target;
             anim = true;
         }
     }
@@ -1890,7 +2121,7 @@ static bool update(unsigned long now)
     int step = clampi(dt * 256 / T_OPEN, 1, 256);
     for (int i = 0; i <= depth; i++)
         anim |= col_step(&cols[i], k, step);
-    if (q_p)
+    if (q_open)
         anim |= col_step(&qcol, k, step);
     return anim;
 }
@@ -1976,7 +2207,7 @@ static void handle(long b)
                 break;
             if (cols[depth].kind == K_PANEL)
                 panel_select();
-            else if (!tr_on)
+            else if (!tk_on)
                 enter();
             break;
         case BUTTON_PLAY:
@@ -2100,8 +2331,8 @@ enum plugin_status plugin_start(const void *parameter)
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     while (!quit)
     {
-        bool anim = tr_on || np_anim || vol_shown || q_p != (q_open ? 256 : 0)
-                    || (q_p && col_moving(&qcol)) || edit_p != (editing ? 256 : 0);
+        bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0)
+                    || (q_open && col_moving(&qcol));
         for (int i = 0; i <= depth; i++)
             anim |= col_moving(&cols[i]);
         if (!anim)
@@ -2127,7 +2358,7 @@ enum plugin_status plugin_start(const void *parameter)
             last_min = tm->tm_min;
             dirty = true;
         }
-        if (np_open && !np_anim)
+        if (np_open && !tk_on)
             dirty = true;       /* elapsed time moves */
 
         unsigned long t0 = NOW_US();
@@ -2148,7 +2379,7 @@ enum plugin_status plugin_start(const void *parameter)
             seg_prev.draw = t1 - t0;
             seg_prev.lcd = t2 - t1;
             dirty = false;
-            if (np_open && !np_anim && !anim)
+            if (np_open && !tk_on && !anim)
                 rb->sleep(HZ / 4);
             else
                 rb->yield();    /* threads are cooperative: let playback run */
