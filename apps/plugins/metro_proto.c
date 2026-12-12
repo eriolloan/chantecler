@@ -95,7 +95,7 @@
 #define ART2_X      184     /* layout.art.l2.x */
 #define ART2_Y      (-40)   /* layout.art.l2.y */
 #define ART2_H      140
-#define TRACKS_FOCUS 168    /* an album's tracks, under the cover */
+#define WIDE_FOCUS  168     /* levels 2+: one list under the header and cover */
 #define SB_H        16      /* statusbar.height */
 #define FADE_H      24      /* bg -> transparent band where lists get cut */
 
@@ -663,7 +663,9 @@ static void select_row(struct column *c, int s)
 
 /* ---------- what each level shows ---------- */
 static bool panel_at(int d) { return d > 0 && cols[d].kind == K_PANEL; }
-static bool tracks_at(int d) { return d > 0 && cols[d].kind == K_TRACKS; }
+/* from level 2 on, one full-width list: an artist's albums, an album's or a
+   genre's tracks */
+static bool wide_at(int d) { return d >= 2; }
 /* the cover shows with an artist's albums and with an album's tracks */
 static bool art_at(int d)
 {
@@ -792,7 +794,7 @@ static struct slotpos slot(int i, int d)
         if (i == d) { s.w = WCOL_W; s.top = PANEL_TOP; }
         return s;
     }
-    if (tracks_at(d))
+    if (wide_at(d))
     {
         /* one list, full width under the header and the cover */
         if (i == d)
@@ -800,7 +802,7 @@ static struct slotpos slot(int i, int d)
             s.x = HOME_X - TEXT_INSET;
             s.w = LCD_WIDTH - 2 * (HOME_X - TEXT_INSET);
             s.top = list_top(d);
-            s.focus = TRACKS_FOCUS;
+            s.focus = WIDE_FOCUS;
             s.fol = 256;
         }
         else
