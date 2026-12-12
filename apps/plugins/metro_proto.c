@@ -281,7 +281,7 @@ static void fade_band(int x0, int x1, int y0, int h)
 struct session {
     char what[16];
     int frames;
-    unsigned long span_us, max_gap_us, draw_us, max_draw_us;
+    unsigned long span_us, max_gap_us, draw_us, max_draw_us, gauge_max;
 };
 /* where the time went between two frames: the previous frame's draw and
    lcd_update, then outside our code, input, per-frame update, get_time */
@@ -290,6 +290,7 @@ struct hitch {
     int session, frame;
     unsigned long gap;
     struct seg s;
+    unsigned long gauge;    /* of the frame whose draw is reported */
     int audio, pl_index;
     unsigned long elapsed;
 };
@@ -298,6 +299,8 @@ static struct hitch hitches[MAX_HITCHES];
 static int nsessions, nhitches;
 static struct session *cur_sess;
 static unsigned long last_frame_us;
+/* how long the volume ring and its speaker took in the last two frames */
+static unsigned long us_gauge, gauge_prev;
 static const char *pending_what = "idle";
 static struct seg seg_prev, seg_cur;
 
@@ -333,6 +336,7 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
             h->s.lcd = seg_prev.lcd;
             h->audio = rb->audio_status();
             h->pl_index = rb->playlist_get_display_index();
+            h->gauge = gauge_prev;
             struct mp3entry *id3 = (h->audio & AUDIO_STATUS_PLAY) ? rb->audio_current_track() : NULL;
             h->elapsed = id3 ? id3->elapsed : 0;
         }
@@ -341,6 +345,8 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
     cur_sess->draw_us += draw_us;
     if (draw_us > cur_sess->max_draw_us)
         cur_sess->max_draw_us = draw_us;
+    if (us_gauge > cur_sess->gauge_max)
+        cur_sess->gauge_max = us_gauge;
     last_frame_us = start_us;
 }
 
@@ -363,16 +369,16 @@ static void write_log(void)
         return;
     rb->fdprintf(fd, "metro_proto frame log (%s)\n", fonts_missing ?
                  "FONTS MISSING, UI font used" : "Red Hat Display");
-    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms\n");
+    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  gauge_max_ms\n");
     for (int i = 0; i < nsessions; i++)
     {
         struct session *s = &sessions[i];
         int gaps = s->frames - 1;
         unsigned long fps10 = s->span_us ? (unsigned long)(10000000ull * gaps / s->span_us) : 0;
         unsigned long avg = s->draw_us / s->frames;
-        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu\n",
+        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %11lu.%lu\n",
                      i, s->what, s->frames, s->span_us / 1000, fps10 / 10, fps10 % 10,
-                     MS(s->max_gap_us), MS(avg), MS(s->max_draw_us));
+                     MS(s->max_gap_us), MS(avg), MS(s->max_draw_us), MS(s->gauge_max));
     }
     rb->fdprintf(fd, "\nlate frames (gap > %d ms), ms: gap = draw + lcd_update + outside + input + update + get_time\n",
                  HITCH_US / 1000);
@@ -380,10 +386,11 @@ static void write_log(void)
     {
         struct hitch *h = &hitches[i];
         rb->fdprintf(fd, "#%d frame %d: %lu.%lu = %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu"
-                         "  audio %x, track %d at %lu.%lus\n",
+                         "  audio %x, track %d at %lu.%lus, gauge %lu.%lu\n",
                      h->session, h->frame, MS(h->gap), MS(h->s.draw), MS(h->s.lcd),
                      MS(h->s.outside), MS(h->s.input), MS(h->s.update), MS(h->s.clock),
-                     h->audio, h->pl_index, h->elapsed / 1000, h->elapsed / 100 % 10);
+                     h->audio, h->pl_index, h->elapsed / 1000, h->elapsed / 100 % 10,
+                     MS(h->gauge));
     }
     if (!nhitches)
         rb->fdprintf(fd, "none\n");
@@ -1642,6 +1649,7 @@ static void draw_art(int x, int y, int w, int h, int a)
     draw_note(x, MAX(y, 0), w, h + MIN(y, 0), mix(C_BG, C_MUTED, a * (256 - vv) / 256));
     if (!vv)
         return;
+    unsigned long g0 = NOW_US();
     int vmin = rb->sound_min(SOUND_VOLUME), vmax = rb->sound_max(SOUND_VOLUME);
     int pct = (rb->global_status->volume - vmin) * 100 / (vmax - vmin);
     int va = vv * a / 256, cx = x + w / 2, cy = y + 50;
@@ -1649,6 +1657,7 @@ static void draw_art(int x, int y, int w, int h, int a)
     draw_speaker(cx, cy, pct == 0 ? 0 : pct <= 33 ? 1 : pct <= 66 ? 2 : 3, bg, va);
     rb->snprintf(buf, sizeof(buf), "%d%%", pct);
     text(cx - text_w(buf, F_SUB) / 2, cy + RING_RO + 1, buf, F_SUB, mix(bg, C_FG, va));
+    us_gauge += NOW_US() - g0;
 }
 
 static void draw_np_meta(int x0, int y, int a)
@@ -1857,6 +1866,7 @@ static void draw_frame(void)
     use_full();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);   /* clear_display skips in DRMODE_FG */
     cur_py = SB_H;
+    us_gauge = 0;
     n_b = scene_build(sc_b);
 
     if (!tk_on)
@@ -2037,6 +2047,14 @@ static void enter(void)
     session_mark(what);
 }
 
+/* the wheel clicks on the piezo, like the hardware button does */
+static void tick(void)
+{
+#if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
+    rb->piezo_button_beep(false, false);
+#endif
+}
+
 static void move_sel(struct column *c, int dir)
 {
     int s = c->sel;
@@ -2045,8 +2063,12 @@ static void move_sel(struct column *c, int dir)
     while (s >= 0 && s < c->count && row_is_header(c, s));
     if (s < 0 || s >= c->count)
         return;
-    if (c->sel != s && !cur_sess)
-        session_mark("scroll");
+    if (c->sel != s)
+    {
+        if (!cur_sess)
+            session_mark("scroll");
+        tick();
+    }
     select_row(c, s);
 }
 
@@ -2520,6 +2542,7 @@ enum plugin_status plugin_start(const void *parameter)
                 session_end();
             seg_prev.draw = t1 - t0;
             seg_prev.lcd = t2 - t1;
+            gauge_prev = us_gauge;
             dirty = false;
             if (np_open && !tk_on && !anim)
                 rb->sleep(HZ / 4);
