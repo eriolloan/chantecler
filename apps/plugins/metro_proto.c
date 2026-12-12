@@ -865,14 +865,13 @@ static int cur_py;                      /* the sheet's top edge, this frame */
 
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
           TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE };
-static const short tk_total[] = { 0, 400, 310, 300, 230, 360, 260, 260, 200, 200 };
+static const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260, 200, 200 };
 static int tkind;
 static unsigned long tk_t0;
 static bool tk_on;
 
 enum fxrole { FX_PAIR, FX_IN, FX_OUT };
-enum fxmode { FXM_NONE, FXM_RIGHT_EDGE, FXM_LEFT_EDGE };
-struct fx { short delay, dur, dx, dy; unsigned char fade, mode, stagger; };
+struct fx { short delay, dur, dx, dy; unsigned char fade, stagger; };
 
 static bool np_open;        /* target */
 static bool np_quick;
@@ -1000,7 +999,7 @@ static void scene_capture(void) { n_a = scene_build(sc_a); }
 /* how a node that is only in one of the two scenes gets there */
 static struct fx fx_for(int id, int role, int kind)
 {
-    struct fx f = { 0, tk_total[kind], 0, 0, 0, FXM_NONE, 0 };
+    struct fx f = { 0, tk_total[kind], 0, 0, 0, 0 };
     int k = NKIND(id);
     switch (kind)
     {
@@ -1011,13 +1010,10 @@ static struct fx fx_for(int id, int role, int kind)
             {
                 if (role != FX_PAIR)
                 {
-                    /* a column that leaves slides off the right edge; one
-                       that arrives stays put and lets its rows come in one
-                       by one, which the eye cannot see under a 320 px slide */
-                    if (kind == TK_IN)
-                        f.stagger = 30;
-                    else
-                        f.mode = FXM_RIGHT_EDGE;
+                    /* a column stays put and plays its rows one by one,
+                       in on the way down, out on the way back up; a slide
+                       of the whole block would hide the staircase */
+                    f.stagger = 30;
                 }
                 else if (kind == TK_OUT && (id & 15) < depth)
                 {
@@ -1130,12 +1126,7 @@ static void node_delta(struct node *n, const struct fx *f)
             n->hdr.y += f->dy;
             break;
         case ND_LIST:
-            if (f->mode == FXM_RIGHT_EDGE)
-                n->list.s.x = LCD_WIDTH + 8;
-            else if (f->mode == FXM_LEFT_EDGE)
-                n->list.s.x = -(n->list.s.w + 16);
-            else
-                n->list.s.x += f->dx;
+            n->list.s.x += f->dx;
             break;
         case ND_SHEET:
             n->sheet.py += f->dy;
@@ -1320,12 +1311,15 @@ static int slot_top(const struct slotpos *s, int above, int f, int ha, int hb)
     return lerp(t, MIN(anchored, centred), s->fol);
 }
 
-/* the rows of a list that is coming in arrive in a staircase */
+/* the rows of a list that is coming in arrive in a staircase, top row
+   first; a negative step runs it backwards, for a list on its way out */
 static int stagger_p(int st_ms, int st_step, int r)
 {
-    if (st_step <= 0)
+    if (st_step == 0)
         return 256;
-    return ease(clampi((st_ms - MIN(r, 8) * st_step) * 256 / 160, 0, 256));
+    int s = st_step < 0 ? -st_step : st_step;
+    int p = ease(clampi((st_ms - MIN(r, 8) * s) * 256 / 160, 0, 256));
+    return st_step < 0 ? 256 - p : p;
 }
 
 static void draw_column(struct column *c, const struct slotpos *sa,
@@ -1366,9 +1360,12 @@ static void draw_column(struct column *c, const struct slotpos *sa,
     if (c->kind == K_PANEL && a == c->sel && prows[a].kind == P_SLIDER && edit_p)
         bh = row_h(c, a);
     int by = row_is_header(c, a) ? top_a + ha : top_a + f * ha / 256;
+    /* rows arrive from a short offset but leave for good: they travel to
+       the right edge, clearing the slot the column behind slides into */
+    int dist = st_step < 0 ? LCD_WIDTH - ox : 72;
     int bp = stagger_p(st_ms, st_step, a - k);
     if (bp)
-        fill(ox + 40 * (256 - bp) / 256, by, w, bh,
+        fill(ox + dist * (256 - bp) / 256, by, w, bh,
              mix(C_BG, mix(C_PASSIVE, C_SEL, act), bp));
 
     for (int r = 0; k < c->count && y < LCD_HEIGHT - clip_y; y += row_h(c, k), k++, r++)
@@ -1378,7 +1375,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int cover = raw * act / 256;
         int open = row_open(c, k);
         int rp = stagger_p(st_ms, st_step, r);
-        int rx = ox + 40 * (256 - rp) / 256;
+        int rx = ox + dist * (256 - rp) / 256;
         if (!rp)
             continue;
 
@@ -1902,7 +1899,8 @@ static void draw_frame(void)
             struct node out = *a;
             node_delta(&out, &f);
             int p = ease(clampi((ms - f.delay) * 256 / f.dur, 0, 256));
-            draw_node(a, &out, p, f.fade ? 256 - p : 256, 0, 0);
+            draw_node(a, &out, p, f.fade ? 256 - p : 256,
+                      ms - f.delay, -f.stagger);
         }
         for (int i = 0; i < n_b; i++)
         {
