@@ -1816,8 +1816,13 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
         }
         case ND_ART:
         {
-            int ay = (a->rel ? cur_py : 0) + a->rect.y;
-            int by = (b->rel ? cur_py : 0) + b->rect.y;
+            /* a pair with one end on the browser and the other on the
+               sheet is measured from where the sheet comes to rest:
+               riding the sheet while it moves would make the cover
+               chase a target and dip on its way */
+            int base = a->rel && b->rel ? cur_py : SB_H;
+            int ay = (a->rel ? base : 0) + a->rect.y;
+            int by = (b->rel ? base : 0) + b->rect.y;
             int x = lerp(a->rect.x, b->rect.x, p);
             if (x < LCD_WIDTH)
                 draw_art(x, lerp(ay, by, p), lerp(a->rect.w, b->rect.w, p),
@@ -1828,8 +1833,9 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
         case ND_NPPROG:
         case ND_NPCHIPS:
         {
-            int ay = (a->rel ? cur_py : 0) + a->band.rely;
-            int by = (b->rel ? cur_py : 0) + b->band.rely;
+            int base = a->rel && b->rel ? cur_py : SB_H;
+            int ay = (a->rel ? base : 0) + a->band.rely;
+            int by = (b->rel ? base : 0) + b->band.rely;
             int x = lerp(a->band.relx, b->band.relx, p), y = lerp(ay, by, p);
             if (NKIND(b->id) == ND_NPMETA)
                 draw_np_meta(x, y, alpha);
