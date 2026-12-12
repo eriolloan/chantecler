@@ -870,15 +870,21 @@ struct fx { short delay, dur, dx, dy; unsigned char fade, mode, stagger; };
 static bool np_open;        /* target */
 static bool np_quick;
 static int np_chip;
-static bool chip_edit;      /* the brightness chip has the wheel */
-#define NCHIPS 5
-#define CHIP_LIGHT 4
+#define NCHIPS 3
 static int chip_val[NCHIPS];
-static const char *const chip_label[NCHIPS] = { "Shuffle", "Repeat", "Sleep", "Speed", "Light" };
-static const char *const chip_vals[NCHIPS - 1][4] = {
+static const char *const chip_label[NCHIPS] = { "Shuffle", "Repeat", "Speed" };
+static const char *const chip_vals[NCHIPS][4] = {
     { "Off", "On", NULL, NULL }, { "Off", "One", "All", NULL },
-    { "Off", "15 min", "30 min", "60 min" }, { "1.0x", "1.25x", "1.5x", "0.75x" },
+    { "1.0x", "1.25x", "1.5x", "0.75x" },
 };
+
+/* the quick screen: a band over everything, brightness and sleep timer */
+#define QS_H        64
+#define QS_CELLS    2
+static bool qs_open;
+static int qs_sel;          /* 0 Light, 1 Sleep */
+static int sleep_idx;
+static const short sleep_min[] = { 0, 15, 30, 45, 60, 90, 120 };
 static unsigned long vol_t0;
 static bool vol_shown;
 
@@ -964,6 +970,11 @@ static int scene_build(struct node *out)
         p = nd(out, &n, NID(ND_QUEUE, 0), true);
         p->rect.x = 0;
     }
+    if (qs_open)
+    {
+        p = nd(out, &n, NID(ND_QS, 0), false);
+        p->band.rely = LCD_HEIGHT - QS_H;
+    }
     p = nd(out, &n, NID(ND_SB, 0), false);
     p->sb.w = np_open ? LCD_WIDTH : sb_width(depth);
     return n;
@@ -1032,6 +1043,15 @@ static struct fx fx_for(int id, int role, int kind)
             else if (k == ND_NPMETA || k == ND_NPPROG || k == ND_NPCHIPS
                      || (k == ND_ART && role != FX_PAIR))
                 f.fade = 1;
+            break;
+        case TK_QS_OPEN:
+        case TK_QS_CLOSE:
+            f.dur = T_NP_STAGE;
+            if (k == ND_QS)
+            {
+                f.dy = QS_H + 8;
+                f.fade = 1;
+            }
             break;
         case TK_QUEUE_OPEN:
         case TK_QUEUE_CLOSE:
@@ -1640,7 +1660,6 @@ static void draw_np_prog(int x0, int y, int a)
 
 static void draw_np_chips(int x0, int y, int a)
 {
-    char buf[16];
     rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
     rb->lcd_hline(x0 + 16, x0 + 303, y);
     for (int i = 0; i < NCHIPS; i++)
@@ -1651,16 +1670,8 @@ static void draw_np_chips(int x0, int y, int a)
             fill(x, y + 2, cw, 48, mix(C_BG, C_SEL, a));
         text(x + 6, y + (on ? 8 : 6), chip_label[i], F_CAP,
              mix(C_BG, on ? C_ONSEL : C_MUTED, a));
-        unsigned ink = mix(C_BG, on ? C_ONSEL : C_FG, a);
-        if (i != CHIP_LIGHT)
-            text(x + 6, y + (on ? 24 : 22), chip_vals[i][chip_val[i]], F_LIST, ink);
-        else if (on && chip_edit)
-            draw_slider(x + 6, y + 26, cw - 12, light_pct() * 256 / 100, true, false, a);
-        else
-        {
-            rb->snprintf(buf, sizeof(buf), "%d%%", light_pct());
-            text(x + 6, y + (on ? 24 : 22), buf, F_LIST, ink);
-        }
+        text(x + 6, y + (on ? 24 : 22), chip_vals[i][chip_val[i]], F_LIST,
+             mix(C_BG, on ? C_ONSEL : C_FG, a));
     }
 }
 
@@ -1678,6 +1689,35 @@ static void draw_queue(int x0, int py)
     struct slotpos s = { x0 + HOME_X - TEXT_INSET, LCD_WIDTH - 2 * (HOME_X - TEXT_INSET),
                          y + font_h[F_SUB] + 6, 150, 256, 256, 0 };
     draw_column(&qcol, &s, &s, 256, 256, 0, 0);
+}
+
+/* the quick screen: brightness and sleep timer, over everything */
+static void draw_qs(int y, int a)
+{
+    char buf[24];
+    fill(0, y, LCD_WIDTH, QS_H, C_BG);
+    rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
+    rb->lcd_hline(0, LCD_WIDTH - 1, y);
+    for (int i = 0; i < QS_CELLS; i++)
+    {
+        int x = 16 + i * 144;
+        bool on = i == qs_sel;
+        if (on)
+            fill(x, y + 8, 144, QS_H - 16, mix(C_BG, C_SEL, a));
+        text(x + 6, y + 13, i ? "Sleep" : "Light", F_CAP,
+             mix(C_BG, on ? C_ONSEL : C_MUTED, a));
+        if (!i)
+        {
+            draw_slider(x + 6, y + 31, 132, light_pct() * 256 / 100, on, false, a);
+            continue;
+        }
+        int left = rb->get_sleep_timer();
+        if (left > 0)
+            rb->snprintf(buf, sizeof(buf), "%d min", (left + 59) / 60);
+        else
+            rb->strlcpy(buf, "Off", sizeof(buf));
+        text(x + 6, y + 29, buf, F_LIST, mix(C_BG, on ? C_ONSEL : C_FG, a));
+    }
 }
 
 /* ---------- full frame ---------- */
@@ -1751,6 +1791,9 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
                 draw_np_chips(x, y, alpha);
             break;
         }
+        case ND_QS:
+            draw_qs(lerp(a->band.rely, b->band.rely, p), alpha);
+            break;
         case ND_QUEUE:
             draw_queue(lerp(a->rect.x, b->rect.x, p), cur_py);
             break;
@@ -1984,12 +2027,23 @@ static void np_toggle(bool open)
         return;
     scene_capture();
     np_open = open;
-    np_quick = chip_edit = false;
+    np_quick = false;
     seek_on = false;
     seek_hold = 0;
     q_open = false;
     vol_shown = false;
     go(open ? TK_NP_OPEN : TK_NP_CLOSE, open ? "np open" : "np close");
+}
+
+static void qs_toggle(bool open)
+{
+    if (qs_open == open)
+        return;
+    scene_capture();
+    qs_open = open;
+    if (open)
+        qs_sel = 0;
+    go(open ? TK_QS_OPEN : TK_QS_CLOSE, open ? "qs open" : "qs close");
 }
 
 static void np_volume(int dir)
@@ -2058,13 +2112,8 @@ static void np_select(void)
         queue_play();
     else if (np_quick)
     {
-        if (np_chip == CHIP_LIGHT)
-            chip_edit = !chip_edit;
-        else
-        {
-            int v = chip_val[np_chip] + 1;
-            chip_val[np_chip] = v < 4 && chip_vals[np_chip][v] ? v : 0;
-        }
+        int v = chip_val[np_chip] + 1;
+        chip_val[np_chip] = v < 4 && chip_vals[np_chip][v] ? v : 0;
     }
     else if (seek_on)
         seek_apply();
@@ -2143,7 +2192,7 @@ static bool update(unsigned long now)
 }
 
 /* ---------- input ---------- */
-static bool play_long, sel_long;
+static bool play_long, sel_long, menu_long;
 static bool quit;
 
 static void handle(long b)
@@ -2157,10 +2206,17 @@ static void handle(long b)
         if (rel)
             return;
         int dir = base == BUTTON_SCROLL_FWD ? 1 : -1;
-        if (np && q_open)
+        if (qs_open)
+        {
+            if (qs_sel == 0) light_by(dir);
+            else
+            {
+                sleep_idx = clampi(sleep_idx + dir, 0, (int)ARRAYLEN(sleep_min) - 1);
+                rb->set_sleeptimer_duration(sleep_min[sleep_idx]);
+            }
+        }
+        else if (np && q_open)
             move_sel(&qcol, dir);
-        else if (np && chip_edit)
-            light_by(dir);
         else if (np && np_quick)
             np_chip = clampi(np_chip + dir, 0, NCHIPS - 1);
         else if (np && seek_on)
@@ -2183,12 +2239,21 @@ static void handle(long b)
     switch (base)
     {
         case BUTTON_MENU:
+            /* held, anywhere: the quick screen */
+            if (rep && !menu_long)
+            {
+                menu_long = true;
+                qs_toggle(!qs_open);
+                break;
+            }
             if (!rel)
                 break;
-            if (np)
+            if (menu_long)
+                menu_long = false;
+            else if (qs_open) qs_toggle(false);
+            else if (np)
             {
                 if (q_open) queue_show(false);
-                else if (chip_edit) chip_edit = false;
                 else if (np_quick) np_quick = false;
                 else if (seek_on) seek_on = false;      /* cancel: playback never moved */
                 else np_toggle(false);
@@ -2198,6 +2263,11 @@ static void handle(long b)
             else quit = true;
             break;
         case BUTTON_SELECT:
+            if (qs_open)
+            {
+                if (rel) qs_sel ^= 1;
+                break;
+            }
             if (np)
             {
                 /* tap: lookup (or the chip / queue row); hold: the chips */
@@ -2206,7 +2276,7 @@ static void handle(long b)
                     sel_long = true;
                     if (!q_open)
                     {
-                        seek_on = chip_edit = false;
+                        seek_on = false;
                         np_quick = !np_quick;
                         np_chip = 0;
                     }
@@ -2246,6 +2316,11 @@ static void handle(long b)
         case BUTTON_LEFT:
         case BUTTON_RIGHT:
         {
+            if (qs_open)
+            {
+                if (rel) qs_sel ^= 1;
+                break;
+            }
             /* tap: previous / next track; hold: wind, jumping on release */
             int dir = base == BUTTON_RIGHT ? 1 : -1;
             if (!np || q_open || !playing_id3())
