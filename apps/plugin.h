@@ -181,7 +181,7 @@ int plugin_open(const char *plugin, const char *parameter);
  * when this happens please take the opportunity to sort in
  * any new functions "waiting" at the end of the list.
  */
-#define PLUGIN_API_VERSION 288
+#define PLUGIN_API_VERSION 289
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 
@@ -1066,6 +1066,9 @@ struct plugin_api {
 #endif
 #ifdef HAVE_HW_VIDEO_DISPLAY
     const struct hw_video_display_api *hw_video_display;
+#endif
+#if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
+    void (*piezo_button_beep)(bool beep, bool force);
 #endif
 };
 

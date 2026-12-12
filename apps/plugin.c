@@ -97,6 +97,10 @@ static void plugin_tsr(int (*exit_callback)(bool));
 
 extern struct battery_tables_t device_battery_tables; /* powermgmt.c */
 
+#if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
+#include "piezo.h"
+#endif
+
 #ifdef HAVE_PLUGIN_CHECK_OPEN_CLOSE
 /* File handle leak prophylaxis */
 #include "bitarray.h"
@@ -901,6 +905,9 @@ static const struct plugin_api rockbox_api = {
 #endif
 #ifdef HAVE_HW_VIDEO_DISPLAY
     &target_hw_video_display_api,
+#endif
+#if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
+    piezo_button_beep,
 #endif
 };
 
