@@ -858,7 +858,7 @@ static int cur_py;                      /* the sheet's top edge, this frame */
 
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
           TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE };
-static const short tk_total[] = { 0, 260, 260, 300, 230, 360, 260, 260, 200, 200 };
+static const short tk_total[] = { 0, 340, 310, 300, 230, 360, 260, 260, 200, 200 };
 static int tkind;
 static unsigned long tk_t0;
 static bool tk_on;
@@ -981,13 +981,29 @@ static struct fx fx_for(int id, int role, int kind)
         case TK_IN:
         case TK_OUT:
             f.dur = T_LEVEL;
-            if (k == ND_LIST && role != FX_PAIR)
-                f.mode = FXM_RIGHT_EDGE;
+            if (k == ND_LIST)
+            {
+                if (role != FX_PAIR)
+                {
+                    f.mode = FXM_RIGHT_EDGE;
+                    if (kind == TK_IN)
+                        f.stagger = 22;     /* its rows arrive in a staircase */
+                }
+                else if (kind == TK_OUT && (id & 15) < depth)
+                {
+                    f.delay = 50;           /* the left column leaves last */
+                    f.dur = 210;
+                }
+            }
             else if (k == ND_HDR && role != FX_PAIR)
             {
-                f.fade = 1;                 /* cross-fade in place */
-                f.delay = role == FX_IN ? 54 : 0;
-                f.dur = role == FX_IN ? T_LEVEL - 54 : 54;
+                /* the header leaves sideways and its replacement comes
+                   in from the other side, a little later */
+                bool leaving = role == FX_OUT;
+                f.fade = 1;
+                f.dx = (kind == TK_IN) == leaving ? -48 : 48;
+                f.delay = leaving ? 0 : 90;
+                f.dur = leaving ? 130 : 170;
             }
             break;
         case TK_NP_OPEN:
