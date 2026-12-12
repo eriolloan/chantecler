@@ -865,7 +865,7 @@ static int cur_py;                      /* the sheet's top edge, this frame */
 
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
           TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE };
-static const short tk_total[] = { 0, 340, 310, 300, 230, 360, 260, 260, 200, 200 };
+static const short tk_total[] = { 0, 400, 310, 300, 230, 360, 260, 260, 200, 200 };
 static int tkind;
 static unsigned long tk_t0;
 static bool tk_on;
@@ -1011,9 +1011,13 @@ static struct fx fx_for(int id, int role, int kind)
             {
                 if (role != FX_PAIR)
                 {
-                    f.mode = FXM_RIGHT_EDGE;
+                    /* a column that leaves slides off the right edge; one
+                       that arrives stays put and lets its rows come in one
+                       by one, which the eye cannot see under a 320 px slide */
                     if (kind == TK_IN)
-                        f.stagger = 22;     /* its rows arrive in a staircase */
+                        f.stagger = 30;
+                    else
+                        f.mode = FXM_RIGHT_EDGE;
                 }
                 else if (kind == TK_OUT && (id & 15) < depth)
                 {
@@ -1364,7 +1368,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
     int by = row_is_header(c, a) ? top_a + ha : top_a + f * ha / 256;
     int bp = stagger_p(st_ms, st_step, a - k);
     if (bp)
-        fill(ox + 24 * (256 - bp) / 256, by, w, bh,
+        fill(ox + 40 * (256 - bp) / 256, by, w, bh,
              mix(C_BG, mix(C_PASSIVE, C_SEL, act), bp));
 
     for (int r = 0; k < c->count && y < LCD_HEIGHT - clip_y; y += row_h(c, k), k++, r++)
@@ -1374,7 +1378,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int cover = raw * act / 256;
         int open = row_open(c, k);
         int rp = stagger_p(st_ms, st_step, r);
-        int rx = ox + 24 * (256 - rp) / 256;
+        int rx = ox + 40 * (256 - rp) / 256;
         if (!rp)
             continue;
 
