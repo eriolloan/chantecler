@@ -22,20 +22,26 @@
    measured on the device before any of it moves into the core.
 
    - Library columns from the real database: Artist / Album / Genre, then
-     albums, then tracks. Columns slide between fixed slots, the title
-     slides at its own pace, the active column's selection sits on a fixed
-     focus line and opens its row's margins; the passive column sits lower,
-     under a header block (context line + count), its labels flushed right.
+     albums, then tracks (a genre goes straight to its tracks). Columns slide
+     between fixed slots, the title slides at its own pace, the active
+     column's selection sits on a fixed focus line and opens its row's
+     margins; the passive column sits under a header block, on the active
+     column's row grid, its labels flushed right and muted. Deeper levels
+     drop the title: the artist / album name heads the screen, and an
+     album's tracks run full width under its cover.
    - A settings panel (demo values) with a switch, a slider that captures
      the wheel, a choice row and headers.
-   - The Now Playing panel, opened by a long press on MENU, staggered in;
-     the wheel sets the volume, shown as a radial gauge over the cover.
+   - Now Playing, opened by a long press on PLAY, staggered in. The wheel
+     sets the volume (a ring over the cover), SELECT starts a lookup in the
+     track (wheel, SELECT to jump, MENU to cancel), a held PREV / NEXT
+     winds, a long SELECT brings the quick chips (brightness among them),
+     a long PLAY the queue.
 
    Every frame is drawn in full straight into the framebuffer: lcd_update()
    copies it out to the DMA buffer, so the next frame can be drawn while the
    LCD is still being fed. Frame times are logged per animation to
    ROCKBOX_DIR/metro_proto.txt, with a breakdown of every frame that came
-   late; a long press on PLAY toggles an fps overlay.
+   late.
 
    Colours, sizes and positions are the "Plat" theme of the Penpot mock-ups;
    the fonts are Red Hat Display converted with tools/convttf. */
@@ -56,7 +62,7 @@
 #define C_SURFACE   LCD_RGBPACK(0xf2, 0xf2, 0xf2)
 #define C_ACCENT    LCD_RGBPACK(0x04, 0x4c, 0xc7)
 #define C_ONSEL     LCD_RGBPACK(0xff, 0xff, 0xff)
-#define C_SEP       LCD_RGBPACK(0x8c, 0x8c, 0x8c)
+#define C_SEP       LCD_RGBPACK(0xd6, 0xd6, 0xd6)
 #define C_SEL       LCD_RGBPACK(0x04, 0x4c, 0xc7)
 #define C_PASSIVE   LCD_RGBPACK(0xb9, 0xc4, 0xf2)
 #define C_TRACK     LCD_RGBPACK(0xc4, 0xc4, 0xc4)
@@ -65,6 +71,8 @@
 
 #define ROW_H       26      /* size.list.row */
 #define ROW_SEL_H   32      /* size.list.row-selected */
+#define ROW2_H      40      /* two-line rows: label + muted detail */
+#define ROW2_SEL_H  46
 #define ROW_EDIT_H  40      /* size.list.row-editing */
 #define HEADER_H    22      /* size.list.header */
 #define TEXT_INSET  4       /* space.list.text-inset */
@@ -81,30 +89,36 @@
 #define PANEL_TOP   66      /* settings panel, under the title */
 #define TITLE_Y     20
 #define TITLE_STEP  48      /* layout.title.step */
-#define HDR_Y       62      /* context line, under the title */
-#define HDR_Y3      22      /* level 3: no title, the block moves up */
+#define HDR_Y       56      /* context line, under the title */
+#define HDR_Y2      24      /* deeper levels: no title, the name heads the block */
+#define LEAD_CUT    4       /* lines of a block sit tighter than the fonts' height */
 #define ART2_X      184     /* layout.art.l2.x */
 #define ART2_Y      (-40)   /* layout.art.l2.y */
-#define SPLIT_X     160     /* layout.pane.split */
+#define ART2_H      140
+#define TRACKS_FOCUS 168    /* an album's tracks, under the cover */
 #define SB_H        16      /* statusbar.height */
 #define FADE_H      24      /* bg -> transparent band where lists get cut */
 
-#define T_LEVEL     210     /* ms, enter / leave a level */
-#define T_NP_OPEN   250
-#define T_NP_CLOSE  200
+#define T_LEVEL     260     /* ms, enter / leave a level */
+#define T_NP_OPEN   300
+#define T_NP_CLOSE  230
+#define T_NP_STAGE  200     /* each staggered part of Now Playing */
+#define T_QUEUE     260
 #define T_EDIT      150
-#define T_OPEN      140     /* selected row opening its margins */
+#define T_OPEN      170     /* selected row opening its margins */
 #define T_VOL_SHOW  1200    /* volume gauge stays up after the last change */
 #define T_VOL_FADE  300
-#define SCROLL_TAU  60      /* ms, time constant of the list chasing its target */
+#define T_SEEK_IDLE 3000    /* a lookup left alone jumps there */
+#define SCROLL_TAU  75      /* ms, time constant of the list chasing its target */
 #define HITCH_US    60000   /* a frame later than this gets its breakdown logged */
 
 /* ---------- fonts ---------- */
-enum { F_TITLE, F_HEAD, F_LIST, F_SUB, F_CAP, F_COUNT };
+enum { F_TITLE, F_HEAD, F_LIST, F_LISTB, F_SUB, F_CAP, F_COUNT };
 static const char *const font_files[F_COUNT] = {
     FONT_DIR "/34-RedHatDisplay-Black.fnt",
     FONT_DIR "/20-RedHatDisplay-Bold.fnt",
     FONT_DIR "/16-RedHatDisplay-SemiBold.fnt",
+    FONT_DIR "/16-RedHatDisplay-Bold.fnt",
     FONT_DIR "/14-RedHatDisplay-SemiBold.fnt",
     FONT_DIR "/12-RedHatDisplay-SemiBold.fnt",
 };
@@ -285,8 +299,6 @@ static int nsessions, nhitches;
 static struct session *cur_sess;
 static unsigned long last_frame_us;
 static const char *pending_what = "idle";
-static bool show_fps;
-static unsigned long ov_gap_us, ov_draw_us;
 static struct seg seg_prev, seg_cur;
 
 static void session_mark(const char *what) { pending_what = what; }
@@ -310,7 +322,6 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
         cur_sess->span_us += gap;
         if (gap > cur_sess->max_gap_us)
             cur_sess->max_gap_us = gap;
-        ov_gap_us = gap;
         if (gap > HITCH_US && nhitches < MAX_HITCHES)
         {
             struct hitch *h = &hitches[nhitches++];
@@ -330,7 +341,6 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
     cur_sess->draw_us += draw_us;
     if (draw_us > cur_sess->max_draw_us)
         cur_sess->max_draw_us = draw_us;
-    ov_draw_us = draw_us;
     last_frame_us = start_us;
 }
 
@@ -381,14 +391,16 @@ static void write_log(void)
 }
 
 /* ---------- data ---------- */
-enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL };
+enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE };
 
 struct item {
     const char *name;
+    const char *sub;        /* second, muted line: artist, album */
     const char *file;       /* tracks */
     int32_t seek;           /* tag file position, for filters */
     int sort;
-    short fit_w, fit_len;   /* cached ellipsis for the last max width */
+    short fit_w, fit_len;   /* cached ellipsis for the last width and weight */
+    short sfit_w, sfit_len; /* the same for the second line */
 };
 
 struct arena { char *base; size_t size, items_used, str_used; };
@@ -402,16 +414,19 @@ struct column {
     /* the selected row opens its margins over time, the previous one
        closes: both run on the clock, not on the list's position */
     int open_row, open_p, close_row, close_p;
+    bool two;               /* rows carry a second line */
     int filt_tag[2];
     int32_t filt_seek[2];
     int nfilt;
     struct arena *ar;
 };
 
-/* header block under the title: context (2 lines max) and a count */
+/* header block: a name (2 lines max), a detail line and a count */
 struct header {
+    int font;
     char ctx[2][64];
     int lines;
+    char sub[64];
     char count[32];
 };
 
@@ -422,8 +437,7 @@ static struct header hdrs[MAX_LEVELS];
 static int depth;           /* current level */
 
 static struct item root_items[] = {
-    { "Artist", NULL, 0, 0, 0, 0 }, { "Album", NULL, 0, 0, 0, 0 },
-    { "Genre", NULL, 0, 0, 0, 0 },  { "Settings", NULL, 0, 0, 0, 0 },
+    { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" }, { .name = "Settings" },
 };
 static const char *const root_ctx[] = { "by artist", "by album", "by genre", "" };
 
@@ -484,9 +498,56 @@ static int cmp_track(const void *a, const void *b)
     return rb->strcasecmp(x->name, y->name);
 }
 
+/* a genre's tracks: by artist and album, then in album order */
+static int cmp_genre_track(const void *a, const void *b)
+{
+    const struct item *x = a, *y = b;
+    int r = rb->strcasecmp(x->sub ? x->sub : "", y->sub ? y->sub : "");
+    return r ? r : cmp_track(a, b);
+}
+
 static char tcs_buf[TAG_MAXLEN + 32];
 static char fn_buf[MAX_PATH];
+static char sub_buf[2 * TAG_MAXLEN + 8];
 static uint32_t uniqbuf[8192];
+
+/* one tag of the entry the search stands on; "<Untagged>" counts as none */
+static bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n)
+{
+    return tcs->idx_id >= 0 && rb->tagcache_retrieve(tcs, tcs->idx_id, tag, buf, n)
+           && buf[0] && buf[0] != '<';
+}
+
+/* unique tags point at no track, so the albums' artists come from a pass
+   over the tracks: the first track found of each album names its artist */
+static void album_artists(struct column *c)
+{
+    struct tagcache_search tcs;
+    int left = c->count;
+    if (!left || !rb->tagcache_search(&tcs, tag_title))
+        return;
+    while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (!entry_tag(&tcs, tag_album, fn_buf, sizeof(fn_buf)))
+            continue;
+        int lo = 0, hi = c->count - 1, k = -1;     /* the list is sorted by name */
+        while (lo <= hi)
+        {
+            int m = (lo + hi) / 2, r = rb->strcasecmp(fn_buf, c->items[m].name);
+            if (!r) { k = m; break; }
+            if (r < 0) hi = m - 1; else lo = m + 1;
+        }
+        if (k < 0 || c->items[k].sub)
+            continue;
+        if (entry_tag(&tcs, tag_albumartist, sub_buf, sizeof(sub_buf))
+            || entry_tag(&tcs, tag_artist, sub_buf, sizeof(sub_buf)))
+            c->items[k].sub = arena_str(c->ar, sub_buf);
+        if (!c->items[k].sub)
+            c->items[k].sub = "";
+        left--;
+    }
+    rb->tagcache_search_finish(&tcs);
+}
 
 /* items grow from the arena start, strings from its end */
 static bool load_column(struct column *c)
@@ -500,6 +561,10 @@ static bool load_column(struct column *c)
     a->items_used = a->str_used = 0;
     c->items = (struct item *)(void *)a->base;
     c->count = 0;
+    /* the second line: whose album, and for a genre's tracks which album */
+    bool all_albums = c->kind == K_ALBUMS && !c->nfilt;
+    bool genre_tracks = c->kind == K_TRACKS && c->nfilt && c->filt_tag[0] == tag_genre;
+    c->two = all_albums || genre_tracks;
 
     if (!rb->tagcache_search(&tcs, tag_of[c->kind]))
         return false;
@@ -524,6 +589,15 @@ static bool load_column(struct column *c)
             if (rb->tagcache_retrieve(&tcs, tcs.idx_id, tag_filename, fn_buf, sizeof(fn_buf)))
                 it->file = arena_str(a, fn_buf);
         }
+        if (genre_tracks)
+        {
+            int n = entry_tag(&tcs, tag_artist, sub_buf, TAG_MAXLEN) ? (int)rb->strlen(sub_buf) : 0;
+            if (n)
+                n += rb->strlcpy(sub_buf + n, " \xc2\xb7 ", sizeof(sub_buf) - n);
+            if (!entry_tag(&tcs, tag_album, sub_buf + n, sizeof(sub_buf) - n))
+                sub_buf[n ? n - 4 : 0] = '\0';
+            it->sub = arena_str(a, sub_buf);
+        }
         if (!it->name || (c->kind == K_TRACKS && !it->file))
         {
             a->items_used -= sizeof(struct item);
@@ -533,7 +607,9 @@ static bool load_column(struct column *c)
     }
     rb->tagcache_search_finish(&tcs);
     rb->qsort(c->items, c->count, sizeof(struct item),
-              c->kind == K_TRACKS ? cmp_track : cmp_name);
+              genre_tracks ? cmp_genre_track : c->kind == K_TRACKS ? cmp_track : cmp_name);
+    if (all_albums)
+        album_artists(c);
     return c->count > 0;
 }
 
@@ -559,12 +635,15 @@ static int row_open(const struct column *c, int k)
     return 0;
 }
 
+static int row_base(const struct column *c) { return c->two ? ROW2_H : ROW_H; }
+static int row_sel(const struct column *c) { return c->two ? ROW2_SEL_H : ROW_SEL_H; }
+
 static int row_h(const struct column *c, int k)
 {
     if (row_is_header(c, k))
         return HEADER_H;
     int o = row_open(c, k);
-    int h = ROW_H + (ROW_SEL_H - ROW_H) * o / 256;
+    int h = row_base(c) + (row_sel(c) - row_base(c)) * o / 256;
     if (c->kind == K_PANEL && k == c->sel && prows[k].kind == P_SLIDER)
         h += (ROW_EDIT_H - ROW_SEL_H) * edit_p / 256;
     return h;
@@ -582,19 +661,38 @@ static void select_row(struct column *c, int s)
     c->sel = s;
 }
 
+/* ---------- what each level shows ---------- */
+static bool panel_at(int d) { return d > 0 && cols[d].kind == K_PANEL; }
+static bool tracks_at(int d) { return d > 0 && cols[d].kind == K_TRACKS; }
+/* the cover shows with an artist's albums and with an album's tracks */
+static bool art_at(int d)
+{
+    return d >= 2 && (cols[d].kind == K_ALBUMS
+                      || (cols[d].kind == K_TRACKS && cols[d].filt_tag[0] == tag_album));
+}
+
 /* ---------- header blocks ---------- */
-static int hdr_x(int d) { return d == 3 ? 12 : HOME_X; }
-static int hdr_y(int d) { return d == 3 ? HDR_Y3 : HDR_Y; }
+/* under the title on levels 0-1; deeper the title is gone and the name
+   heads the screen in the headline font */
+static int hdr_y(int d) { return d >= 2 ? HDR_Y2 : HDR_Y; }
 static int hdr_w(int d)
 {
-    return d == 0 ? LCD_WIDTH - 2 * HOME_X : d == 3 ? SPLIT_X - 20 : ACTIVE_X - HOME_X - 12;
+    if (d == 0)
+        return LCD_WIDTH - 2 * HOME_X;
+    if (art_at(d))
+        return ART2_X - HOME_X - 8;
+    return d >= 2 ? LCD_WIDTH - 2 * HOME_X : ACTIVE_X - HOME_X - 12;
 }
+static int lead(int f) { return font_h[f] - LEAD_CUT; }    /* line step inside a block */
 static int hdr_bottom(int d)
 {
     const struct header *h = &hdrs[d];
     if (!h->lines && !h->count[0])
         return TITLE_Y + font_h[F_TITLE];
-    return hdr_y(d) + h->lines * font_h[F_LIST] + 2 + font_h[F_SUB];
+    int y = hdr_y(d) + h->lines * lead(h->font);
+    if (h->sub[0])
+        y += lead(F_SUB);
+    return y + font_h[F_SUB];
 }
 
 /* word wrap on 2 lines, the second one cut with "..." */
@@ -633,17 +731,35 @@ static void wrap2(const char *s, int f, int w, char l[2][64], int *lines)
     *lines = 2;
 }
 
-static void set_header(int d, const char *ctx, const char *count)
+static void set_header(int d, const char *ctx, const char *sub, const char *count)
 {
     struct header *h = &hdrs[d];
-    wrap2(ctx, F_LIST, hdr_w(d), h->ctx, &h->lines);
+    h->font = d >= 2 ? F_HEAD : F_LIST;
+    wrap2(ctx, h->font, hdr_w(d), h->ctx, &h->lines);
+    rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hdr_w(d))), sizeof(h->sub));
     rb->strlcpy(h->count, count, sizeof(h->count));
 }
 
 /* ---------- layout per level ---------- */
-static bool panel_at(int d) { return d > 0 && cols[d].kind == K_PANEL; }
+/* fol: 256 = the list rests at its top and only scrolls once the
+   selection passes the focus line */
+struct slotpos { int x, w, top, focus, anchor, fol, pas; };
 
-struct slotpos { int x, w, top, focus, anchor, pas; };
+/* a passive list's selection lands on the active list's row grid */
+static int grid_focus(int top, int selh)
+{
+    int f = FOCUS_Y;
+    while (f - ROW_H - selh / 2 >= top)
+        f -= ROW_H;
+    while (f - selh / 2 < top)
+        f += ROW_H;
+    return f;
+}
+
+static int list_top(int d)
+{
+    return MAX(hdr_bottom(d) + 8, art_at(d) ? ART2_Y + ART2_H + 4 : 0);
+}
 
 static struct slotpos slot(int i, int d)
 {
@@ -653,11 +769,12 @@ static struct slotpos slot(int i, int d)
     s.top = SB_H;
     s.focus = FOCUS_Y;
     s.anchor = 256;             /* selection centred on the focus line */
+    s.fol = 0;
     s.pas = i < d ? 256 : 0;    /* passive: labels flushed right */
     if (i < d)
     {
         s.top = ptop;
-        s.focus = ptop + 22;
+        s.focus = grid_focus(ptop, row_sel(&cols[i]));
     }
     if (d == 0)
     {
@@ -675,10 +792,19 @@ static struct slotpos slot(int i, int d)
         if (i == d) { s.w = WCOL_W; s.top = PANEL_TOP; }
         return s;
     }
-    if (d == 3)
+    if (tracks_at(d))
     {
-        if (i == 3) { s.x = 8; s.w = SPLIT_X - 16; s.top = hdr_bottom(3) + 4; }
-        else s.x = PASSIVE_X - COL_STEP * (3 - i);
+        /* one list, full width under the header and the cover */
+        if (i == d)
+        {
+            s.x = HOME_X - TEXT_INSET;
+            s.w = LCD_WIDTH - 2 * (HOME_X - TEXT_INSET);
+            s.top = list_top(d);
+            s.focus = TRACKS_FOCUS;
+            s.fol = 256;
+        }
+        else
+            s.x = -(COL_W + 16) - COL_STEP * (d - 1 - i);
         return s;
     }
     if (i == d)
@@ -692,15 +818,13 @@ static struct slotpos slot(int i, int d)
 
 static void art_rect(int d, int *x, int *y, int *w, int *h)
 {
-    if (d < 2 || panel_at(1)) { *x = LCD_WIDTH; *y = ART2_Y; *w = LCD_WIDTH - ART2_X; *h = 140; }
-    else if (d == 2) { *x = ART2_X; *y = ART2_Y; *w = LCD_WIDTH - ART2_X; *h = 140; }
-    else { *x = SPLIT_X; *y = 0; *w = LCD_WIDTH - SPLIT_X; *h = LCD_HEIGHT; }
+    *x = art_at(d) ? ART2_X : LCD_WIDTH;
+    *y = ART2_Y;
+    *w = LCD_WIDTH - ART2_X;
+    *h = ART2_H;
 }
 
-static int sb_width(int d)
-{
-    return d == 2 && !panel_at(1) ? ART2_X : d == 3 ? SPLIT_X : LCD_WIDTH;
-}
+static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
 
 /* ---------- animation state ---------- */
 static int tr_from, tr_to;
@@ -714,14 +838,32 @@ static unsigned long np_t0;
 static int np_t = 0;        /* ms into the current open/close */
 static bool np_quick;
 static int np_chip;
-static int chip_val[4];
-static const char *const chip_label[4] = { "Shuffle", "Repeat", "Sleep", "Speed" };
-static const char *const chip_vals[4][4] = {
+static bool chip_edit;      /* the brightness chip has the wheel */
+#define NCHIPS 5
+#define CHIP_LIGHT 4
+static int chip_val[NCHIPS];
+static const char *const chip_label[NCHIPS] = { "Shuffle", "Repeat", "Sleep", "Speed", "Light" };
+static const char *const chip_vals[NCHIPS - 1][4] = {
     { "Off", "On", NULL, NULL }, { "Off", "One", "All", NULL },
     { "Off", "15 min", "30 min", "60 min" }, { "1.0x", "1.25x", "1.5x", "0.75x" },
 };
 static unsigned long vol_t0;
 static bool vol_shown;
+
+/* lookup: the wheel, or a held PREV / NEXT, moves a target position */
+static bool seek_on;
+static int seek_hold;       /* -1 / 1 while PREV / NEXT is held */
+static int seek_reps;
+static long seek_ms;
+static unsigned long seek_t0;
+
+/* the queue, over Now Playing */
+static struct column qcol;
+static struct arena qarena;
+static int q_first, q_amount;
+static bool q_open;
+static unsigned long q_t0;
+static int q_p, q_from;     /* 0..256 eased, towards q_open */
 
 static int vol_vis(void)
 {
@@ -731,6 +873,73 @@ static int vol_vis(void)
     if (ms < T_VOL_SHOW)
         return 256;
     return clampi(256 - (int)(ms - T_VOL_SHOW) * 256 / T_VOL_FADE, 0, 256);
+}
+
+/* ---------- the queue ---------- */
+#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
+static struct mp3entry q_id3;
+#endif
+
+/* queue rows get their names when they first show: one lookup per track */
+static void queue_fill(struct column *c, int k)
+{
+    struct item *it = &c->items[k];
+    struct playlist_track_info info;
+    const char *name = "?";
+    if (rb->playlist_get_track_info(NULL, (q_first + k) % q_amount, &info) >= 0)
+    {
+        name = rb->strrchr(info.filename, '/');
+        name = name ? name + 1 : info.filename;
+#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
+        rb->memset(&q_id3, 0, sizeof(q_id3));
+        if (rb->tagcache_fill_tags(&q_id3, info.filename) && q_id3.title)
+        {
+            name = q_id3.title;
+            if (q_id3.artist)
+                it->sub = arena_str(c->ar, q_id3.artist);
+        }
+#endif
+    }
+    it->name = arena_str(c->ar, name);
+    if (!it->name)
+        it->name = "?";
+}
+
+static void queue_show(bool open)
+{
+    if (open)
+    {
+        struct column *c = &qcol;
+        q_amount = rb->playlist_amount();
+        if (q_amount <= 0)
+            return;
+        rb->memset(c, 0, sizeof(*c));
+        c->kind = K_QUEUE;
+        c->two = true;
+        c->ar = &qarena;
+        qarena.items_used = qarena.str_used = 0;
+        int n = MIN(q_amount, (int)(qarena.size / (sizeof(struct item) + 48)));
+        c->items = arena_items(&qarena, n);
+        rb->memset(c->items, 0, n * sizeof(struct item));
+        c->count = n;
+        q_first = rb->playlist_get_first_index(NULL);
+        c->sel = clampi(rb->playlist_get_display_index() - 1, 0, n - 1);
+        c->pos = c->sel * 256;
+        c->open_row = c->sel;
+        c->open_p = 256;
+        c->close_row = -1;
+    }
+    q_open = open;
+    q_from = q_p;
+    q_t0 = NOW_US();
+    session_end();
+    session_mark(open ? "queue open" : "queue close");
+}
+
+static void queue_play(void)
+{
+    rb->playlist_start((q_first + qcol.sel) % q_amount, 0, 0);
+    queue_show(false);
 }
 
 /* ---------- drawing: widgets ---------- */
@@ -784,7 +993,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
         draw_slider(lx, y + 19, w - 72 - (lx - ox), p->val * 256 / p->max, on, true);
         return;
     }
-    text(lx, ty, p->label, F_LIST, fg);
+    text(lx, ty, p->label, on ? F_LISTB : F_LIST, fg);
     switch (p->kind)
     {
         case P_LINK:
@@ -808,9 +1017,8 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     }
 }
 
-static void draw_column(int i, struct slotpos s, int act)
+static void draw_column(struct column *c, struct slotpos s, int act)
 {
-    struct column *c = &cols[i];
     if (s.x >= LCD_WIDTH || s.x + s.w <= 0 || c->count == 0)
         return;
     use_clip(0, s.top, LCD_WIDTH, LCD_HEIGHT - s.top);
@@ -824,10 +1032,11 @@ static void draw_column(int i, struct slotpos s, int act)
     int top_a;
     {
         int centred = s.focus - ha / 2 - f * (ha + hb) / 2 / 256;
-        int anchored = s.top + 4;     /* row 0 top for the root at rest */
+        int anchored = s.top + 4;     /* row 0 top for a list at rest */
         for (int k = 0; k < a; k++)
             anchored += row_h(c, k);
         top_a = lerp(anchored, centred, s.anchor);
+        top_a = lerp(top_a, MIN(anchored, centred), s.fol);
     }
     top_a -= clip_y;
 
@@ -838,7 +1047,7 @@ static void draw_column(int i, struct slotpos s, int act)
 
     /* walk up to the first visible row */
     int k = a, y = top_a;
-    while (k > 0 && y > -ROW_SEL_H)
+    while (k > 0 && y > -ROW2_SEL_H)
     {
         k--;
         y -= row_h(c, k);
@@ -847,7 +1056,8 @@ static void draw_column(int i, struct slotpos s, int act)
     for (; k < c->count && y < LCD_HEIGHT - clip_y; y += row_h(c, k), k++)
     {
         int h = row_h(c, k);
-        int cover = row_cover(c, k) * act / 256;
+        int raw = row_cover(c, k);
+        int cover = raw * act / 256;
         int open = row_open(c, k);
 
         /* separators: hidden where they touch or cross the box */
@@ -866,19 +1076,38 @@ static void draw_column(int i, struct slotpos s, int act)
         }
 
         /* label: left with the selection's indent when active, flushed
-           right when passive, cut with "..." when too long */
+           right and muted when passive, bold where the box is, cut with
+           "..." when too long; the second line in small muted type */
         struct item *it = &c->items[k];
+        if (!it->name)
+            queue_fill(c, k);
+        unsigned ink = mix(C_FG, C_MUTED, s.pas * (256 - raw) / 256);
+        int fnt = raw > 128 ? F_LISTB : F_LIST;
         int indent = SEL_INDENT * open / 256 * (256 - s.pas) / 256;
         int maxw = w - 2 * TEXT_INSET - indent;
-        if (it->fit_w != maxw)
+        int key = maxw * 2 + (fnt == F_LISTB);
+        if (it->fit_w != key)
         {
-            it->fit_w = maxw;
-            it->fit_len = fit_len(it->name, F_LIST, maxw);
+            it->fit_w = key;
+            it->fit_len = fit_len(it->name, fnt, maxw);
         }
         const char *label = fitted(it->name, it->fit_len);
-        int tw = text_w(label, F_LIST);
+        int tw = text_w(label, fnt);
         int lx = lerp(TEXT_INSET + indent, w - TEXT_INSET - tw, s.pas);
-        text(ox + lx, y + (h - font_h[F_LIST]) / 2, label, F_LIST, mix(C_FG, C_ONSEL, cover));
+        int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_SUB]) / 2
+                        : y + (h - font_h[F_LIST]) / 2;
+        text(ox + lx, ly, label, fnt, mix(ink, C_ONSEL, cover));
+        if (c->two && it->sub)
+        {
+            if (it->sfit_w != maxw)
+            {
+                it->sfit_w = maxw;
+                it->sfit_len = fit_len(it->sub, F_SUB, maxw);
+            }
+            const char *sl = fitted(it->sub, it->sfit_len);
+            int sx = lerp(TEXT_INSET + indent, w - TEXT_INSET - text_w(sl, F_SUB), s.pas);
+            text(ox + sx, ly + lead(F_LIST), sl, F_SUB, mix(C_MUTED, C_ONSEL, cover));
+        }
     }
     use_full();
     /* soft edge where the list is cut */
@@ -959,10 +1188,15 @@ static void draw_title(int x, int d, int alpha)
 static void draw_header(int d, int x, int y, int alpha)
 {
     const struct header *h = &hdrs[d];
-    for (int l = 0; l < h->lines; l++)
-        text(x, y + l * font_h[F_LIST], h->ctx[l], F_LIST, mix(C_BG, C_FG, alpha));
+    for (int l = 0; l < h->lines; l++, y += lead(h->font))
+        text(x, y, h->ctx[l], h->font, mix(C_BG, C_FG, alpha));
+    if (h->sub[0])
+    {
+        text(x, y, h->sub, F_SUB, mix(C_BG, C_FG, alpha));
+        y += lead(F_SUB);
+    }
     if (h->count[0])
-        text(x, y + h->lines * font_h[F_LIST] + 2, h->count, F_SUB, mix(C_BG, C_MUTED, alpha));
+        text(x, y, h->count, F_SUB, mix(C_BG, C_MUTED, alpha));
 }
 
 /* ---------- drawing: Now Playing panel ---------- */
@@ -970,7 +1204,7 @@ struct stage { int p, dy; };
 static struct stage stage_at(int t, int delay)
 {
     struct stage s;
-    s.p = ease((t - delay) * 256 / 170);
+    s.p = ease((t - delay) * 256 / T_NP_STAGE);
     s.dy = 48 * (256 - s.p) / 256;
     return s;
 }
@@ -996,16 +1230,16 @@ static int angle_cw(int dx, int dy)
     return 1024 - a;                            /* upper left */
 }
 
-/* the ring's pixels, computed once: offset, edge coverage, angle */
+/* antialiased ring pixels, computed once: offset, edge coverage and a tag
+   (the angle for the gauge, the wave number for the speaker) */
 #define RING_RO 44
-#define RING_RI 38
+#define RING_RI 36
 struct ringpx { signed char x, y; unsigned char cov; short u; };
-static struct ringpx ring[2600];
-static int nring;
+static struct ringpx ring[3000], waves[400];
+static int nring, nwaves;
 
-static void ring_init(void)
+static int annulus(struct ringpx *t, int n, int max, int ro, int ri, int lo, int hi, int tag)
 {
-    const int ro = RING_RO, ri = RING_RI;
     for (int y = -ro - 1; y <= ro; y++)
         for (int x = -ro - 1; x <= ro; x++)
         {
@@ -1015,38 +1249,91 @@ static void ring_init(void)
             int co = (4 * ro * ro - d2) * 64 / (4 * ro) + 128;  /* outer edge coverage */
             int ci = (d2 - 4 * ri * ri) * 64 / (4 * ri) + 128;  /* inner edge */
             int cov = clampi(MIN(co, ci), 0, 255);
-            if (!cov)
-                continue;
             int a = angle_cw(px, py);
-            int u = a >= 640 ? a : a + 1024;            /* unwrap from 7:30 */
-            if (u > 640 + 768 || nring >= (int)ARRAYLEN(ring))
-                continue;                               /* the gap at 6 o'clock */
-            ring[nring++] = (struct ringpx){ x, y, cov, u };
+            if (!cov || a < lo || a > hi || n >= max)
+                continue;
+            t[n++] = (struct ringpx){ x, y, cov, tag < 0 ? a : tag };
         }
+    return n;
 }
 
-/* a 270 degree ring, 7:30 to 4:30, filled up to pct; vis 0..256 */
+static void ring_init(void)
+{
+    nring = annulus(ring, 0, ARRAYLEN(ring), RING_RO, RING_RI, 0, 1023, -1);
+    for (int i = 0; i < 3; i++)     /* the speaker's waves: 70 degree arcs */
+        nwaves = annulus(waves, nwaves, ARRAYLEN(waves), 7 + 5 * i, 5 + 5 * i,
+                         256 - 100, 256 + 100, i);
+}
+
+/* blend into a framebuffer pixel; c spread, a 0..32 */
+static inline void blend_at(int x, int y, uint32_t c, uint32_t a)
+{
+    if ((unsigned)x >= LCD_WIDTH || (unsigned)y >= LCD_HEIGHT)
+        return;
+    fb_data *d = fb + y * fb_stride + x;
+    uint32_t b = spread(*d);
+    uint32_t o = ((((c - b) * a) >> 5) + b) & M_GRB;
+    *d = (fb_data)(o | (o >> 16));
+}
+
+/* a full ring from 12 o'clock, filled clockwise up to pct; vis 0..256 */
 static void draw_gauge(int cx, int cy, int pct, int vis)
 {
-    int lim = 640 + 768 * pct / 100;
+    int lim = 1024 * pct / 100;
     uint32_t on = spread(C_ACCENT), off = spread(C_TRACK);
     for (int i = 0; i < nring; i++)
     {
         const struct ringpx *r = &ring[i];
-        int x = cx + r->x, y = cy + r->y;
-        if ((unsigned)x >= LCD_WIDTH || (unsigned)y >= LCD_HEIGHT)
-            continue;
-        uint32_t a = (uint32_t)(r->cov * vis) >> 11;    /* 0..32 */
-        fb_data *d = fb + y * fb_stride + x;
-        uint32_t b = spread(*d), c = r->u <= lim ? on : off;
-        uint32_t o = ((((c - b) * a) >> 5) + b) & M_GRB;
-        *d = (fb_data)(o | (o >> 16));
+        blend_at(cx + r->x, cy + r->y, r->u < lim ? on : off, (uint32_t)(r->cov * vis) >> 11);
     }
+}
+
+/* a speaker, 28 px wide around cx: level 0 crossed out, else 1-3 waves lit */
+static void draw_speaker(int cx, int cy, int level, unsigned bg, int vis)
+{
+    unsigned ink = mix(bg, C_FG, vis);
+    int x = cx - 13;
+    fill(x, cy - 4, 5, 9, ink);                 /* magnet */
+    rb->lcd_set_foreground(ink);
+    for (int i = 0; i < 7; i++)                 /* cone */
+        rb->lcd_vline(x + 5 + i, cy - 4 - i, cy + 4 + i);
+    int wx = x + 9;                             /* the waves' centre */
+    if (level == 0)
+    {
+        for (int i = 0; i < 9; i++)
+        {
+            fill(wx + 6 + i, cy - 5 + i, 2, 2, ink);
+            fill(wx + 6 + i, cy + 3 - i, 2, 2, ink);
+        }
+        return;
+    }
+    uint32_t c = spread(C_FG);
+    for (int i = 0; i < nwaves; i++)
+    {
+        const struct ringpx *r = &waves[i];
+        int k = r->u < level ? 256 : 56;        /* unlit waves stay faint */
+        blend_at(wx + r->x, cy + r->y, c, (uint32_t)(r->cov * vis / 256 * k) >> 11);
+    }
+}
+
+static struct mp3entry *playing_id3(void)
+{
+    return (rb->audio_status() & AUDIO_STATUS_PLAY) ? rb->audio_current_track() : NULL;
+}
+
+static int light_pct(void)
+{
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    return (rb->global_settings->brightness - MIN_BRIGHTNESS_SETTING) * 100
+           / (MAX_BRIGHTNESS_SETTING - MIN_BRIGHTNESS_SETTING);
+#else
+    return 100;
+#endif
 }
 
 static void draw_np(int t, bool opening)
 {
-    int pp = opening ? ease(t * 256 / 170) : 256 - ease(t * 256 / T_NP_CLOSE);
+    int pp = opening ? ease(t * 256 / T_NP_STAGE) : 256 - ease(t * 256 / T_NP_CLOSE);
     int py = SB_H + (LCD_HEIGHT - SB_H) * (256 - pp) / 256;
     struct stage s_art = { pp, 0 }, s_meta, s_prog, s_quick;
     if (opening)
@@ -1062,7 +1349,7 @@ static void draw_np(int t, bool opening)
     darken(SB_H, py, 32 - 16 * pp / 256);
     fill(0, py, LCD_WIDTH, LCD_HEIGHT - py, C_BG);
 
-    struct mp3entry *id3 = (rb->audio_status() & AUDIO_STATUS_PLAY) ? rb->audio_current_track() : NULL;
+    struct mp3entry *id3 = playing_id3();
     char buf[32];
 
     /* art; turning the wheel fades it and brings up the volume ring */
@@ -1070,16 +1357,18 @@ static void draw_np(int t, bool opening)
         int a = s_art.p, vv = vol_vis();
         int y = py + 8 + s_art.dy;
         int cov = a * (256 - vv / 2) / 256;
-        fill(16, y, 112, 112, mix(C_BG, C_SURFACE, cov));
+        unsigned bg = mix(C_BG, C_SURFACE, cov);
+        fill(16, y, 112, 112, bg);
         draw_note(16, y, 112, 112, mix(C_BG, C_MUTED, a * (256 - vv) / 256));
         if (vv)
         {
             int vmin = rb->sound_min(SOUND_VOLUME), vmax = rb->sound_max(SOUND_VOLUME);
             int pct = (rb->global_status->volume - vmin) * 100 / (vmax - vmin);
-            draw_gauge(72, y + 56, pct, vv * a / 256);
-            rb->snprintf(buf, sizeof(buf), "%d", pct);
-            text(72 - text_w(buf, F_HEAD) / 2, y + 56 - font_h[F_HEAD] / 2, buf, F_HEAD,
-                 mix(C_BG, C_FG, vv * a / 256));
+            int va = vv * a / 256, cy = y + 50;
+            draw_gauge(72, cy, pct, va);
+            draw_speaker(72, cy, pct == 0 ? 0 : pct <= 33 ? 1 : pct <= 66 ? 2 : 3, bg, va);
+            rb->snprintf(buf, sizeof(buf), "%d%%", pct);
+            text(72 - text_w(buf, F_SUB) / 2, cy + RING_RO + 1, buf, F_SUB, mix(bg, C_FG, va));
         }
     }
     /* metadata */
@@ -1104,16 +1393,21 @@ static void draw_np(int t, bool opening)
             text(140, y, buf, F_CAP, mix(C_BG, C_MUTED, a));
         }
     }
-    /* transport */
+    /* transport; a lookup thickens the bar and moves a thumb */
     {
         unsigned a = s_prog.p;
         int y = py + 132 + s_prog.dy;
         unsigned long el = id3 ? id3->elapsed : 0, len = id3 ? id3->length : 0;
+        if (seek_on)
+            el = seek_ms;
         int fw = len ? (int)(288ull * el / len) : 0;
-        fill(16, y, 288, 4, mix(C_BG, C_SURFACE, a));
-        fill(16, y, fw, 4, mix(C_BG, C_ACCENT, a));
+        int th = seek_on ? 6 : 4, ty = y + 2 - th / 2;
+        fill(16, ty, 288, th, mix(C_BG, C_SURFACE, a));
+        fill(16, ty, fw, th, mix(C_BG, C_ACCENT, a));
+        if (seek_on)
+            fill(16 + MIN(fw, 284), y - 5, 4, 14, mix(C_BG, C_FG, a));
         rb->snprintf(buf, sizeof(buf), "%lu:%02lu", el / 60000, el / 1000 % 60);
-        text(16, y + 10, buf, F_CAP, mix(C_BG, C_MUTED, a));
+        text(16, y + 10, buf, seek_on ? F_LISTB : F_CAP, mix(C_BG, seek_on ? C_FG : C_MUTED, a));
         unsigned long rem = len > el ? len - el : 0;
         rb->snprintf(buf, sizeof(buf), "-%lu:%02lu", rem / 60000, rem / 1000 % 60);
         text_right(304, y + 10, buf, F_CAP, mix(C_BG, C_MUTED, a));
@@ -1124,17 +1418,40 @@ static void draw_np(int t, bool opening)
         int y = py + 172 + s_quick.dy;
         rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
         rb->lcd_hline(16, 303, y);
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < NCHIPS; i++)
         {
-            int x = 16 + i * 72;
+            int x = 16 + i * 288 / NCHIPS, cw = 288 / NCHIPS;
             bool on = np_quick && i == np_chip;
             if (on)
-                fill(x, y + 2, 72, 48, mix(C_BG, C_SEL, a));
-            text(x + 8, y + (on ? 8 : 6), chip_label[i], F_CAP,
+                fill(x, y + 2, cw, 48, mix(C_BG, C_SEL, a));
+            text(x + 6, y + (on ? 8 : 6), chip_label[i], F_CAP,
                  mix(C_BG, on ? C_ONSEL : C_MUTED, a));
-            text(x + 8, y + (on ? 24 : 22), chip_vals[i][chip_val[i]], F_LIST,
-                 mix(C_BG, on ? C_ONSEL : C_FG, a));
+            unsigned ink = mix(C_BG, on ? C_ONSEL : C_FG, a);
+            if (i != CHIP_LIGHT)
+                text(x + 6, y + (on ? 24 : 22), chip_vals[i][chip_val[i]], F_LIST, ink);
+            else if (on && chip_edit)
+                draw_slider(x + 6, y + 26, cw - 12, light_pct() * 256 / 100, true, false);
+            else
+            {
+                rb->snprintf(buf, sizeof(buf), "%d%%", light_pct());
+                text(x + 6, y + (on ? 24 : 22), buf, F_LIST, ink);
+            }
         }
+    }
+    /* the queue slides in from the right, over everything */
+    if (q_p > 0)
+    {
+        int x0 = LCD_WIDTH * (256 - q_p) / 256;
+        use_full();
+        fill(x0, py, LCD_WIDTH - x0, LCD_HEIGHT - py, C_BG);
+        int y = py + 6;
+        text(x0 + HOME_X, y, "Up next", F_HEAD, C_FG);
+        y += lead(F_HEAD);
+        rb->snprintf(buf, sizeof(buf), "%d of %d", rb->playlist_get_display_index(), q_amount);
+        text(x0 + HOME_X, y, buf, F_SUB, C_MUTED);
+        struct slotpos s = { x0 + HOME_X - TEXT_INSET, LCD_WIDTH - 2 * (HOME_X - TEXT_INSET),
+                             y + font_h[F_SUB] + 6, 150, 256, 256, 0 };
+        draw_column(&qcol, s, 256);
     }
 }
 
@@ -1147,7 +1464,7 @@ static int np_visible_t(bool *opening)
     return np_t;
 }
 
-static int title_x(int d) { return d == 3 ? -240 : HOME_X - TITLE_STEP * d; }
+static int title_x(int d) { return d == 0 ? HOME_X : d == 1 ? HOME_X - TITLE_STEP : -240; }
 
 static void draw_frame(void)
 {
@@ -1169,9 +1486,10 @@ static void draw_frame(void)
         s.top = lerp(a.top, b.top, p);
         s.focus = lerp(a.focus, b.focus, p);
         s.anchor = lerp(a.anchor, b.anchor, p);
+        s.fol = lerp(a.fol, b.fol, p);
         s.pas = lerp(a.pas, b.pas, p);
         int act = lerp(i == d0 ? 256 : 0, i == d1 ? 256 : 0, p);
-        draw_column(i, s, act);
+        draw_column(&cols[i], s, act);
     }
 
     /* title slides 48 px per level; it cross-fades when its text changes */
@@ -1191,9 +1509,9 @@ static void draw_frame(void)
     }
     /* header blocks: old out in the first half, new in the second */
     {
-        int x = lerp(hdr_x(d0), hdr_x(d1), p), y = lerp(hdr_y(d0), hdr_y(d1), p);
-        if (fo) draw_header(d0, x, y, fo);
-        if (fi) draw_header(d1, x, y, fi);
+        int y = lerp(hdr_y(d0), hdr_y(d1), p);
+        if (fo) draw_header(d0, HOME_X, y, fo);
+        if (fi) draw_header(d1, HOME_X, y, fi);
     }
 
     /* cover art */
@@ -1217,21 +1535,10 @@ static void draw_frame(void)
     if (t >= 0)
     {
         draw_np(t, opening);
-        int pp = opening ? ease(t * 256 / 170) : 256 - ease(t * 256 / T_NP_CLOSE);
+        int pp = opening ? ease(t * 256 / T_NP_STAGE) : 256 - ease(t * 256 / T_NP_CLOSE);
         sbw = lerp(sbw, LCD_WIDTH, pp);
     }
     draw_statusbar(sbw);
-
-    if (show_fps)
-    {
-        char buf[40];
-        unsigned long g = ov_gap_us ? ov_gap_us : 1;
-        rb->snprintf(buf, sizeof(buf), "%lu fps  draw %lu.%lu ms", 1000000ul / g,
-                     ov_draw_us / 1000, ov_draw_us / 100 % 10);
-        use_full();
-        fill(0, LCD_HEIGHT - 16, text_w(buf, F_CAP) + 8, 16, C_FG);
-        text(4, LCD_HEIGHT - 15, buf, F_CAP, C_BG);
-    }
 }
 
 /* ---------- navigation ---------- */
@@ -1248,19 +1555,33 @@ static void header_for(int d)
             rb->snprintf(count, sizeof(count), "%d tracks", st->total_entries);
         else
             rb->strlcpy(count, "Database not ready", sizeof(count));
-        set_header(d, fonts_missing ? "Fonts missing: UI font" : "All music", count);
+        set_header(d, fonts_missing ? "Fonts missing: UI font" : "All music", "", count);
         return;
     }
     if (c->kind == K_PANEL)
     {
-        set_header(d, "", "");
+        set_header(d, "", "", "");
         return;
     }
     rb->snprintf(count, sizeof(count), "%d %s", c->count, noun);
-    /* the context: how the column was reached, or what it belongs to */
+    /* how the column was reached, or what it belongs to */
     const struct column *up = &cols[d - 1];
-    const char *ctx = up->kind == K_ROOT ? root_ctx[up->sel] : up->items[up->sel].name;
-    set_header(d, ctx, count);
+    if (up->kind == K_ROOT)
+    {
+        set_header(d, root_ctx[up->sel], "", count);
+        return;
+    }
+    const struct item *it = &up->items[up->sel];
+    const char *sub = "";       /* an album's tracks: its artist */
+    if (c->kind == K_TRACKS && up->kind == K_ALBUMS)
+    {
+        const struct column *art = &cols[d - 2];
+        if (it->sub)
+            sub = it->sub;
+        else if (art->kind == K_ARTISTS)
+            sub = art->items[art->sel].name;
+    }
+    set_header(d, it->name, sub, count);
 }
 
 static void start_level(int to, const char *what)
@@ -1291,7 +1612,7 @@ static void enter(void)
         return;
     if (c->kind == K_TRACKS)
     {
-        /* play the album from here */
+        /* play the list from here */
         if (rb->playlist_create(NULL, NULL) == 0)
         {
             for (int i = 0; i < c->count; i++)
@@ -1322,7 +1643,8 @@ static void enter(void)
     }
     else if (c->kind == K_ARTISTS || c->kind == K_GENRES)
     {
-        n->kind = K_ALBUMS;
+        /* an artist's albums; a genre's tracks */
+        n->kind = c->kind == K_ARTISTS ? K_ALBUMS : K_TRACKS;
         n->filt_tag[0] = c->kind == K_ARTISTS ? tag_artist : tag_genre;
         n->filt_seek[0] = it->seek;
         n->nfilt = 1;
@@ -1354,9 +1676,8 @@ static void enter(void)
     session_mark(what);
 }
 
-static void move_sel(int dir)
+static void move_sel(struct column *c, int dir)
 {
-    struct column *c = &cols[depth];
     int s = c->sel;
     do
         s += dir;
@@ -1394,7 +1715,11 @@ static void np_toggle(bool open)
     np_anim = true;
     np_t0 = NOW_US();
     np_t = 0;
-    np_quick = false;
+    np_quick = chip_edit = false;
+    seek_on = false;
+    seek_hold = 0;
+    q_open = false;
+    q_p = 0;
     vol_shown = false;
     session_end();
     session_mark(open ? "np open" : "np close");
@@ -1412,7 +1737,104 @@ static void np_volume(int dir)
     vol_t0 = NOW_US();
 }
 
+static void light_by(int dir)
+{
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    int v = clampi(rb->global_settings->brightness + 2 * dir,
+                   MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING);
+    rb->global_settings->brightness = v;
+    rb->backlight_set_brightness(v);
+#else
+    (void)dir;
+#endif
+}
+
+static void seek_start(void)
+{
+    struct mp3entry *id3 = playing_id3();
+    if (!id3 || !id3->length)
+        return;
+    seek_on = true;
+    seek_ms = id3->elapsed;
+    seek_reps = 0;
+    seek_t0 = NOW_US();
+    session_mark("seek");
+}
+
+static void seek_by(long ms)
+{
+    struct mp3entry *id3 = playing_id3();
+    if (!id3)
+    {
+        seek_on = false;
+        return;
+    }
+    seek_ms = MAX(0, MIN(seek_ms + ms, (long)id3->length - 1));
+    seek_t0 = NOW_US();
+}
+
+static void seek_apply(void)
+{
+    if (seek_on && playing_id3())
+    {
+        rb->audio_pre_ff_rewind();
+        rb->audio_ff_rewind(seek_ms);
+    }
+    seek_on = false;
+    seek_hold = 0;
+}
+
+/* SELECT, tapped, in Now Playing */
+static void np_select(void)
+{
+    if (q_open)
+        queue_play();
+    else if (np_quick)
+    {
+        if (np_chip == CHIP_LIGHT)
+            chip_edit = !chip_edit;
+        else
+        {
+            int v = chip_val[np_chip] + 1;
+            chip_val[np_chip] = v < 4 && chip_vals[np_chip][v] ? v : 0;
+        }
+    }
+    else if (seek_on)
+        seek_apply();
+    else
+        seek_start();
+}
+
 /* ---------- per-frame update ---------- */
+static bool col_moving(const struct column *c)
+{
+    return c->pos != c->sel * 256 || c->open_p < 256 || c->close_row >= 0;
+}
+
+/* a column chases its target (exponential approach), and its selected row
+   opens on its own clock */
+static bool col_step(struct column *c, int k, int step)
+{
+    bool anim = col_moving(c);
+    int target = c->sel * 256;
+    if (c->pos != target)
+    {
+        int diff = target - c->pos;
+        int s = diff * k / 256;
+        if (s == 0) s = diff > 0 ? 1 : -1;
+        if (diff > -4 && diff < 4) s = diff;
+        c->pos += s;
+    }
+    if (c->open_p < 256)
+        c->open_p = MIN(256, c->open_p + step);
+    if (c->close_row >= 0)
+    {
+        c->close_p = MAX(0, c->close_p - step);
+        if (c->close_p == 0) c->close_row = -1;
+    }
+    return anim;
+}
+
 static bool update(unsigned long now)
 {
     static unsigned long last;
@@ -1444,41 +1866,35 @@ static bool update(unsigned long now)
             anim = true;
         }
     }
+    {
+        int ms = (now - q_t0) / 1000;
+        int target = q_open ? 256 : 0;
+        if (q_p != target)
+        {
+            q_p = lerp(q_from, target, ease(ms * 256 / T_QUEUE));
+            if (ms >= T_QUEUE) q_p = target;
+            anim = true;
+        }
+    }
     if (vol_shown)
     {
         if (vol_vis() == 0) vol_shown = false;
         anim = true;
     }
-    /* each column chases its target (exponential approach), and its
-       selected row opens on its own clock */
+    if (seek_on && !seek_hold && now - seek_t0 > T_SEEK_IDLE * 1000ul)
+        seek_apply();
+
     int k = clampi(dt * 256 / (SCROLL_TAU + dt), 1, 256);
     int step = clampi(dt * 256 / T_OPEN, 1, 256);
     for (int i = 0; i <= depth; i++)
-    {
-        struct column *c = &cols[i];
-        int target = c->sel * 256;
-        if (c->pos != target)
-        {
-            int diff = target - c->pos;
-            int s = diff * k / 256;
-            if (s == 0) s = diff > 0 ? 1 : -1;
-            if (diff > -4 && diff < 4) s = diff;
-            c->pos += s;
-            anim = true;
-        }
-        if (c->open_p < 256) { c->open_p = MIN(256, c->open_p + step); anim = true; }
-        if (c->close_row >= 0)
-        {
-            c->close_p = MAX(0, c->close_p - step);
-            if (c->close_p == 0) c->close_row = -1;
-            anim = true;
-        }
-    }
+        anim |= col_step(&cols[i], k, step);
+    if (q_p)
+        anim |= col_step(&qcol, k, step);
     return anim;
 }
 
 /* ---------- input ---------- */
-static bool menu_long, play_long;
+static bool play_long, sel_long;
 static bool quit;
 
 static void handle(long b)
@@ -1492,8 +1908,17 @@ static void handle(long b)
         if (rel)
             return;
         int dir = base == BUTTON_SCROLL_FWD ? 1 : -1;
-        if (np && np_quick)
-            np_chip = clampi(np_chip + dir, 0, 3);
+        if (np && q_open)
+            move_sel(&qcol, dir);
+        else if (np && chip_edit)
+            light_by(dir);
+        else if (np && np_quick)
+            np_chip = clampi(np_chip + dir, 0, NCHIPS - 1);
+        else if (np && seek_on)
+        {
+            struct mp3entry *id3 = playing_id3();
+            seek_by(dir * MAX(1000L, id3 ? (long)id3->length / 100 : 0));
+        }
         else if (np)
             np_volume(dir);
         else if (editing)
@@ -1502,45 +1927,52 @@ static void handle(long b)
             p->val = clampi(p->val + dir, 0, p->max);
         }
         else
-            move_sel(dir);
+            move_sel(&cols[depth], dir);
         return;
     }
 
     switch (base)
     {
         case BUTTON_MENU:
-            if (rep && !menu_long)
+            if (!rel)
+                break;
+            if (np)
             {
-                menu_long = true;
-                np_toggle(!np_open);
+                if (q_open) queue_show(false);
+                else if (chip_edit) chip_edit = false;
+                else if (np_quick) np_quick = false;
+                else if (seek_on) seek_on = false;      /* cancel: playback never moved */
+                else np_toggle(false);
             }
-            else if (rel)
-            {
-                if (!menu_long)
-                {
-                    if (np && np_quick) np_quick = false;
-                    else if (np) np_toggle(false);
-                    else if (editing) panel_select();
-                    else if (depth > 0) start_level(depth - 1, "back");
-                    else quit = true;
-                }
-                menu_long = false;
-            }
+            else if (editing) panel_select();
+            else if (depth > 0) start_level(depth - 1, "back");
+            else quit = true;
             break;
         case BUTTON_SELECT:
+            if (np)
+            {
+                /* tap: lookup (or the chip / queue row); hold: the chips */
+                if (rep && !sel_long)
+                {
+                    sel_long = true;
+                    if (!q_open)
+                    {
+                        seek_on = chip_edit = false;
+                        np_quick = !np_quick;
+                        np_chip = 0;
+                    }
+                }
+                else if (rel)
+                {
+                    if (!sel_long)
+                        np_select();
+                    sel_long = false;
+                }
+                break;
+            }
             if (rel || rep)
                 break;
-            if (np && np_quick)
-            {
-                int v = chip_val[np_chip] + 1;
-                chip_val[np_chip] = v < 4 && chip_vals[np_chip][v] ? v : 0;
-            }
-            else if (np)
-            {
-                np_quick = true;
-                np_chip = 0;
-            }
-            else if (cols[depth].kind == K_PANEL)
+            if (cols[depth].kind == K_PANEL)
                 panel_select();
             else if (!tr_on)
                 enter();
@@ -1549,7 +1981,8 @@ static void handle(long b)
             if (rep && !play_long)
             {
                 play_long = true;
-                show_fps = !show_fps;
+                if (!np) np_toggle(true);
+                else queue_show(!q_open);
             }
             else if (rel)
             {
@@ -1563,12 +1996,35 @@ static void handle(long b)
             break;
         case BUTTON_LEFT:
         case BUTTON_RIGHT:
-            if (np && !rel && !rep && (rb->audio_status() & AUDIO_STATUS_PLAY))
+        {
+            /* tap: previous / next track; hold: wind, jumping on release */
+            int dir = base == BUTTON_RIGHT ? 1 : -1;
+            if (!np || q_open || !playing_id3())
+                break;
+            if (rep)
             {
-                if (base == BUTTON_LEFT) rb->audio_prev();
-                else rb->audio_next();
+                if (!seek_hold)
+                {
+                    seek_start();
+                    if (!seek_on)
+                        break;
+                    seek_hold = dir;
+                }
+                seek_by(dir * 1000L * (1 + seek_reps++ / 5));
+            }
+            else if (rel)
+            {
+                if (seek_hold)
+                    seek_apply();
+                else
+                {
+                    seek_on = false;
+                    if (dir > 0) rb->audio_next();
+                    else rb->audio_prev();
+                }
             }
             break;
+        }
         default:
             if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
                 quit = true;
@@ -1604,14 +2060,17 @@ enum plugin_status plugin_start(const void *parameter)
     size_t size;
     char *buf = rb->plugin_get_buffer(&size);
     size &= ~(size_t)15;
-    /* level 1 holds the long lists (all artists / albums) */
-    size_t share[MAX_LEVELS] = { 0, size / 2, size / 4, size / 4 - 16 };
+    /* level 1 holds the long lists (all artists / albums), the queue
+       gets an eighth */
+    size_t share[MAX_LEVELS] = { 0, size * 3 / 8, size / 4, size / 4 };
     for (int i = 1; i < MAX_LEVELS; i++)
     {
         arenas[i].base = buf;
         arenas[i].size = share[i] & ~(size_t)15;
         buf += arenas[i].size;
     }
+    qarena.base = buf;
+    qarena.size = (size / 8 - 64) & ~(size_t)15;
 
     rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
     rb->viewport_set_defaults(&vp_full, SCREEN_MAIN);
@@ -1639,11 +2098,10 @@ enum plugin_status plugin_start(const void *parameter)
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     while (!quit)
     {
-        bool anim = tr_on || np_anim || vol_shown;
+        bool anim = tr_on || np_anim || vol_shown || q_p != (q_open ? 256 : 0)
+                    || (q_p && col_moving(&qcol)) || edit_p != (editing ? 256 : 0);
         for (int i = 0; i <= depth; i++)
-            anim |= cols[i].pos != cols[i].sel * 256 || cols[i].open_p < 256
-                    || cols[i].close_row >= 0;
-        anim |= edit_p != (editing ? 256 : 0);
+            anim |= col_moving(&cols[i]);
         if (!anim)
             session_end();      /* idle: the next movement is a new animation */
         long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(HZ / 2);
