@@ -885,6 +885,9 @@ static const char *const chip_vals[NCHIPS][4] = {
     { "1.0x", "1.25x", "1.5x", "0.75x" },
 };
 
+/* a track waiting for the first frame of the transition to be on screen */
+static int play_pending = -1;
+
 /* the quick screen: a band over everything, brightness and sleep timer */
 #define QS_H        64
 #define QS_CELLS    2
@@ -1987,7 +1990,7 @@ static void enter(void)
             for (int i = 0; i < c->count; i++)
                 rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
             rb->playlist_sync(NULL);
-            rb->playlist_start(c->sel, 0, 0);
+            play_pending = c->sel;  /* after the first frame reaches the LCD */
             scene_capture();
             np_open = true;
             np_quick = false;
@@ -2542,6 +2545,13 @@ enum plugin_status plugin_start(const void *parameter)
             unsigned long t1 = NOW_US();
             rb->lcd_update();
             unsigned long t2 = NOW_US();
+            if (play_pending >= 0)
+            {
+                /* the browser is off screen before the disk and the audio
+                   DMA start competing with lcd_update for the bus */
+                rb->playlist_start(play_pending, 0, 0);
+                play_pending = -1;
+            }
             if (anim)
                 session_frame(t0, t1 - t0);
             else
