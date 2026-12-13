@@ -840,7 +840,9 @@ static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
    A transition pairs the nodes of the scene it leaves with those of the
    scene it enters and interpolates each pair; a node on one side only
    enters (or leaves) through a preset: an offset, a fade, a stagger. */
-enum nkind { ND_TITLE, ND_HDR, ND_LIST, ND_SHEET, ND_ART, ND_NPMETA,
+/* ND_BART is the browser's cover while the sheet is on its way out: it has
+   to stay under the sheet. ND_ART is the one that flies, over the sheet. */
+enum nkind { ND_TITLE, ND_HDR, ND_LIST, ND_BART, ND_SHEET, ND_ART, ND_NPMETA,
              ND_NPPROG, ND_NPCHIPS, ND_QUEUE, ND_QS, ND_SB, ND_KINDS };
 #define NID(k, i)   ((k) << 4 | (i))
 #define NKIND(id)   ((id) >> 4)
@@ -963,15 +965,15 @@ static int scene_build(struct node *out)
     }
     if (np_open)
     {
-        /* on the way out the cover keeps its own id: unpaired, it rides the
-           sheet down instead of flying to the browser's slot while the sheet
-           still hides it, which leaves a lone square on a white screen */
+        /* on the way out the cover rides the sheet down under its own id
+           rather than flying to the browser's slot above a sheet that still
+           hides everything else, which left a lone square on a white screen */
         p = nd(out, &n, NID(ND_ART, art_rides ? 1 : 0), true);
         p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
     }
     else if (art_at(depth))
     {
-        p = nd(out, &n, NID(ND_ART, 0), false);
+        p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
         art_rect(depth, &p->rect.x, &p->rect.y, &p->rect.w, &p->rect.h);
     }
     if (np_open)
@@ -1060,7 +1062,7 @@ static struct fx fx_for(int id, int role, int kind)
             else if (k == ND_QUEUE)
                 f.dx = LCD_WIDTH;
             else if (k == ND_NPMETA || k == ND_NPPROG || k == ND_NPCHIPS
-                     || (k == ND_ART && role != FX_PAIR))
+                     || k == ND_BART || (k == ND_ART && role != FX_PAIR))
                 f.fade = 1;
             break;
         case TK_QS_OPEN:
@@ -1135,6 +1137,7 @@ static void node_delta(struct node *n, const struct fx *f)
         case ND_SHEET:
             n->sheet.py += f->dy;
             break;
+        case ND_BART:
         case ND_ART:
         case ND_QUEUE:
             n->rect.x += f->dx;
@@ -1853,6 +1856,7 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
             cur_py = py;
             break;
         }
+        case ND_BART:
         case ND_ART:
         {
             /* a pair with one end on the browser and the other on the
