@@ -104,8 +104,6 @@ static void boost(bool *up, bool on)
 #define ACTIVE_X    136     /* layout.active.x */
 #define COL_W       168     /* layout.column.width */
 #define COL_STEP    (ACTIVE_X - PASSIVE_X)
-#define WACTIVE_X   40      /* layout.active.wide.x */
-#define WCOL_W      264     /* layout.column.wide.width */
 #define PANEL_TOP   66      /* settings panel, under the title */
 #define TITLE_Y     20
 #define TITLE_STEP  48      /* layout.title.step */
@@ -125,6 +123,8 @@ static void boost(bool *up, bool on)
 #define T_NP_STAGE  200     /* each staggered part of Now Playing */
 #define T_QUEUE     260
 #define T_EDIT      150
+#define T_MORPH     320     /* home: an entry's label into its section's title */
+#define HOME_STAGGER 22     /* ms between two rows leaving or entering home */
 #define T_OPEN      170     /* selected row opening its margins */
 #define T_VOL_SHOW  1200    /* volume gauge stays up after the last change */
 #define T_VOL_FADE  300
@@ -133,7 +133,7 @@ static void boost(bool *up, bool on)
 #define HITCH_US    60000   /* a frame later than this gets its breakdown logged */
 
 /* ---------- fonts ---------- */
-enum { F_TITLE, F_HEAD, F_LIST, F_LISTB, F_SUB, F_CAP, F_COUNT };
+enum { F_TITLE, F_HEAD, F_LIST, F_LISTB, F_SUB, F_CAP, F_HOME, F_COUNT };
 static const char *const font_files[F_COUNT] = {
     FONT_DIR "/34-RedHatDisplay-Black.fnt",
     FONT_DIR "/20-RedHatDisplay-Bold.fnt",
@@ -141,6 +141,7 @@ static const char *const font_files[F_COUNT] = {
     FONT_DIR "/16-RedHatDisplay-Bold.fnt",
     FONT_DIR "/14-RedHatDisplay-SemiBold.fnt",
     FONT_DIR "/12-RedHatDisplay-SemiBold.fnt",
+    FONT_DIR "/18-RedHatDisplay-ExtraBold.fnt",     /* home: the selected entry */
 };
 static int fonts[F_COUNT];
 static int font_h[F_COUNT];
@@ -153,6 +154,8 @@ static int fb_stride;
 static unsigned long now_us;
 /* text drawn in the current frame: the longest single call, and all of it */
 static unsigned long text_max_us, text_sum_us;
+/* what home reads at start: library counts, podcasts, the resume track */
+static unsigned long home_us[3];
 
 /* ---------- small helpers ---------- */
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -458,11 +461,14 @@ static void write_log(void)
     if (!nhitches)
         rb->fdprintf(fd, "none\n");
     art_log(fd);
+    rb->fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms\n",
+                 MS(home_us[0]), MS(home_us[1]), MS(home_us[2]));
     rb->close(fd);
 }
 
 /* ---------- data ---------- */
-enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE };
+enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE,
+               K_HOME, K_SOON };
 
 struct item {
     const char *name;
@@ -511,9 +517,31 @@ static bool cols_busy;      /* a column is being loaded: no art prefetch */
 static bool np_open;        /* Now Playing, target state */
 
 static struct item root_items[] = {
-    { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" }, { .name = "Settings" },
+    { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" },
 };
-static const char *const root_ctx[] = { "by artist", "by album", "by genre", "" };
+static const char *const root_ctx[] = { "by artist", "by album", "by genre" };
+
+/* ---------- home ---------- */
+enum { H_NP, H_LIBRARY, H_PODCASTS, H_BOOKS, H_PLAYLISTS, H_SETTINGS, H_COUNT };
+static const char *const home_names[H_COUNT] = {
+    "Now Playing", "Library", "Podcasts", "Audiobooks", "Playlists", "Settings",
+};
+static struct column hcol;              /* the home menu */
+static struct item home_items[H_COUNT];
+static int home_ent[H_COUNT];           /* row -> entry: Now Playing drops out
+                                           when nothing plays nor can resume */
+static bool home_on;                    /* home is the screen, target state */
+static int section = H_LIBRARY;         /* what the browser shows */
+static bool resume_ok, resume_pending;
+static char resume_path[MAX_PATH];
+static uint32_t resume_key;
+static int lib_albums, lib_artists, lib_tracks, n_playlists;
+static struct {
+    bool any, in_prog;
+    char show[52], ep[64], path[MAX_PATH];
+    uint32_t key;
+    int left_min, unread;
+} pod;
 
 /* settings panel (demo values) */
 enum pkind { P_SLIDER, P_LINK, P_SWITCH, P_HEADER, P_CHOICE };
@@ -1453,8 +1481,141 @@ static void blit_cover(const fb_data *src, uint32_t key, int x8, int y8, int w8,
     us_art += NOW_US() - t0;
 }
 
+/* ---------- text at any size ---------- */
+/* Text on the move between two sizes: the string's glyphs, from a 4-bit
+   anti-aliased font, laid into an 8-bit coverage mask, then sampled
+   bilinearly at 1/256 px and drawn in one ink. A label grows into a title
+   by shrinking the title's own glyphs, not by blowing up the label's; text
+   at rest is always drawn by the font itself. */
+#define MASK_W      320
+#define MASK_H      40
+#define MASK_S      (MASK_W + 2)        /* a blank pixel all around */
+static unsigned char tmask[MASK_S * (MASK_H + 2)];
+static int tmask_w, tmask_h, tmask_f = -1;
+static char tmask_s[64];
+
+static void text_mask(const char *s, int f)
+{
+    if (f == tmask_f && !rb->strcmp(s, tmask_s))
+        return;
+    struct font *pf = rb->font_get(fonts[f]);
+    int h = MIN(pf->height, MASK_H), x = 0;
+    rb->memset(tmask, 0, sizeof(tmask));
+    for (const unsigned char *p = (const unsigned char *)s; *p; )
+    {
+        ucschar_t ch;
+        p = rb->utf8decode(p, &ch);
+        int w = rb->font_get_width(pf, ch);
+        if (x + w > MASK_W)
+            break;
+        const unsigned char *bits = rb->font_get_bits(pf, ch);
+        unsigned char *d = tmask + MASK_S + 1 + x;
+        for (int r = 0; r < h; r++, d += MASK_S)
+            for (int c = 0; c < w; c++)
+            {
+                /* 4 bits a pixel, rows run on, low nibble first; the value
+                   is how much of the background shows through */
+                if (pf->depth)
+                {
+                    int i = r * w + c;
+                    d[c] = (15 - ((bits[i >> 1] >> ((i & 1) << 2)) & 15)) * 17;
+                }
+                else            /* 1 bit: a byte holds 8 rows of a column */
+                    d[c] = (bits[(r >> 3) * w + c] >> (r & 7) & 1) ? 255 : 0;
+            }
+        x += w;
+    }
+    tmask_w = x;
+    tmask_h = h;
+    tmask_f = f;
+    rb->strlcpy(tmask_s, s, sizeof(tmask_s));
+}
+
+/* s in font f, its top left at (x8, y8) in 1/256 px, kx / 256 and ky / 256
+   screen pixels per font pixel across and down, in ink c, alpha 0..256 */
+static void text_scaled(const char *s, int f, int x8, int y8, int kx, int ky,
+                        unsigned c, int alpha)
+{
+    if (alpha <= 0 || kx <= 0 || ky <= 0)
+        return;
+    unsigned long t0 = NOW_US();
+    text_mask(s, f);
+    int x0 = MAX(x8 >> 8, bl_x0), x1 = MIN((x8 + tmask_w * kx + 255) >> 8, bl_x1);
+    int y0 = MAX(y8 >> 8, bl_y0), y1 = MIN((y8 + tmask_h * ky + 255) >> 8, bl_y1);
+    /* font px per screen px, 16.16 */
+    int32_t inv = (int32_t)((1L << 24) / kx), invy = (int32_t)((1L << 24) / ky);
+    uint32_t sp = spread(c);
+    for (int y = y0; y < y1; y++)
+    {
+        /* pixel centres to sample positions, half a pixel back for the taps */
+        int32_t v = (int32_t)(((int64_t)(y * 256 + 128 - y8) * invy) >> 8) - 32768;
+        int sy = clampi(v >> 16, -1, tmask_h - 1), fy = (v >> 8) & 255;
+        const unsigned char *r0 = tmask + (sy + 1) * MASK_S + 1, *r1 = r0 + MASK_S;
+        fb_data *d = fb + y * fb_stride;
+        int32_t u = (int32_t)(((int64_t)(x0 * 256 + 128 - x8) * inv) >> 8) - 32768;
+        for (int x = x0; x < x1; x++, u += inv)
+        {
+            int sx = clampi(u >> 16, -1, tmask_w - 1), fx = (u >> 8) & 255;
+            int t = r0[sx] * (256 - fx) + r0[sx + 1] * fx;
+            int b = r1[sx] * (256 - fx) + r1[sx + 1] * fx;
+            int m = (t * (256 - fy) + b * fy) >> 16;        /* 0..255 */
+            if (m)
+                put_px(d + x, sp, (unsigned)((m + (m >> 7)) * alpha) >> 11);
+        }
+    }
+    text_sum_us += NOW_US() - t0;
+}
+
+/* s on its way from font fa (q 0) to font fb (q 256): both drawn in the
+   same box, its width and height those of either end blended, so the two
+   words lie on each other; xf 0..256 is how much of fb shows */
+static void text_morph(const char *s, int fa, int fb, int x8, int y8, int q, int xf,
+                       unsigned c, int alpha)
+{
+    int wa = MAX(1, text_w(s, fa)), wb = MAX(1, text_w(s, fb));
+    int ha = font_h[fa], hb = font_h[fb];
+    int w8 = wa * 256 + (wb - wa) * q, h8 = ha * 256 + (hb - ha) * q;
+    text_scaled(s, fa, x8, y8, w8 / wa, h8 / ha, c, alpha * (256 - xf) / 256);
+    text_scaled(s, fb, x8, y8, w8 / wb, h8 / hb, c, alpha * xf / 256);
+}
+
+/* ---------- home layout ---------- */
+/* the menu on the left half, the selected entry in a taller row; the
+   panel on the right half shows what the entry holds */
+#define HOME_LX     16      /* labels' block, left edge */
+#define HROW_SEL_H  30
+#define HPANEL_X    160
+#define HP_SLIDE    24      /* a panel's content travels this far as it changes */
+#define HART_X      (HPANEL_X + 10)
+#define HART_Y      50
+
+static int home_top(void)
+{
+    int total = ROW_H * (hcol.count - 1) + HROW_SEL_H;
+    return SB_H + (LCD_HEIGHT - SB_H - total) / 2;
+}
+
+/* the bell: how far in a label sits, by its distance from the selection
+   (1/256 rows); returns 1/256 px */
+static int home_indent(int d)
+{
+    static const unsigned char bell[4] = { 12, 10, 6, 2 };
+    if (d < 0)
+        d = -d;
+    int i = d >> 8;
+    if (i >= 3)
+        return bell[3] * 256;
+    return bell[i] * 256 + (bell[i + 1] - bell[i]) * (d & 255);
+}
+
+/* where the selected label rests: what a section's title grows from */
+static void home_label_at(int k, int *x, int *y)
+{
+    *x = HOME_LX + home_indent(0) / 256;
+    *y = home_top() + k * ROW_H + (HROW_SEL_H - font_h[F_HOME]) / 2;
+}
+
 /* ---------- what each level shows ---------- */
-static bool panel_at(int d) { return d > 0 && cols[d].kind == K_PANEL; }
 /* from level 2 on, one full-width list: an artist's albums, an album's or a
    genre's tracks */
 static bool wide_at(int d) { return d >= 2; }
@@ -1573,17 +1734,18 @@ static struct slotpos slot(int i, int d)
     if (d == 0)
     {
         s.x = i == 0 ? HOME_X : LCD_WIDTH + 8;
-        if (i == 0)
+        if (i == 0 && cols[0].kind == K_PANEL)
+        {
+            /* the settings panel: wide, under the title, scrolling */
+            s.x = HOME_X - TEXT_INSET;
+            s.w = LCD_WIDTH - 2 * s.x;
+            s.top = PANEL_TOP;
+        }
+        else if (i == 0)
         {
             s.top = hdr_bottom(0) + 4;
             s.anchor = 0;       /* the root stays put, its selection moves */
         }
-        return s;
-    }
-    if (panel_at(d))
-    {
-        s.x = i == d ? WACTIVE_X : i < d ? -(ROOT_W + 16) : LCD_WIDTH + 8;
-        if (i == d) { s.w = WCOL_W; s.top = PANEL_TOP; }
         return s;
     }
     if (wide_at(d))
@@ -1635,6 +1797,7 @@ static void art_of_level(int d, uint32_t *key, int32_t *seek)
 static struct mp3entry *playing_id3(void);
 
 static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
+static int title_x(int d) { return d == 0 ? HOME_X : d == 1 ? HOME_X - TITLE_STEP : -240; }
 
 /* ---------- scene graph ---------- */
 /* A screen is a list of nodes with stable ids, emitted in drawing order.
@@ -1643,13 +1806,16 @@ static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
    enters (or leaves) through a preset: an offset, a fade, a stagger. */
 /* ND_BART is the browser's cover while the sheet is on its way out: it has
    to stay under the sheet. ND_ART is the one that flies, over the sheet. */
-enum nkind { ND_TITLE, ND_HDR, ND_LIST, ND_BART, ND_SHEET, ND_ART, ND_NPMETA,
-             ND_NPPROG, ND_NPCHIPS, ND_QUEUE, ND_QS, ND_SB, ND_KINDS };
+/* home's menu and panel come first; the title comes after the lists: a
+   section's title grows out of home's menu across the rows coming in, and
+   a list softens its cut edge by fading what is under it */
+enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_BART, ND_SHEET, ND_ART,
+             ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_QUEUE, ND_QS, ND_SB, ND_KINDS };
 static const char *kind_name(int k)
 {
     static const char *const names[ND_KINDS] = {
-        "title", "header", "list", "cover-under", "sheet", "cover", "np-meta",
-        "np-progress", "np-chips", "queue", "quick", "statusbar",
+        "home", "home-panel", "header", "list", "title", "cover-under", "sheet",
+        "cover", "np-meta", "np-progress", "np-chips", "queue", "quick", "statusbar",
     };
     return k >= 0 && k < ND_KINDS ? names[k] : "-";
 }
@@ -1660,11 +1826,13 @@ struct node {
     unsigned char id;
     bool rel;                           /* y measured from the NP sheet */
     union {
-        struct { int d; } title;
+        /* x y: the top left; home: the selected label on home */
+        struct { int d, x, y; bool home; } title;
         struct { int d, x, y; } hdr;
         struct { int col, act; struct slotpos s; } list;
-        struct { int x, y, w, h; uint32_t key; int32_t seek; } rect;   /* cover, queue;
-                                                    seek -1: the playing track's */
+        /* cover, queue; seek -1: the playing track's, -2: the resume
+           track's; dim 0..256 takes from its alpha */
+        struct { int x, y, w, h; uint32_t key; int32_t seek; int dim; bool panel; } rect;
         struct { int relx, rely; } band;        /* NP parts, quick screen */
         struct { int py; } sheet;
         struct { int w; } sb;
@@ -1677,9 +1845,9 @@ static int cur_py;                      /* the sheet's top edge, this frame */
 
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
           TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE,
-          TK_UNPLAY };
+          TK_UNPLAY, TK_HOME_OPEN, TK_HOME_BACK };
 static const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260,
-                                  200, 200, 360 };
+                                  200, 200, 360, 400, 400 };
 static int tkind;
 static unsigned long tk_t0;
 static bool tk_on;
@@ -1753,10 +1921,20 @@ static int scene_build(struct node *out)
 
     /* the browser is not part of Now Playing: under the sheet it is
        covered anyway, and starting playback sends it off to the left */
-    if (!np_open)
+    if (!np_open && home_on)
+    {
+        p = nd(out, &n, NID(ND_HOME, 0), false);
+        p = nd(out, &n, NID(ND_HPANEL, 0), false);
+        p = nd(out, &n, NID(ND_TITLE, 0), false);
+        p->title.home = true;
+        home_label_at(hcol.sel, &p->title.x, &p->title.y);
+    }
+    else if (!np_open)
     {
         p = nd(out, &n, NID(ND_TITLE, 0), false);
         p->title.d = depth;
+        p->title.x = title_x(depth);
+        p->title.y = TITLE_Y;
 
         p = nd(out, &n, NID(ND_HDR, depth), false);
         p->hdr.d = depth;
@@ -1784,8 +1962,26 @@ static int scene_build(struct node *out)
         p = nd(out, &n, NID(ND_ART, art_rides ? 1 : 0), !art_rides);
         p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
         struct mp3entry *id3 = playing_id3();
-        p->rect.key = id3 ? track_key(id3) : 0;
-        p->rect.seek = -1;
+        /* resuming: the track is not loaded yet, its cover is known */
+        p->rect.key = id3 ? track_key(id3) : resume_ok ? resume_key : 0;
+        p->rect.seek = id3 ? -1 : -2;
+    }
+    else if (home_on)
+    {
+        /* Now Playing's panel holds the cover, which flies into the sheet
+           when it opens; it slides and fades with the menu's position */
+        if (hcol.count && home_ent[0] == H_NP && hcol.pos < 256)
+        {
+            p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
+            p->rect.x = HART_X;
+            p->rect.y = HART_Y - HP_SLIDE * hcol.pos / 256;
+            p->rect.w = p->rect.h = ART_S;
+            p->rect.dim = hcol.pos;
+            p->rect.panel = true;
+            struct mp3entry *id3 = playing_id3();
+            p->rect.key = id3 ? track_key(id3) : resume_key;
+            p->rect.seek = id3 ? -1 : -2;
+        }
     }
     else if (art_at(depth))
     {
@@ -1813,7 +2009,7 @@ static int scene_build(struct node *out)
         p->band.rely = LCD_HEIGHT - QS_H;
     }
     p = nd(out, &n, NID(ND_SB, 0), false);
-    p->sb.w = np_open ? LCD_WIDTH : sb_width(depth);
+    p->sb.w = np_open ? LCD_WIDTH : home_on ? HPANEL_X : sb_width(depth);
     return n;
 }
 
@@ -1970,6 +2166,43 @@ static struct fx fx_for(int id, int role, int kind)
                 f.dur = 160; f.dy = 48;
             }
             break;
+        case TK_HOME_OPEN:
+        case TK_HOME_BACK:
+        {
+            /* the selected label grows into the section's title while the
+               other entries leave to the left one by one and the panel
+               moves off to the right; the section's rows come in after.
+               Coming back plays it the other way round. */
+            bool open = kind == TK_HOME_OPEN;
+            f.dur = T_LEVEL;
+            if (k == ND_TITLE)
+                f.dur = T_MORPH;
+            else if (k == ND_HOME)
+            {
+                f.stagger = HOME_STAGGER;
+                f.fade = 0;     /* each row fades on its own step */
+                f.delay = open ? 0 : 60;
+            }
+            else if (k == ND_HPANEL)
+            {
+                f.dx = 48;
+                f.dur = 200;
+                f.delay = open ? 0 : 100;
+            }
+            else if (k == ND_LIST && role != FX_PAIR)
+            {
+                f.stagger = HOME_STAGGER;
+                f.fade = 0;
+                f.delay = open ? 60 : 0;
+            }
+            else if (k == ND_HDR && role != FX_PAIR)
+            {
+                f.dx = 48;
+                f.delay = open ? 120 : 0;
+                f.dur = open ? 170 : 130;
+            }
+            break;
+        }
         default:
             break;
     }
@@ -2005,6 +2238,8 @@ static void node_delta(struct node *n, const struct fx *f)
         case ND_NPPROG:
         case ND_NPCHIPS:
         case ND_QS:
+        case ND_HOME:
+        case ND_HPANEL:
             n->band.relx += f->dx;
             n->band.rely += f->dy;
             break;
@@ -2050,11 +2285,14 @@ static void node_blend(const struct node *fr, struct node *to, int p)
             to->rect.y = lerp(fr->rect.y, to->rect.y, p);
             to->rect.w = lerp(fr->rect.w, to->rect.w, p);
             to->rect.h = lerp(fr->rect.h, to->rect.h, p);
+            to->rect.dim = lerp(fr->rect.dim, to->rect.dim, p);
             break;
         case ND_NPMETA:
         case ND_NPPROG:
         case ND_NPCHIPS:
         case ND_QS:
+        case ND_HOME:
+        case ND_HPANEL:
             to->band.relx = lerp(fr->band.relx, to->band.relx, p);
             to->band.rely = lerp(fr->band.rely, to->band.rely, p);
             break;
@@ -2064,8 +2302,13 @@ static void node_blend(const struct node *fr, struct node *to, int p)
         case ND_SB:
             to->sb.w = lerp(fr->sb.w, to->sb.w, p);
             break;
+        case ND_TITLE:
+            /* its text and its end, home or a section, stay discrete */
+            to->title.x = lerp(fr->title.x, to->title.x, p);
+            to->title.y = lerp(fr->title.y, to->title.y, p);
+            break;
         default:
-            break;              /* the title's state is discrete */
+            break;
     }
 }
 
@@ -2467,16 +2710,13 @@ static void draw_statusbar(int w)
     text_right(bx - 4 - text_w("100%", F_CAP) - 6, 1, buf, F_CAP, C_FG);
 }
 
-/* title per level: a muted prefix then the name ("Settings General") */
+/* title per level: a muted prefix then the name; a section is titled by
+   its entry on home */
 static void title_of(int d, const char **pre, const char **name)
 {
+    (void)d;
     *pre = "";
-    *name = "Library";
-    if (panel_at(d))
-    {
-        *pre = "Settings ";
-        *name = "General";
-    }
+    *name = home_names[section];
 }
 
 static void draw_title(int x, int d, int alpha)
@@ -2632,7 +2872,16 @@ static int light_pct(void)
 static const fb_data *node_art(const struct node *n, int *fade, bool *none)
 {
     const char *path = NULL;
-    if (n->rect.seek < 0)
+    if (n->rect.seek == -2)
+    {
+        if (!resume_ok)
+        {
+            *none = true;
+            return NULL;
+        }
+        path = resume_path;
+    }
+    else if (n->rect.seek < 0)
     {
         struct mp3entry *id3 = playing_id3();
         if (!id3)
@@ -2647,14 +2896,15 @@ static const fb_data *node_art(const struct node *n, int *fade, bool *none)
 
 /* the cover between two nodes, its rectangle in 1/256 px and cut above
    y_cut; with two different albums the second fades in over the first.
-   The volume ring goes over it while the wheel is in use. */
+   The volume ring goes over it while the wheel is in use. On home's panel
+   its empty square is the panel's own colour. */
 static void draw_art(const struct node *na, const struct node *nb, int mixp,
                      int x8, int y8, int w8, int h8, int a, int y_cut)
 {
     char buf[12];
     int vv = vol_vis();
     int cov = a * (256 - vv / 2) / 256;
-    unsigned bg = mix(C_BG, C_SURFACE, cov);
+    unsigned bg = mix(na->rect.panel && nb->rect.panel ? C_SURFACE : C_BG, C_SURFACE, cov);
     int ia = a * (256 - vv) / 256;          /* the cover gives way to the ring */
     int fa = 256, fb = 256;
     bool nonea = false, noneb = false;
@@ -2803,8 +3053,142 @@ static void draw_qs(int y, int a)
     }
 }
 
+/* ---------- drawing: home ---------- */
+static bool title_morph;    /* this frame the selected label is the title's */
+
+/* the menu, dx off its place; a staircase brings the rows in or takes them
+   out to the left. Each label sits in by the bell of its distance from the
+   selection, and grows from the list's type to home's bold as the
+   selection reaches it: between the two, both are drawn at one height. */
+static void draw_home(int dx, int alpha, int st_ms, int st_step)
+{
+    int fl = font_h[F_LIST], fh = font_h[F_HOME];
+    int y = home_top();
+    for (int k = 0; k < hcol.count; k++)
+    {
+        int cov = row_cover(&hcol, k);
+        int h = ROW_H + (HROW_SEL_H - ROW_H) * cov / 256;
+        int sp = stagger_p(st_ms, st_step, k);
+        int a = sp * alpha / 256;
+        if (a && !(title_morph && k == hcol.sel))
+        {
+            const char *s = home_items[k].name;
+            int x8 = (HOME_LX + dx) * 256 + home_indent(k * 256 - hcol.pos) - 40 * (256 - sp);
+            int th8 = fl * 256 + (fh - fl) * cov;       /* the label's height */
+            int y8 = y * 256 + (h * 256 - th8) / 2;
+            if (cov == 0 || cov == 256)
+                text((x8 + 128) >> 8, (y8 + 128) >> 8, s, cov ? F_HOME : F_LIST,
+                     mix(C_BG, C_FG, a));
+            else
+                text_morph(s, F_LIST, F_HOME, x8, y8, cov, cov, C_FG, a);
+        }
+        y += h;
+    }
+}
+
+static void fmt_count(char *buf, size_t n, int v, const char *noun)
+{
+    const char *pl = v == 1 ? "" : "s";
+    if (v >= 1000)
+        rb->snprintf(buf, n, "%d,%03d %s%s", v / 1000, v % 1000, noun, pl);
+    else
+        rb->snprintf(buf, n, "%d %s%s", v, noun, pl);
+}
+
+/* the podcast heard last: its cover, its episode under way, and how many
+   episodes are waiting overall */
+static void draw_pod(int x0, int dy, int a)
+{
+    char buf[32];
+    unsigned ink = mix(C_SURFACE, C_FG, a), muted = mix(C_SURFACE, C_MUTED, a);
+    int x = x0 + 24, y = 20 + dy, s = 112, w = 112;
+    int fade = 256;
+    bool none;
+    const fb_data *px = art_get(pod.key, 0, pod.path, true, &fade, &none);
+    if (!px || fade < 256)
+        fill(x, y, s, s, mix(C_SURFACE, C_SEP, a));
+    if (px)
+        blit_cover(px, pod.key, x * 256, y * 256, s * 256, s * 256, a * fade / 256);
+    else if (none)
+        draw_note(x, y, s, s, muted);
+    y += s + 10;
+    text(x, y, fitted(pod.show, fit_len(pod.show, F_LISTB, w)), F_LISTB, ink);
+    y += lead(F_LISTB);
+    if (pod.in_prog)
+    {
+        text(x, y, fitted(pod.ep, fit_len(pod.ep, F_SUB, w)), F_SUB, ink);
+        y += lead(F_SUB);
+        rb->snprintf(buf, sizeof(buf), "%d min left", pod.left_min);
+        text(x, y, buf, F_SUB, muted);
+    }
+    rb->snprintf(buf, sizeof(buf), "%d unplayed", pod.unread);
+    if (pod.unread)
+        text(x, LCD_HEIGHT - 8 - font_h[F_CAP] + dy, buf, F_CAP, muted);
+}
+
+/* what entry e shows on the panel; Now Playing's cover is a node of its own */
+static void draw_hcontent(int e, int x0, int dy, int a)
+{
+    char buf[32];
+    unsigned muted = mix(C_SURFACE, C_MUTED, a);
+    int x = x0 + 28, y = 54 + dy;
+    switch (e)
+    {
+        case H_LIBRARY:
+            if (!lib_tracks)
+                break;
+            fmt_count(buf, sizeof(buf), lib_albums, "album");
+            text(x, y, buf, F_LISTB, muted);
+            y += 24;
+            fmt_count(buf, sizeof(buf), lib_artists, "artist");
+            text(x, y, buf, F_SUB, muted);
+            y += 17;
+            fmt_count(buf, sizeof(buf), lib_tracks, "track");
+            text(x, y, buf, F_SUB, muted);
+            break;
+        case H_PODCASTS:
+            if (pod.any)
+                draw_pod(x0, dy, a);
+            break;
+        case H_PLAYLISTS:
+            if (!n_playlists)
+                break;
+            fmt_count(buf, sizeof(buf), n_playlists, "playlist");
+            text(x, y, buf, F_LISTB, muted);
+            break;
+        default:
+            break;      /* Audiobooks, Settings: nothing to show */
+    }
+}
+
+/* the panel, dx off its place, rounded on its left side; each entry's
+   content slides a short way and fades with its row's distance from the
+   selection, so the wheel moves it the way it moves the menu */
+static void draw_hpanel(int dx, int alpha)
+{
+    static const unsigned char round[4] = { 2, 1, 0, 0 };
+    int x0 = HPANEL_X + dx;
+    if (x0 >= LCD_WIDTH || alpha <= 0)
+        return;
+    unsigned bg = mix(C_BG, C_SURFACE, alpha);
+    fill(x0 + 4, 0, LCD_WIDTH - x0 - 4, LCD_HEIGHT, bg);
+    fill(x0, 4, 4, LCD_HEIGHT - 8, bg);
+    for (int r = 0; r < 4; r++)
+    {
+        fill(x0 + round[r], r, 4 - round[r], 1, bg);
+        fill(x0 + round[r], LCD_HEIGHT - 1 - r, 4 - round[r], 1, bg);
+    }
+    for (int k = 0; k < hcol.count; k++)
+    {
+        int d = k * 256 - hcol.pos;
+        if (d <= -256 || d >= 256)
+            continue;
+        draw_hcontent(home_ent[k], x0, HP_SLIDE * d / 256,
+                      alpha * (256 - (d < 0 ? -d : d)) / 256);
+    }
+}
+
 /* ---------- full frame ---------- */
-static int title_x(int d) { return d == 0 ? HOME_X : d == 1 ? HOME_X - TITLE_STEP : -240; }
 
 /* one node, between its state in the scene being left and the one being
    entered; alpha 0..256, st_* drive the staircase of an entering list */
@@ -2815,12 +3199,26 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
     {
         case ND_TITLE:
         {
-            /* the title slides 48 px per level, cross-fading when its
-               text changes */
-            int tx = lerp(title_x(a->title.d), title_x(b->title.d), p);
+            if (a->title.home && b->title.home)
+                break;          /* home draws its own labels */
             const char *pa, *na, *pb, *nb;
             title_of(a->title.d, &pa, &na);
             title_of(b->title.d, &pb, &nb);
+            if (a->title.home || b->title.home)
+            {
+                /* the entry's label grows into its section's title, or back:
+                   the same string in the two fonts, laid on each other, the
+                   label's giving way early to the title's */
+                int q = a->title.home ? p : 256 - p;    /* 256: the title end */
+                int x8 = a->title.x * 256 + (b->title.x - a->title.x) * p;
+                int y8 = a->title.y * 256 + (b->title.y - a->title.y) * p;
+                text_morph(nb, F_HOME, F_TITLE, x8, y8, q, clampi(q * 3, 0, 256),
+                           C_FG, alpha);
+                break;
+            }
+            /* the title slides 48 px per level, cross-fading when its
+               text changes */
+            int tx = lerp(a->title.x, b->title.x, p);
             if (!rb->strcmp(pa, pb) && !rb->strcmp(na, nb))
                 draw_title(tx, b->title.d, alpha);
             else
@@ -2831,6 +3229,12 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
             }
             break;
         }
+        case ND_HOME:
+            draw_home(lerp(a->band.relx, b->band.relx, p), alpha, st_ms, st_step);
+            break;
+        case ND_HPANEL:
+            draw_hpanel(lerp(a->band.relx, b->band.relx, p), alpha);
+            break;
         case ND_HDR:
             draw_header(b->hdr.d, lerp(a->hdr.x, b->hdr.x, p),
                         lerp(a->hdr.y, b->hdr.y, p), alpha);
@@ -2891,8 +3295,9 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                is still taking the frame before, so it shows the cover
                at several heights at once */
             int cut = a->id == NID(ND_ART, 1) ? cur_py : -LCD_HEIGHT;
+            int dim = lerp(a->rect.dim, b->rect.dim, p);
             if ((x8 >> 8) < LCD_WIDTH)
-                draw_art(a, b, p, x8, y8, w8, h8, alpha, cut);
+                draw_art(a, b, p, x8, y8, w8, h8, alpha * (256 - dim) / 256, cut);
             break;
         }
         case ND_NPMETA:
@@ -2951,6 +3356,12 @@ static void draw_frame(void)
     node_worst_kind = -1;
     text_max_us = text_sum_us = 0;
     n_b = scene_build(sc_b);
+    {
+        int ta = scene_find(sc_a, n_a, NID(ND_TITLE, 0));
+        int tb = scene_find(sc_b, n_b, NID(ND_TITLE, 0));
+        title_morph = tk_on && ta >= 0 && tb >= 0
+                      && sc_a[ta].title.home != sc_b[tb].title.home;
+    }
 
     if (!tk_on)
     {
@@ -3012,6 +3423,11 @@ static void header_for(int d)
     if (c->kind == K_PANEL)
     {
         set_header(d, "", "", "");
+        return;
+    }
+    if (c->kind == K_SOON)
+    {
+        set_header(d, "Coming soon", "", "");
         return;
     }
     rb->snprintf(count, sizeof(count), "%d %s", c->count, noun);
@@ -3086,16 +3502,8 @@ static void enter(void)
 
     if (c->kind == K_ROOT)
     {
-        static const enum colkind next[] = { K_ARTISTS, K_ALBUMS, K_GENRES, K_PANEL };
+        static const enum colkind next[] = { K_ARTISTS, K_ALBUMS, K_GENRES };
         n->kind = next[c->sel];
-        if (n->kind == K_PANEL)
-        {
-            n->items = prow_items;
-            n->count = NPROWS;
-            header_for(depth + 1);
-            start_level(depth + 1, "enter panel");
-            return;
-        }
     }
     else if (c->kind == K_ARTISTS || c->kind == K_GENRES)
     {
@@ -3175,6 +3583,8 @@ static void panel_select(void)
     }
 }
 
+static void home_refresh(void);
+
 static void np_toggle(bool open)
 {
     if (np_open == open)
@@ -3182,7 +3592,7 @@ static void np_toggle(bool open)
     /* the level underneath shows the cover: closing is the opening
        flight played backwards, with no sheet. Otherwise the sheet
        slides down and wipes the cover on its way. */
-    bool fly = !open && art_at(depth);
+    bool fly = !open && !home_on && art_at(depth);
     art_rides = !open && !fly;
     if (fly)
         go(TK_UNPLAY, "np fly back");   /* before the capture: no sheet */
@@ -3195,6 +3605,8 @@ static void np_toggle(bool open)
     vol_shown = false;
     if (!fly)
         go(open ? TK_NP_OPEN : TK_NP_CLOSE, open ? "np open" : "np close");
+    if (!open && home_on)
+        home_refresh();     /* playback may have stopped meanwhile */
 }
 
 static void qs_toggle(bool open)
@@ -3206,6 +3618,119 @@ static void qs_toggle(bool open)
     if (open)
         qs_sel = 0;
     go(open ? TK_QS_OPEN : TK_QS_CLOSE, open ? "qs open" : "qs close");
+}
+
+/* ---------- home ---------- */
+/* the track a resume would start, for its cover: loading the saved
+   playlist does not start playback */
+static uint32_t resume_crc = ~0u;
+static void resume_find(void)
+{
+    struct system_status *gs = rb->global_status;
+    if (gs->resume_index < 0)
+    {
+        resume_ok = false;
+        return;
+    }
+    if (resume_ok && gs->resume_crc32 == resume_crc)
+        return;
+    unsigned long t0 = NOW_US();
+    resume_ok = false;
+    struct playlist_track_info info;
+    if ((rb->playlist_amount() > 0 || rb->playlist_resume() != -1)
+        && rb->playlist_get_track_info(NULL, gs->resume_index, &info) >= 0)
+    {
+        static struct mp3entry id3;
+        rb->strlcpy(resume_path, info.filename, sizeof(resume_path));
+        resume_key = 0;
+        int fd = rb->open(resume_path, O_RDONLY);
+        if (fd >= 0)
+        {
+            if (rb->get_metadata(&id3, fd, resume_path))
+                resume_key = track_key(&id3);
+            rb->close(fd);
+        }
+        resume_crc = gs->resume_crc32;
+        resume_ok = true;
+    }
+    home_us[2] = NOW_US() - t0;
+}
+
+/* the menu's rows: Now Playing while something plays, Resume when a
+   playlist can be resumed, neither otherwise. The selection stays on its
+   entry. */
+static void home_refresh(void)
+{
+    int cur = hcol.count ? home_ent[hcol.sel] : H_NP;
+    bool playing = playing_id3() != NULL;
+    if (!playing)
+        resume_find();
+    int n = 0, s = 0;
+    for (int e = 0; e < H_COUNT; e++)
+    {
+        if (e == H_NP && !playing && !resume_ok)
+            continue;
+        if (e == cur)
+            s = n;
+        home_ent[n] = e;
+        home_items[n].name = e == H_NP && !playing ? "Resume" : home_names[e];
+        n++;
+    }
+    hcol.kind = K_HOME;
+    hcol.items = home_items;
+    hcol.count = n;
+    if (s != hcol.sel || !hcol.count)
+    {
+        hcol.sel = hcol.open_row = s;
+        hcol.pos = s * 256;
+        hcol.open_p = 256;
+        hcol.close_row = -1;
+    }
+}
+
+/* SELECT on home: Now Playing opens over it (a resume starts once the
+   first frame is out); a section takes the screen, its title growing
+   out of the entry */
+static void home_select(void)
+{
+    int e = home_ent[hcol.sel];
+    if (e == H_NP)
+    {
+        if (!playing_id3())
+            resume_pending = resume_ok;
+        np_toggle(true);
+        return;
+    }
+    struct column *c = &cols[0];
+    reset_column(c, 0);
+    if (e == H_LIBRARY)
+    {
+        c->kind = K_ROOT;
+        c->items = root_items;
+        c->count = ARRAYLEN(root_items);
+    }
+    else if (e == H_SETTINGS)
+    {
+        c->kind = K_PANEL;
+        c->items = prow_items;
+        c->count = NPROWS;
+    }
+    else
+        c->kind = K_SOON;
+    scene_capture();
+    section = e;
+    home_on = false;
+    depth = 0;
+    header_for(0);
+    go(TK_HOME_OPEN, "home open");
+}
+
+static void home_back(void)
+{
+    scene_capture();
+    home_on = true;
+    home_refresh();
+    go(TK_HOME_BACK, "home back");
 }
 
 static void np_volume(int dir)
@@ -3348,6 +3873,8 @@ static bool update(unsigned long now)
     int step = clampi(dt * 256 / T_OPEN, 1, 256);
     for (int i = 0; i <= depth; i++)
         anim |= col_step(&cols[i], k, step);
+    if (home_on)
+        anim |= col_step(&hcol, k, step);
     if (q_open)
         anim |= col_step(&qcol, k, step);
     return anim;
@@ -3388,6 +3915,8 @@ static void handle(long b)
         }
         else if (np)
             np_volume(dir);
+        else if (home_on)
+            move_sel(&hcol, dir);
         else if (editing)
         {
             struct prow *p = &prows[cols[depth].sel];
@@ -3405,7 +3934,10 @@ static void handle(long b)
             if (rep && !menu_long)
             {
                 menu_long = true;
-                qs_toggle(!qs_open);
+                if (home_on && !np)
+                    quit = true;        /* held on home: leave */
+                else
+                    qs_toggle(!qs_open);
                 break;
             }
             if (!rel)
@@ -3421,8 +3953,9 @@ static void handle(long b)
                 else np_toggle(false);
             }
             else if (editing) panel_select();
+            else if (home_on) { if (playing_id3()) np_toggle(true); }
             else if (depth > 0) start_level(depth - 1, "back");
-            else quit = true;
+            else home_back();
             break;
         case BUTTON_SELECT:
             if (qs_open)
@@ -3453,14 +3986,14 @@ static void handle(long b)
             }
             if (rel || rep)
                 break;
-            if (cols[depth].kind == K_PANEL)
+            if (home_on)
+                home_select();
+            else if (cols[depth].kind == K_PANEL)
                 panel_select();
             else
-            {
                 enter();
-                if (np_open)
-                    sel_long = true;    /* the release belongs to this press */
-            }
+            if (np_open)
+                sel_long = true;    /* the release belongs to this press */
             break;
         case BUTTON_PLAY:
             if (rep && !play_long)
@@ -3546,6 +4079,106 @@ static void unload_fonts(void)
             rb->font_unload(fonts[i]);
 }
 
+/* ---------- home's numbers, read once at start ---------- */
+static int count_unique(int tag)
+{
+    struct tagcache_search tcs;
+    int n = 0;
+    if (!rb->tagcache_search(&tcs, tag))
+        return 0;
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+        if (tcs_buf[0] && tcs_buf[0] != '<')    /* not "<Untagged>" */
+            n++;
+    rb->tagcache_search_finish(&tcs);
+    return n;
+}
+
+/* the podcast heard last, the way the core's Podcasts screen reads it: an
+   episode is under way when it has a resume position, waiting when it was
+   never played; the playing track's position is live */
+static void pod_scan(void)
+{
+    struct tagcache_search tcs;
+    struct mp3entry *cur = playing_id3();
+    long best = -1, best_mt = -1;
+    rb->memset(&pod, 0, sizeof(pod));
+    if (!rb->tagcache_search(&tcs, tag_filename))
+        return;
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (rb->strncasecmp(tcs_buf, "/podcasts/", 10))
+            continue;
+        long elapsed = rb->tagcache_get_numeric(&tcs, tag_lastelapsed);
+        long offset = rb->tagcache_get_numeric(&tcs, tag_lastoffset);
+        long last = rb->tagcache_get_numeric(&tcs, tag_lastplayed);
+        if (cur && !rb->strcasecmp(cur->path, tcs_buf))
+        {
+            elapsed = cur->elapsed;
+            offset = elapsed > 0;
+            last = LONG_MAX;
+        }
+        bool prog = elapsed > 0 || offset > 0;
+        if (!prog && rb->tagcache_get_numeric(&tcs, tag_playcount) <= 0)
+            pod.unread++;
+        pod.any = true;
+        /* never heard anything: the newest episode stands in */
+        long mt = rb->tagcache_get_numeric(&tcs, tag_mtime);
+        if (last < best || (last == best && mt <= best_mt))
+            continue;
+        best = last;
+        best_mt = mt;
+        pod.in_prog = prog;
+        long len = rb->tagcache_get_numeric(&tcs, tag_length);
+        pod.left_min = (int)((MAX(0, len - elapsed) + 59999) / 60000);
+        rb->strlcpy(pod.path, tcs_buf, sizeof(pod.path));
+        const char *base = rb->strrchr(pod.path, '/') + 1;
+        if (!entry_tag(&tcs, tag_title, pod.ep, sizeof(pod.ep)))
+            rb->strlcpy(pod.ep, base, sizeof(pod.ep));
+        /* a show is its album, else its folder: the cover's key likewise */
+        if (entry_tag(&tcs, tag_album, pod.show, sizeof(pod.show)))
+            pod.key = name_key(pod.show);
+        else
+        {
+            char dir[MAX_PATH];
+            rb->strlcpy(dir, pod.path, sizeof(dir));
+            *rb->strrchr(dir, '/') = '\0';
+            pod.key = name_key(dir) ^ 0x80000000u;
+            rb->strlcpy(pod.show, rb->strrchr(dir, '/') + 1, sizeof(pod.show));
+        }
+    }
+    rb->tagcache_search_finish(&tcs);
+}
+
+static void home_scan(void)
+{
+    unsigned long t0 = NOW_US();
+    struct tagcache_stat *st = rb->tagcache_get_stat();
+    if (st && st->ready)
+    {
+        lib_tracks = st->total_entries;
+        lib_albums = count_unique(tag_album);
+        lib_artists = count_unique(tag_artist);
+    }
+    unsigned long t1 = NOW_US();
+    if (st && st->ready)
+        pod_scan();
+    home_us[0] = t1 - t0;
+    home_us[1] = NOW_US() - t1;
+
+    DIR *dir = rb->opendir("/Playlists");
+    if (dir)
+    {
+        struct dirent *de;
+        while ((de = rb->readdir(dir)))
+        {
+            const char *ext = rb->strrchr((char *)de->d_name, '.');
+            if (ext && (!rb->strcasecmp(ext, ".m3u") || !rb->strcasecmp(ext, ".m3u8")))
+                n_playlists++;
+        }
+        rb->closedir(dir);
+    }
+}
+
 enum plugin_status plugin_start(const void *parameter)
 {
     (void)parameter;
@@ -3581,14 +4214,14 @@ enum plugin_status plugin_start(const void *parameter)
     for (int i = 0; i < NPROWS; i++)
         prow_items[i].name = prows[i].label;
     reset_column(&cols[0], 0);
-    cols[0].kind = K_ROOT;
-    cols[0].items = root_items;
-    cols[0].count = ARRAYLEN(root_items);
-    header_for(0);
-    /* the plugin opens on an empty scene, so the root list walks in the
-       same way every other list does */
+    reset_column(&hcol, 0);
+    home_scan();
+    home_on = true;
+    home_refresh();
+    /* the plugin opens on an empty scene, so home's rows walk in the way
+       they come back from a section */
     n_a = 0;
-    go(TK_IN, "open");
+    go(TK_HOME_BACK, "open");
 
     bool dirty = true;
     unsigned long art_seen = 0;
@@ -3601,6 +4234,8 @@ enum plugin_status plugin_start(const void *parameter)
                     || (q_open && col_moving(&qcol)) || art_fading();
         for (int i = 0; i <= depth; i++)
             anim |= col_moving(&cols[i]);
+        if (home_on)
+            anim |= col_moving(&hcol);
         boost(&ui_up, anim);
         if (!anim)
             session_end();      /* idle: the next movement is a new animation */
@@ -3663,6 +4298,13 @@ enum plugin_status plugin_start(const void *parameter)
                    DMA start competing with lcd_update for the bus */
                 rb->playlist_start(play_pending, 0, 0);
                 play_pending = -1;
+            }
+            if (resume_pending)
+            {
+                struct system_status *gs = rb->global_status;
+                rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
+                                          gs->resume_elapsed, gs->resume_offset);
+                resume_pending = false;
             }
             if (anim)
                 session_frame(t0, t1 - t0);
