@@ -1004,8 +1004,6 @@ static int scene_build(struct node *out)
     return n;
 }
 
-static void scene_capture(void) { n_a = scene_build(sc_a); }
-
 /* how a node that is only in one of the two scenes gets there */
 static struct fx fx_for(int id, int role, int kind)
 {
@@ -1203,6 +1201,88 @@ static void node_delta(struct node *n, const struct fx *f)
         default:
             break;
     }
+}
+
+static int scene_find(const struct node *s, int n, int id)
+{
+    for (int i = 0; i < n; i++)
+        if (s[i].id == id)
+            return i;
+    return -1;
+}
+
+/* where a node's geometry stands, p of the way from one scene to the next */
+static void node_blend(const struct node *fr, struct node *to, int p)
+{
+    switch (NKIND(to->id))
+    {
+        case ND_HDR:
+            to->hdr.x = lerp(fr->hdr.x, to->hdr.x, p);
+            to->hdr.y = lerp(fr->hdr.y, to->hdr.y, p);
+            break;
+        case ND_LIST:
+            to->list.act = lerp(fr->list.act, to->list.act, p);
+            to->list.s.x = lerp(fr->list.s.x, to->list.s.x, p);
+            to->list.s.w = lerp(fr->list.s.w, to->list.s.w, p);
+            to->list.s.top = lerp(fr->list.s.top, to->list.s.top, p);
+            to->list.s.focus = lerp(fr->list.s.focus, to->list.s.focus, p);
+            to->list.s.anchor = lerp(fr->list.s.anchor, to->list.s.anchor, p);
+            to->list.s.fol = lerp(fr->list.s.fol, to->list.s.fol, p);
+            to->list.s.pas = lerp(fr->list.s.pas, to->list.s.pas, p);
+            break;
+        case ND_BART:
+        case ND_ART:
+        case ND_QUEUE:
+            to->rect.x = lerp(fr->rect.x, to->rect.x, p);
+            to->rect.y = lerp(fr->rect.y, to->rect.y, p);
+            to->rect.w = lerp(fr->rect.w, to->rect.w, p);
+            to->rect.h = lerp(fr->rect.h, to->rect.h, p);
+            break;
+        case ND_NPMETA:
+        case ND_NPPROG:
+        case ND_NPCHIPS:
+        case ND_QS:
+            to->band.relx = lerp(fr->band.relx, to->band.relx, p);
+            to->band.rely = lerp(fr->band.rely, to->band.rely, p);
+            break;
+        case ND_SHEET:
+            to->sheet.py = lerp(fr->sheet.py, to->sheet.py, p);
+            break;
+        case ND_SB:
+            to->sb.w = lerp(fr->sb.w, to->sb.w, p);
+            break;
+        default:
+            break;              /* the title's state is discrete */
+    }
+}
+
+/* the origin of a new transition is what is on screen right now: with one
+   still running, every node is captured mid-flight; snapping it to its
+   resting place would jump the frame and restart clocks that the eye has
+   already integrated */
+static void scene_capture(void)
+{
+    static struct node tmp[SCENE_MAX];
+    int nt = scene_build(tmp);
+    if (tk_on)
+    {
+        int ms = (int)((NOW_US() - tk_t0) / 1000);
+        for (int i = 0; i < nt; i++)
+        {
+            int j = scene_find(sc_b, n_b, tmp[i].id);
+            if (j < 0)
+                continue;       /* not on screen yet: as built */
+            int k = scene_find(sc_a, n_a, tmp[i].id);
+            struct fx f = fx_for(tmp[i].id, k >= 0 ? FX_PAIR : FX_IN, tkind);
+            int p = ease(clampi((ms - f.delay) * 256 / f.dur, 0, 256));
+            struct node from = k >= 0 ? sc_a[k] : sc_b[j];
+            if (k < 0)
+                node_delta(&from, &f);
+            node_blend(&from, &tmp[i], p);
+        }
+    }
+    rb->memcpy(sc_a, tmp, nt * sizeof(tmp[0]));
+    n_a = nt;
 }
 
 static int vol_vis(void)
@@ -1964,14 +2044,6 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
     }
 }
 
-static int scene_find(const struct node *s, int n, int id)
-{
-    for (int i = 0; i < n; i++)
-        if (s[i].id == id)
-            return i;
-    return -1;
-}
-
 static void draw_frame(void)
 {
     use_full();
@@ -2483,7 +2555,7 @@ static void handle(long b)
                 break;
             if (cols[depth].kind == K_PANEL)
                 panel_select();
-            else if (!tk_on)
+            else
             {
                 enter();
                 if (np_open)
