@@ -88,6 +88,9 @@ static void boost(bool *up, bool on)
 #define C_TRACK     LCD_RGBPACK(0xc4, 0xc4, 0xc4)
 /* themes whose selection has no background keep their separators */
 #define SEL_HIDES_SEPARATORS true
+/* home's labels sit in by their distance from the selection (a bell);
+   off: one left edge, the text style alone marks the selection */
+#define HOME_BELL   false
 
 #define ROW_H       26      /* size.list.row */
 #define ROW_SEL_H   32      /* size.list.row-selected */
@@ -1600,6 +1603,8 @@ static int home_top(void)
 static int home_indent(int d)
 {
     static const unsigned char bell[4] = { 12, 10, 6, 2 };
+    if (!HOME_BELL)
+        return 0;
     if (d < 0)
         d = -d;
     int i = d >> 8;
@@ -3057,8 +3062,8 @@ static void draw_qs(int y, int a)
 static bool title_morph;    /* this frame the selected label is the title's */
 
 /* the menu, dx off its place; a staircase brings the rows in or takes them
-   out to the left. Each label sits in by the bell of its distance from the
-   selection, and grows from the list's type to home's bold as the
+   out to the left. With HOME_BELL, each label sits in by the bell of its
+   distance from the selection. A label grows from the list's type to home's bold as the
    selection reaches it: between the two, both are drawn at one height. */
 static void draw_home(int dx, int alpha, int st_ms, int st_step)
 {
