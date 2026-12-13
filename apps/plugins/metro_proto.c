@@ -812,7 +812,12 @@ static void select_row(struct column *c, int s)
 #define BIG_SLOTS   3
 #define WANT_THUMBS 12
 #define PREFETCH    40      /* rows each side of the selection; < THUMB_SLOTS / 2 */
-#define ART_SCRATCH (192 * 1024)
+#define ART_SCRATCH (256 * 1024)
+/* home's cover fills the panel's height: one cover at that size, the
+   playing track's, decoded on its own and kept in a one-entry file */
+#define HERO_S      LCD_HEIGHT
+#define HERO_PX     (HERO_S * HERO_S)
+#define ART_HERO    ART_DIR "/hero.dat"
 #define T_ART_FADE  150     /* ms, a cover that arrives fades in */
 
 struct idxhdr { uint32_t magic, version, big, thumb; };
@@ -824,6 +829,11 @@ static struct idxent *aidx;             /* sorted by key */
 static int aidx_n, art_slots;
 static fb_data *thumb_px, *big_px, *art_tmp, *thumb_tmp;
 static fb_data *scaled_px;      /* the last cover scaled at rest */
+static fb_data *hero_px;
+static struct artslot hero;             /* key 0: nothing in hero_px */
+static struct artwant want_hero;
+static bool hero_wanted;
+static uint32_t hero_none;              /* the last key that had no cover */
 static char *art_scratch;
 static struct artslot thumbs[THUMB_SLOTS], bigs[BIG_SLOTS];
 static unsigned long art_frame = 16;    /* frames drawn, for the LRU */
@@ -979,10 +989,10 @@ static bool art_track(int32_t seek)
     return ok;
 }
 
-/* the cover of art_path, scaled to fit ART_S and centred on the surface
-   colour in art_tmp: embedded or in a file, in the order the album art
+/* the cover of art_path, scaled to fit an s px square and centred on the
+   surface colour in dst: embedded or in a file, in the order the album art
    setting prefers, files only when it is off (as PictureFlow does) */
-static bool art_decode(void)
+static bool art_decode(int s, fb_data *dst)
 {
     if (!rb->get_metadata(&art_id3, -1, art_path))
         return false;
@@ -994,7 +1004,7 @@ static bool art_decode(void)
     int ret = -1;
     for (int pass = 0; pass < 3 && ret <= 0; pass++)
     {
-        bm.width = bm.height = ART_S;
+        bm.width = bm.height = s;
         bm.data = (unsigned char *)art_scratch;
         if (pass != 1)
         {
@@ -1020,13 +1030,13 @@ static bool art_decode(void)
     }
     if (ret <= 0 || bm.width <= 0 || bm.height <= 0)
         return false;
-    int w = MIN(bm.width, ART_S), h = MIN(bm.height, ART_S);
-    int ox = (ART_S - w) / 2, oy = (ART_S - h) / 2;
+    int w = MIN(bm.width, s), h = MIN(bm.height, s);
+    int ox = (s - w) / 2, oy = (s - h) / 2;
     const fb_data *src = (const fb_data *)(void *)art_scratch;
-    for (int i = 0; i < ART_PX; i++)
-        art_tmp[i] = C_SURFACE;
+    for (int i = 0; i < s * s; i++)
+        dst[i] = C_SURFACE;
     for (int y = 0; y < h; y++)
-        rb->memcpy(art_tmp + (oy + y) * ART_S + ox, src + y * bm.width, w * sizeof(fb_data));
+        rb->memcpy(dst + (oy + y) * s + ox, src + y * bm.width, w * sizeof(fb_data));
     return true;
 }
 
@@ -1146,7 +1156,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, bool big)
     static bool dec_up;
     boost(&dec_up, true);       /* a cover comes in four times sooner */
     art_decoding = true;
-    bool ok = (path || art_track(seek)) && art_decode();
+    bool ok = (path || art_track(seek)) && art_decode(ART_S, art_tmp);
     art_decoding = false;
     boost(&dec_up, false);
     unsigned long dt = NOW_US() - t0;
@@ -1193,17 +1203,67 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, bool big)
     return true;
 }
 
-static bool art_missing(const struct artslot *s, int n, uint32_t key)
-{
-    return key && slot_of(s, n, key) < 0 && !art_known_none(key);
-}
-
 /* the decoder gives the CPU back only once a row of blocks is done, tens
    of ms into a large JPEG: while the screen moves, covers are only read
    back from the cache, and decoding waits until it has been still a while */
 #define T_ART_HOLD  200     /* ms */
 static unsigned long ui_move_us;
 static bool art_deferred;
+
+/* home's cover at full size: from its file when it holds this key, else
+   decoded and written there. False while the screen moves: decoding waits */
+struct herohdr { uint32_t magic, key, size; };
+static bool hero_load(const struct artwant *w)
+{
+    struct herohdr h;
+    int bytes = HERO_PX * sizeof(fb_data);
+    hero.key = 0;
+    int fd = rb->open(ART_HERO, O_RDONLY);
+    bool ok = fd >= 0 && rb->read(fd, &h, sizeof(h)) == sizeof(h)
+              && h.magic == ART_MAGIC && h.key == w->key && h.size == HERO_S
+              && rb->read(fd, hero_px, bytes) == bytes;
+    if (fd >= 0)
+        rb->close(fd);
+    if (!ok)
+    {
+        if (NOW_US() - ui_move_us < T_ART_HOLD * 1000ul)
+        {
+            art_deferred = true;
+            return false;
+        }
+        if (w->path)
+            rb->strlcpy(art_path, w->path, sizeof(art_path));
+        static bool dec_up;
+        boost(&dec_up, true);
+        art_decoding = true;
+        ok = (w->path || art_track(w->seek)) && art_decode(HERO_S, hero_px);
+        art_decoding = false;
+        boost(&dec_up, false);
+        if (!ok)
+        {
+            hero_none = w->key;
+            return true;
+        }
+        h = (struct herohdr){ ART_MAGIC, w->key, HERO_S };
+        fd = rb->open(ART_HERO, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (fd >= 0)
+        {
+            if (rb->write(fd, &h, sizeof(h)) != sizeof(h)
+                || rb->write(fd, hero_px, bytes) != bytes)
+                h.key = 0;
+            rb->close(fd);
+            if (!h.key)
+                rb->remove(ART_HERO);
+        }
+    }
+    art_publish(&hero, w->key);
+    return true;
+}
+
+static bool art_missing(const struct artslot *s, int n, uint32_t key)
+{
+    return key && slot_of(s, n, key) < 0 && !art_known_none(key);
+}
 
 static bool art_can(uint32_t key)
 {
@@ -1226,6 +1286,9 @@ static bool art_job(void)
             && art_load(w.key, w.seek, w.path, true))
             return true;
     }
+    if (hero_wanted && want_hero.key != hero.key && want_hero.key != hero_none
+        && !art_known_none(want_hero.key) && hero_load(&want_hero))
+        return true;
     for (int i = 0; i < n_want_th; i++)
     {
         struct artwant w = want_th[i];
@@ -1282,6 +1345,7 @@ static void art_frame_begin(void)
 {
     art_frame++;
     n_want_big = n_want_th = 0;
+    hero_wanted = false;
 }
 
 static int art_fade(const struct artslot *s)
@@ -1324,6 +1388,22 @@ static const fb_data *art_get(uint32_t key, int32_t seek, const char *path,
     return NULL;
 }
 
+/* home's cover at full size, NULL until it is in */
+static const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int *fade)
+{
+    if (!key)
+        return NULL;
+    if (hero.key == key)
+    {
+        *fade = art_fade(&hero);
+        return hero_px;
+    }
+    want_hero = (struct artwant){ key, seek, path };
+    hero_wanted = true;
+    art_poke();
+    return NULL;
+}
+
 /* the loader's memory, taken from the start of the plugin buffer */
 static void art_init(char **buf, size_t *size)
 {
@@ -1334,6 +1414,7 @@ static void art_init(char **buf, size_t *size)
     art_tmp = (fb_data *)(void *)p;         p += ART_PX * sizeof(fb_data);
     thumb_tmp = (fb_data *)(void *)p;       p += THUMB_PX * sizeof(fb_data);
     scaled_px = (fb_data *)(void *)p;       p += ART_PX * sizeof(fb_data);
+    hero_px = (fb_data *)(void *)p;         p += HERO_PX * sizeof(fb_data);
     p = (char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
     art_scratch = p;                        p += ART_SCRATCH;
     *size -= p - *buf;
@@ -1415,26 +1496,26 @@ static int cover_of(int p, int a, int b)
    [x0, x1) x [y0, y1) of dst, whose origin is the screen's: centred and
    cropped to fill, sampled bilinearly at 1/32 px, the edge pixels weighted
    by how much of them the rectangle covers */
-static void scale_cover(const fb_data *src, fb_data *dst, int dstride,
+static void scale_cover(const fb_data *src, int s, fb_data *dst, int dstride,
                         int x0, int x1, int y0, int y1,
                         int x8, int y8, int w8, int h8, int32_t k, int alpha)
 {
     int xc = x8 + w8 / 2, yc = y8 + h8 / 2;
-    const int32_t lim = (ART_S - 1) << 16;
-    int32_t u0 = (ART_S << 15) - 32768 + (int32_t)(((int64_t)(x0 * 256 + 128 - xc) * k) >> 8);
-    int32_t v = (ART_S << 15) - 32768 + (int32_t)(((int64_t)(y0 * 256 + 128 - yc) * k) >> 8);
+    const int32_t lim = (s - 1) << 16;
+    int32_t u0 = (s << 15) - 32768 + (int32_t)(((int64_t)(x0 * 256 + 128 - xc) * k) >> 8);
+    int32_t v = (s << 15) - 32768 + (int32_t)(((int64_t)(y0 * 256 + 128 - yc) * k) >> 8);
     for (int y = y0; y < y1; y++, v += k)
     {
         int32_t vc = clampi(v, 0, lim);
-        int sy0 = vc >> 16, fy = (vc >> 11) & 31, sy1 = MIN(sy0 + 1, ART_S - 1);
-        const fb_data *r0 = src + sy0 * ART_S, *r1 = src + sy1 * ART_S;
+        int sy0 = vc >> 16, fy = (vc >> 11) & 31, sy1 = MIN(sy0 + 1, s - 1);
+        const fb_data *r0 = src + sy0 * s, *r1 = src + sy1 * s;
         int ay = alpha * cover_of(y * 256, y8, y8 + h8) / 256;
         fb_data *d = dst + y * dstride;
         int32_t u = u0;
         for (int x = x0; x < x1; x++, u += k)
         {
             int32_t uc = clampi(u, 0, lim);
-            int sx0 = uc >> 16, fx = (uc >> 11) & 31, sx1 = MIN(sx0 + 1, ART_S - 1);
+            int sx0 = uc >> 16, fx = (uc >> 11) & 31, sx1 = MIN(sx0 + 1, s - 1);
             uint32_t t = ((spread(r0[sx0]) * (32 - fx) + spread(r0[sx1]) * fx) >> 5) & M_GRB;
             uint32_t b = ((spread(r1[sx0]) * (32 - fx) + spread(r1[sx1]) * fx) >> 5) & M_GRB;
             uint32_t c = ((t * (32 - fy) + b * fy) >> 5) & M_GRB;
@@ -1454,23 +1535,23 @@ static int scaled_w, scaled_h;
    square's own scale it is a plain copy; on whole pixels at another scale
    (Now Playing at rest) it is scaled once and then copied; only a cover on
    the move is scaled every frame. */
-static void blit_cover(const fb_data *src, uint32_t key, int x8, int y8, int w8, int h8,
+static void blit_cover(const fb_data *src, int s, uint32_t key, int x8, int y8, int w8, int h8,
                        int alpha)
 {
     if (w8 <= 0 || h8 <= 0 || alpha <= 0)
         return;
     unsigned long t0 = NOW_US();
-    int32_t k = (int32_t)(((int64_t)ART_S << 24) / MAX(w8, h8));   /* src px per px, 16.16 */
+    int32_t k = (int32_t)(((int64_t)s << 24) / MAX(w8, h8));   /* src px per px, 16.16 */
     bool whole = !((x8 | y8 | w8 | h8) & 255);
     int w = w8 >> 8, h = h8 >> 8;
     if (whole && k == 65536)
-        blit(src + (ART_S - h) / 2 * ART_S + (ART_S - w) / 2, ART_S,
+        blit(src + (s - h) / 2 * s + (s - w) / 2, s,
              x8 >> 8, y8 >> 8, w, h, alpha);
-    else if (whole && w <= ART_S && h <= ART_S)
+    else if (whole && s == ART_S && w <= ART_S && h <= ART_S)
     {
         if (scaled_key != key || scaled_w != w || scaled_h != h)
         {
-            scale_cover(src, scaled_px, w, 0, w, 0, h, 0, 0, w8, h8, k, 256);
+            scale_cover(src, s, scaled_px, w, 0, w, 0, h, 0, 0, w8, h8, k, 256);
             scaled_key = key;
             scaled_w = w;
             scaled_h = h;
@@ -1482,7 +1563,7 @@ static void blit_cover(const fb_data *src, uint32_t key, int x8, int y8, int w8,
         int x0 = MAX(x8 >> 8, bl_x0), x1 = MIN((x8 + w8 + 255) >> 8, bl_x1);
         int y0 = MAX(y8 >> 8, bl_y0), y1 = MIN((y8 + h8 + 255) >> 8, bl_y1);
         if (x0 < x1 && y0 < y1)
-            scale_cover(src, fb, fb_stride, x0, x1, y0, y1, x8, y8, w8, h8, k, alpha);
+            scale_cover(src, s, fb, fb_stride, x0, x1, y0, y1, x8, y8, w8, h8, k, alpha);
     }
     us_art += NOW_US() - t0;
 }
@@ -2878,30 +2959,45 @@ static int light_pct(void)
 #endif
 }
 
-/* the pixels of a cover node; NP covers look in the playing track */
-static const fb_data *node_art(const struct node *n, int *fade, bool *none)
+/* the track a cover node looks in: the playing or the resume track for NP
+   covers, NULL for an album's (its tracks are searched); false: none */
+static bool node_path(const struct node *n, const char **path)
 {
-    const char *path = NULL;
+    *path = NULL;
     if (n->rect.seek == -2)
     {
-        if (!resume_ok)
-        {
-            *none = true;
-            return NULL;
-        }
-        path = resume_path;
+        *path = resume_path;
+        return resume_ok;
     }
-    else if (n->rect.seek < 0)
+    if (n->rect.seek < 0)
     {
         struct mp3entry *id3 = playing_id3();
         if (!id3)
-        {
-            *none = true;
-            return NULL;
-        }
-        path = id3->path;
+            return false;
+        *path = id3->path;
+    }
+    return true;
+}
+
+/* the pixels of a cover node */
+static const fb_data *node_art(const struct node *n, int *fade, bool *none)
+{
+    const char *path;
+    if (!node_path(n, &path))
+    {
+        *none = true;
+        return NULL;
     }
     return art_get(n->rect.key, n->rect.seek, path, true, fade, none);
+}
+
+/* the full-size cover of a node drawn larger than the cache's covers */
+static const fb_data *node_hero(const struct node *n, int w8, int *fade)
+{
+    const char *path;
+    if (w8 <= ART_S * 256 || !node_path(n, &path))
+        return NULL;
+    return hero_get(n->rect.key, n->rect.seek, path, fade);
 }
 
 /* the cover between two nodes, its rectangle in 1/256 px and cut above
@@ -2938,9 +3034,19 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     bl_x0 = MAX(bl_x0, x_cut);
     bl_y0 = MAX(bl_y0, y_cut);
     if (pa)
-        blit_cover(pa, na->rect.key, x8, y8, w8, h8, ia * fa / 256 * la / 256);
+        blit_cover(pa, ART_S, na->rect.key, x8, y8, w8, h8, ia * fa / 256 * la / 256);
     if (pb)
-        blit_cover(pb, nb->rect.key, x8, y8, w8, h8, ia * fb / 256 * mixp / 256);
+    {
+        /* larger than the cache's: the full-size cover fades in over the
+           scaled-up one, which goes once it is opaque */
+        int fh = 0;
+        const fb_data *ph = node_hero(nb, w8, &fh);
+        int ab = ia * fb / 256 * mixp / 256;
+        if (!ph || fh < 256)
+            blit_cover(pb, ART_S, nb->rect.key, x8, y8, w8, h8, ab);
+        if (ph)
+            blit_cover(ph, HERO_S, nb->rect.key, x8, y8, w8, h8, ab * fh / 256);
+    }
     bl_x0 = sx0;
     bl_y0 = sy0;
     /* no cover at all: the note, on the part in view */
@@ -3121,7 +3227,7 @@ static void draw_pod(int x0, int dy, int a)
     if (!px || fade < 256)
         fill(x, y, s, s, mix(C_SURFACE, C_SEP, a));
     if (px)
-        blit_cover(px, pod.key, x * 256, y * 256, s * 256, s * 256, a * fade / 256);
+        blit_cover(px, ART_S, pod.key, x * 256, y * 256, s * 256, s * 256, a * fade / 256);
     else if (none)
         draw_note(x, y, s, s, muted);
     y += s + 10;
@@ -3609,9 +3715,19 @@ static void np_toggle(bool open)
        slides down and wipes the cover on its way. */
     bool fly = !open && !home_on && art_at(depth);
     art_rides = !open && !fly;
-    if (fly)
-        go(TK_UNPLAY, "np fly back");   /* before the capture: no sheet */
+    /* the capture blends the transition under way: it comes before go() */
     scene_capture();
+    if (fly)
+    {
+        /* no sheet on the way back: the cover flies alone */
+        int s = scene_find(sc_a, n_a, NID(ND_SHEET, 0));
+        if (s >= 0)
+        {
+            rb->memmove(&sc_a[s], &sc_a[s + 1], (n_a - s - 1) * sizeof(sc_a[0]));
+            n_a--;
+        }
+        go(TK_UNPLAY, "np fly back");
+    }
     np_open = open;
     np_quick = false;
     seek_on = false;
