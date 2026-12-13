@@ -594,7 +594,12 @@ static bool load_column(struct column *c)
             long trk = rb->tagcache_get_numeric(&tcs, tag_tracknumber);
             it->sort = (disc > 0 ? disc : 0) * 1000 + (trk > 0 ? trk : 0);
             if (rb->tagcache_retrieve(&tcs, tcs.idx_id, tag_filename, fn_buf, sizeof(fn_buf)))
+            {
                 it->file = arena_str(a, fn_buf);
+                /* no title tag: the file's name, as Now Playing shows it */
+                if (it->file && it->name && !rb->strcmp(it->name, UNTAGGED))
+                    it->name = rb->strrchr(it->file, '/') + 1;
+            }
         }
         if (genre_tracks)
         {
