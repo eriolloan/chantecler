@@ -181,7 +181,7 @@ int plugin_open(const char *plugin, const char *parameter);
  * when this happens please take the opportunity to sort in
  * any new functions "waiting" at the end of the list.
  */
-#define PLUGIN_API_VERSION 289
+#define PLUGIN_API_VERSION 290
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 
@@ -1070,6 +1070,16 @@ struct plugin_api {
 #if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
     void (*piezo_button_beep)(bool beep, bool force);
 #endif
+    const char *(*option_get_valuestring)(const struct settings_list *setting,
+                                          char *buffer, int buf_len,
+                                          intptr_t temp_var);
+    int (*get_setting_info_for_bar)(const struct settings_list *setting,
+                                    int offset, int *count, int *val);
+#if defined(HAVE_QUICKSCREEN) || defined(HAVE_RECORDING) || defined(HAVE_TOUCHSCREEN)
+    void (*option_select_next_val)(const struct settings_list *setting,
+                                   bool previous, bool apply);
+#endif
+    void (*panel_step_setting)(const struct settings_list *setting, int dir);
 };
 
 /* plugin header */

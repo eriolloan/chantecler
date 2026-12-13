@@ -110,7 +110,6 @@ static void boost(bool *up, bool on)
 #define ACTIVE_X    136     /* layout.active.x */
 #define COL_W       168     /* layout.column.width */
 #define COL_STEP    (ACTIVE_X - PASSIVE_X)
-#define PANEL_TOP   66      /* settings panel, under the title */
 #define TITLE_Y     20
 #define TITLE_STEP  48      /* layout.title.step */
 #define HDR_Y       56      /* context line, under the title */
@@ -475,7 +474,7 @@ static void write_log(void)
 
 /* ---------- data ---------- */
 enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE,
-               K_HOME, K_SOON };
+               K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES };
 
 struct item {
     const char *name;
@@ -483,7 +482,8 @@ struct item {
     const char *file;       /* tracks */
     int32_t seek;           /* tag file position, for filters */
     int sort;
-    uint32_t key;           /* albums: their cover */
+    uint32_t key;           /* albums, shows: their cover */
+    int32_t len, at;        /* episodes: length and resume position, ms */
     short fit_w, fit_len;   /* cached ellipsis for the last width and weight */
     short sfit_w, sfit_len; /* the same for the second line */
 };
@@ -503,6 +503,7 @@ struct column {
     int filt_tag[2];
     int32_t filt_seek[2];
     int nfilt;
+    uint32_t show;          /* episodes: their show's key, 0: those under way */
     struct arena *ar;
 };
 
@@ -549,24 +550,58 @@ static struct {
     uint32_t key;
     int left_min, unread;
 } pod;
+static char pod_art_path[MAX_PATH];     /* an episode of the show listed */
+static const char *soon_ctx, *soon_count;   /* what an empty page says */
 
-/* settings panel (demo values) */
-enum pkind { P_SLIDER, P_LINK, P_SWITCH, P_HEADER, P_CHOICE };
-struct prow { enum pkind kind; const char *label; const char *value; int val, max; };
-static const char *const crossfeed_vals[] = { "Off", "Meier", "Custom" };
-static struct prow prows[] = {
-    { P_SLIDER, "Idle Poweroff", NULL, 4, 12 },
-    { P_LINK,   "Time & Date",   NULL, 0, 0 },
-    { P_LINK,   "Language",      "English", 0, 0 },
-    { P_HEADER, "MUSIC",         NULL, 0, 0 },
-    { P_SWITCH, "Auto Update",   NULL, 1, 1 },
-    { P_CHOICE, "Crossfeed",     NULL, 0, 2 },
-    { P_HEADER, "ABOUT",         NULL, 0, 0 },
-    { P_LINK,   "Rockbox Info",  NULL, 0, 0 },
-    { P_LINK,   "Running Time",  NULL, 0, 0 },
+/* settings: the core's categories, each a panel of rows bound to the
+   core's own settings, which apply and save at once; links open screens
+   only the core has */
+enum pkind { P_HEADER, P_SETTING, P_LINK };
+struct prow { enum pkind kind; int lang; const char *text; size_t off; };
+#define PR_HEAD(l)      { P_HEADER, (l), NULL, 0 }
+#define PR_SET(l, f)    { P_SETTING, (l), NULL, offsetof(struct user_settings, f) }
+#define PR_LINK(l)      { P_LINK, (l), NULL, 0 }
+static const struct prow sound_rows[] = {
+    PR_LINK(LANG_EQUALIZER),
+    PR_LINK(LANG_VOLUME_LIMIT),
+    PR_HEAD(LANG_HEADPHONES),
+    PR_SET(LANG_HEADPHONE_PLUG_RESUME, unplug_resume),
 };
-#define NPROWS ((int)ARRAYLEN(prows))
-static struct item prow_items[NPROWS];
+static const struct prow display_rows[] = {
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    PR_SET(LANG_BRIGHTNESS, brightness),
+#endif
+    PR_SET(LANG_BACKLIGHT, backlight_timeout),
+    PR_HEAD(LANG_APPEARANCE),
+    PR_LINK(LANG_CUSTOM_THEME),
+    PR_LINK(LANG_CUSTOM_FONT),
+};
+static const struct prow general_rows[] = {
+    PR_SET(LANG_POWEROFF_IDLE, poweroff),
+    PR_LINK(LANG_TIME_MENU),
+    PR_LINK(LANG_LANGUAGE),
+    { P_HEADER, -1, "Music", 0 },
+    PR_SET(LANG_TAGCACHE_AUTOUPDATE, tagcache_autoupdate),
+    PR_HEAD(LANG_ABOUT),
+    PR_LINK(LANG_ROCKBOX_INFO),
+    PR_LINK(LANG_RUNNING_TIME),
+    PR_LINK(LANG_LEGAL_NOTICES),
+};
+/* the core's System screen, in its order: no rows, a core screen */
+static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
+    { LANG_SOUND,       sound_rows,   ARRAYLEN(sound_rows) },
+    { LANG_DISPLAY,     display_rows, ARRAYLEN(display_rows) },
+    { LANG_GENERAL,     general_rows, ARRAYLEN(general_rows) },
+    { LANG_DIR_BROWSER, NULL, 0 },
+    { LANG_PLUGINS,     NULL, 0 },
+    { LANG_ADVANCED,    NULL, 0 },
+};
+#define NPCATS ((int)ARRAYLEN(pcats))
+#define PROWS_MAX 12
+static struct item pcat_items[NPCATS];
+static const struct prow *prows;        /* the open panel's */
+static const struct settings_list *prow_set[PROWS_MAX];
+static struct item prow_items[PROWS_MAX];
 static bool editing;
 static int edit_p;          /* 0..256, row opening while the slider has the wheel */
 static unsigned long edit_t0;
@@ -731,14 +766,245 @@ static bool load_tags(struct column *c)
     return c->count > 0;
 }
 
+/* ---------- podcasts ---------- */
+/* read as the core's Podcasts screen reads them: the database's files
+   under /podcasts; a show is their album, else their folder; an episode is
+   under way with a resume position, waiting when never played, and the
+   playing one's position is live */
+enum { EP_NEW, EP_PROG, EP_DONE };
+struct epinfo { int state; long len, at, mtime, last; };
+#define POD_SHOWS 64
+
+static struct mp3entry *playing_id3(void);
+
+static bool is_episode(const char *path)
+{
+    return !rb->strncasecmp(path, "/podcasts/", 10);
+}
+
+static void ep_read(struct tagcache_search *tcs, const char *path,
+                    const struct mp3entry *cur, struct epinfo *e)
+{
+    long offset = rb->tagcache_get_numeric(tcs, tag_lastoffset);
+    e->at = rb->tagcache_get_numeric(tcs, tag_lastelapsed);
+    e->last = rb->tagcache_get_numeric(tcs, tag_lastplayed);
+    e->mtime = rb->tagcache_get_numeric(tcs, tag_mtime);
+    e->len = rb->tagcache_get_numeric(tcs, tag_length);
+    if (cur && !rb->strcasecmp(cur->path, path))
+    {
+        e->at = cur->elapsed;
+        offset = e->at > 0;
+        e->last = LONG_MAX;
+    }
+    e->state = e->at > 0 || offset > 0 ? EP_PROG
+             : rb->tagcache_get_numeric(tcs, tag_playcount) > 0 ? EP_DONE : EP_NEW;
+}
+
+/* the show's name in buf; its key, which is its cover's too */
+static uint32_t ep_show(struct tagcache_search *tcs, const char *path, char *buf, size_t n)
+{
+    if (entry_tag(tcs, tag_album, buf, n))
+        return name_key(buf);
+    char dir[MAX_PATH];
+    rb->strlcpy(dir, path, sizeof(dir));
+    *rb->strrchr(dir, '/') = '\0';
+    rb->strlcpy(buf, rb->strrchr(dir, '/') + 1, n);
+    return name_key(dir) ^ 0x80000000u;
+}
+
+/* newest first: shows by their latest episode, episodes by date or, those
+   under way, by when they were heard */
+static int cmp_newest(const void *a, const void *b)
+{
+    const struct item *x = a, *y = b;
+    return x->seek != y->seek ? (y->seek > x->seek ? 1 : -1) : rb->strcasecmp(x->name, y->name);
+}
+
+static int32_t clamp32(long v) { return v > INT32_MAX ? INT32_MAX : (int32_t)v; }
+
+/* the shows, led by the episodes under way when there are any, under the
+   cover of the one heard last */
+static int shows_unread;
+static bool load_shows(struct column *c)
+{
+    static short unread[POD_SHOWS], total[POD_SHOWS];
+    long ip_last = LONG_MIN;
+    int ip_show = 0;
+    struct tagcache_search tcs;
+    struct arena *a = c->ar;
+    struct mp3entry *cur = playing_id3();
+    char buf[48];
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    if (!arena_items(a, 1) || !rb->tagcache_search(&tcs, tag_filename))
+        return false;
+    int n = 1, prog = 0;            /* row 0: those under way */
+    shows_unread = 0;
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (!is_episode(tcs_buf))
+            continue;
+        struct epinfo e;
+        ep_read(&tcs, tcs_buf, cur, &e);
+        prog += e.state == EP_PROG;
+        uint32_t key = ep_show(&tcs, tcs_buf, sub_buf, sizeof(sub_buf));
+        int k = 1;
+        while (k < n && c->items[k].key != key)
+            k++;
+        if (k == n)
+        {
+            struct item *it = n <= POD_SHOWS ? arena_items(a, 1) : NULL;
+            if (!it)
+                continue;
+            rb->memset(it, 0, sizeof(*it));
+            it->name = arena_str(a, sub_buf);
+            it->file = arena_str(a, tcs_buf);
+            it->key = key;
+            it->sort = k - 1;
+            it->seek = INT32_MIN;
+            unread[k - 1] = total[k - 1] = 0;
+            if (!it->name || !it->file)
+            {
+                a->items_used -= sizeof(struct item);
+                continue;
+            }
+            n++;
+        }
+        struct item *it = &c->items[k];
+        it->seek = MAX(it->seek, clamp32(e.mtime));
+        unread[it->sort] += e.state == EP_NEW;
+        total[it->sort]++;
+        shows_unread += e.state == EP_NEW;
+        if (e.state == EP_PROG && e.last > ip_last)
+        {
+            ip_last = e.last;
+            ip_show = k;
+        }
+    }
+    rb->tagcache_search_finish(&tcs);
+    for (int k = 1; k < n; k++)
+    {
+        struct item *it = &c->items[k];
+        int u = unread[it->sort], t = total[it->sort];
+        if (u)
+            rb->snprintf(buf, sizeof(buf), "%d unplayed", u);
+        else
+            rb->snprintf(buf, sizeof(buf), "%d episode%s", t, t == 1 ? "" : "s");
+        it->sub = arena_str(a, buf);
+    }
+    struct item *ip = &c->items[0];
+    rb->memset(ip, 0, sizeof(*ip));
+    if (prog)
+    {
+        ip->key = c->items[ip_show].key;
+        ip->file = c->items[ip_show].file;
+        ip->sort = -1;                  /* not a show */
+    }
+    rb->qsort(c->items + 1, n - 1, sizeof(struct item), cmp_newest);
+    if (prog)
+    {
+        ip->name = "In Progress";
+        rb->snprintf(buf, sizeof(buf), "%d episode%s", prog, prog == 1 ? "" : "s");
+        ip->sub = arena_str(a, buf);
+        c->count = n;
+    }
+    else
+    {
+        rb->memmove(c->items, c->items + 1, (n - 1) * sizeof(struct item));
+        a->items_used -= sizeof(struct item);
+        c->count = n - 1;
+    }
+    return c->count > 0;
+}
+
+/* a show's episodes, or (show 0) those under way across the shows */
+static bool load_episodes(struct column *c)
+{
+    struct tagcache_search tcs;
+    struct arena *a = c->ar;
+    struct mp3entry *cur = playing_id3();
+    char buf[96];
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    if (!rb->tagcache_search(&tcs, tag_filename))
+        return false;
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (!is_episode(tcs_buf))
+            continue;
+        struct epinfo e;
+        ep_read(&tcs, tcs_buf, cur, &e);
+        uint32_t key = ep_show(&tcs, tcs_buf, sub_buf, sizeof(sub_buf));
+        if (c->show ? key != c->show : e.state != EP_PROG)
+            continue;
+        struct item *it = arena_items(a, 1);
+        if (!it)
+            break;
+        rb->memset(it, 0, sizeof(*it));
+        it->file = arena_str(a, tcs_buf);
+        it->name = entry_tag(&tcs, tag_title, fn_buf, sizeof(fn_buf))
+                   ? arena_str(a, fn_buf) : it->file ? rb->strrchr(it->file, '/') + 1 : NULL;
+        it->key = key;
+        it->sort = e.state;
+        it->len = clamp32(e.len);
+        it->at = clamp32(e.at);
+        it->seek = clamp32(c->show ? e.mtime : e.last);
+        /* under way: how long is left; across the shows, whose it is */
+        int m = 0;
+        if (!c->show)
+            m = rb->snprintf(buf, sizeof(buf), "%s \xc2\xb7 ", sub_buf);
+        m = MIN(m, (int)sizeof(buf) - 1);
+        if (e.state == EP_PROG)
+            rb->snprintf(buf + m, sizeof(buf) - m, "%ld min left",
+                         (MAX(0, e.len - e.at) + 59999) / 60000);
+        else if (e.state == EP_DONE)
+            rb->snprintf(buf + m, sizeof(buf) - m, "Played");
+        else
+            rb->snprintf(buf + m, sizeof(buf) - m, "%ld min", (e.len + 59999) / 60000);
+        it->sub = arena_str(a, buf);
+        if (!it->name || !it->file || !it->sub)
+        {
+            a->items_used -= sizeof(struct item);
+            break;
+        }
+        c->count++;
+    }
+    rb->tagcache_search_finish(&tcs);
+    rb->qsort(c->items, c->count, sizeof(struct item), cmp_newest);
+    return c->count > 0;
+}
+
 /* the art loader prefetches from the list on screen: not while it is
    half built, which it is while the database reads yield */
 static bool load_column(struct column *c)
 {
     cols_busy = true;
-    bool ok = load_tags(c);
+    bool ok = c->kind == K_SHOWS ? load_shows(c)
+            : c->kind == K_EPISODES ? load_episodes(c) : load_tags(c);
     cols_busy = false;
     return ok;
+}
+
+/* ---------- settings ---------- */
+static const char *prow_label(const struct prow *p)
+{
+    return p->text ? p->text : (const char *)rb->str(p->lang);
+}
+
+static bool set_is(const struct settings_list *s, uint32_t f) { return (s->flags & f) == f; }
+/* int and sound settings slide; bools switch; the rest show their value */
+static bool set_slides(const struct settings_list *s)
+{
+    return set_is(s, F_INT_SETTING) || set_is(s, F_T_SOUND);
+}
+
+static bool panel_slider(const struct column *c, int k)
+{
+    return c->kind == K_PANEL && prows[k].kind == P_SETTING && set_slides(prow_set[k]);
 }
 
 /* ---------- rows ---------- */
@@ -763,8 +1029,10 @@ static int row_open(const struct column *c, int k)
     return 0;
 }
 
-/* albums carry a thumbnail: two-line rows, whether they have a detail */
-static bool tall_rows(const struct column *c) { return c->two || c->kind == K_ALBUMS; }
+/* albums and shows lead their rows with their cover: two-line rows,
+   whether they have a detail */
+static bool thumbs_in(const struct column *c) { return c->kind == K_ALBUMS || c->kind == K_SHOWS; }
+static bool tall_rows(const struct column *c) { return c->two || thumbs_in(c); }
 static int row_base(const struct column *c) { return tall_rows(c) ? ROW2_H : ROW_H; }
 static int row_sel(const struct column *c) { return tall_rows(c) ? ROW2_SEL_H : ROW_SEL_H; }
 
@@ -774,7 +1042,7 @@ static int row_h(const struct column *c, int k)
         return HEADER_H;
     int o = row_open(c, k);
     int h = row_base(c) + (row_sel(c) - row_base(c)) * o / 256;
-    if (c->kind == K_PANEL && k == c->sel && prows[k].kind == P_SLIDER)
+    if (k == c->sel && panel_slider(c, k))
         h += (ROW_EDIT_H - ROW_SEL_H) * edit_p / 256;
     return h;
 }
@@ -800,6 +1068,7 @@ static void select_row(struct column *c, int s)
 #define ART_S       140
 #define THUMB_S     32
 #define THUMB_GAP   8
+#define EP_W        28          /* an episode's state, at its row's end */
 #define ART_PX      (ART_S * ART_S)
 #define THUMB_PX    (THUMB_S * THUMB_S)
 #define ART_DIR     ROCKBOX_DIR "/metro"
@@ -1311,7 +1580,7 @@ static bool art_job(void)
     {
         struct artwant w = want_th[i];
         if (art_missing(thumbs, THUMB_SLOTS, w.key) && art_can(w.key)
-            && art_load(w.key, w.seek, NULL, false))
+            && art_load(w.key, w.seek, w.path, false))
             return true;
     }
     struct column *c = &cols[depth];
@@ -1401,7 +1670,7 @@ static const fb_data *art_get(uint32_t key, int32_t seek, const char *path,
     if (big && n_want_big < (int)ARRAYLEN(want_big))
         want_big[n_want_big++] = (struct artwant){ key, seek, path };
     else if (!big && n_want_th < WANT_THUMBS)
-        want_th[n_want_th++] = (struct artwant){ key, seek, NULL };
+        want_th[n_want_th++] = (struct artwant){ key, seek, path };
     art_poke();
     return NULL;
 }
@@ -1724,26 +1993,33 @@ static void home_label_at(int k, int *x, int *y)
 
 /* ---------- what each level shows ---------- */
 /* from level 2 on, one full-width list: an artist's albums, an album's or a
-   genre's tracks */
-static bool wide_at(int d) { return d >= 2; }
-/* the cover shows with an artist's albums and with an album's tracks */
+   genre's tracks; a settings panel, a show's episodes and an empty page
+   take the screen from level 1 */
+static bool wide_at(int d)
+{
+    return d >= 2 || (d == 1 && (cols[1].kind == K_PANEL || cols[1].kind == K_EPISODES
+                                 || cols[1].kind == K_SOON));
+}
+/* the cover shows with an artist's albums, with an album's tracks and
+   with a show's episodes */
 static bool art_at(int d)
 {
-    return d >= 2 && (cols[d].kind == K_ALBUMS
-                      || (cols[d].kind == K_TRACKS && cols[d].filt_tag[0] == tag_album));
+    return (d >= 2 && (cols[d].kind == K_ALBUMS
+                       || (cols[d].kind == K_TRACKS && cols[d].filt_tag[0] == tag_album)))
+           || (d >= 1 && cols[d].kind == K_EPISODES && cols[d].show);
 }
 
 /* ---------- header blocks ---------- */
 /* under the title on levels 0-1; deeper the title is gone and the name
    heads the screen in the headline font */
-static int hdr_y(int d) { return d >= 2 ? HDR_Y2 : HDR_Y; }
+static int hdr_y(int d) { return wide_at(d) ? HDR_Y2 : HDR_Y; }
 static int hdr_w(int d)
 {
     if (d == 0)
         return LCD_WIDTH - 2 * HOME_X;
     if (art_at(d))
         return ART2_X - HOME_X - 8;
-    return d >= 2 ? LCD_WIDTH - 2 * HOME_X : ACTIVE_X - HOME_X - 12;
+    return wide_at(d) ? LCD_WIDTH - 2 * HOME_X : ACTIVE_X - HOME_X - 12;
 }
 static int lead(int f) { return font_h[f] - LEAD_CUT; }    /* line step inside a block */
 static int hdr_bottom(int d)
@@ -1796,7 +2072,7 @@ static void wrap2(const char *s, int f, int w, char l[2][64], int *lines)
 static void set_header(int d, const char *ctx, const char *sub, const char *count)
 {
     struct header *h = &hdrs[d];
-    h->font = d >= 2 ? F_HEAD : F_LIST;
+    h->font = wide_at(d) ? F_HEAD : F_LIST;
     wrap2(ctx, h->font, hdr_w(d), h->ctx, &h->lines);
     rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hdr_w(d))), sizeof(h->sub));
     rb->strlcpy(h->count, count, sizeof(h->count));
@@ -1841,18 +2117,18 @@ static struct slotpos slot(int i, int d)
     if (d == 0)
     {
         s.x = i == 0 ? HOME_X : LCD_WIDTH + 8;
-        if (i == 0 && cols[0].kind == K_PANEL)
+        if (i == 0)
+            s.top = hdr_bottom(0) + 4;
+        if (i == 0 && cols[0].kind == K_SHOWS)
         {
-            /* the settings panel: wide, under the title, scrolling */
+            /* the shows: wide, scrolling once the selection is down */
             s.x = HOME_X - TEXT_INSET;
             s.w = LCD_WIDTH - 2 * s.x;
-            s.top = PANEL_TOP;
+            s.focus = WIDE_FOCUS;
+            s.fol = 256;
         }
         else if (i == 0)
-        {
-            s.top = hdr_bottom(0) + 4;
             s.anchor = 0;       /* the root stays put, its selection moves */
-        }
         return s;
     }
     if (wide_at(d))
@@ -1888,13 +2164,19 @@ static void art_rect(int d, int *x, int *y, int *w, int *h)
 }
 
 /* the album the browser's cover shows at level d: the one selected among
-   an artist's albums, or the one whose tracks are listed */
+   an artist's albums, or the one whose tracks are listed; a show's,
+   looked for in one of its episodes */
 static void art_of_level(int d, uint32_t *key, int32_t *seek)
 {
     const struct column *c = cols[d].kind == K_ALBUMS ? &cols[d] : &cols[d - 1];
     *key = 0;
     *seek = 0;
-    if (c->count > 0 && c->kind == K_ALBUMS)
+    if (cols[d].kind == K_EPISODES)
+    {
+        *key = cols[d].show;
+        *seek = -3;
+    }
+    else if (c->count > 0 && c->kind == K_ALBUMS)
     {
         *key = c->items[c->sel].key;
         *seek = c->items[c->sel].seek;
@@ -1904,7 +2186,7 @@ static void art_of_level(int d, uint32_t *key, int32_t *seek)
 static struct mp3entry *playing_id3(void);
 
 static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
-static int title_x(int d) { return d == 0 ? HOME_X : d == 1 ? HOME_X - TITLE_STEP : -240; }
+static int title_x(int d) { return d == 0 ? HOME_X : !wide_at(d) ? HOME_X - TITLE_STEP : -240; }
 
 /* ---------- scene graph ---------- */
 /* A screen is a list of nodes with stable ids, emitted in drawing order.
@@ -2555,8 +2837,9 @@ static void draw_switch(int x, int y, bool val, bool on, int al)
 static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
                            int cover, int open, int al)
 {
-    struct prow *p = &prows[k];
-    char buf[24];
+    const struct prow *p = &prows[k];
+    struct item *it = &prow_items[k];
+    char buf[40];
     unsigned fg = mix(C_BG, mix(C_FG, C_ONSEL, cover), al);
     unsigned muted = mix(C_BG, mix(C_MUTED, C_ONSEL, cover), al);
     bool on = cover > 128;
@@ -2566,39 +2849,53 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
 
     if (p->kind == P_HEADER)
     {
-        text(ox + TEXT_INSET, y + 8, p->label, F_CAP, mix(C_BG, C_MUTED, al));
+        int i = rb->strlcpy(buf, it->name, sizeof(buf));
+        for (i = MIN(i, (int)sizeof(buf) - 1); i-- > 0;)
+            if (buf[i] >= 'a' && buf[i] <= 'z')
+                buf[i] -= 'a' - 'A';
+        text(ox + TEXT_INSET, y + 8, buf, F_CAP, mix(C_BG, C_MUTED, al));
         return;
     }
-    if (k == c->sel && p->kind == P_SLIDER && edit_p > 128)
+    const struct settings_list *s = prow_set[k];
+    const char *v = NULL;           /* the value, as the core words it */
+    int count = 1, val = 0;
+    if (s && !set_is(s, F_BOOL_SETTING))
     {
-        text(lx, y + 3, p->label, F_CAP, fg);
-        rb->snprintf(buf, sizeof(buf), "%d min", p->val * 5);
-        text_right(xr, y + 17, buf, F_LIST, fg);
-        draw_slider(lx, y + 19, w - 72 - (lx - ox), p->val * 256 / p->max, on, true, al);
+        v = rb->option_get_valuestring(s, buf, sizeof(buf), *(int *)s->setting);
+        if (set_slides(s))
+            rb->get_setting_info_for_bar(s, 0, &count, &val);
+    }
+    int fr = count > 1 ? val * 256 / (count - 1) : 0;
+    if (k == c->sel && s && set_slides(s) && edit_p > 128)
+    {
+        text(lx, y + 3, it->name, F_CAP, fg);
+        text_right(xr, y + 17, v, F_LIST, fg);
+        draw_slider(lx, y + 19, w - 72 - (lx - ox), fr, on, true, al);
         return;
     }
-    text(lx, ty, p->label, on ? F_LISTB : F_LIST, fg);
-    switch (p->kind)
+    /* the widget on the right, the label cut clear of it */
+    int ww = !s ? text_w(">", F_LIST)
+           : set_is(s, F_BOOL_SETTING) ? 28
+           : set_slides(s) ? 80 + text_w(v, F_LIST) : text_w(v, F_LIST);
+    int fnt = on ? F_LISTB : F_LIST;
+    int maxw = xr - ww - 8 - lx, key = maxw * 2 + on;
+    if (it->fit_w != key)
     {
-        case P_LINK:
-            text_right(xr, ty, ">", F_LIST, fg);
-            if (p->value)
-                text_right(xr - 16, ty, p->value, F_LIST, muted);
-            break;
-        case P_CHOICE:
-            text_right(xr, ty, crossfeed_vals[p->val], F_LIST, fg);
-            break;
-        case P_SWITCH:
-            draw_switch(xr - 28, y + (h - 14) / 2, p->val, on, al);
-            break;
-        case P_SLIDER:
-            draw_slider(xr - 72, y + (h - 14) / 2, 72, p->val * 256 / p->max, on, false, al);
-            rb->snprintf(buf, sizeof(buf), "%d min", p->val * 5);
-            text_right(xr - 80, ty, buf, F_LIST, muted);
-            break;
-        default:
-            break;
+        it->fit_w = key;
+        it->fit_len = fit_len(it->name, fnt, maxw);
     }
+    text(lx, ty, fitted(it->name, it->fit_len), fnt, fg);
+    if (!s)
+        text_right(xr, ty, ">", F_LIST, fg);
+    else if (set_is(s, F_BOOL_SETTING))
+        draw_switch(xr - 28, y + (h - 14) / 2, *(bool *)s->setting, on, al);
+    else if (set_slides(s))
+    {
+        draw_slider(xr - 72, y + (h - 14) / 2, 72, fr, on, false, al);
+        text_right(xr - 80, ty, v, F_LIST, muted);
+    }
+    else
+        text_right(xr, ty, v, F_LIST, fg);
 }
 
 /* where row a's top sits in a given slot */
@@ -2668,7 +2965,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
 
     /* the selection box slides from row to row, always one row high */
     int bh = row_sel(c);
-    if (c->kind == K_PANEL && a == c->sel && prows[a].kind == P_SLIDER && edit_p)
+    if (a == c->sel && panel_slider(c, a) && edit_p)
         bh = row_h(c, a);
     int by = row_is_header(c, a) ? top_a + ha : top_a + f * ha / 256;
     /* rows arrive from a short offset but leave for good: they travel to
@@ -2718,8 +3015,10 @@ static void draw_column(struct column *c, const struct slotpos *sa,
            still slides left, a visible hitch on its last pixels */
         int indent = SEL_INDENT * open / 256;
         /* an album's thumbnail leads its label: the two move as one block */
-        int th = c->kind == K_ALBUMS ? THUMB_S + THUMB_GAP : 0;
-        int maxw = w - 2 * TEXT_INSET - indent - th;
+        int th = thumbs_in(c) ? THUMB_S + THUMB_GAP : 0;
+        /* an episode's state closes its row: a dot when new, a bar under way */
+        int ew = c->kind == K_EPISODES ? EP_W : 0;
+        int maxw = w - 2 * TEXT_INSET - indent - th - ew;
         int key = maxw * 2 + (fnt == F_LISTB);
         if (it->fit_w != key)
         {
@@ -2751,11 +3050,25 @@ static void draw_column(struct column *c, const struct slotpos *sa,
             text(bx, ly + lead(F_LIST), sl, F_ROW2,
                  mix(C_BG, mix(C_MUTED, C_ONSEL, cover), rp));
         }
+        if (ew && it->sort != EP_DONE)
+        {
+            int ex = rx + w - TEXT_INSET - ew, ey = y + h / 2;
+            unsigned on = mix(C_ACCENT, C_ONSEL, cover);
+            if (it->sort == EP_NEW)
+                fill(ex + ew - 7, ey - 3, 7, 7, mix(C_BG, on, rp));
+            else
+            {
+                int f = it->len > 0 ? (int)((int64_t)(ew - 4) * it->at / it->len) : 0;
+                fill(ex + 4, ey - 2, ew - 4, 4,
+                     mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), cover), rp));
+                fill(ex + 4, ey - 2, clampi(f, 0, ew - 4), 4, mix(C_BG, on, rp));
+            }
+        }
         if (th)
         {
             int ty = y + (h - THUMB_S) / 2, fade = 256;
             bool none;
-            const fb_data *px = art_get(it->key, it->seek, NULL, false, &fade, &none);
+            const fb_data *px = art_get(it->key, it->seek, it->file, false, &fade, &none);
             if (!px || fade < 256)
                 fill(gx, ty, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, rp));
             if (px)
@@ -2978,10 +3291,16 @@ static int light_pct(void)
 }
 
 /* the track a cover node looks in: the playing or the resume track for NP
-   covers, NULL for an album's (its tracks are searched); false: none */
+   covers, an episode for a show's, NULL for an album's (its tracks are
+   searched); false: none */
 static bool node_path(const struct node *n, const char **path)
 {
     *path = NULL;
+    if (n->rect.seek == -3)
+    {
+        *path = pod_art_path;
+        return true;
+    }
     if (n->rect.seek == -2)
     {
         *path = resume_path;
@@ -3557,14 +3876,34 @@ static void header_for(int d)
         set_header(d, fonts_missing ? "Fonts missing: UI font" : "All music", "", count);
         return;
     }
-    if (c->kind == K_PANEL)
+    if (c->kind == K_SETS)
     {
         set_header(d, "", "", "");
         return;
     }
+    if (c->kind == K_PANEL)
+    {
+        set_header(d, cols[d - 1].items[cols[d - 1].sel].name, "", "");
+        return;
+    }
     if (c->kind == K_SOON)
     {
-        set_header(d, "Coming soon", "", "");
+        set_header(d, soon_ctx, "", soon_count);
+        return;
+    }
+    if (c->kind == K_SHOWS || c->kind == K_EPISODES)
+    {
+        int unread = 0;
+        for (int i = 0; i < c->count; i++)
+            unread += c->kind == K_EPISODES && c->items[i].sort == EP_NEW;
+        if (c->kind == K_SHOWS)
+            rb->snprintf(count, sizeof(count), "%d unplayed", shows_unread);
+        else if (unread)
+            rb->snprintf(count, sizeof(count), "%d episodes, %d unplayed", c->count, unread);
+        else
+            rb->snprintf(count, sizeof(count), "%d episode%s", c->count, c->count == 1 ? "" : "s");
+        set_header(d, c->kind == K_SHOWS ? "All shows" : cols[d - 1].items[cols[d - 1].sel].name,
+                   "", count);
         return;
     }
     rb->snprintf(count, sizeof(count), "%d %s", c->count, noun);
@@ -3605,12 +3944,35 @@ static void reset_column(struct column *n, int level)
     n->close_row = -1;
 }
 
+static void soon_open(const char *what, const char *why);
+
+/* a settings category opens its panel, with its first row selected */
+static void panel_open(struct column *n, int cat)
+{
+    n->kind = K_PANEL;
+    prows = pcats[cat].rows;
+    n->count = MIN(pcats[cat].n, PROWS_MAX);
+    n->items = prow_items;
+    for (int i = 0; i < n->count; i++)
+    {
+        rb->memset(&prow_items[i], 0, sizeof(prow_items[i]));
+        prow_items[i].name = prow_label(&prows[i]);
+        prow_set[i] = prows[i].kind == P_SETTING
+                      ? rb->find_setting((char *)rb->global_settings + prows[i].off) : NULL;
+    }
+    int s = 0;
+    while (s < n->count - 1 && prows[s].kind == P_HEADER)
+        s++;
+    n->sel = n->open_row = s;
+    n->pos = s * 256;
+}
+
 static void enter(void)
 {
     struct column *c = &cols[depth];
     if (c->count == 0)
         return;
-    if (c->kind == K_TRACKS)
+    if (c->kind == K_TRACKS || c->kind == K_EPISODES)
     {
         /* play the list from here */
         if (rb->playlist_create(NULL, NULL) == 0)
@@ -3637,10 +3999,29 @@ static void enter(void)
     struct column *n = &cols[depth + 1];
     reset_column(n, depth + 1);
 
+    if (c->kind == K_SETS)
+    {
+        if (!pcats[c->sel].rows)
+        {
+            soon_open(it->name, "Not in the prototype");
+            return;
+        }
+        panel_open(n, c->sel);
+        header_for(depth + 1);
+        start_level(depth + 1, "enter");
+        return;
+    }
     if (c->kind == K_ROOT)
     {
         static const enum colkind next[] = { K_ARTISTS, K_ALBUMS, K_GENRES };
         n->kind = next[c->sel];
+    }
+    else if (c->kind == K_SHOWS)
+    {
+        n->kind = K_EPISODES;
+        n->show = it->sort < 0 ? 0 : it->key;
+        if (it->file)
+            rb->strlcpy(pod_art_path, it->file, sizeof(pod_art_path));
     }
     else if (c->kind == K_ARTISTS || c->kind == K_GENRES)
     {
@@ -3702,22 +4083,57 @@ static void move_sel(struct column *c, int dir)
     select_row(c, s);
 }
 
+/* a page with nothing on it yet: a section to come, a screen only the
+   core has */
+static void soon_open(const char *what, const char *why)
+{
+    if (depth >= MAX_LEVELS - 1)
+        return;
+    struct column *n = &cols[depth + 1];
+    reset_column(n, depth + 1);
+    n->kind = K_SOON;
+    soon_ctx = what;
+    soon_count = why;
+    header_for(depth + 1);
+    start_level(depth + 1, "soon");
+}
+
+/* a switch flips, a value steps to the next, both applied and saved at
+   once; a slider takes the wheel until the next press */
 static void panel_select(void)
 {
-    struct prow *p = &prows[cols[depth].sel];
-    switch (p->kind)
+    int k = cols[depth].sel;
+    const struct prow *p = &prows[k];
+    const struct settings_list *s = prow_set[k];
+    if (p->kind == P_LINK)
     {
-        case P_SWITCH: p->val = !p->val; session_mark("switch"); break;
-        case P_CHOICE: p->val = (p->val + 1) % (p->max + 1); session_mark("choice"); break;
-        case P_SLIDER:
-            editing = !editing;
-            edit_from = edit_p;
-            edit_t0 = NOW_US();
-            session_end();
-            session_mark(editing ? "edit open" : "edit close");
-            break;
-        default: break;
+        soon_open(prow_items[k].name, "Not in the prototype");
+        return;
     }
+    if (!s)
+        return;
+    if (set_slides(s))
+    {
+        editing = !editing;
+        edit_from = edit_p;
+        edit_t0 = NOW_US();
+        if (!editing)
+            rb->settings_save();
+        session_end();
+        session_mark(editing ? "edit open" : "edit close");
+        return;
+    }
+    if (set_is(s, F_BOOL_SETTING))
+    {
+        bool *b = s->setting;
+        *b = !*b;
+        if (s->bool_setting->option_callback)
+            s->bool_setting->option_callback(*b);
+    }
+    else
+        rb->option_select_next_val(s, false, true);
+    rb->settings_save();
+    session_mark("setting");
 }
 
 static void home_refresh(void);
@@ -3858,12 +4274,27 @@ static void home_select(void)
     }
     else if (e == H_SETTINGS)
     {
-        c->kind = K_PANEL;
-        c->items = prow_items;
-        c->count = NPROWS;
+        c->kind = K_SETS;
+        c->items = pcat_items;
+        c->count = NPCATS;
+    }
+    else if (e == H_PODCASTS)
+    {
+        c->kind = K_SHOWS;
+        if (!load_column(c))
+        {
+            reset_column(c, 0);
+            c->kind = K_SOON;
+            soon_ctx = "No podcasts";
+            soon_count = "Episodes go in /Podcasts";
+        }
     }
     else
+    {
         c->kind = K_SOON;
+        soon_ctx = "Coming soon";
+        soon_count = "";
+    }
     scene_capture();
     section = e;
     home_on = false;
@@ -4065,10 +4496,7 @@ static void handle(long b)
         else if (home_on)
             move_sel(&hcol, dir);
         else if (editing)
-        {
-            struct prow *p = &prows[cols[depth].sel];
-            p->val = clampi(p->val + dir, 0, p->max);
-        }
+            rb->panel_step_setting(prow_set[cols[depth].sel], dir);
         else
             move_sel(&cols[depth], dir);
         return;
@@ -4240,9 +4668,7 @@ static int count_unique(int tag)
     return n;
 }
 
-/* the podcast heard last, the way the core's Podcasts screen reads it: an
-   episode is under way when it has a resume position, waiting when it was
-   never played; the playing track's position is live */
+/* the podcast heard last */
 static void pod_scan(void)
 {
     struct tagcache_search tcs;
@@ -4253,45 +4679,23 @@ static void pod_scan(void)
         return;
     while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
     {
-        if (rb->strncasecmp(tcs_buf, "/podcasts/", 10))
+        if (!is_episode(tcs_buf))
             continue;
-        long elapsed = rb->tagcache_get_numeric(&tcs, tag_lastelapsed);
-        long offset = rb->tagcache_get_numeric(&tcs, tag_lastoffset);
-        long last = rb->tagcache_get_numeric(&tcs, tag_lastplayed);
-        if (cur && !rb->strcasecmp(cur->path, tcs_buf))
-        {
-            elapsed = cur->elapsed;
-            offset = elapsed > 0;
-            last = LONG_MAX;
-        }
-        bool prog = elapsed > 0 || offset > 0;
-        if (!prog && rb->tagcache_get_numeric(&tcs, tag_playcount) <= 0)
-            pod.unread++;
+        struct epinfo e;
+        ep_read(&tcs, tcs_buf, cur, &e);
+        pod.unread += e.state == EP_NEW;
         pod.any = true;
         /* never heard anything: the newest episode stands in */
-        long mt = rb->tagcache_get_numeric(&tcs, tag_mtime);
-        if (last < best || (last == best && mt <= best_mt))
+        if (e.last < best || (e.last == best && e.mtime <= best_mt))
             continue;
-        best = last;
-        best_mt = mt;
-        pod.in_prog = prog;
-        long len = rb->tagcache_get_numeric(&tcs, tag_length);
-        pod.left_min = (int)((MAX(0, len - elapsed) + 59999) / 60000);
+        best = e.last;
+        best_mt = e.mtime;
+        pod.in_prog = e.state == EP_PROG;
+        pod.left_min = (int)((MAX(0, e.len - e.at) + 59999) / 60000);
         rb->strlcpy(pod.path, tcs_buf, sizeof(pod.path));
-        const char *base = rb->strrchr(pod.path, '/') + 1;
         if (!entry_tag(&tcs, tag_title, pod.ep, sizeof(pod.ep)))
-            rb->strlcpy(pod.ep, base, sizeof(pod.ep));
-        /* a show is its album, else its folder: the cover's key likewise */
-        if (entry_tag(&tcs, tag_album, pod.show, sizeof(pod.show)))
-            pod.key = name_key(pod.show);
-        else
-        {
-            char dir[MAX_PATH];
-            rb->strlcpy(dir, pod.path, sizeof(dir));
-            *rb->strrchr(dir, '/') = '\0';
-            pod.key = name_key(dir) ^ 0x80000000u;
-            rb->strlcpy(pod.show, rb->strrchr(dir, '/') + 1, sizeof(pod.show));
-        }
+            rb->strlcpy(pod.ep, rb->strrchr(pod.path, '/') + 1, sizeof(pod.ep));
+        pod.key = ep_show(&tcs, pod.path, pod.show, sizeof(pod.show));
     }
     rb->tagcache_search_finish(&tcs);
 }
@@ -4333,10 +4737,10 @@ enum plugin_status plugin_start(const void *parameter)
     char *buf = rb->plugin_get_buffer(&size);
     size &= ~(size_t)15;
     art_init(&buf, &size);
-    /* level 1 holds the long lists (all artists / albums), the queue
-       gets an eighth */
-    size_t share[MAX_LEVELS] = { 0, size * 3 / 8, size / 4, size / 4 };
-    for (int i = 1; i < MAX_LEVELS; i++)
+    /* level 1 holds the long lists (all artists / albums), level 0 the
+       podcasts' shows; the queue gets an eighth */
+    size_t share[MAX_LEVELS] = { size / 16, size * 5 / 16, size / 4, size / 4 };
+    for (int i = 0; i < MAX_LEVELS; i++)
     {
         arenas[i].base = buf;
         arenas[i].size = share[i] & ~(size_t)15;
@@ -4358,8 +4762,8 @@ enum plugin_status plugin_start(const void *parameter)
     load_fonts();
     ring_init();
 
-    for (int i = 0; i < NPROWS; i++)
-        prow_items[i].name = prows[i].label;
+    for (int i = 0; i < NPCATS; i++)
+        pcat_items[i].name = (const char *)rb->str(pcats[i].lang);
     reset_column(&cols[0], 0);
     reset_column(&hcol, 0);
     home_scan();

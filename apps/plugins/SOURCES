@@ -197,7 +197,8 @@ rockpaint.c
 #if LCD_DEPTH == 16 && LCD_STRIDEFORMAT == HORIZONTAL_STRIDE
 /* RGB565 crossfade code reads two pixels per word along rows */
 render_bench.c
-#if LCD_WIDTH == 320 && LCD_HEIGHT == 240 && defined(HAVE_TAGCACHE)
+#if LCD_WIDTH == 320 && LCD_HEIGHT == 240 && defined(HAVE_TAGCACHE) \
+    && defined(HAVE_QUICKSCREEN)
 /* prototype of the sliding UI engine, laid out for 320x240 */
 metro_proto.c
 #endif

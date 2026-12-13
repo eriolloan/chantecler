@@ -36,6 +36,7 @@
 #include "splash.h"
 #include "logf.h"
 #include "option_select.h"
+#include "panel.h"
 #include "talk.h"
 #include "version.h"
 #include "storage.h"
@@ -909,6 +910,12 @@ static const struct plugin_api rockbox_api = {
 #if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
     piezo_button_beep,
 #endif
+    option_get_valuestring,
+    get_setting_info_for_bar,
+#if defined(HAVE_QUICKSCREEN) || defined(HAVE_RECORDING) || defined(HAVE_TOUCHSCREEN)
+    option_select_next_val,
+#endif
+    panel_step_setting,
 };
 
 static int plugin_buffer_handle;
