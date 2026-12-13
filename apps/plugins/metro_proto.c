@@ -295,7 +295,8 @@ static void fade_band(int x0, int x1, int y0, int h)
 struct session {
     char what[16];
     int frames;
-    unsigned long span_us, max_gap_us, draw_us, max_draw_us, gauge_max;
+    unsigned long span_us, max_gap_us, draw_us, max_draw_us, art_max;
+    int dec_frames;         /* frames drawn while a cover was being decoded */
 };
 /* where the time went between two frames: the previous frame's draw and
    lcd_update, then outside our code, input, per-frame update, get_time */
@@ -304,7 +305,8 @@ struct hitch {
     int session, frame;
     unsigned long gap;
     struct seg s;
-    unsigned long gauge;    /* of the frame whose draw is reported */
+    unsigned long art;      /* covers drawn in the frame whose draw is reported */
+    bool dec;               /* a cover was being decoded */
     int audio, pl_index;
     unsigned long elapsed;
 };
@@ -313,8 +315,9 @@ static struct hitch hitches[MAX_HITCHES];
 static int nsessions, nhitches;
 static struct session *cur_sess;
 static unsigned long last_frame_us;
-/* how long the volume ring and its speaker took in the last two frames */
-static unsigned long us_gauge, gauge_prev;
+static bool art_decoding, dec_prev;     /* the loader is in a decode */
+/* time spent drawing covers in the last two frames */
+static unsigned long us_art, art_prev;
 static const char *pending_what = "idle";
 static struct seg seg_prev, seg_cur;
 
@@ -350,7 +353,8 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
             h->s.lcd = seg_prev.lcd;
             h->audio = rb->audio_status();
             h->pl_index = rb->playlist_get_display_index();
-            h->gauge = gauge_prev;
+            h->art = art_prev;
+            h->dec = dec_prev;
             struct mp3entry *id3 = (h->audio & AUDIO_STATUS_PLAY) ? rb->audio_current_track() : NULL;
             h->elapsed = id3 ? id3->elapsed : 0;
         }
@@ -359,8 +363,9 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
     cur_sess->draw_us += draw_us;
     if (draw_us > cur_sess->max_draw_us)
         cur_sess->max_draw_us = draw_us;
-    if (us_gauge > cur_sess->gauge_max)
-        cur_sess->gauge_max = us_gauge;
+    if (us_art > cur_sess->art_max)
+        cur_sess->art_max = us_art;
+    cur_sess->dec_frames += art_decoding;
     last_frame_us = start_us;
 }
 
@@ -387,16 +392,17 @@ static void write_log(void)
         return;
     rb->fdprintf(fd, "metro_proto frame log (%s)\n", fonts_missing ?
                  "FONTS MISSING, UI font used" : "Red Hat Display");
-    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  gauge_max_ms\n");
+    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding\n");
     for (int i = 0; i < nsessions; i++)
     {
         struct session *s = &sessions[i];
         int gaps = s->frames - 1;
         unsigned long fps10 = s->span_us ? (unsigned long)(10000000ull * gaps / s->span_us) : 0;
         unsigned long avg = s->draw_us / s->frames;
-        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %11lu.%lu\n",
+        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %8lu.%lu %9d\n",
                      i, s->what, s->frames, s->span_us / 1000, fps10 / 10, fps10 % 10,
-                     MS(s->max_gap_us), MS(avg), MS(s->max_draw_us), MS(s->gauge_max));
+                     MS(s->max_gap_us), MS(avg), MS(s->max_draw_us), MS(s->art_max),
+                     s->dec_frames);
     }
     rb->fdprintf(fd, "\nlate frames (gap > %d ms), ms: gap = draw + lcd_update + outside + input + update + get_time\n",
                  HITCH_US / 1000);
@@ -404,11 +410,11 @@ static void write_log(void)
     {
         struct hitch *h = &hitches[i];
         rb->fdprintf(fd, "#%d frame %d: %lu.%lu = %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu"
-                         "  audio %x, track %d at %lu.%lus, gauge %lu.%lu\n",
+                         "  audio %x, track %d at %lu.%lus, covers %lu.%lu%s\n",
                      h->session, h->frame, MS(h->gap), MS(h->s.draw), MS(h->s.lcd),
                      MS(h->s.outside), MS(h->s.input), MS(h->s.update), MS(h->s.clock),
                      h->audio, h->pl_index, h->elapsed / 1000, h->elapsed / 100 % 10,
-                     MS(h->gauge));
+                     MS(h->art), h->dec ? ", decoding" : "");
     }
     if (!nhitches)
         rb->fdprintf(fd, "none\n");
@@ -463,6 +469,7 @@ static struct arena arenas[MAX_LEVELS];
 static struct header hdrs[MAX_LEVELS];
 static int depth;           /* current level */
 static bool cols_busy;      /* a column is being loaded: no art prefetch */
+static bool np_open;        /* Now Playing, target state */
 
 static struct item root_items[] = {
     { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" }, { .name = "Settings" },
@@ -743,6 +750,7 @@ struct artwant { uint32_t key; int32_t seek; const char *path; };
 static struct idxent *aidx;             /* sorted by key */
 static int aidx_n, art_slots;
 static fb_data *thumb_px, *big_px, *art_tmp, *thumb_tmp;
+static fb_data *scaled_px;      /* the last cover scaled at rest */
 static char *art_scratch;
 static struct artslot thumbs[THUMB_SLOTS], bigs[BIG_SLOTS];
 static unsigned long art_frame = 16;    /* frames drawn, for the LRU */
@@ -1002,14 +1010,27 @@ static int slot_victim(struct artslot *s, int n, const struct artwant *keep, int
     return best;
 }
 
+static bool art_on_screen(uint32_t key)
+{
+    for (int j = 0; j < n_want_big; j++)
+        if (want_big[j].key == key)
+            return true;
+    for (int j = 0; j < n_want_th; j++)
+        if (want_th[j].key == key)
+            return true;
+    return false;
+}
+
 /* a fresh cover is not yet "drawn": the LRU may let it go before what
-   the screen shows, and the wants keep the ones the screen asks for */
+   the screen shows, and the wants keep the ones the screen asks for. Only
+   one the screen waits for fades in: a prefetched one changes nothing. */
 static void art_publish(struct artslot *s, uint32_t key)
 {
     s->key = key;
     s->t = NOW_US();
     s->used = art_frame - 2;
-    art_arrival = s->t;
+    if (art_on_screen(key))
+        art_arrival = s->t;
 }
 
 /* one cover into RAM: read back from the disk cache, or decoded (and then
@@ -1049,7 +1070,9 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, bool big)
     if (path)
         rb->strlcpy(art_path, path, sizeof(art_path));
     unsigned long t0 = NOW_US();
+    art_decoding = true;
     bool ok = (path || art_track(seek)) && art_decode();
+    art_decoding = false;
     unsigned long dt = NOW_US() - t0;
     if (!ok)
     {
@@ -1099,24 +1122,43 @@ static bool art_missing(const struct artslot *s, int n, uint32_t key)
     return key && slot_of(s, n, key) < 0 && !art_known_none(key);
 }
 
+/* the decoder gives the CPU back only once a row of blocks is done, tens
+   of ms into a large JPEG: while the screen moves, covers are only read
+   back from the cache, and decoding waits until it has been still a while */
+#define T_ART_HOLD  200     /* ms */
+static unsigned long ui_move_us;
+static bool art_deferred;
+
+static bool art_can(uint32_t key)
+{
+    if (idx_find(key) >= 0 || NOW_US() - ui_move_us >= T_ART_HOLD * 1000ul)
+        return true;
+    art_deferred = true;
+    return false;
+}
+
 /* the next piece of work, most urgent first: the covers on screen, the
-   thumbnails on screen, then the album list around its selection */
+   thumbnails on screen, then the album list around its selection, unless
+   Now Playing hides it */
 static bool art_job(void)
 {
+    art_deferred = false;
     for (int i = 0; i < n_want_big; i++)
     {
         struct artwant w = want_big[i];
-        if (art_missing(bigs, BIG_SLOTS, w.key) && art_load(w.key, w.seek, w.path, true))
+        if (art_missing(bigs, BIG_SLOTS, w.key) && art_can(w.key)
+            && art_load(w.key, w.seek, w.path, true))
             return true;
     }
     for (int i = 0; i < n_want_th; i++)
     {
         struct artwant w = want_th[i];
-        if (art_missing(thumbs, THUMB_SLOTS, w.key) && art_load(w.key, w.seek, NULL, false))
+        if (art_missing(thumbs, THUMB_SLOTS, w.key) && art_can(w.key)
+            && art_load(w.key, w.seek, NULL, false))
             return true;
     }
     struct column *c = &cols[depth];
-    if (cols_busy || c->kind != K_ALBUMS)
+    if (cols_busy || np_open || c->kind != K_ALBUMS)
         return false;
     for (int d = 1; d <= PREFETCH; d++)
         for (int sg = 1; sg >= -1; sg -= 2)
@@ -1126,7 +1168,8 @@ static bool art_job(void)
                 continue;
             uint32_t key = c->items[k].key;
             int32_t seek = c->items[k].seek;
-            if (art_missing(thumbs, THUMB_SLOTS, key) && art_load(key, seek, NULL, false))
+            if (art_missing(thumbs, THUMB_SLOTS, key) && art_can(key)
+                && art_load(key, seek, NULL, false))
                 return true;
         }
     return false;
@@ -1144,7 +1187,7 @@ static void art_thread(void)
         }
         art_idle = true;
         art_poked = false;
-        rb->queue_wait_w_tmo(&art_q, &ev, HZ / 4);
+        rb->queue_wait_w_tmo(&art_q, &ev, art_deferred ? HZ / 10 : HZ / 4);
         art_idle = false;
     }
 }
@@ -1214,6 +1257,7 @@ static void art_init(char **buf, size_t *size)
     big_px = (fb_data *)(void *)p;          p += BIG_SLOTS * ART_PX * sizeof(fb_data);
     art_tmp = (fb_data *)(void *)p;         p += ART_PX * sizeof(fb_data);
     thumb_tmp = (fb_data *)(void *)p;       p += THUMB_PX * sizeof(fb_data);
+    scaled_px = (fb_data *)(void *)p;       p += ART_PX * sizeof(fb_data);
     p = (char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
     art_scratch = p;                        p += ART_SCRATCH;
     *size -= p - *buf;
@@ -1291,26 +1335,14 @@ static int cover_of(int p, int a, int b)
     return clampi(MIN(p + 256, b) - MAX(p, a), 0, 256);
 }
 
-/* a cover square drawn into a rectangle given in 1/256 px: centred and
-   cropped to fill it, sampled bilinearly at 1/32 px, the edge pixels
-   weighted by how much of them the rectangle covers. A rectangle on whole
-   pixels at the square's own scale is a plain copy. */
-static void blit_cover(const fb_data *src, int x8, int y8, int w8, int h8, int alpha)
+/* the square scaled into the rectangle (1/256 px) over the pixels
+   [x0, x1) x [y0, y1) of dst, whose origin is the screen's: centred and
+   cropped to fill, sampled bilinearly at 1/32 px, the edge pixels weighted
+   by how much of them the rectangle covers */
+static void scale_cover(const fb_data *src, fb_data *dst, int dstride,
+                        int x0, int x1, int y0, int y1,
+                        int x8, int y8, int w8, int h8, int32_t k, int alpha)
 {
-    if (w8 <= 0 || h8 <= 0 || alpha <= 0)
-        return;
-    int32_t k = (int32_t)(((int64_t)ART_S << 24) / MAX(w8, h8));   /* src px per px, 16.16 */
-    if (k == 65536 && !((x8 | y8 | w8 | h8) & 255))
-    {
-        int w = w8 >> 8, h = h8 >> 8;
-        blit(src + (ART_S - h) / 2 * ART_S + (ART_S - w) / 2, ART_S,
-             x8 >> 8, y8 >> 8, w, h, alpha);
-        return;
-    }
-    int x0 = MAX(x8 >> 8, bl_x0), x1 = MIN((x8 + w8 + 255) >> 8, bl_x1);
-    int y0 = MAX(y8 >> 8, bl_y0), y1 = MIN((y8 + h8 + 255) >> 8, bl_y1);
-    if (x0 >= x1 || y0 >= y1)
-        return;
     int xc = x8 + w8 / 2, yc = y8 + h8 / 2;
     const int32_t lim = (ART_S - 1) << 16;
     int32_t u0 = (ART_S << 15) - 32768 + (int32_t)(((int64_t)(x0 * 256 + 128 - xc) * k) >> 8);
@@ -1321,7 +1353,7 @@ static void blit_cover(const fb_data *src, int x8, int y8, int w8, int h8, int a
         int sy0 = vc >> 16, fy = (vc >> 11) & 31, sy1 = MIN(sy0 + 1, ART_S - 1);
         const fb_data *r0 = src + sy0 * ART_S, *r1 = src + sy1 * ART_S;
         int ay = alpha * cover_of(y * 256, y8, y8 + h8) / 256;
-        fb_data *d = fb + y * fb_stride;
+        fb_data *d = dst + y * dstride;
         int32_t u = u0;
         for (int x = x0; x < x1; x++, u += k)
         {
@@ -1336,6 +1368,47 @@ static void blit_cover(const fb_data *src, int x8, int y8, int w8, int h8, int a
             put_px(d + x, c, a * 32 / 256);
         }
     }
+}
+
+/* so a cover at rest is scaled once */
+static uint32_t scaled_key;
+static int scaled_w, scaled_h;
+
+/* a cover drawn into a rectangle given in 1/256 px. On whole pixels at the
+   square's own scale it is a plain copy; on whole pixels at another scale
+   (Now Playing at rest) it is scaled once and then copied; only a cover on
+   the move is scaled every frame. */
+static void blit_cover(const fb_data *src, uint32_t key, int x8, int y8, int w8, int h8,
+                       int alpha)
+{
+    if (w8 <= 0 || h8 <= 0 || alpha <= 0)
+        return;
+    unsigned long t0 = NOW_US();
+    int32_t k = (int32_t)(((int64_t)ART_S << 24) / MAX(w8, h8));   /* src px per px, 16.16 */
+    bool whole = !((x8 | y8 | w8 | h8) & 255);
+    int w = w8 >> 8, h = h8 >> 8;
+    if (whole && k == 65536)
+        blit(src + (ART_S - h) / 2 * ART_S + (ART_S - w) / 2, ART_S,
+             x8 >> 8, y8 >> 8, w, h, alpha);
+    else if (whole && w <= ART_S && h <= ART_S)
+    {
+        if (scaled_key != key || scaled_w != w || scaled_h != h)
+        {
+            scale_cover(src, scaled_px, w, 0, w, 0, h, 0, 0, w8, h8, k, 256);
+            scaled_key = key;
+            scaled_w = w;
+            scaled_h = h;
+        }
+        blit(scaled_px, w, x8 >> 8, y8 >> 8, w, h, alpha);
+    }
+    else
+    {
+        int x0 = MAX(x8 >> 8, bl_x0), x1 = MIN((x8 + w8 + 255) >> 8, bl_x1);
+        int y0 = MAX(y8 >> 8, bl_y0), y1 = MIN((y8 + h8 + 255) >> 8, bl_y1);
+        if (x0 < x1 && y0 < y1)
+            scale_cover(src, fb, fb_stride, x0, x1, y0, y1, x8, y8, w8, h8, k, alpha);
+    }
+    us_art += NOW_US() - t0;
 }
 
 /* ---------- what each level shows ---------- */
@@ -1567,7 +1640,6 @@ enum fxrole { FX_PAIR, FX_IN, FX_OUT };
    rect, projected just past the right edge, instead of a preset constant */
 struct fx { short delay, dur, dx, dy; unsigned char fade, stagger, off; };
 
-static bool np_open;        /* target */
 static bool np_quick;
 static int np_chip;
 #define NCHIPS 3
@@ -2285,8 +2357,12 @@ static void draw_column(struct column *c, const struct slotpos *sa,
             if (!px || fade < 256)
                 fill(gx, ty, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, rp));
             if (px)
+            {
+                unsigned long t0 = NOW_US();
                 blit(px, THUMB_S, gx + clip_x, ty + clip_y, THUMB_S, THUMB_S,
                      rp * fade / 256);
+                us_art += NOW_US() - t0;
+            }
         }
     }
     use_full();
@@ -2550,9 +2626,9 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     int sy0 = bl_y0;
     bl_y0 = MAX(bl_y0, y_cut);
     if (pa)
-        blit_cover(pa, x8, y8, w8, h8, ia * fa / 256 * la / 256);
+        blit_cover(pa, na->rect.key, x8, y8, w8, h8, ia * fa / 256 * la / 256);
     if (pb)
-        blit_cover(pb, x8, y8, w8, h8, ia * fb / 256 * mixp / 256);
+        blit_cover(pb, nb->rect.key, x8, y8, w8, h8, ia * fb / 256 * mixp / 256);
     bl_y0 = sy0;
     /* no cover at all: the note, on the part in view */
     if (mixp >= 128 ? noneb : nonea)
@@ -2560,7 +2636,6 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
                   mix(bg, C_MUTED, ia));
     if (!vv)
         return;
-    unsigned long g0 = NOW_US();
     int vmin = rb->sound_min(SOUND_VOLUME), vmax = rb->sound_max(SOUND_VOLUME);
     int pct = (rb->global_status->volume - vmin) * 100 / (vmax - vmin);
     int va = vv * a / 256, cx = x + w / 2, cy = y + 50;
@@ -2568,7 +2643,6 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     draw_speaker(cx, cy, pct == 0 ? 0 : pct <= 33 ? 1 : pct <= 66 ? 2 : 3, bg, va);
     rb->snprintf(buf, sizeof(buf), "%d%%", pct);
     text(cx - text_w(buf, F_SUB) / 2, cy + RING_RO + 1, buf, F_SUB, mix(bg, C_FG, va));
-    us_gauge += NOW_US() - g0;
 }
 
 static void draw_np_meta(int x0, int y, int a)
@@ -2807,7 +2881,7 @@ static void draw_frame(void)
     art_frame_begin();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);   /* clear_display skips in DRMODE_FG */
     cur_py = SB_H;
-    us_gauge = 0;
+    us_art = 0;
     n_b = scene_build(sc_b);
 
     if (!tk_on)
@@ -3475,7 +3549,11 @@ enum plugin_status plugin_start(const void *parameter)
 
         unsigned long t_up = NOW_US();
         now_us = t_up;
-        anim = update(t_up) || art_fading();
+        /* the screen moving holds the decodes back, a cover fading in does not */
+        bool moving = update(t_up);
+        if (moving || tk_on)
+            ui_move_us = t_up;
+        anim = moving || art_fading();
         if (art_arrival != art_seen)
         {
             art_seen = art_arrival;
@@ -3518,7 +3596,8 @@ enum plugin_status plugin_start(const void *parameter)
                 session_end();
             seg_prev.draw = t1 - t0;
             seg_prev.lcd = t2 - t1;
-            gauge_prev = us_gauge;
+            art_prev = us_art;
+            dec_prev = art_decoding;
             dirty = false;
             if (np_open && !tk_on && !anim)
                 rb->sleep(HZ / 4);
