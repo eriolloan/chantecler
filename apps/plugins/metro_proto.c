@@ -148,10 +148,21 @@ static unsigned mix(unsigned a, unsigned b, int t) /* a -> b, t 0..256 */
     return LCD_RGBPACK(lerp(ar, br, t), lerp(ag, bg, t), lerp(ab, bb, t));
 }
 
+/* diagnostic, to be removed: the largest rectangle ever filled with
+   something other than the background, and the transition it happened in */
+static int big_x, big_y, big_w, big_h, big_tk;
+static unsigned big_c;
+static int cur_tk;          /* the running transition, 0 when idle */
+
 static void fill(int x, int y, int w, int h, unsigned c)
 {
     if (w <= 0 || h <= 0)
         return;
+    if (c != C_BG && w * h > big_w * big_h)
+    {
+        big_x = x; big_y = y; big_w = w; big_h = h;
+        big_c = c; big_tk = cur_tk;
+    }
     rb->lcd_set_foreground(c);
     rb->lcd_fillrect(x, y, w, h);
 }
@@ -394,6 +405,8 @@ static void write_log(void)
     }
     if (!nhitches)
         rb->fdprintf(fd, "none\n");
+    rb->fdprintf(fd, "\nbiggest non-background fill: %d,%d %dx%d colour %04x during tk %d\n",
+                 big_x, big_y, big_w, big_h, big_c, big_tk);
     rb->close(fd);
 }
 
@@ -1322,6 +1335,18 @@ static int stagger_p(int st_ms, int st_step, int r)
     return st_step < 0 ? 256 - p : p;
 }
 
+/* a label sits at the inset when its column is active and flushed right
+   when it is passive; the position is resolved in each slot and the two
+   results interpolated, because adding two rounded lerps lets the label
+   turn back by a pixel as the column settles */
+static int label_x(const struct slotpos *sa, const struct slotpos *sb,
+                   int p, int indent, int tw)
+{
+    int la = sa->x + lerp(TEXT_INSET + indent, sa->w - TEXT_INSET - tw, sa->pas);
+    int lb = sb->x + lerp(TEXT_INSET + indent, sb->w - TEXT_INSET - tw, sb->pas);
+    return lerp(la, lb, p) - clip_x;
+}
+
 static void draw_column(struct column *c, const struct slotpos *sa,
                         const struct slotpos *sb, int p, int act,
                         int st_ms, int st_step)
@@ -1402,7 +1427,10 @@ static void draw_column(struct column *c, const struct slotpos *sa,
             queue_fill(c, k);
         unsigned ink = mix(C_FG, C_MUTED, spas * (256 - raw) / 256);
         int fnt = raw > 128 ? F_LISTB : F_LIST;
-        int indent = SEL_INDENT * open / 256 * (256 - spas) / 256;
+        /* the indent belongs to the active end of the blend below; scaling
+           it by the blend too makes the label drift right while the column
+           still slides left, a visible hitch on its last pixels */
+        int indent = SEL_INDENT * open / 256;
         int maxw = w - 2 * TEXT_INSET - indent;
         int key = maxw * 2 + (fnt == F_LISTB);
         if (it->fit_w != key)
@@ -1412,10 +1440,10 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         }
         const char *label = fitted(it->name, it->fit_len);
         int tw = text_w(label, fnt);
-        int lx = lerp(TEXT_INSET + indent, w - TEXT_INSET - tw, spas);
+        int lx = label_x(sa, sb, p, indent, tw) + rx - ox;
         int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_SUB]) / 2
                         : y + (h - font_h[F_LIST]) / 2;
-        text(rx + lx, ly, label, fnt, mix(C_BG, mix(ink, C_ONSEL, cover), rp));
+        text(lx, ly, label, fnt, mix(C_BG, mix(ink, C_ONSEL, cover), rp));
         if (c->two && it->sub)
         {
             if (it->sfit_w != maxw)
@@ -1424,8 +1452,8 @@ static void draw_column(struct column *c, const struct slotpos *sa,
                 it->sfit_len = fit_len(it->sub, F_SUB, maxw);
             }
             const char *sl = fitted(it->sub, it->sfit_len);
-            int bx = lerp(TEXT_INSET + indent, w - TEXT_INSET - text_w(sl, F_SUB), spas);
-            text(rx + bx, ly + lead(F_LIST), sl, F_SUB,
+            int bx = label_x(sa, sb, p, indent, text_w(sl, F_SUB)) + rx - ox;
+            text(bx, ly + lead(F_LIST), sl, F_SUB,
                  mix(C_BG, mix(C_MUTED, C_ONSEL, cover), rp));
         }
     }
@@ -1892,6 +1920,7 @@ static void draw_frame(void)
     use_full();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);   /* clear_display skips in DRMODE_FG */
     cur_py = SB_H;
+    cur_tk = tk_on ? tkind : 0;
     us_gauge = 0;
     n_b = scene_build(sc_b);
 
