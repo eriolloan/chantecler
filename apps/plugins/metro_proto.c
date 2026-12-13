@@ -297,6 +297,8 @@ struct session {
     int frames;
     unsigned long span_us, max_gap_us, draw_us, max_draw_us, art_max;
     int dec_frames;         /* frames drawn while a cover was being decoded */
+    unsigned long node_max; /* the slowest node drawn, and its kind */
+    int node_kind;
 };
 /* where the time went between two frames: the previous frame's draw and
    lcd_update, then outside our code, input, per-frame update, get_time */
@@ -318,6 +320,10 @@ static unsigned long last_frame_us;
 static bool art_decoding, dec_prev;     /* the loader is in a decode */
 /* time spent drawing covers in the last two frames */
 static unsigned long us_art, art_prev;
+/* the slowest scene node of the frame being drawn */
+static unsigned long node_worst_us;
+static int node_worst_kind;
+static const char *kind_name(int k);
 static const char *pending_what = "idle";
 static struct seg seg_prev, seg_cur;
 
@@ -366,6 +372,11 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
     if (us_art > cur_sess->art_max)
         cur_sess->art_max = us_art;
     cur_sess->dec_frames += art_decoding;
+    if (node_worst_us > cur_sess->node_max)
+    {
+        cur_sess->node_max = node_worst_us;
+        cur_sess->node_kind = node_worst_kind;
+    }
     last_frame_us = start_us;
 }
 
@@ -392,17 +403,17 @@ static void write_log(void)
         return;
     rb->fdprintf(fd, "metro_proto frame log (%s)\n", fonts_missing ?
                  "FONTS MISSING, UI font used" : "Red Hat Display");
-    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding\n");
+    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node\n");
     for (int i = 0; i < nsessions; i++)
     {
         struct session *s = &sessions[i];
         int gaps = s->frames - 1;
         unsigned long fps10 = s->span_us ? (unsigned long)(10000000ull * gaps / s->span_us) : 0;
         unsigned long avg = s->draw_us / s->frames;
-        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %8lu.%lu %9d\n",
+        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %8lu.%lu %9d  %s %lu.%lu\n",
                      i, s->what, s->frames, s->span_us / 1000, fps10 / 10, fps10 % 10,
                      MS(s->max_gap_us), MS(avg), MS(s->max_draw_us), MS(s->art_max),
-                     s->dec_frames);
+                     s->dec_frames, kind_name(s->node_kind), MS(s->node_max));
     }
     rb->fdprintf(fd, "\nlate frames (gap > %d ms), ms: gap = draw + lcd_update + outside + input + update + get_time\n",
                  HITCH_US / 1000);
@@ -1603,6 +1614,14 @@ static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
    to stay under the sheet. ND_ART is the one that flies, over the sheet. */
 enum nkind { ND_TITLE, ND_HDR, ND_LIST, ND_BART, ND_SHEET, ND_ART, ND_NPMETA,
              ND_NPPROG, ND_NPCHIPS, ND_QUEUE, ND_QS, ND_SB, ND_KINDS };
+static const char *kind_name(int k)
+{
+    static const char *const names[ND_KINDS] = {
+        "title", "header", "list", "cover-under", "sheet", "cover", "np-meta",
+        "np-progress", "np-chips", "queue", "quick", "statusbar",
+    };
+    return k >= 0 && k < ND_KINDS ? names[k] : "-";
+}
 #define NID(k, i)   ((k) << 4 | (i))
 #define NKIND(id)   ((id) >> 4)
 
@@ -2758,8 +2777,8 @@ static int title_x(int d) { return d == 0 ? HOME_X : d == 1 ? HOME_X - TITLE_STE
 
 /* one node, between its state in the scene being left and the one being
    entered; alpha 0..256, st_* drive the staircase of an entering list */
-static void draw_node(const struct node *a, const struct node *b, int p, int alpha,
-                      int st_ms, int st_step)
+static void draw_node_body(const struct node *a, const struct node *b, int p, int alpha,
+                           int st_ms, int st_step)
 {
     switch (NKIND(b->id))
     {
@@ -2875,6 +2894,21 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
     }
 }
 
+/* the slowest node of the frame goes to the log: what a frame that came
+   late spent its time on */
+static void draw_node(const struct node *a, const struct node *b, int p, int alpha,
+                      int st_ms, int st_step)
+{
+    unsigned long t0 = NOW_US();
+    draw_node_body(a, b, p, alpha, st_ms, st_step);
+    unsigned long dt = NOW_US() - t0;
+    if (dt > node_worst_us)
+    {
+        node_worst_us = dt;
+        node_worst_kind = NKIND(b->id);
+    }
+}
+
 static void draw_frame(void)
 {
     use_full();
@@ -2882,6 +2916,8 @@ static void draw_frame(void)
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);   /* clear_display skips in DRMODE_FG */
     cur_py = SB_H;
     us_art = 0;
+    node_worst_us = 0;
+    node_worst_kind = -1;
     n_b = scene_build(sc_b);
 
     if (!tk_on)
