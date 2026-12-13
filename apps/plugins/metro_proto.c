@@ -58,6 +58,23 @@
 #define NOW_US()    ((unsigned long)*rb->current_tick * (1000000ul / HZ))
 #endif
 
+/* the CPU idles at a quarter of its speed: a button keeps it up for a
+   second, nothing more, so a cover fading in later was drawn at 54 MHz.
+   Each thread holds its own boost: *up is its state. */
+static void boost(bool *up, bool on)
+{
+#if defined(HAVE_ADJUSTABLE_CPU_FREQ) && !defined(SIMULATOR) && !defined(CPU_BOOST_LOGGING)
+    if (*up != on)
+    {
+        *up = on;
+        rb->cpu_boost(on);
+    }
+#else
+    (void)up;
+    (void)on;
+#endif
+}
+
 /* ---------- theme: Plat ---------- */
 #define C_BG        LCD_RGBPACK(0xff, 0xff, 0xff)
 #define C_FG        LCD_RGBPACK(0x00, 0x00, 0x00)
@@ -1092,9 +1109,12 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, bool big)
     if (path)
         rb->strlcpy(art_path, path, sizeof(art_path));
     unsigned long t0 = NOW_US();
+    static bool dec_up;
+    boost(&dec_up, true);       /* a cover comes in four times sooner */
     art_decoding = true;
     bool ok = (path || art_track(seek)) && art_decode();
     art_decoding = false;
+    boost(&dec_up, false);
     unsigned long dt = NOW_US() - t0;
     if (!ok)
     {
@@ -3574,12 +3594,14 @@ enum plugin_status plugin_start(const void *parameter)
     unsigned long art_seen = 0;
     long last_min = -1;
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
+    bool ui_up = false;
     while (!quit)
     {
         bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0)
                     || (q_open && col_moving(&qcol)) || art_fading();
         for (int i = 0; i <= depth; i++)
             anim |= col_moving(&cols[i]);
+        boost(&ui_up, anim);
         if (!anim)
             session_end();      /* idle: the next movement is a new animation */
         /* while the art loader works, look for what it brings in often */
@@ -3660,6 +3682,7 @@ enum plugin_status plugin_start(const void *parameter)
         t_end = NOW_US();
     }
     session_end();
+    boost(&ui_up, false);
     art_exit();
     write_log();
 
