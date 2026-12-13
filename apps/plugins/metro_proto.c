@@ -1101,7 +1101,7 @@ static bool art_on_screen(uint32_t key)
     for (int j = 0; j < n_want_th; j++)
         if (want_th[j].key == key)
             return true;
-    return false;
+    return hero_wanted && want_hero.key == key;
 }
 
 /* a fresh cover is not yet "drawn": the LRU may let it go before what
@@ -1210,52 +1210,64 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, bool big)
 static unsigned long ui_move_us;
 static bool art_deferred;
 
-/* home's cover at full size: from its file when it holds this key, else
-   decoded and written there. False while the screen moves: decoding waits */
+/* home's cover at full size: from its file when it holds this key, else,
+   with decode, decoded and written there. False when there was nothing to
+   do: not in the file and no decode, or the screen moves and decoding waits */
 struct herohdr { uint32_t magic, key, size; };
-static bool hero_load(const struct artwant *w)
+static uint32_t hero_miss;              /* a key the file was found not to hold */
+static bool hero_load(const struct artwant *w, bool decode)
 {
     struct herohdr h;
     int bytes = HERO_PX * sizeof(fb_data);
-    hero.key = 0;
-    int fd = rb->open(ART_HERO, O_RDONLY);
-    bool ok = fd >= 0 && rb->read(fd, &h, sizeof(h)) == sizeof(h)
-              && h.magic == ART_MAGIC && h.key == w->key && h.size == HERO_S
-              && rb->read(fd, hero_px, bytes) == bytes;
-    if (fd >= 0)
-        rb->close(fd);
-    if (!ok)
+    if (hero_miss != w->key)
     {
-        if (NOW_US() - ui_move_us < T_ART_HOLD * 1000ul)
+        hero.key = 0;
+        int fd = rb->open(ART_HERO, O_RDONLY);
+        bool ok = fd >= 0 && rb->read(fd, &h, sizeof(h)) == sizeof(h)
+                  && h.magic == ART_MAGIC && h.key == w->key && h.size == HERO_S
+                  && rb->read(fd, hero_px, bytes) == bytes;
+        if (fd >= 0)
+            rb->close(fd);
+        if (ok)
         {
-            art_deferred = true;
-            return false;
-        }
-        if (w->path)
-            rb->strlcpy(art_path, w->path, sizeof(art_path));
-        static bool dec_up;
-        boost(&dec_up, true);
-        art_decoding = true;
-        ok = (w->path || art_track(w->seek)) && art_decode(HERO_S, hero_px);
-        art_decoding = false;
-        boost(&dec_up, false);
-        if (!ok)
-        {
-            hero_none = w->key;
+            art_publish(&hero, w->key);
             return true;
         }
-        h = (struct herohdr){ ART_MAGIC, w->key, HERO_S };
-        fd = rb->open(ART_HERO, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-        if (fd >= 0)
-        {
-            if (rb->write(fd, &h, sizeof(h)) != sizeof(h)
-                || rb->write(fd, hero_px, bytes) != bytes)
-                h.key = 0;
-            rb->close(fd);
-            if (!h.key)
-                rb->remove(ART_HERO);
-        }
+        hero_miss = w->key;
     }
+    if (!decode)
+        return false;
+    if (NOW_US() - ui_move_us < T_ART_HOLD * 1000ul)
+    {
+        art_deferred = true;
+        return false;
+    }
+    hero.key = 0;
+    if (w->path)
+        rb->strlcpy(art_path, w->path, sizeof(art_path));
+    static bool dec_up;
+    boost(&dec_up, true);
+    art_decoding = true;
+    bool ok = (w->path || art_track(w->seek)) && art_decode(HERO_S, hero_px);
+    art_decoding = false;
+    boost(&dec_up, false);
+    if (!ok)
+    {
+        hero_none = w->key;
+        return true;
+    }
+    h = (struct herohdr){ ART_MAGIC, w->key, HERO_S };
+    int fd = rb->open(ART_HERO, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0)
+    {
+        if (rb->write(fd, &h, sizeof(h)) != sizeof(h)
+            || rb->write(fd, hero_px, bytes) != bytes)
+            h.key = 0;
+        rb->close(fd);
+        if (!h.key)
+            rb->remove(ART_HERO);
+    }
+    hero_miss = h.key ? 0 : w->key;
     art_publish(&hero, w->key);
     return true;
 }
@@ -1279,6 +1291,12 @@ static bool art_can(uint32_t key)
 static bool art_job(void)
 {
     art_deferred = false;
+    /* home's full-size cover: straight from its file when it is there,
+       decoded only once the cache's cover is up */
+    bool hw = hero_wanted && want_hero.key != hero.key && want_hero.key != hero_none
+              && !art_known_none(want_hero.key);
+    if (hw && hero_load(&want_hero, false))
+        return true;
     for (int i = 0; i < n_want_big; i++)
     {
         struct artwant w = want_big[i];
@@ -1286,8 +1304,7 @@ static bool art_job(void)
             && art_load(w.key, w.seek, w.path, true))
             return true;
     }
-    if (hero_wanted && want_hero.key != hero.key && want_hero.key != hero_none
-        && !art_known_none(want_hero.key) && hero_load(&want_hero))
+    if (hw && hero_load(&want_hero, true))
         return true;
     for (int i = 0; i < n_want_th; i++)
     {
@@ -3018,11 +3035,16 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     bool two = na->rect.key != nb->rect.key;
     const fb_data *pb = node_art(nb, &fb, &noneb);
     const fb_data *pa = two ? node_art(na, &fa, &nonea) : NULL;
+    /* larger than the cache's covers: the full-size one fades in over the
+       scaled-up one, which goes once it is opaque */
+    int fh = 0;
+    const fb_data *ph = node_hero(nb, w8, &fh);
     if (!two)
         mixp = 256;
-    int la = pb ? 256 : 256 - mixp;         /* the first layer, under the second */
+    int la = pb || ph ? 256 : 256 - mixp;   /* the first layer, under the second */
     bool solid = ia == 256 && ((pa && fa == 256 && la == 256)
-                               || (!pa && pb && fb == 256 && mixp == 256));
+                               || (!pa && ((pb && fb == 256) || (ph && fh == 256))
+                                   && mixp == 256));
 
     int x = x8 >> 8, y = y8 >> 8, w = (x8 + w8 + 255) / 256 - x, h = (y8 + h8 + 255) / 256 - y;
     int top = MAX(y, y_cut), left = MAX(x, x_cut);
@@ -3035,18 +3057,11 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     bl_y0 = MAX(bl_y0, y_cut);
     if (pa)
         blit_cover(pa, ART_S, na->rect.key, x8, y8, w8, h8, ia * fa / 256 * la / 256);
-    if (pb)
-    {
-        /* larger than the cache's: the full-size cover fades in over the
-           scaled-up one, which goes once it is opaque */
-        int fh = 0;
-        const fb_data *ph = node_hero(nb, w8, &fh);
-        int ab = ia * fb / 256 * mixp / 256;
-        if (!ph || fh < 256)
-            blit_cover(pb, ART_S, nb->rect.key, x8, y8, w8, h8, ab);
-        if (ph)
-            blit_cover(ph, HERO_S, nb->rect.key, x8, y8, w8, h8, ab * fh / 256);
-    }
+    int ab = ia * mixp / 256;
+    if (pb && (!ph || fh < 256))
+        blit_cover(pb, ART_S, nb->rect.key, x8, y8, w8, h8, ab * fb / 256);
+    if (ph)
+        blit_cover(ph, HERO_S, nb->rect.key, x8, y8, w8, h8, ab * fh / 256);
     bl_x0 = sx0;
     bl_y0 = sy0;
     /* no cover at all: the note, on the part in view */
