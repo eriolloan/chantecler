@@ -1805,9 +1805,25 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
                         lerp(a->hdr.y, b->hdr.y, p), alpha);
             break;
         case ND_LIST:
-            draw_column(&cols[b->list.col], &a->list.s, &b->list.s, p,
+        {
+            /* a column that slides out of the screen, or in from it, keeps
+               the vertical geometry of the end where it is on view: the
+               deeper level moves the header, and interpolating its layout
+               would lift the column as it travels sideways */
+            struct slotpos sa = a->list.s, sb = b->list.s;
+            bool offa = sa.x + sa.w <= 0, offb = sb.x + sb.w <= 0;
+            if (offa != offb)
+            {
+                const struct slotpos *v = offa ? &sb : &sa;
+                sa.top = sb.top = v->top;
+                sa.focus = sb.focus = v->focus;
+                sa.anchor = sb.anchor = v->anchor;
+                sa.fol = sb.fol = v->fol;
+            }
+            draw_column(&cols[b->list.col], &sa, &sb, p,
                         lerp(a->list.act, b->list.act, p), st_ms, st_step);
             break;
+        }
         case ND_SHEET:
         {
             /* the Now Playing sheet sweeps up over the browser */
@@ -2500,6 +2516,10 @@ enum plugin_status plugin_start(const void *parameter)
     cols[0].items = root_items;
     cols[0].count = ARRAYLEN(root_items);
     header_for(0);
+    /* the plugin opens on an empty scene, so the root list walks in the
+       same way every other list does */
+    n_a = 0;
+    go(TK_IN, "open");
 
     bool dirty = true;
     long last_min = -1;
