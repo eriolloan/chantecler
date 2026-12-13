@@ -148,23 +148,10 @@ static unsigned mix(unsigned a, unsigned b, int t) /* a -> b, t 0..256 */
     return LCD_RGBPACK(lerp(ar, br, t), lerp(ag, bg, t), lerp(ab, bb, t));
 }
 
-/* diagnostic, to be removed: the largest rectangle ever painted, counting
-   the white sheet but not the frame's own clear, and the deepest veil */
-static int big_x, big_y, big_w, big_h, big_tk;
-static unsigned big_c;
-static int dark_y0, dark_y1, dark_k = 32, dark_tk;
-static int cur_tk;          /* the running transition, 0 when idle */
-
 static void fill(int x, int y, int w, int h, unsigned c)
 {
     if (w <= 0 || h <= 0)
         return;
-    if (!(x == 0 && y == 0 && w == LCD_WIDTH && h == LCD_HEIGHT)
-        && w * h > big_w * big_h)
-    {
-        big_x = x; big_y = y; big_w = w; big_h = h;
-        big_c = c; big_tk = cur_tk;
-    }
     rb->lcd_set_foreground(c);
     rb->lcd_fillrect(x, y, w, h);
 }
@@ -253,10 +240,6 @@ static void darken(int y0, int y1, unsigned k)
 {
     y0 = clampi(y0, 0, LCD_HEIGHT);
     y1 = clampi(y1, 0, LCD_HEIGHT);
-    if (y1 > y0 && (int)k < dark_k)
-    {
-        dark_y0 = y0; dark_y1 = y1; dark_k = k; dark_tk = cur_tk;
-    }
     for (int y = y0; y < y1; y++)
     {
         uint32_t *d = (uint32_t *)(void *)(fb + y * fb_stride);
@@ -411,10 +394,6 @@ static void write_log(void)
     }
     if (!nhitches)
         rb->fdprintf(fd, "none\n");
-    rb->fdprintf(fd, "\nbiggest fill: %d,%d %dx%d colour %04x during tk %d\n",
-                 big_x, big_y, big_w, big_h, big_c, big_tk);
-    rb->fdprintf(fd, "deepest veil: rows %d..%d keep %d/32 during tk %d\n",
-                 dark_y0, dark_y1, dark_k, dark_tk);
     rb->close(fd);
 }
 
@@ -890,6 +869,7 @@ static const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260, 200, 200
 static int tkind;
 static unsigned long tk_t0;
 static bool tk_on;
+static bool art_rides;      /* the cover leaves with the sheet, not alone */
 
 enum fxrole { FX_PAIR, FX_IN, FX_OUT };
 struct fx { short delay, dur, dx, dy; unsigned char fade, stagger; };
@@ -983,7 +963,10 @@ static int scene_build(struct node *out)
     }
     if (np_open)
     {
-        p = nd(out, &n, NID(ND_ART, 0), true);
+        /* on the way out the cover keeps its own id: unpaired, it rides the
+           sheet down instead of flying to the browser's slot while the sheet
+           still hides it, which leaves a lone square on a white screen */
+        p = nd(out, &n, NID(ND_ART, art_rides ? 1 : 0), true);
         p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
     }
     else if (art_at(depth))
@@ -1928,7 +1911,6 @@ static void draw_frame(void)
     use_full();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);   /* clear_display skips in DRMODE_FG */
     cur_py = SB_H;
-    cur_tk = tk_on ? tkind : 0;
     us_gauge = 0;
     n_b = scene_build(sc_b);
 
@@ -2046,6 +2028,7 @@ static void enter(void)
                 rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
             rb->playlist_sync(NULL);
             play_pending = c->sel;  /* after the first frame reaches the LCD */
+            art_rides = false;      /* the cover flies in, it does not ride */
             scene_capture();
             np_open = true;
             np_quick = false;
@@ -2158,6 +2141,7 @@ static void np_toggle(bool open)
 {
     if (np_open == open)
         return;
+    art_rides = !open;
     scene_capture();
     np_open = open;
     np_quick = false;
