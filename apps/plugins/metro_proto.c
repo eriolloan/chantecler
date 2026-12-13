@@ -1851,6 +1851,10 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
             /* the Now Playing sheet sweeps up over the browser */
             int py = lerp(a->sheet.py, b->sheet.py, p);
             int op = clampi((LCD_HEIGHT - py) * 256 / (LCD_HEIGHT - SB_H), 0, 256);
+            /* cubed: the shade clears far faster than the sheet uncovers, so
+               what comes back into view is already at full brightness instead
+               of crossing the screen as a grey band */
+            op = op * op / 256 * op / 256;
             darken(SB_H, py, 32 - 16 * op / 256);
             fill(0, py, LCD_WIDTH, LCD_HEIGHT - py, C_BG);
             cur_py = py;
