@@ -965,10 +965,10 @@ static int scene_build(struct node *out)
     }
     if (np_open)
     {
-        /* on the way out the cover rides the sheet down under its own id
-           rather than flying to the browser's slot above a sheet that still
-           hides everything else, which left a lone square on a white screen */
-        p = nd(out, &n, NID(ND_ART, art_rides ? 1 : 0), true);
+        /* on the way out the cover keeps its own id and stops following the
+           sheet: unpaired and still, it fades where it sits instead of
+           flying to the browser's slot above a sheet that hides everything */
+        p = nd(out, &n, NID(ND_ART, art_rides ? 1 : 0), !art_rides);
         p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
     }
     else if (art_at(depth))
@@ -1062,7 +1062,7 @@ static struct fx fx_for(int id, int role, int kind)
             else if (k == ND_QUEUE)
                 f.dx = LCD_WIDTH;
             else if (k == ND_NPMETA || k == ND_NPPROG || k == ND_NPCHIPS
-                     || k == ND_BART || (k == ND_ART && role != FX_PAIR))
+                     || k == ND_BART)
                 f.fade = 1;
             break;
         case TK_QS_OPEN:
@@ -1086,7 +1086,7 @@ static struct fx fx_for(int id, int role, int kind)
             f.dur = T_NP_STAGE;
             if (k == ND_HDR)
             {
-                f.dur = 130;
+                f.dur = 5200;
                 f.dx = -48;
                 f.fade = 1;
             }
@@ -1871,9 +1871,20 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
             int ay = (a->rel ? base : 0) + a->rect.y;
             int by = (b->rel ? base : 0) + b->rect.y;
             int x = lerp(a->rect.x, b->rect.x, p);
-            if (x < LCD_WIDTH)
-                draw_art(x, lerp(ay, by, p), lerp(a->rect.w, b->rect.w, p),
-                         lerp(a->rect.h, b->rect.h, p), alpha);
+            int y = lerp(ay, by, p);
+            int h = lerp(a->rect.h, b->rect.h, p);
+            if (a->id == NID(ND_ART, 1) && cur_py > y)
+            {
+                /* the cover on its way out belongs to the sheet: the sheet
+                   wipes it from the top as it goes down. Carrying it down
+                   instead moves a solid block 25 px a frame, and the panel
+                   is still taking the frame before, so it shows the cover
+                   at several heights at once */
+                h -= cur_py - y;
+                y = cur_py;
+            }
+            if (x < LCD_WIDTH && h > 0)
+                draw_art(x, y, lerp(a->rect.w, b->rect.w, p), h, alpha);
             break;
         }
         case ND_NPMETA:
