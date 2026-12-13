@@ -866,8 +866,10 @@ static int n_a, n_b;
 static int cur_py;                      /* the sheet's top edge, this frame */
 
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
-          TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE };
-static const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260, 200, 200 };
+          TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE,
+          TK_UNPLAY };
+static const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260,
+                                  200, 200, 360 };
 static int tkind;
 static unsigned long tk_t0;
 static bool tk_on;
@@ -936,7 +938,7 @@ static int scene_build(struct node *out)
 {
     int n = 0;
     struct node *p;
-    bool playing = tk_on && tkind == TK_PLAY;
+    bool playing = tk_on && (tkind == TK_PLAY || tkind == TK_UNPLAY);
 
     /* the browser is not part of Now Playing: under the sheet it is
        covered anyway, and starting playback sends it off to the left */
@@ -1007,6 +1009,9 @@ static struct fx fx_for(int id, int role, int kind)
 {
     struct fx f = { 0, tk_total[kind], 0, 0, 0, 0 };
     int k = NKIND(id);
+    /* a node that lives on one side only fades by default: anything a
+       preset forgets would otherwise sit opaque and vanish at the end */
+    f.fade = role != FX_PAIR;
     switch (kind)
     {
         case TK_IN:
@@ -1061,9 +1066,8 @@ static struct fx fx_for(int id, int role, int kind)
                 f.dy = LCD_HEIGHT - SB_H;
             else if (k == ND_QUEUE)
                 f.dx = LCD_WIDTH;
-            else if (k == ND_NPMETA || k == ND_NPPROG || k == ND_NPCHIPS
-                     || k == ND_BART)
-                f.fade = 1;
+            else if (k == ND_QS)
+                f.dy = QS_H + 8;
             break;
         case TK_QS_OPEN:
         case TK_QS_CLOSE:
@@ -1086,7 +1090,7 @@ static struct fx fx_for(int id, int role, int kind)
             f.dur = T_NP_STAGE;
             if (k == ND_HDR)
             {
-                f.dur = 5200;
+                f.dur = 130;
                 f.dx = -48;
                 f.fade = 1;
             }
@@ -1112,6 +1116,36 @@ static struct fx fx_for(int id, int role, int kind)
             else if (k == ND_NPCHIPS)
             {
                 f.delay = 160; f.dur = 200; f.dy = 48; f.fade = 1;
+            }
+            break;
+        case TK_UNPLAY:
+            /* the opening flight backwards: Now Playing scatters the way
+               it gathered, the cover flies home over a browser that comes
+               back from the left; no sheet anywhere */
+            f.dur = T_NP_STAGE;
+            if (k == ND_HDR)
+            {
+                f.delay = 90; f.dur = 170; f.dx = -48;
+            }
+            else if (k == ND_LIST)
+            {
+                f.delay = 40; f.dur = 260; f.dx = -LCD_WIDTH;
+            }
+            else if (k == ND_ART && role == FX_PAIR)
+                f.dur = T_NP_OPEN;
+            else if (k == ND_ART)
+                f.dy = 48;
+            else if (k == ND_NPMETA)
+            {
+                f.delay = 40; f.dur = 200; f.dx = 64;
+            }
+            else if (k == ND_NPPROG)
+            {
+                f.delay = 20; f.dur = 180; f.dy = 48;
+            }
+            else if (k == ND_NPCHIPS)
+            {
+                f.dur = 160; f.dy = 48;
             }
             break;
         default:
@@ -2160,7 +2194,13 @@ static void np_toggle(bool open)
 {
     if (np_open == open)
         return;
-    art_rides = !open;
+    /* the level underneath shows the cover: closing is the opening
+       flight played backwards, with no sheet. Otherwise the sheet
+       slides down and wipes the cover on its way. */
+    bool fly = !open && art_at(depth);
+    art_rides = !open && !fly;
+    if (fly)
+        go(TK_UNPLAY, "np fly back");   /* before the capture: no sheet */
     scene_capture();
     np_open = open;
     np_quick = false;
@@ -2168,7 +2208,8 @@ static void np_toggle(bool open)
     seek_hold = 0;
     q_open = false;
     vol_shown = false;
-    go(open ? TK_NP_OPEN : TK_NP_CLOSE, open ? "np open" : "np close");
+    if (!fly)
+        go(open ? TK_NP_OPEN : TK_NP_CLOSE, open ? "np open" : "np close");
 }
 
 static void qs_toggle(bool open)
