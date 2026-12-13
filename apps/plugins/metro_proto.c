@@ -777,9 +777,19 @@ struct epinfo { int state; long len, at, mtime, last; };
 
 static struct mp3entry *playing_id3(void);
 
+/* database paths carry a volume specifier (/<HDD0>/...), playback paths
+   don't */
+static const char *db_rel(const char *path)
+{
+#ifdef HAVE_MULTIVOLUME
+    rb->path_strip_volume(path, &path, false);
+#endif
+    return path;
+}
+
 static bool is_episode(const char *path)
 {
-    return !rb->strncasecmp(path, "/podcasts/", 10);
+    return !rb->strncasecmp(db_rel(path), "/podcasts/", 10);
 }
 
 static void ep_read(struct tagcache_search *tcs, const char *path,
@@ -790,7 +800,7 @@ static void ep_read(struct tagcache_search *tcs, const char *path,
     e->last = rb->tagcache_get_numeric(tcs, tag_lastplayed);
     e->mtime = rb->tagcache_get_numeric(tcs, tag_mtime);
     e->len = rb->tagcache_get_numeric(tcs, tag_length);
-    if (cur && !rb->strcasecmp(cur->path, path))
+    if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(path)))
     {
         e->at = cur->elapsed;
         offset = e->at > 0;
