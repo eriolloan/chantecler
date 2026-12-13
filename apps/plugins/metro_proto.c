@@ -876,7 +876,9 @@ static bool tk_on;
 static bool art_rides;      /* the cover leaves with the sheet, not alone */
 
 enum fxrole { FX_PAIR, FX_IN, FX_OUT };
-struct fx { short delay, dur, dx, dy; unsigned char fade, stagger; };
+/* off: the missing end of a one-sided node is synthesized from its own
+   rect, projected just past the right edge, instead of a preset constant */
+struct fx { short delay, dur, dx, dy; unsigned char fade, stagger, off; };
 
 static bool np_open;        /* target */
 static bool np_quick;
@@ -1007,7 +1009,7 @@ static void scene_capture(void) { n_a = scene_build(sc_a); }
 /* how a node that is only in one of the two scenes gets there */
 static struct fx fx_for(int id, int role, int kind)
 {
-    struct fx f = { 0, tk_total[kind], 0, 0, 0, 0 };
+    struct fx f = { 0, tk_total[kind], 0, 0, 0, 0, 0 };
     int k = NKIND(id);
     /* a node that lives on one side only fades by default: anything a
        preset forgets would otherwise sit opaque and vanish at the end */
@@ -1041,6 +1043,15 @@ static struct fx fx_for(int id, int role, int kind)
                 f.dx = (kind == TK_IN) == leaving ? -48 : 48;
                 f.delay = leaving ? 0 : 90;
                 f.dur = leaving ? 130 : 170;
+            }
+            else if (k == ND_ART && role != FX_PAIR)
+            {
+                /* the cover rides the same lateral flow as the rows: in
+                   from past the right edge, out through it, no fade pop */
+                f.off = 1;
+                f.fade = 0;
+                f.dur = 300;
+                f.delay = kind == TK_IN ? 100 : 0;
             }
             break;
         case TK_NP_OPEN:
@@ -1174,6 +1185,8 @@ static void node_delta(struct node *n, const struct fx *f)
         case ND_BART:
         case ND_ART:
         case ND_QUEUE:
+            if (f->off)
+                n->rect.x = LCD_WIDTH;
             n->rect.x += f->dx;
             n->rect.y += f->dy;
             break;
