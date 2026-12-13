@@ -36,6 +36,9 @@
      track (wheel, SELECT to jump, MENU to cancel), a held PREV / NEXT
      winds, a long SELECT brings the quick chips (brightness among them),
      a long PLAY the queue.
+   - Album covers: a thumbnail on every album row, the cover over an
+     album's tracks and in Now Playing. A background thread decodes each
+     cover once into ROCKBOX_DIR/metro, then only reads it back.
 
    Every frame is drawn in full straight into the framebuffer: lcd_update()
    copies it out to the DMA buffer, so the next frame can be drawn while the
@@ -209,10 +212,17 @@ static const char *fitted(const char *s, int len)
     return out;
 }
 
+/* the clip in screen coordinates, for what is drawn straight into the
+   framebuffer */
+static int bl_x0, bl_y0, bl_x1 = LCD_WIDTH, bl_y1 = LCD_HEIGHT;
+
 static void use_full(void)
 {
     rb->lcd_set_viewport(&vp_full);
     rb->lcd_set_drawmode(DRMODE_FG);
+    bl_x0 = bl_y0 = 0;
+    bl_x1 = LCD_WIDTH;
+    bl_y1 = LCD_HEIGHT;
 }
 
 /* clip to a rectangle: drawing coordinates become relative to it */
@@ -225,6 +235,10 @@ static void use_clip(int x, int y, int w, int h)
     vp_clip.width = clampi(w, 1, LCD_WIDTH - x);
     vp_clip.height = clampi(h, 1, LCD_HEIGHT - y);
     clip_x = x; clip_y = y;
+    bl_x0 = x;
+    bl_y0 = y;
+    bl_x1 = x + vp_clip.width;
+    bl_y1 = y + vp_clip.height;
     rb->lcd_set_viewport(&vp_clip);
     rb->lcd_set_drawmode(DRMODE_FG);
 }
@@ -352,16 +366,20 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
 
 static void session_end(void)
 {
-    if (cur_sess && cur_sess->frames < 2)
+    if (!cur_sess)
+        return;
+    if (cur_sess->frames < 2)
     {
         nsessions--;        /* a single redraw is not an animation */
         while (nhitches > 0 && hitches[nhitches - 1].session >= nsessions)
             nhitches--;
     }
     cur_sess = NULL;
+    pending_what = "idle";  /* its label is spent */
 }
 
 #define MS(us) (us) / 1000, (us) / 100 % 10
+static void art_log(int fd);
 static void write_log(void)
 {
     int fd = rb->open(ROCKBOX_DIR "/metro_proto.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
@@ -394,6 +412,7 @@ static void write_log(void)
     }
     if (!nhitches)
         rb->fdprintf(fd, "none\n");
+    art_log(fd);
     rb->close(fd);
 }
 
@@ -406,6 +425,7 @@ struct item {
     const char *file;       /* tracks */
     int32_t seek;           /* tag file position, for filters */
     int sort;
+    uint32_t key;           /* albums: their cover */
     short fit_w, fit_len;   /* cached ellipsis for the last width and weight */
     short sfit_w, sfit_len; /* the same for the second line */
 };
@@ -442,6 +462,7 @@ static struct column cols[MAX_LEVELS];
 static struct arena arenas[MAX_LEVELS];
 static struct header hdrs[MAX_LEVELS];
 static int depth;           /* current level */
+static bool cols_busy;      /* a column is being loaded: no art prefetch */
 
 static struct item root_items[] = {
     { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" }, { .name = "Settings" },
@@ -556,8 +577,10 @@ static void album_artists(struct column *c)
     rb->tagcache_search_finish(&tcs);
 }
 
+static uint32_t name_key(const char *s);
+
 /* items grow from the arena start, strings from its end */
-static bool load_column(struct column *c)
+static bool load_tags(struct column *c)
 {
     static const int tag_of[] = {
         [K_ARTISTS] = tag_artist, [K_ALBUMS] = tag_album,
@@ -587,6 +610,8 @@ static bool load_column(struct column *c)
             break;
         rb->memset(it, 0, sizeof(*it));
         it->name = arena_str(a, tcs.result);
+        if (c->kind == K_ALBUMS)
+            it->key = name_key(it->name);
         it->seek = tcs.result_seek;
         if (c->kind == K_TRACKS)
         {
@@ -625,6 +650,16 @@ static bool load_column(struct column *c)
     return c->count > 0;
 }
 
+/* the art loader prefetches from the list on screen: not while it is
+   half built, which it is while the database reads yield */
+static bool load_column(struct column *c)
+{
+    cols_busy = true;
+    bool ok = load_tags(c);
+    cols_busy = false;
+    return ok;
+}
+
 /* ---------- rows ---------- */
 static bool row_is_header(const struct column *c, int k)
 {
@@ -647,8 +682,10 @@ static int row_open(const struct column *c, int k)
     return 0;
 }
 
-static int row_base(const struct column *c) { return c->two ? ROW2_H : ROW_H; }
-static int row_sel(const struct column *c) { return c->two ? ROW2_SEL_H : ROW_SEL_H; }
+/* albums carry a thumbnail: two-line rows, whether they have a detail */
+static bool tall_rows(const struct column *c) { return c->two || c->kind == K_ALBUMS; }
+static int row_base(const struct column *c) { return tall_rows(c) ? ROW2_H : ROW_H; }
+static int row_sel(const struct column *c) { return tall_rows(c) ? ROW2_SEL_H : ROW_SEL_H; }
 
 static int row_h(const struct column *c, int k)
 {
@@ -671,6 +708,634 @@ static void select_row(struct column *c, int s)
     c->close_p = prev_p;
     c->open_row = s;
     c->sel = s;
+}
+
+/* ---------- album art ---------- */
+/* A cover is decoded once, by a background thread, to a 140 px square and a
+   32 px thumbnail; both go to a cache on disk, so later visits only read
+   them back. The thread runs between frames: Rockbox's JPEG decoder and
+   scaler yield after every row of blocks, so a decode only ever takes a
+   slice of a frame. Keys are the album's name; "<Untagged>" has none. */
+#define ART_S       140
+#define THUMB_S     32
+#define THUMB_GAP   8
+#define ART_PX      (ART_S * ART_S)
+#define THUMB_PX    (THUMB_S * THUMB_S)
+#define ART_DIR     ROCKBOX_DIR "/metro"
+#define ART_IDX     ART_DIR "/art.idx"
+#define ART_BIG     ART_DIR "/art140.dat"
+#define ART_THUMB   ART_DIR "/art32.dat"
+#define ART_MAGIC   0x4d415254ul        /* "MART" */
+#define ART_VERSION 1
+#define IDX_MAX     4096
+#define THUMB_SLOTS 96
+#define BIG_SLOTS   3
+#define WANT_THUMBS 12
+#define PREFETCH    40      /* rows each side of the selection; < THUMB_SLOTS / 2 */
+#define ART_SCRATCH (192 * 1024)
+#define T_ART_FADE  150     /* ms, a cover that arrives fades in */
+
+struct idxhdr { uint32_t magic, version, big, thumb; };
+struct idxent { uint32_t key, v; };     /* v: slot << 1 | has art */
+struct artslot { uint32_t key; unsigned long t, used; };
+struct artwant { uint32_t key; int32_t seek; const char *path; };
+
+static struct idxent *aidx;             /* sorted by key */
+static int aidx_n, art_slots;
+static fb_data *thumb_px, *big_px, *art_tmp, *thumb_tmp;
+static char *art_scratch;
+static struct artslot thumbs[THUMB_SLOTS], bigs[BIG_SLOTS];
+static unsigned long art_frame = 16;    /* frames drawn, for the LRU */
+static unsigned long art_arrival;       /* when the last cover came in */
+static struct artwant want_big[2], want_th[WANT_THUMBS];
+static int n_want_big, n_want_th;
+static bool art_idle, art_poked, art_quit;
+static struct event_queue art_q;
+static unsigned int art_tid;
+static long art_stack[0x4000 / sizeof(long)];
+static int art_fd_idx = -1, art_fd_big = -1, art_fd_th = -1;
+static struct mp3entry art_id3;
+static char art_path[MAX_PATH], art_img[MAX_PATH];
+static struct {
+    int dec, none, rd;
+    unsigned long dec_max, dec_sum, rd_max, rd_sum;
+} ast;
+
+static uint32_t name_key(const char *s)
+{
+    if (!s || !s[0] || !rb->strcmp(s, UNTAGGED))
+        return 0;
+    uint32_t h = 2166136261u;           /* FNV-1a */
+    while (*s)
+        h = (h ^ (unsigned char)*s++) * 16777619u;
+    return h ? h : 1;
+}
+
+/* the playing track's cover: its album, or its folder when untagged */
+static uint32_t track_key(const struct mp3entry *id3)
+{
+    uint32_t k = name_key(id3->album);
+    if (k || !id3->path[0])
+        return k;
+    char dir[MAX_PATH];
+    rb->strlcpy(dir, id3->path, sizeof(dir));
+    char *sl = rb->strrchr(dir, '/');
+    if (sl)
+        *sl = '\0';
+    return name_key(dir) ^ 0x80000000u;
+}
+
+static int idx_find(uint32_t key)
+{
+    int lo = 0, hi = aidx_n - 1;
+    while (lo <= hi)
+    {
+        int m = (lo + hi) / 2;
+        if (aidx[m].key == key)
+            return m;
+        if (aidx[m].key < key) lo = m + 1; else hi = m - 1;
+    }
+    return -1;
+}
+
+static void idx_insert(uint32_t key, uint32_t v)
+{
+    if (aidx_n >= IDX_MAX)
+        return;
+    int lo = 0, hi = aidx_n;
+    while (lo < hi)
+    {
+        int m = (lo + hi) / 2;
+        if (aidx[m].key < key) lo = m + 1; else hi = m;
+    }
+    rb->memmove(&aidx[lo + 1], &aidx[lo], (aidx_n - lo) * sizeof(aidx[0]));
+    aidx[lo].key = key;
+    aidx[lo].v = v;
+    aidx_n++;
+}
+
+static bool art_known_none(uint32_t key)
+{
+    int i = idx_find(key);
+    return i >= 0 && !(aidx[i].v & 1);
+}
+
+static void art_close(void)
+{
+    if (art_fd_idx >= 0) rb->close(art_fd_idx);
+    if (art_fd_big >= 0) rb->close(art_fd_big);
+    if (art_fd_th >= 0) rb->close(art_fd_th);
+    art_fd_idx = art_fd_big = art_fd_th = -1;
+}
+
+/* the index in RAM; a slot past the end of either data file was never
+   completed and is dropped. Another layout starts the cache over. */
+static void art_open(void)
+{
+    struct idxhdr h;
+    rb->mkdir(ART_DIR);
+    art_fd_idx = rb->open(ART_IDX, O_RDWR);
+    art_fd_big = rb->open(ART_BIG, O_RDWR);
+    art_fd_th = rb->open(ART_THUMB, O_RDWR);
+    if (art_fd_idx < 0 || art_fd_big < 0 || art_fd_th < 0
+        || rb->read(art_fd_idx, &h, sizeof(h)) != sizeof(h)
+        || h.magic != ART_MAGIC || h.version != ART_VERSION
+        || h.big != ART_S || h.thumb != THUMB_S)
+    {
+        art_close();
+        art_fd_idx = rb->open(ART_IDX, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        art_fd_big = rb->open(ART_BIG, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        art_fd_th = rb->open(ART_THUMB, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        h.magic = ART_MAGIC;
+        h.version = ART_VERSION;
+        h.big = ART_S;
+        h.thumb = THUMB_S;
+        if (art_fd_idx < 0 || art_fd_big < 0 || art_fd_th < 0
+            || rb->write(art_fd_idx, &h, sizeof(h)) != sizeof(h))
+            art_close();    /* no cache: covers are decoded on every visit */
+        return;
+    }
+    int nb = rb->lseek(art_fd_big, 0, SEEK_END) / (int)(ART_PX * sizeof(fb_data));
+    int nt = rb->lseek(art_fd_th, 0, SEEK_END) / (int)(THUMB_PX * sizeof(fb_data));
+    int done = MIN(nb, nt), nread = 0;
+    struct idxent e;
+    while (aidx_n < IDX_MAX && rb->read(art_fd_idx, &e, sizeof(e)) == sizeof(e))
+    {
+        nread++;
+        int slot = e.v >> 1;
+        if ((e.v & 1) && slot >= done)
+            continue;
+        if (e.v & 1)
+            art_slots = MAX(art_slots, slot + 1);
+        if (idx_find(e.key) < 0)
+            idx_insert(e.key, e.v);
+    }
+    /* appends go after the last whole entry */
+    rb->lseek(art_fd_idx, sizeof(h) + nread * sizeof(e), SEEK_SET);
+}
+
+static void idx_add(uint32_t key, uint32_t v)
+{
+    if (aidx_n >= IDX_MAX || idx_find(key) >= 0)
+        return;
+    idx_insert(key, v);
+    if (art_fd_idx >= 0)
+    {
+        struct idxent e = { key, v };
+        rb->write(art_fd_idx, &e, sizeof(e));
+    }
+}
+
+/* a track of the album, into art_path */
+static bool art_track(int32_t seek)
+{
+    struct tagcache_search tcs;
+    if (!rb->tagcache_search(&tcs, tag_filename))
+        return false;
+    rb->tagcache_search_add_filter(&tcs, tag_album, seek);
+    bool ok = rb->tagcache_get_next(&tcs, art_path, sizeof(art_path));
+    rb->tagcache_search_finish(&tcs);
+    return ok;
+}
+
+/* the cover of art_path, scaled to fit ART_S and centred on the surface
+   colour in art_tmp: embedded or in a file, in the order the album art
+   setting prefers, files only when it is off (as PictureFlow does) */
+static bool art_decode(void)
+{
+    if (!rb->get_metadata(&art_id3, -1, art_path))
+        return false;
+    int pref = rb->global_settings->album_art;
+    bool emb = art_id3.has_embedded_albumart
+               && (art_id3.albumart.type & AA_CLEAR_FLAGS_MASK) == AA_TYPE_JPG;
+    const int fmt = FORMAT_NATIVE | FORMAT_RESIZE | FORMAT_KEEP_ASPECT;
+    struct bitmap bm;
+    int ret = -1;
+    for (int pass = 0; pass < 3 && ret <= 0; pass++)
+    {
+        bm.width = bm.height = ART_S;
+        bm.data = (unsigned char *)art_scratch;
+        if (pass != 1)
+        {
+            /* embedded: first when preferred, last when files are */
+            if (!emb || pref != (pass == 0 ? AA_PREFER_EMBEDDED : AA_PREFER_IMAGE_FILE))
+                continue;
+            int fd = rb->open(art_path, O_RDONLY);
+            if (fd < 0)
+                continue;
+            rb->lseek(fd, art_id3.albumart.pos, SEEK_SET);
+            ret = rb->clip_jpeg_fd(fd, art_id3.albumart.type, art_id3.albumart.size,
+                                   &bm, ART_SCRATCH, fmt, NULL);
+            rb->close(fd);
+        }
+        else if (rb->search_albumart_files(&art_id3, ":", art_img, sizeof(art_img)))
+        {
+            const char *ext = rb->strrchr(art_img, '.');
+            if (ext && !rb->strcasecmp(ext, ".bmp"))
+                ret = rb->read_bmp_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
+            else
+                ret = rb->read_jpeg_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
+        }
+    }
+    if (ret <= 0 || bm.width <= 0 || bm.height <= 0)
+        return false;
+    int w = MIN(bm.width, ART_S), h = MIN(bm.height, ART_S);
+    int ox = (ART_S - w) / 2, oy = (ART_S - h) / 2;
+    const fb_data *src = (const fb_data *)(void *)art_scratch;
+    for (int i = 0; i < ART_PX; i++)
+        art_tmp[i] = C_SURFACE;
+    for (int y = 0; y < h; y++)
+        rb->memcpy(art_tmp + (oy + y) * ART_S + ox, src + y * bm.width, w * sizeof(fb_data));
+    return true;
+}
+
+/* box filter, ART_S -> THUMB_S */
+static void art_thumb(const fb_data *src, fb_data *dst)
+{
+    for (int ty = 0; ty < THUMB_S; ty++)
+    {
+        int y0 = ty * ART_S / THUMB_S, y1 = (ty + 1) * ART_S / THUMB_S;
+        for (int tx = 0; tx < THUMB_S; tx++)
+        {
+            int x0 = tx * ART_S / THUMB_S, x1 = (tx + 1) * ART_S / THUMB_S;
+            unsigned r = 0, g = 0, b = 0, n = (y1 - y0) * (x1 - x0);
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    unsigned c = src[y * ART_S + x];
+                    r += c >> 11;
+                    g += (c >> 5) & 63;
+                    b += c & 31;
+                }
+            dst[ty * THUMB_S + tx] = (fb_data)((r / n) << 11 | (g / n) << 5 | (b / n));
+        }
+    }
+}
+
+static int slot_of(const struct artslot *s, int n, uint32_t key)
+{
+    for (int i = 0; i < n; i++)
+        if (s[i].key == key)
+            return i;
+    return -1;
+}
+
+/* the least recently drawn slot, never one drawn in the last frame nor one
+   a pending want asks for */
+static int slot_victim(struct artslot *s, int n, const struct artwant *keep, int nkeep)
+{
+    int best = -1;
+    for (int i = 0; i < n; i++)
+    {
+        if (s[i].key && s[i].used + 1 >= art_frame)
+            continue;
+        bool kept = false;
+        for (int j = 0; j < nkeep && !kept; j++)
+            kept = s[i].key && keep[j].key == s[i].key;
+        if (kept)
+            continue;
+        if (!s[i].key)
+            return i;
+        if (best < 0 || s[i].used < s[best].used)
+            best = i;
+    }
+    return best;
+}
+
+/* a fresh cover is not yet "drawn": the LRU may let it go before what
+   the screen shows, and the wants keep the ones the screen asks for */
+static void art_publish(struct artslot *s, uint32_t key)
+{
+    s->key = key;
+    s->t = NOW_US();
+    s->used = art_frame - 2;
+    art_arrival = s->t;
+}
+
+/* one cover into RAM: read back from the disk cache, or decoded (and then
+   added to the cache). Nothing here yields between choosing a slot and
+   filling it but the disk read, and the slot is marked empty during it.
+   False when there was nothing to do: no slot could be freed. */
+static bool art_load(uint32_t key, int32_t seek, const char *path, bool big)
+{
+    int i = idx_find(key);
+    if (i >= 0)
+    {
+        struct artslot *s = big ? bigs : thumbs;
+        int n = big ? BIG_SLOTS : THUMB_SLOTS;
+        int v = big ? slot_victim(s, n, want_big, n_want_big)
+                    : slot_victim(s, n, want_th, n_want_th);
+        if (v < 0)
+            return false;
+        int px = big ? ART_PX : THUMB_PX;
+        fb_data *dst = (big ? big_px : thumb_px) + v * px;
+        int fd = big ? art_fd_big : art_fd_th;
+        s[v].key = 0;
+        unsigned long t0 = NOW_US();
+        int bytes = px * sizeof(fb_data);
+        bool ok = fd >= 0 && rb->lseek(fd, (off_t)(aidx[i].v >> 1) * bytes, SEEK_SET) >= 0
+                  && rb->read(fd, dst, bytes) == bytes;
+        unsigned long dt = NOW_US() - t0;
+        ast.rd++;
+        ast.rd_sum += dt;
+        ast.rd_max = MAX(ast.rd_max, dt);
+        if (ok)
+            art_publish(&s[v], key);
+        else
+            aidx[i].v = 0;      /* unreadable: no cover for this session */
+        return true;
+    }
+
+    if (path)
+        rb->strlcpy(art_path, path, sizeof(art_path));
+    unsigned long t0 = NOW_US();
+    bool ok = (path || art_track(seek)) && art_decode();
+    unsigned long dt = NOW_US() - t0;
+    if (!ok)
+    {
+        ast.none++;
+        idx_add(key, 0);
+        return true;
+    }
+    ast.dec++;
+    ast.dec_sum += dt;
+    ast.dec_max = MAX(ast.dec_max, dt);
+
+    art_thumb(art_tmp, thumb_tmp);
+    int v = slot_victim(thumbs, THUMB_SLOTS, want_th, n_want_th);
+    if (v >= 0)
+    {
+        rb->memcpy(thumb_px + v * THUMB_PX, thumb_tmp, THUMB_PX * sizeof(fb_data));
+        art_publish(&thumbs[v], key);
+    }
+    bool wanted = big;
+    for (int j = 0; j < n_want_big; j++)
+        wanted |= want_big[j].key == key;
+    v = wanted ? slot_victim(bigs, BIG_SLOTS, want_big, n_want_big) : -1;
+    if (v >= 0)
+    {
+        rb->memcpy(big_px + v * ART_PX, art_tmp, ART_PX * sizeof(fb_data));
+        art_publish(&bigs[v], key);
+    }
+
+    /* into the cache: the data first, the index entry that points at it
+       last, so an interrupted write leaves no entry behind */
+    if (art_fd_idx < 0 || aidx_n >= IDX_MAX)
+        return true;
+    int slot = art_slots;
+    int bb = ART_PX * sizeof(fb_data), tb = THUMB_PX * sizeof(fb_data);
+    if (rb->lseek(art_fd_big, (off_t)slot * bb, SEEK_SET) < 0
+        || rb->write(art_fd_big, art_tmp, bb) != bb
+        || rb->lseek(art_fd_th, (off_t)slot * tb, SEEK_SET) < 0
+        || rb->write(art_fd_th, thumb_tmp, tb) != tb)
+        return true;
+    art_slots++;
+    idx_add(key, (uint32_t)slot << 1 | 1);
+    return true;
+}
+
+static bool art_missing(const struct artslot *s, int n, uint32_t key)
+{
+    return key && slot_of(s, n, key) < 0 && !art_known_none(key);
+}
+
+/* the next piece of work, most urgent first: the covers on screen, the
+   thumbnails on screen, then the album list around its selection */
+static bool art_job(void)
+{
+    for (int i = 0; i < n_want_big; i++)
+    {
+        struct artwant w = want_big[i];
+        if (art_missing(bigs, BIG_SLOTS, w.key) && art_load(w.key, w.seek, w.path, true))
+            return true;
+    }
+    for (int i = 0; i < n_want_th; i++)
+    {
+        struct artwant w = want_th[i];
+        if (art_missing(thumbs, THUMB_SLOTS, w.key) && art_load(w.key, w.seek, NULL, false))
+            return true;
+    }
+    struct column *c = &cols[depth];
+    if (cols_busy || c->kind != K_ALBUMS)
+        return false;
+    for (int d = 1; d <= PREFETCH; d++)
+        for (int sg = 1; sg >= -1; sg -= 2)
+        {
+            int k = c->sel + sg * d;
+            if (k < 0 || k >= c->count)
+                continue;
+            uint32_t key = c->items[k].key;
+            int32_t seek = c->items[k].seek;
+            if (art_missing(thumbs, THUMB_SLOTS, key) && art_load(key, seek, NULL, false))
+                return true;
+        }
+    return false;
+}
+
+static void art_thread(void)
+{
+    struct queue_event ev;
+    while (!art_quit)
+    {
+        if (art_job())
+        {
+            rb->yield();
+            continue;
+        }
+        art_idle = true;
+        art_poked = false;
+        rb->queue_wait_w_tmo(&art_q, &ev, HZ / 4);
+        art_idle = false;
+    }
+}
+
+static void art_poke(void)
+{
+    if (art_idle && !art_poked && !art_quit)
+    {
+        art_poked = true;
+        rb->queue_post(&art_q, 1, 0);
+    }
+}
+
+/* a frame starts: what it draws is what the loader works on next */
+static void art_frame_begin(void)
+{
+    art_frame++;
+    n_want_big = n_want_th = 0;
+}
+
+static int art_fade(const struct artslot *s)
+{
+    unsigned long dt = now_us - s->t;
+    return dt >= T_ART_FADE * 1000ul ? 256 : ease((int)(dt * 256 / (T_ART_FADE * 1000ul)));
+}
+
+static bool art_fading(void)
+{
+    return now_us - art_arrival < (T_ART_FADE + 40) * 1000ul;
+}
+
+/* a cover's pixels, NULL while it loads or when there is none: *none
+   tells which. path: a track to look in instead of the album's tracks */
+static const fb_data *art_get(uint32_t key, int32_t seek, const char *path,
+                              bool big, int *fade, bool *none)
+{
+    *none = !key;
+    if (!key)
+        return NULL;
+    struct artslot *s = big ? bigs : thumbs;
+    int i = slot_of(s, big ? BIG_SLOTS : THUMB_SLOTS, key);
+    if (i >= 0)
+    {
+        s[i].used = art_frame;
+        *fade = art_fade(&s[i]);
+        return (big ? big_px + i * ART_PX : thumb_px + i * THUMB_PX);
+    }
+    if (art_known_none(key))
+    {
+        *none = true;
+        return NULL;
+    }
+    if (big && n_want_big < (int)ARRAYLEN(want_big))
+        want_big[n_want_big++] = (struct artwant){ key, seek, path };
+    else if (!big && n_want_th < WANT_THUMBS)
+        want_th[n_want_th++] = (struct artwant){ key, seek, NULL };
+    art_poke();
+    return NULL;
+}
+
+/* the loader's memory, taken from the start of the plugin buffer */
+static void art_init(char **buf, size_t *size)
+{
+    char *p = *buf;
+    aidx = (struct idxent *)(void *)p;      p += IDX_MAX * sizeof(struct idxent);
+    thumb_px = (fb_data *)(void *)p;        p += THUMB_SLOTS * THUMB_PX * sizeof(fb_data);
+    big_px = (fb_data *)(void *)p;          p += BIG_SLOTS * ART_PX * sizeof(fb_data);
+    art_tmp = (fb_data *)(void *)p;         p += ART_PX * sizeof(fb_data);
+    thumb_tmp = (fb_data *)(void *)p;       p += THUMB_PX * sizeof(fb_data);
+    p = (char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
+    art_scratch = p;                        p += ART_SCRATCH;
+    *size -= p - *buf;
+    *buf = p;
+
+    art_open();
+    rb->queue_init(&art_q, false);
+    art_tid = rb->create_thread(art_thread, art_stack, sizeof(art_stack), 0,
+                                "metro art" IF_PRIO(, PRIORITY_BACKGROUND)
+                                IF_COP(, CPU));
+    art_idle = !art_tid;    /* no thread: nothing will come, nothing to wait for */
+}
+
+/* the loader stops and the cache closes: before leaving, and before the
+   disk goes over to USB */
+static void art_exit(void)
+{
+    if (art_quit)
+        return;
+    art_quit = true;
+    if (art_tid)
+    {
+        rb->queue_post(&art_q, 1, 0);
+        rb->thread_wait(art_tid);
+    }
+    rb->queue_delete(&art_q);
+    art_close();
+}
+
+static void art_log(int fd)
+{
+    rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
+                     "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index\n",
+                 ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,
+                 ast.rd, MS(ast.rd_max), MS(ast.rd ? ast.rd_sum / ast.rd : 0), aidx_n);
+}
+
+/* ---------- blits ---------- */
+/* straight into the framebuffer, clipped to the current viewport */
+static inline void put_px(fb_data *d, uint32_t sp, unsigned a)     /* a 0..32 */
+{
+    if (a < 32)
+    {
+        uint32_t o = spread(*d);
+        sp = ((o * (32 - a) + sp * a) >> 5) & M_GRB;
+    }
+    *d = (fb_data)(sp | (sp >> 16));
+}
+
+static void blit(const fb_data *src, int sstride, int x, int y, int w, int h, int alpha)
+{
+    int sx = 0, sy = 0;
+    if (x < bl_x0) { sx = bl_x0 - x; w -= sx; x = bl_x0; }
+    if (y < bl_y0) { sy = bl_y0 - y; h -= sy; y = bl_y0; }
+    w = MIN(w, bl_x1 - x);
+    h = MIN(h, bl_y1 - y);
+    unsigned a = alpha * 32 / 256;
+    if (w <= 0 || h <= 0 || !a)
+        return;
+    for (int r = 0; r < h; r++)
+    {
+        fb_data *d = fb + (y + r) * fb_stride + x;
+        const fb_data *s = src + (sy + r) * sstride + sx;
+        if (a >= 32)
+            rb->memcpy(d, s, w * sizeof(fb_data));
+        else
+            for (int i = 0; i < w; i++)
+                put_px(d + i, spread(s[i]), a);
+    }
+}
+
+/* how much of pixel [p, p + 256) the span [a, b) covers, 1/256 units */
+static int cover_of(int p, int a, int b)
+{
+    return clampi(MIN(p + 256, b) - MAX(p, a), 0, 256);
+}
+
+/* a cover square drawn into a rectangle given in 1/256 px: centred and
+   cropped to fill it, sampled bilinearly at 1/32 px, the edge pixels
+   weighted by how much of them the rectangle covers. A rectangle on whole
+   pixels at the square's own scale is a plain copy. */
+static void blit_cover(const fb_data *src, int x8, int y8, int w8, int h8, int alpha)
+{
+    if (w8 <= 0 || h8 <= 0 || alpha <= 0)
+        return;
+    int32_t k = (int32_t)(((int64_t)ART_S << 24) / MAX(w8, h8));   /* src px per px, 16.16 */
+    if (k == 65536 && !((x8 | y8 | w8 | h8) & 255))
+    {
+        int w = w8 >> 8, h = h8 >> 8;
+        blit(src + (ART_S - h) / 2 * ART_S + (ART_S - w) / 2, ART_S,
+             x8 >> 8, y8 >> 8, w, h, alpha);
+        return;
+    }
+    int x0 = MAX(x8 >> 8, bl_x0), x1 = MIN((x8 + w8 + 255) >> 8, bl_x1);
+    int y0 = MAX(y8 >> 8, bl_y0), y1 = MIN((y8 + h8 + 255) >> 8, bl_y1);
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    int xc = x8 + w8 / 2, yc = y8 + h8 / 2;
+    const int32_t lim = (ART_S - 1) << 16;
+    int32_t u0 = (ART_S << 15) - 32768 + (int32_t)(((int64_t)(x0 * 256 + 128 - xc) * k) >> 8);
+    int32_t v = (ART_S << 15) - 32768 + (int32_t)(((int64_t)(y0 * 256 + 128 - yc) * k) >> 8);
+    for (int y = y0; y < y1; y++, v += k)
+    {
+        int32_t vc = clampi(v, 0, lim);
+        int sy0 = vc >> 16, fy = (vc >> 11) & 31, sy1 = MIN(sy0 + 1, ART_S - 1);
+        const fb_data *r0 = src + sy0 * ART_S, *r1 = src + sy1 * ART_S;
+        int ay = alpha * cover_of(y * 256, y8, y8 + h8) / 256;
+        fb_data *d = fb + y * fb_stride;
+        int32_t u = u0;
+        for (int x = x0; x < x1; x++, u += k)
+        {
+            int32_t uc = clampi(u, 0, lim);
+            int sx0 = uc >> 16, fx = (uc >> 11) & 31, sx1 = MIN(sx0 + 1, ART_S - 1);
+            uint32_t t = ((spread(r0[sx0]) * (32 - fx) + spread(r0[sx1]) * fx) >> 5) & M_GRB;
+            uint32_t b = ((spread(r1[sx0]) * (32 - fx) + spread(r1[sx1]) * fx) >> 5) & M_GRB;
+            uint32_t c = ((t * (32 - fy) + b * fy) >> 5) & M_GRB;
+            int a = ay;
+            if (x == x0 || x == x1 - 1)
+                a = a * cover_of(x * 256, x8, x8 + w8) / 256;
+            put_px(d + x, c, a * 32 / 256);
+        }
+    }
 }
 
 /* ---------- what each level shows ---------- */
@@ -838,6 +1503,22 @@ static void art_rect(int d, int *x, int *y, int *w, int *h)
     *h = ART2_H;
 }
 
+/* the album the browser's cover shows at level d: the one selected among
+   an artist's albums, or the one whose tracks are listed */
+static void art_of_level(int d, uint32_t *key, int32_t *seek)
+{
+    const struct column *c = cols[d].kind == K_ALBUMS ? &cols[d] : &cols[d - 1];
+    *key = 0;
+    *seek = 0;
+    if (c->count > 0 && c->kind == K_ALBUMS)
+    {
+        *key = c->items[c->sel].key;
+        *seek = c->items[c->sel].seek;
+    }
+}
+
+static struct mp3entry *playing_id3(void);
+
 static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
 
 /* ---------- scene graph ---------- */
@@ -859,7 +1540,8 @@ struct node {
         struct { int d; } title;
         struct { int d, x, y; } hdr;
         struct { int col, act; struct slotpos s; } list;
-        struct { int x, y, w, h; } rect;        /* cover art, queue */
+        struct { int x, y, w, h; uint32_t key; int32_t seek; } rect;   /* cover, queue;
+                                                    seek -1: the playing track's */
         struct { int relx, rely; } band;        /* NP parts, quick screen */
         struct { int py; } sheet;
         struct { int w; } sb;
@@ -979,11 +1661,15 @@ static int scene_build(struct node *out)
            flying to the browser's slot above a sheet that hides everything */
         p = nd(out, &n, NID(ND_ART, art_rides ? 1 : 0), !art_rides);
         p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
+        struct mp3entry *id3 = playing_id3();
+        p->rect.key = id3 ? track_key(id3) : 0;
+        p->rect.seek = -1;
     }
     else if (art_at(depth))
     {
         p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
         art_rect(depth, &p->rect.x, &p->rect.y, &p->rect.w, &p->rect.h);
+        art_of_level(depth, &p->rect.key, &p->rect.seek);
     }
     if (np_open)
     {
@@ -1557,7 +2243,9 @@ static void draw_column(struct column *c, const struct slotpos *sa,
            it by the blend too makes the label drift right while the column
            still slides left, a visible hitch on its last pixels */
         int indent = SEL_INDENT * open / 256;
-        int maxw = w - 2 * TEXT_INSET - indent;
+        /* an album's thumbnail leads its label: the two move as one block */
+        int th = c->kind == K_ALBUMS ? THUMB_S + THUMB_GAP : 0;
+        int maxw = w - 2 * TEXT_INSET - indent - th;
         int key = maxw * 2 + (fnt == F_LISTB);
         if (it->fit_w != key)
         {
@@ -1566,10 +2254,8 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         }
         const char *label = fitted(it->name, it->fit_len);
         int tw = text_w(label, fnt);
-        int lx = label_x(sa, sb, p, indent, tw) + rx - ox;
-        int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_SUB]) / 2
-                        : y + (h - font_h[F_LIST]) / 2;
-        text(lx, ly, label, fnt, mix(C_BG, mix(ink, C_ONSEL, cover), rp));
+        const char *sl = NULL;
+        int sw = 0;
         if (c->two && it->sub)
         {
             if (it->sfit_w != maxw)
@@ -1577,10 +2263,30 @@ static void draw_column(struct column *c, const struct slotpos *sa,
                 it->sfit_w = maxw;
                 it->sfit_len = fit_len(it->sub, F_SUB, maxw);
             }
-            const char *sl = fitted(it->sub, it->sfit_len);
-            int bx = label_x(sa, sb, p, indent, text_w(sl, F_SUB)) + rx - ox;
+            sl = fitted(it->sub, it->sfit_len);
+            sw = text_w(sl, F_SUB);
+        }
+        int gx = label_x(sa, sb, p, indent, th + (th ? MAX(tw, sw) : tw)) + rx - ox;
+        int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_SUB]) / 2
+                        : y + (h - font_h[F_LIST]) / 2;
+        text(gx + th, ly, label, fnt, mix(C_BG, mix(ink, C_ONSEL, cover), rp));
+        if (sl)
+        {
+            /* passive, without a thumbnail, both lines flush right */
+            int bx = th ? gx + th : label_x(sa, sb, p, indent, sw) + rx - ox;
             text(bx, ly + lead(F_LIST), sl, F_SUB,
                  mix(C_BG, mix(C_MUTED, C_ONSEL, cover), rp));
+        }
+        if (th)
+        {
+            int ty = y + (h - THUMB_S) / 2, fade = 256;
+            bool none;
+            const fb_data *px = art_get(it->key, it->seek, NULL, false, &fade, &none);
+            if (!px || fade < 256)
+                fill(gx, ty, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, rp));
+            if (px)
+                blit(px, THUMB_S, gx + clip_x, ty + clip_y, THUMB_S, THUMB_S,
+                     rp * fade / 256);
         }
     }
     use_full();
@@ -1796,15 +2502,62 @@ static int light_pct(void)
 #endif
 }
 
-/* the cover, with the volume ring over it while the wheel is in use */
-static void draw_art(int x, int y, int w, int h, int a)
+/* the pixels of a cover node; NP covers look in the playing track */
+static const fb_data *node_art(const struct node *n, int *fade, bool *none)
+{
+    const char *path = NULL;
+    if (n->rect.seek < 0)
+    {
+        struct mp3entry *id3 = playing_id3();
+        if (!id3)
+        {
+            *none = true;
+            return NULL;
+        }
+        path = id3->path;
+    }
+    return art_get(n->rect.key, n->rect.seek, path, true, fade, none);
+}
+
+/* the cover between two nodes, its rectangle in 1/256 px and cut above
+   y_cut; with two different albums the second fades in over the first.
+   The volume ring goes over it while the wheel is in use. */
+static void draw_art(const struct node *na, const struct node *nb, int mixp,
+                     int x8, int y8, int w8, int h8, int a, int y_cut)
 {
     char buf[12];
     int vv = vol_vis();
     int cov = a * (256 - vv / 2) / 256;
     unsigned bg = mix(C_BG, C_SURFACE, cov);
-    fill(x, y, w, h, bg);
-    draw_note(x, MAX(y, 0), w, h + MIN(y, 0), mix(C_BG, C_MUTED, a * (256 - vv) / 256));
+    int ia = a * (256 - vv) / 256;          /* the cover gives way to the ring */
+    int fa = 256, fb = 256;
+    bool nonea = false, noneb = false;
+    bool two = na->rect.key != nb->rect.key;
+    const fb_data *pb = node_art(nb, &fb, &noneb);
+    const fb_data *pa = two ? node_art(na, &fa, &nonea) : NULL;
+    if (!two)
+        mixp = 256;
+    int la = pb ? 256 : 256 - mixp;         /* the first layer, under the second */
+    bool solid = ia == 256 && ((pa && fa == 256 && la == 256)
+                               || (!pa && pb && fb == 256 && mixp == 256));
+
+    int x = x8 >> 8, y = y8 >> 8, w = (x8 + w8 + 255) / 256 - x, h = (y8 + h8 + 255) / 256 - y;
+    int top = MAX(y, y_cut);
+    if (y + h <= top)
+        return;
+    if (!solid)
+        fill(x, top, w, y + h - top, bg);
+    int sy0 = bl_y0;
+    bl_y0 = MAX(bl_y0, y_cut);
+    if (pa)
+        blit_cover(pa, x8, y8, w8, h8, ia * fa / 256 * la / 256);
+    if (pb)
+        blit_cover(pb, x8, y8, w8, h8, ia * fb / 256 * mixp / 256);
+    bl_y0 = sy0;
+    /* no cover at all: the note, on the part in view */
+    if (mixp >= 128 ? noneb : nonea)
+        draw_note(x, MAX(top, 0), w, y + h - MAX(top, 0),
+                  mix(bg, C_MUTED, ia));
     if (!vv)
         return;
     unsigned long g0 = NOW_US();
@@ -2002,21 +2755,20 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
             int base = a->rel && b->rel ? cur_py : SB_H;
             int ay = (a->rel ? base : 0) + a->rect.y;
             int by = (b->rel ? base : 0) + b->rect.y;
-            int x = lerp(a->rect.x, b->rect.x, p);
-            int y = lerp(ay, by, p);
-            int h = lerp(a->rect.h, b->rect.h, p);
-            if (a->id == NID(ND_ART, 1) && cur_py > y)
-            {
-                /* the cover on its way out belongs to the sheet: the sheet
-                   wipes it from the top as it goes down. Carrying it down
-                   instead moves a solid block 25 px a frame, and the panel
-                   is still taking the frame before, so it shows the cover
-                   at several heights at once */
-                h -= cur_py - y;
-                y = cur_py;
-            }
-            if (x < LCD_WIDTH && h > 0)
-                draw_art(x, y, lerp(a->rect.w, b->rect.w, p), h, alpha);
+            /* in 1/256 px: a cover that flies or shrinks moves by fractions
+               of a pixel, the scaler does not round it to whole ones */
+            int x8 = a->rect.x * 256 + (b->rect.x - a->rect.x) * p;
+            int y8 = ay * 256 + (by - ay) * p;
+            int w8 = a->rect.w * 256 + (b->rect.w - a->rect.w) * p;
+            int h8 = a->rect.h * 256 + (b->rect.h - a->rect.h) * p;
+            /* the cover on its way out belongs to the sheet: the sheet
+               wipes it from the top as it goes down. Carrying it down
+               instead moves a solid block 25 px a frame, and the panel
+               is still taking the frame before, so it shows the cover
+               at several heights at once */
+            int cut = a->id == NID(ND_ART, 1) ? cur_py : -LCD_HEIGHT;
+            if ((x8 >> 8) < LCD_WIDTH)
+                draw_art(a, b, p, x8, y8, w8, h8, alpha, cut);
             break;
         }
         case ND_NPMETA:
@@ -2052,6 +2804,7 @@ static void draw_node(const struct node *a, const struct node *b, int p, int alp
 static void draw_frame(void)
 {
     use_full();
+    art_frame_begin();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);   /* clear_display skips in DRMODE_FG */
     cur_py = SB_H;
     us_gauge = 0;
@@ -2621,6 +3374,8 @@ static void handle(long b)
             break;
         }
         default:
+            if (b == SYS_USB_CONNECTED)
+                art_exit();
             if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
                 quit = true;
             break;
@@ -2655,6 +3410,7 @@ enum plugin_status plugin_start(const void *parameter)
     size_t size;
     char *buf = rb->plugin_get_buffer(&size);
     size &= ~(size_t)15;
+    art_init(&buf, &size);
     /* level 1 holds the long lists (all artists / albums), the queue
        gets an eighth */
     size_t share[MAX_LEVELS] = { 0, size * 3 / 8, size / 4, size / 4 };
@@ -2693,17 +3449,20 @@ enum plugin_status plugin_start(const void *parameter)
     go(TK_IN, "open");
 
     bool dirty = true;
+    unsigned long art_seen = 0;
     long last_min = -1;
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     while (!quit)
     {
         bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0)
-                    || (q_open && col_moving(&qcol));
+                    || (q_open && col_moving(&qcol)) || art_fading();
         for (int i = 0; i <= depth; i++)
             anim |= col_moving(&cols[i]);
         if (!anim)
             session_end();      /* idle: the next movement is a new animation */
-        long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(HZ / 2);
+        /* while the art loader works, look for what it brings in often */
+        long b = anim ? rb->button_get(false)
+                      : rb->button_get_w_tmo(art_idle ? HZ / 2 : HZ / 25);
         unsigned long t_in = NOW_US();
         while (b != BUTTON_NONE)
         {
@@ -2716,7 +3475,15 @@ enum plugin_status plugin_start(const void *parameter)
 
         unsigned long t_up = NOW_US();
         now_us = t_up;
-        anim = update(t_up);
+        anim = update(t_up) || art_fading();
+        if (art_arrival != art_seen)
+        {
+            art_seen = art_arrival;
+            /* a fade of its own, not the tail of what the user started */
+            if (!cur_sess && !rb->strcmp(pending_what, "idle"))
+                session_mark("cover in");
+            anim = true;
+        }
         unsigned long t_clk = NOW_US();
         struct tm *tm = rb->get_time();
         if (tm && tm->tm_min != last_min)
@@ -2766,6 +3533,7 @@ enum plugin_status plugin_start(const void *parameter)
         t_end = NOW_US();
     }
     session_end();
+    art_exit();
     write_log();
 
     unload_fonts();
