@@ -3632,6 +3632,10 @@ enum plugin_status plugin_start(const void *parameter)
                 session_mark("cover in");
             anim = true;
         }
+        /* up before this frame: a cover that just came in starts a fade
+           the top of the loop did not know about */
+        if (anim)
+            boost(&ui_up, true);
         unsigned long t_clk = NOW_US();
         struct tm *tm = rb->get_time();
         if (tm && tm->tm_min != last_min)
