@@ -139,7 +139,7 @@ static void boost(bool *up, bool on)
 #define HITCH_US    60000   /* a frame later than this gets its breakdown logged */
 
 /* ---------- fonts ---------- */
-enum { F_TITLE, F_HEAD, F_LIST, F_LISTB, F_SUB, F_CAP, F_HOME, F_COUNT };
+enum { F_TITLE, F_HEAD, F_LIST, F_LISTB, F_SUB, F_CAP, F_HOME, F_ROW2, F_COUNT };
 static const char *const font_files[F_COUNT] = {
     FONT_DIR "/34-RedHatDisplay-Black.fnt",
     FONT_DIR "/20-RedHatDisplay-Bold.fnt",
@@ -148,6 +148,7 @@ static const char *const font_files[F_COUNT] = {
     FONT_DIR "/14-RedHatDisplay-SemiBold.fnt",
     FONT_DIR "/12-RedHatDisplay-SemiBold.fnt",
     FONT_DIR "/18-RedHatDisplay-ExtraBold.fnt",     /* home: the selected entry */
+    FONT_DIR "/13-RedHatDisplay-Medium.fnt",        /* lists: the second line */
 };
 static int fonts[F_COUNT];
 static int font_h[F_COUNT];
@@ -2734,20 +2735,20 @@ static void draw_column(struct column *c, const struct slotpos *sa,
             if (it->sfit_w != maxw)
             {
                 it->sfit_w = maxw;
-                it->sfit_len = fit_len(it->sub, F_SUB, maxw);
+                it->sfit_len = fit_len(it->sub, F_ROW2, maxw);
             }
             sl = fitted(it->sub, it->sfit_len);
-            sw = text_w(sl, F_SUB);
+            sw = text_w(sl, F_ROW2);
         }
         int gx = label_x(sa, sb, p, indent, th + (th ? MAX(tw, sw) : tw)) + rx - ox;
-        int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_SUB]) / 2
+        int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_ROW2]) / 2
                         : y + (h - font_h[F_LIST]) / 2;
         text(gx + th, ly, label, fnt, mix(C_BG, mix(ink, C_ONSEL, cover), rp));
         if (sl)
         {
             /* passive, without a thumbnail, both lines flush right */
             int bx = th ? gx + th : label_x(sa, sb, p, indent, sw) + rx - ox;
-            text(bx, ly + lead(F_LIST), sl, F_SUB,
+            text(bx, ly + lead(F_LIST), sl, F_ROW2,
                  mix(C_BG, mix(C_MUTED, C_ONSEL, cover), rp));
         }
         if (th)
