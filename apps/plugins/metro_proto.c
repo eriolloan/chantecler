@@ -21,7 +21,7 @@
 /* Prototype of the sliding ("Metro") UI engine, run as a plugin so it can be
    measured on the device before any of it moves into the core.
 
-   - Library columns from the real database: Artist / Album / Genre, then
+   - Music columns from the real database: Artist / Album / Genre, then
      albums, then tracks (a genre goes straight to its tracks). Columns slide
      between fixed slots, the title slides at its own pace, the active
      column's selection sits on a fixed focus line and opens its row's
@@ -529,16 +529,16 @@ static struct item root_items[] = {
 static const char *const root_ctx[] = { "by artist", "by album", "by genre" };
 
 /* ---------- home ---------- */
-enum { H_NP, H_LIBRARY, H_PODCASTS, H_BOOKS, H_PLAYLISTS, H_SETTINGS, H_COUNT };
+enum { H_NP, H_MUSIC, H_PODCASTS, H_BOOKS, H_PLAYLISTS, H_SETTINGS, H_COUNT };
 static const char *const home_names[H_COUNT] = {
-    "Now Playing", "Library", "Podcasts", "Audiobooks", "Playlists", "Settings",
+    "Now Playing", "Music", "Podcasts", "Audiobooks", "Playlists", "Settings",
 };
 static struct column hcol;              /* the home menu */
 static struct item home_items[H_COUNT];
 static int home_ent[H_COUNT];           /* row -> entry: Now Playing drops out
                                            when nothing plays nor can resume */
 static bool home_on;                    /* home is the screen, target state */
-static int section = H_LIBRARY;         /* what the browser shows */
+static int section = H_MUSIC;           /* what the browser shows */
 static bool resume_ok, resume_pending;
 static char resume_path[MAX_PATH];
 static uint32_t resume_key;
@@ -558,7 +558,7 @@ static struct prow prows[] = {
     { P_SLIDER, "Idle Poweroff", NULL, 4, 12 },
     { P_LINK,   "Time & Date",   NULL, 0, 0 },
     { P_LINK,   "Language",      "English", 0, 0 },
-    { P_HEADER, "LIBRARY",       NULL, 0, 0 },
+    { P_HEADER, "MUSIC",         NULL, 0, 0 },
     { P_SWITCH, "Auto Update",   NULL, 1, 1 },
     { P_CHOICE, "Crossfeed",     NULL, 0, 2 },
     { P_HEADER, "ABOUT",         NULL, 0, 0 },
@@ -3269,7 +3269,7 @@ static void draw_hcontent(int e, int x0, int dy, int a)
     int x = x0 + 28, y = 54 + dy;
     switch (e)
     {
-        case H_LIBRARY:
+        case H_MUSIC:
             if (!lib_tracks)
                 break;
             fmt_count(buf, sizeof(buf), lib_albums, "album");
@@ -3850,7 +3850,7 @@ static void home_select(void)
     }
     struct column *c = &cols[0];
     reset_column(c, 0);
-    if (e == H_LIBRARY)
+    if (e == H_MUSIC)
     {
         c->kind = K_ROOT;
         c->items = root_items;
