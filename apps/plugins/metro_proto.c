@@ -91,6 +91,9 @@ static void boost(bool *up, bool on)
 /* home's labels sit in by their distance from the selection (a bell);
    off: one left edge, the text style alone marks the selection */
 #define HOME_BELL   false
+/* Now Playing's cover on home: true fills the panel's height and runs
+   past its sides, cut at the panel's left edge; false sits it inside */
+#define HOME_ART_FILL true
 
 #define ROW_H       26      /* size.list.row */
 #define ROW_SEL_H   32      /* size.list.row-selected */
@@ -1586,7 +1589,7 @@ static void text_morph(const char *s, int fa, int fb, int x8, int y8, int q, int
 /* the menu on the left half, the selected entry in a taller row; the
    panel on the right half shows what the entry holds */
 #define HOME_LX     16      /* labels' block, left edge */
-#define HROW_SEL_H  30
+#define HROW_SEL_H  ROW_H   /* the selected entry keeps its row: only its type changes */
 #define HPANEL_X    160
 #define HP_SLIDE    24      /* a panel's content travels this far as it changes */
 #define HART_X      (HPANEL_X + 10)
@@ -1810,17 +1813,18 @@ static int title_x(int d) { return d == 0 ? HOME_X : d == 1 ? HOME_X - TITLE_STE
    scene it enters and interpolates each pair; a node on one side only
    enters (or leaves) through a preset: an offset, a fade, a stagger. */
 /* ND_BART is the browser's cover while the sheet is on its way out: it has
-   to stay under the sheet. ND_ART is the one that flies, over the sheet. */
+   to stay under the sheet. ND_ART is the one that flies, over the sheet
+   and over Now Playing's parts, which come and go with the sheet. */
 /* home's menu and panel come first; the title comes after the lists: a
    section's title grows out of home's menu across the rows coming in, and
    a list softens its cut edge by fading what is under it */
-enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_BART, ND_SHEET, ND_ART,
-             ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_QUEUE, ND_QS, ND_SB, ND_KINDS };
+enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_BART, ND_SHEET,
+             ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_ART, ND_QUEUE, ND_QS, ND_SB, ND_KINDS };
 static const char *kind_name(int k)
 {
     static const char *const names[ND_KINDS] = {
         "home", "home-panel", "header", "list", "title", "cover-under", "sheet",
-        "cover", "np-meta", "np-progress", "np-chips", "queue", "quick", "statusbar",
+        "np-meta", "np-progress", "np-chips", "cover", "queue", "quick", "statusbar",
     };
     return k >= 0 && k < ND_KINDS ? names[k] : "-";
 }
@@ -1978,9 +1982,10 @@ static int scene_build(struct node *out)
         if (hcol.count && home_ent[0] == H_NP && hcol.pos < 256)
         {
             p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
-            p->rect.x = HART_X;
-            p->rect.y = HART_Y - HP_SLIDE * hcol.pos / 256;
-            p->rect.w = p->rect.h = ART_S;
+            int side = HOME_ART_FILL ? LCD_HEIGHT : ART_S;
+            p->rect.x = HOME_ART_FILL ? HPANEL_X + (LCD_WIDTH - HPANEL_X - side) / 2 : HART_X;
+            p->rect.y = (HOME_ART_FILL ? 0 : HART_Y) - HP_SLIDE * hcol.pos / 256;
+            p->rect.w = p->rect.h = side;
             p->rect.dim = hcol.pos;
             p->rect.panel = true;
             struct mp3entry *id3 = playing_id3();
@@ -2900,11 +2905,12 @@ static const fb_data *node_art(const struct node *n, int *fade, bool *none)
 }
 
 /* the cover between two nodes, its rectangle in 1/256 px and cut above
-   y_cut; with two different albums the second fades in over the first.
+   y_cut and left of x_cut; with two different albums the second fades in
+   over the first.
    The volume ring goes over it while the wheel is in use. On home's panel
    its empty square is the panel's own colour. */
 static void draw_art(const struct node *na, const struct node *nb, int mixp,
-                     int x8, int y8, int w8, int h8, int a, int y_cut)
+                     int x8, int y8, int w8, int h8, int a, int x_cut, int y_cut)
 {
     char buf[12];
     int vv = vol_vis();
@@ -2923,21 +2929,23 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
                                || (!pa && pb && fb == 256 && mixp == 256));
 
     int x = x8 >> 8, y = y8 >> 8, w = (x8 + w8 + 255) / 256 - x, h = (y8 + h8 + 255) / 256 - y;
-    int top = MAX(y, y_cut);
-    if (y + h <= top)
+    int top = MAX(y, y_cut), left = MAX(x, x_cut);
+    if (y + h <= top || x + w <= left)
         return;
     if (!solid)
-        fill(x, top, w, y + h - top, bg);
-    int sy0 = bl_y0;
+        fill(left, top, x + w - left, y + h - top, bg);
+    int sx0 = bl_x0, sy0 = bl_y0;
+    bl_x0 = MAX(bl_x0, x_cut);
     bl_y0 = MAX(bl_y0, y_cut);
     if (pa)
         blit_cover(pa, na->rect.key, x8, y8, w8, h8, ia * fa / 256 * la / 256);
     if (pb)
         blit_cover(pb, nb->rect.key, x8, y8, w8, h8, ia * fb / 256 * mixp / 256);
+    bl_x0 = sx0;
     bl_y0 = sy0;
     /* no cover at all: the note, on the part in view */
     if (mixp >= 128 ? noneb : nonea)
-        draw_note(x, MAX(top, 0), w, y + h - MAX(top, 0),
+        draw_note(left, MAX(top, 0), MIN(x + w, LCD_WIDTH) - left, y + h - MAX(top, 0),
                   mix(bg, C_MUTED, ia));
     if (!vv)
         return;
@@ -3301,8 +3309,10 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                at several heights at once */
             int cut = a->id == NID(ND_ART, 1) ? cur_py : -LCD_HEIGHT;
             int dim = lerp(a->rect.dim, b->rect.dim, p);
+            /* on home the cover stays on the panel, whatever its size */
+            int xcut = lerp(a->rect.panel ? HPANEL_X : 0, b->rect.panel ? HPANEL_X : 0, p);
             if ((x8 >> 8) < LCD_WIDTH)
-                draw_art(a, b, p, x8, y8, w8, h8, alpha * (256 - dim) / 256, cut);
+                draw_art(a, b, p, x8, y8, w8, h8, alpha * (256 - dim) / 256, xcut, cut);
             break;
         }
         case ND_NPMETA:
