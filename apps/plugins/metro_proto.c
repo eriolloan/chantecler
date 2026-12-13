@@ -134,6 +134,8 @@ static struct viewport vp_full, vp_clip;
 static fb_data *fb;
 static int fb_stride;
 static unsigned long now_us;
+/* text drawn in the current frame: the longest single call, and all of it */
+static unsigned long text_max_us, text_sum_us;
 
 /* ---------- small helpers ---------- */
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -168,9 +170,14 @@ static int text_w(const char *s, int f)
 
 static void text(int x, int y, const char *s, int f, unsigned c)
 {
+    unsigned long t0 = NOW_US();
     rb->lcd_setfont(fonts[f]);
     rb->lcd_set_foreground(c);
     rb->lcd_putsxy(x, y, (const unsigned char *)s);
+    unsigned long dt = NOW_US() - t0;
+    text_sum_us += dt;
+    if (dt > text_max_us)
+        text_max_us = dt;
 }
 
 static void text_right(int xr, int y, const char *s, int f, unsigned c)
@@ -299,6 +306,7 @@ struct session {
     int dec_frames;         /* frames drawn while a cover was being decoded */
     unsigned long node_max; /* the slowest node drawn, and its kind */
     int node_kind;
+    unsigned long text_max, text_sum;   /* one text call, all of a frame's */
 };
 /* where the time went between two frames: the previous frame's draw and
    lcd_update, then outside our code, input, per-frame update, get_time */
@@ -377,6 +385,8 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
         cur_sess->node_max = node_worst_us;
         cur_sess->node_kind = node_worst_kind;
     }
+    cur_sess->text_max = MAX(cur_sess->text_max, text_max_us);
+    cur_sess->text_sum = MAX(cur_sess->text_sum, text_sum_us);
     last_frame_us = start_us;
 }
 
@@ -403,17 +413,18 @@ static void write_log(void)
         return;
     rb->fdprintf(fd, "metro_proto frame log (%s)\n", fonts_missing ?
                  "FONTS MISSING, UI font used" : "Red Hat Display");
-    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node\n");
+    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame\n");
     for (int i = 0; i < nsessions; i++)
     {
         struct session *s = &sessions[i];
         int gaps = s->frames - 1;
         unsigned long fps10 = s->span_us ? (unsigned long)(10000000ull * gaps / s->span_us) : 0;
         unsigned long avg = s->draw_us / s->frames;
-        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %8lu.%lu %9d  %s %lu.%lu\n",
+        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %8lu.%lu %9d  %s %lu.%lu  %lu.%lu %lu.%lu\n",
                      i, s->what, s->frames, s->span_us / 1000, fps10 / 10, fps10 % 10,
                      MS(s->max_gap_us), MS(avg), MS(s->max_draw_us), MS(s->art_max),
-                     s->dec_frames, kind_name(s->node_kind), MS(s->node_max));
+                     s->dec_frames, kind_name(s->node_kind), MS(s->node_max),
+                     MS(s->text_max), MS(s->text_sum));
     }
     rb->fdprintf(fd, "\nlate frames (gap > %d ms), ms: gap = draw + lcd_update + outside + input + update + get_time\n",
                  HITCH_US / 1000);
@@ -2918,6 +2929,7 @@ static void draw_frame(void)
     us_art = 0;
     node_worst_us = 0;
     node_worst_kind = -1;
+    text_max_us = text_sum_us = 0;
     n_b = scene_build(sc_b);
 
     if (!tk_on)
