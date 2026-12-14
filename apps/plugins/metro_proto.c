@@ -3609,15 +3609,16 @@ static void draw_thumb(int x, int y, uint32_t key, uint32_t ukey, int32_t seek,
 enum { TN_SHADE, TN_EDGE, TN_FAR, TN_BLACK };
 
 /* the tone t of colour c: HSL lightness 0..255 from c's, by a line through
-   the mock-up's values on white and on a mid blue, and c's saturation
-   scaled */
+   the mock-up's values on white and on a mid blue (the edge's tuned on the
+   selection), and c's saturation scaled */
 static unsigned tone_of(unsigned c, int t)
 {
     /* lightness on white, its change per unit of c's lightness lost
        (1/256), saturation kept (1/256) */
     static const short tl[3][3] = {
         { 48,  20, 202 },       /* the back cover's shade */
-        { 198, -18, 256 },      /* a third cover's edge */
+        { 198, -88, 256 },      /* a third cover's edge: on the selection, a
+                                   step lighter than it, no more */
         { 119, -57, 190 },      /* its shade */
     };
     int r = RGB_UNPACK_RED(c), g = RGB_UNPACK_GREEN(c), b = RGB_UNPACK_BLUE(c);
