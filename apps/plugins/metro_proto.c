@@ -810,16 +810,25 @@ static void ep_read(struct tagcache_search *tcs, const char *path,
              : rb->tagcache_get_numeric(tcs, tag_playcount) > 0 ? EP_DONE : EP_NEW;
 }
 
+/* shows' and episodes' covers are looked for in their own order: keys of
+   their own, apart from the albums' */
+static uint32_t pod_key(uint32_t k, uint32_t salt)
+{
+    k = (k ^ salt * 0x9e3779b1u) * 16777619u;
+    return k ? k : 1;
+}
+static uint32_t ep_key(const char *path) { return pod_key(name_key(db_rel(path)), 2); }
+
 /* the show's name in buf; its key, which is its cover's too */
 static uint32_t ep_show(struct tagcache_search *tcs, const char *path, char *buf, size_t n)
 {
     if (entry_tag(tcs, tag_album, buf, n))
-        return name_key(buf);
+        return pod_key(name_key(buf), 1);
     char dir[MAX_PATH];
     rb->strlcpy(dir, path, sizeof(dir));
     *rb->strrchr(dir, '/') = '\0';
     rb->strlcpy(buf, rb->strrchr(dir, '/') + 1, n);
-    return name_key(dir) ^ 0x80000000u;
+    return pod_key(name_key(dir) ^ 0x80000000u, 1);
 }
 
 /* newest first: shows by their latest episode, episodes by date or, those
@@ -1103,7 +1112,11 @@ static void select_row(struct column *c, int s)
 struct idxhdr { uint32_t magic, version, big, thumb; };
 struct idxent { uint32_t key, v; };     /* v: slot << 1 | has art */
 struct artslot { uint32_t key; unsigned long t, used; };
-struct artwant { uint32_t key; int32_t seek; const char *path; };
+/* where a cover is looked for: as the album art setting says; a show's,
+   its folder's image file first, then the first of its episodes that
+   embeds one; an episode's, only what it embeds */
+enum { AH_SETTING, AH_SHOW, AH_EPISODE };
+struct artwant { uint32_t key; int32_t seek; const char *path; int how; };
 
 static struct idxent *aidx;             /* sorted by key */
 static int aidx_n, art_slots;
@@ -1269,16 +1282,50 @@ static bool art_track(int32_t seek)
     return ok;
 }
 
+static bool art_embeds(void)
+{
+    return art_id3.has_embedded_albumart
+           && (art_id3.albumart.type & AA_CLEAR_FLAGS_MASK) == AA_TYPE_JPG;
+}
+
+/* the first file beside art_path that embeds a cover, into art_path and
+   art_id3 */
+#define EMB_SCAN 64
+static bool art_first_embedded(void)
+{
+    char *sl = rb->strrchr(art_path, '/');
+    if (!sl)
+        return false;
+    *sl = '\0';
+    DIR *dir = rb->opendir(art_path[0] ? art_path : "/");
+    *sl = '/';
+    if (!dir)
+        return false;
+    size_t dl = sl + 1 - art_path;
+    bool ok = false;
+    struct dirent *de;
+    for (int n = 0; !ok && n < EMB_SCAN && (de = rb->readdir(dir)); n++)
+    {
+        if (de->d_name[0] == '.' || (rb->dir_get_info(dir, de).attribute & ATTR_DIRECTORY))
+            continue;
+        rb->strlcpy(art_path + dl, (const char *)de->d_name, sizeof(art_path) - dl);
+        ok = rb->get_metadata(&art_id3, -1, art_path) && art_embeds();
+    }
+    rb->closedir(dir);
+    return ok;
+}
+
 /* the cover of art_path, scaled to fit an s px square and centred on the
-   surface colour in dst: embedded or in a file, in the order the album art
-   setting prefers, files only when it is off (as PictureFlow does) */
-static bool art_decode(int s, fb_data *dst)
+   surface colour in dst. AH_SETTING: embedded or in a file, in the order
+   the album art setting prefers, files only when it is off (as PictureFlow
+   does); AH_SHOW and AH_EPISODE: see their enum */
+static bool art_decode(int s, fb_data *dst, int how)
 {
     if (!rb->get_metadata(&art_id3, -1, art_path))
         return false;
-    int pref = rb->global_settings->album_art;
-    bool emb = art_id3.has_embedded_albumart
-               && (art_id3.albumart.type & AA_CLEAR_FLAGS_MASK) == AA_TYPE_JPG;
+    int pref = how == AH_SHOW ? AA_PREFER_IMAGE_FILE
+             : how == AH_EPISODE ? AA_PREFER_EMBEDDED : rb->global_settings->album_art;
+    bool emb = art_embeds();
     const int fmt = FORMAT_NATIVE | FORMAT_RESIZE | FORMAT_KEEP_ASPECT;
     struct bitmap bm;
     int ret = -1;
@@ -1286,6 +1333,9 @@ static bool art_decode(int s, fb_data *dst)
     {
         bm.width = bm.height = s;
         bm.data = (unsigned char *)art_scratch;
+        /* a show without an image file: the first episode that embeds one */
+        if (pass == 2 && how == AH_SHOW && !emb)
+            emb = art_first_embedded();
         if (pass != 1)
         {
             /* embedded: first when preferred, last when files are */
@@ -1299,7 +1349,8 @@ static bool art_decode(int s, fb_data *dst)
                                    &bm, ART_SCRATCH, fmt, NULL);
             rb->close(fd);
         }
-        else if (rb->search_albumart_files(&art_id3, ":", art_img, sizeof(art_img)))
+        else if (how != AH_EPISODE
+                 && rb->search_albumart_files(&art_id3, ":", art_img, sizeof(art_img)))
         {
             const char *ext = rb->strrchr(art_img, '.');
             if (ext && !rb->strcasecmp(ext, ".bmp"))
@@ -1400,7 +1451,7 @@ static void art_publish(struct artslot *s, uint32_t key)
    added to the cache). Nothing here yields between choosing a slot and
    filling it but the disk read, and the slot is marked empty during it.
    False when there was nothing to do: no slot could be freed. */
-static bool art_load(uint32_t key, int32_t seek, const char *path, bool big)
+static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool big)
 {
     int i = idx_find(key);
     if (i >= 0)
@@ -1436,7 +1487,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, bool big)
     static bool dec_up;
     boost(&dec_up, true);       /* a cover comes in four times sooner */
     art_decoding = true;
-    bool ok = (path || art_track(seek)) && art_decode(ART_S, art_tmp);
+    bool ok = (path || art_track(seek)) && art_decode(ART_S, art_tmp, how);
     art_decoding = false;
     boost(&dec_up, false);
     unsigned long dt = NOW_US() - t0;
@@ -1528,7 +1579,7 @@ static bool hero_load(const struct artwant *w, bool decode)
     static bool dec_up;
     boost(&dec_up, true);
     art_decoding = true;
-    bool ok = (w->path || art_track(w->seek)) && art_decode(HERO_S, hero_px);
+    bool ok = (w->path || art_track(w->seek)) && art_decode(HERO_S, hero_px, w->how);
     art_decoding = false;
     boost(&dec_up, false);
     if (!ok)
@@ -1581,7 +1632,7 @@ static bool art_job(void)
     {
         struct artwant w = want_big[i];
         if (art_missing(bigs, BIG_SLOTS, w.key) && art_can(w.key)
-            && art_load(w.key, w.seek, w.path, true))
+            && art_load(w.key, w.seek, w.path, w.how, true))
             return true;
     }
     if (hw && hero_load(&want_hero, true))
@@ -1590,7 +1641,7 @@ static bool art_job(void)
     {
         struct artwant w = want_th[i];
         if (art_missing(thumbs, THUMB_SLOTS, w.key) && art_can(w.key)
-            && art_load(w.key, w.seek, w.path, false))
+            && art_load(w.key, w.seek, w.path, w.how, false))
             return true;
     }
     struct column *c = &cols[depth];
@@ -1605,7 +1656,7 @@ static bool art_job(void)
             uint32_t key = c->items[k].key;
             int32_t seek = c->items[k].seek;
             if (art_missing(thumbs, THUMB_SLOTS, key) && art_can(key)
-                && art_load(key, seek, NULL, false))
+                && art_load(key, seek, NULL, AH_SETTING, false))
                 return true;
         }
     return false;
@@ -1658,7 +1709,7 @@ static bool art_fading(void)
 
 /* a cover's pixels, NULL while it loads or when there is none: *none
    tells which. path: a track to look in instead of the album's tracks */
-static const fb_data *art_get(uint32_t key, int32_t seek, const char *path,
+static const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int how,
                               bool big, int *fade, bool *none)
 {
     *none = !key;
@@ -1678,15 +1729,16 @@ static const fb_data *art_get(uint32_t key, int32_t seek, const char *path,
         return NULL;
     }
     if (big && n_want_big < (int)ARRAYLEN(want_big))
-        want_big[n_want_big++] = (struct artwant){ key, seek, path };
+        want_big[n_want_big++] = (struct artwant){ key, seek, path, how };
     else if (!big && n_want_th < WANT_THUMBS)
-        want_th[n_want_th++] = (struct artwant){ key, seek, path };
+        want_th[n_want_th++] = (struct artwant){ key, seek, path, how };
     art_poke();
     return NULL;
 }
 
 /* home's cover at full size, NULL until it is in */
-static const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int *fade)
+static const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int how,
+                               int *fade)
 {
     if (!key)
         return NULL;
@@ -1695,7 +1747,7 @@ static const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int
         *fade = art_fade(&hero);
         return hero_px;
     }
-    want_hero = (struct artwant){ key, seek, path };
+    want_hero = (struct artwant){ key, seek, path, how };
     hero_wanted = true;
     art_poke();
     return NULL;
@@ -2173,9 +2225,23 @@ static void art_rect(int d, int *x, int *y, int *w, int *h)
     *h = ART2_H;
 }
 
+/* the episodes whose covers the last scenes showed (seek -4): the one
+   selected and the one before, which a transition may still draw */
+struct epart { uint32_t key, show; char path[MAX_PATH]; };
+static struct epart ep_arts[2];
+static int ep_art_last;
+
+static const struct epart *ep_art_of(uint32_t key)
+{
+    for (int i = 0; i < 2; i++)
+        if (ep_arts[i].key == key)
+            return &ep_arts[i];
+    return NULL;
+}
+
 /* the album the browser's cover shows at level d: the one selected among
-   an artist's albums, or the one whose tracks are listed; a show's,
-   looked for in one of its episodes */
+   an artist's albums, or the one whose tracks are listed; for a show's
+   episodes, the selected one's (seek -4), else the show's (seek -3) */
 static void art_of_level(int d, uint32_t *key, int32_t *seek)
 {
     const struct column *c = cols[d].kind == K_ALBUMS ? &cols[d] : &cols[d - 1];
@@ -2183,8 +2249,22 @@ static void art_of_level(int d, uint32_t *key, int32_t *seek)
     *seek = 0;
     if (cols[d].kind == K_EPISODES)
     {
-        *key = cols[d].show;
+        const struct column *e = &cols[d];
+        *key = e->show;
         *seek = -3;
+        const char *f = e->show && e->count > 0 ? e->items[e->sel].file : NULL;
+        if (!f)
+            return;
+        *key = ep_key(f);
+        *seek = -4;
+        if (!ep_art_of(*key))
+        {
+            ep_art_last ^= 1;
+            struct epart *a = &ep_arts[ep_art_last];
+            a->key = *key;
+            a->show = e->show;
+            rb->strlcpy(a->path, f, sizeof(a->path));
+        }
     }
     else if (c->count > 0 && c->kind == K_ALBUMS)
     {
@@ -3078,7 +3158,9 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         {
             int ty = y + (h - THUMB_S) / 2, fade = 256;
             bool none;
-            const fb_data *px = art_get(it->key, it->seek, it->file, false, &fade, &none);
+            const fb_data *px = art_get(it->key, it->seek, it->file,
+                                        c->kind == K_SHOWS ? AH_SHOW : AH_SETTING,
+                                        false, &fade, &none);
             if (!px || fade < 256)
                 fill(gx, ty, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, rp));
             if (px)
@@ -3306,6 +3388,12 @@ static int light_pct(void)
 static bool node_path(const struct node *n, const char **path)
 {
     *path = NULL;
+    if (n->rect.seek == -4)
+    {
+        const struct epart *e = ep_art_of(n->rect.key);
+        *path = e ? e->path : NULL;
+        return e;
+    }
     if (n->rect.seek == -3)
     {
         *path = pod_art_path;
@@ -3326,16 +3414,37 @@ static bool node_path(const struct node *n, const char **path)
     return true;
 }
 
-/* the pixels of a cover node */
-static const fb_data *node_art(const struct node *n, int *fade, bool *none)
+static int node_how(const struct node *n)
+{
+    return n->rect.seek == -3 ? AH_SHOW : n->rect.seek == -4 ? AH_EPISODE : AH_SETTING;
+}
+
+/* a cover node's pixels and their key; an episode without a cover of its
+   own shows its show's, which stays under its own while it fades in */
+struct cover { const fb_data *px, *under; uint32_t key, ukey; int fade, ufade; bool none; };
+static void node_art(const struct node *n, struct cover *c)
 {
     const char *path;
+    c->px = c->under = NULL;
+    c->key = n->rect.key;
+    c->fade = 256;
+    c->none = true;
     if (!node_path(n, &path))
-    {
-        *none = true;
-        return NULL;
-    }
-    return art_get(n->rect.key, n->rect.seek, path, true, fade, none);
+        return;
+    c->px = art_get(c->key, n->rect.seek, path, node_how(n), true, &c->fade, &c->none);
+    if (n->rect.seek != -4 || (c->px && c->fade == 256))
+        return;
+    const struct epart *e = ep_art_of(n->rect.key);
+    bool sn;
+    c->ukey = e->show;
+    c->under = art_get(e->show, -3, pod_art_path, AH_SHOW, true, &c->ufade, &sn);
+    if (c->px)
+        return;
+    c->px = c->under;
+    c->key = c->ukey;
+    c->fade = c->ufade;
+    c->none = sn;
+    c->under = NULL;
 }
 
 /* the full-size cover of a node drawn larger than the cache's covers */
@@ -3344,7 +3453,7 @@ static const fb_data *node_hero(const struct node *n, int w8, int *fade)
     const char *path;
     if (w8 <= ART_S * 256 || !node_path(n, &path))
         return NULL;
-    return hero_get(n->rect.key, n->rect.seek, path, fade);
+    return hero_get(n->rect.key, n->rect.seek, path, node_how(n), fade);
 }
 
 /* the cover between two nodes, its rectangle in 1/256 px and cut above
@@ -3360,11 +3469,14 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     int cov = a * (256 - vv / 2) / 256;
     unsigned bg = mix(na->rect.panel && nb->rect.panel ? C_SURFACE : C_BG, C_SURFACE, cov);
     int ia = a * (256 - vv) / 256;          /* the cover gives way to the ring */
-    int fa = 256, fb = 256;
-    bool nonea = false, noneb = false;
     bool two = na->rect.key != nb->rect.key;
-    const fb_data *pb = node_art(nb, &fb, &noneb);
-    const fb_data *pa = two ? node_art(na, &fa, &nonea) : NULL;
+    struct cover ca = { 0 }, cb;
+    node_art(nb, &cb);
+    if (two)
+        node_art(na, &ca);
+    const fb_data *pa = ca.px, *pb = cb.px;
+    int fa = ca.fade, fb = cb.fade;
+    bool nonea = two && ca.none, noneb = cb.none;
     /* larger than the cache's covers: the full-size one fades in over the
        scaled-up one, which goes once it is opaque */
     int fh = 0;
@@ -3385,11 +3497,15 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     int sx0 = bl_x0, sy0 = bl_y0;
     bl_x0 = MAX(bl_x0, x_cut);
     bl_y0 = MAX(bl_y0, y_cut);
+    int aa = ia * la / 256, ab = ia * mixp / 256;
+    if (ca.under)
+        blit_cover(ca.under, ART_S, ca.ukey, x8, y8, w8, h8, aa * ca.ufade / 256);
     if (pa)
-        blit_cover(pa, ART_S, na->rect.key, x8, y8, w8, h8, ia * fa / 256 * la / 256);
-    int ab = ia * mixp / 256;
+        blit_cover(pa, ART_S, ca.key, x8, y8, w8, h8, aa * fa / 256);
+    if (cb.under && (!ph || fh < 256))
+        blit_cover(cb.under, ART_S, cb.ukey, x8, y8, w8, h8, ab * cb.ufade / 256);
     if (pb && (!ph || fh < 256))
-        blit_cover(pb, ART_S, nb->rect.key, x8, y8, w8, h8, ab * fb / 256);
+        blit_cover(pb, ART_S, cb.key, x8, y8, w8, h8, ab * fb / 256);
     if (ph)
         blit_cover(ph, HERO_S, nb->rect.key, x8, y8, w8, h8, ab * fh / 256);
     bl_x0 = sx0;
@@ -3568,7 +3684,7 @@ static void draw_pod(int x0, int dy, int a)
     int x = x0 + 24, y = 20 + dy, s = 112, w = 112;
     int fade = 256;
     bool none;
-    const fb_data *px = art_get(pod.key, 0, pod.path, true, &fade, &none);
+    const fb_data *px = art_get(pod.key, 0, pod.path, AH_SHOW, true, &fade, &none);
     if (!px || fade < 256)
         fill(x, y, s, s, mix(C_SURFACE, C_SEP, a));
     if (px)
