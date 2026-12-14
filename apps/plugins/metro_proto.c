@@ -888,11 +888,21 @@ static uint32_t ep_show(struct tagcache_search *tcs, const char *path, char *buf
     return pod_key(name_key(dir) ^ 0x80000000u, 1);
 }
 
+static bool is_book_file(const char *path);
+static uint32_t book_of(const char *path, const char *album, char *buf, size_t n);
+
 /* a track's cover key and, for an episode, its show's, which stands in
-   when the episode embeds none */
+   when the episode embeds none; a book's file, its book's, as the books'
+   list has it: not its album's, which another edition may share */
 static void track_cover(const struct mp3entry *id3, uint32_t *key, uint32_t *show)
 {
     *show = 0;
+    if (is_book_file(id3->path))
+    {
+        char title[8];
+        *key = book_of(id3->path, id3->album, title, sizeof(title));
+        return;
+    }
     if (!is_episode(id3->path))
     {
         *key = track_key(id3);
@@ -4595,7 +4605,16 @@ static bool node_path(const struct node *n, const char **path)
 
 static int node_how(const struct node *n)
 {
-    return n->rect.ukey ? AH_EPISODE : n->rect.seek == -3 ? AH_SHOW : AH_SETTING;
+    if (n->rect.ukey)
+        return AH_EPISODE;
+    if (n->rect.seek == -3)
+        return AH_SHOW;
+    /* the track playing or to resume: a book's is looked for as the
+       books' list looks for it, the cache holding one cover per key */
+    const char *path;
+    if (n->rect.seek < 0 && node_path(n, &path) && path && is_book_file(path))
+        return AH_SHOW;
+    return AH_SETTING;
 }
 
 /* a cover node's pixels */
