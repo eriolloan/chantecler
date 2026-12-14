@@ -916,6 +916,10 @@ static const struct plugin_api rockbox_api = {
     option_select_next_val,
 #endif
     panel_step_setting,
+#ifdef HAVE_TAGCACHE
+    tagcache_update_numeric,
+    path_matches_autoresume,
+#endif
 };
 
 static int plugin_buffer_handle;

@@ -34,8 +34,10 @@
    - Now Playing, opened by a long press on PLAY, staggered in. The wheel
      sets the volume (a ring over the cover), SELECT starts a lookup in the
      track (wheel, SELECT to jump, MENU to cancel), a held PREV / NEXT
-     winds, a long SELECT brings the quick chips (brightness among them),
-     a long PLAY the queue.
+     winds, a long SELECT brings the chips (shuffle, repeat and, for a
+     podcast or an audiobook, the speed), a long PLAY the queue.
+   - Podcasts: shows, then episodes; a long SELECT marks one played or
+     unplayed again.
    - Album covers: a thumbnail on every album row, the cover over an
      album's tracks and in Now Playing. A background thread decodes each
      cover once into ROCKBOX_DIR/metro, then only reads it back.
@@ -484,6 +486,7 @@ struct item {
     int sort;
     uint32_t key;           /* albums, shows: their cover */
     int32_t len, at;        /* episodes: length and resume position, ms */
+    int32_t idx;            /* episodes: their database entry */
     short fit_w, fit_len;   /* cached ellipsis for the last width and weight */
     short sfit_w, sfit_len; /* the same for the second line */
 };
@@ -793,6 +796,26 @@ static bool is_episode(const char *path)
     return !rb->strncasecmp(db_rel(path), "/podcasts/", 10);
 }
 
+/* episodes marked played or unplayed this session: the database takes
+   the writes when the disk next idles, reading it back before that gives
+   the old state. The marks stand in until the episode plays again. */
+#define EP_MARKS 16
+static struct { int idx; bool played; } ep_marks[EP_MARKS];
+static int ep_nmarks;
+/* the playing episode marked played: its write waits for the track to
+   change, or finishing it would write its resume point over the mark */
+static int mark_idx = -1;
+static long mark_tick;
+static char mark_path[MAX_PATH];
+
+static int ep_mark_find(int idx)
+{
+    for (int i = 0; i < MIN(ep_nmarks, EP_MARKS); i++)
+        if (ep_marks[i].idx == idx)
+            return i;
+    return -1;
+}
+
 static void ep_read(struct tagcache_search *tcs, const char *path,
                     const struct mp3entry *cur, struct epinfo *e)
 {
@@ -801,7 +824,20 @@ static void ep_read(struct tagcache_search *tcs, const char *path,
     e->last = rb->tagcache_get_numeric(tcs, tag_lastplayed);
     e->mtime = rb->tagcache_get_numeric(tcs, tag_mtime);
     e->len = rb->tagcache_get_numeric(tcs, tag_length);
-    if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(path)))
+    bool live = cur && !rb->strcasecmp(db_rel(cur->path), db_rel(path));
+    int m = ep_mark_find(tcs->idx_id);
+    if (m >= 0 && live && tcs->idx_id != mark_idx)
+    {
+        ep_marks[m].idx = -1;       /* heard again: playback has the say */
+        m = -1;
+    }
+    if (m >= 0)
+    {
+        e->at = 0;
+        e->state = ep_marks[m].played ? EP_DONE : EP_NEW;
+        return;
+    }
+    if (live)
     {
         e->at = cur->elapsed;
         offset = e->at > 0;
@@ -995,6 +1031,7 @@ static bool load_episodes(struct column *c)
                    ? arena_str(a, fn_buf) : it->file ? rb->strrchr(it->file, '/') + 1 : NULL;
         it->key = key;
         it->sort = e.state;
+        it->idx = tcs.idx_id;
         it->len = clamp32(e.len);
         it->at = clamp32(e.at);
         it->seek = clamp32(c->show ? e.mtime : e.last);
@@ -2405,12 +2442,8 @@ struct fx { short delay, dur, dx, dy; unsigned char fade, stagger, off; };
 static bool np_quick;
 static int np_chip;
 #define NCHIPS 3
-static int chip_val[NCHIPS];
 static const char *const chip_label[NCHIPS] = { "Shuffle", "Repeat", "Speed" };
-static const char *const chip_vals[NCHIPS][4] = {
-    { "Off", "On", NULL, NULL }, { "Off", "One", "All", NULL },
-    { "1.0x", "1.25x", "1.5x", "0.75x" },
-};
+static const struct settings_list *chip_set[2];     /* shuffle, repeat */
 
 /* a track waiting for the first frame of the transition to be on screen */
 static int play_pending = -1;
@@ -3660,19 +3693,65 @@ static void draw_np_prog(int x0, int y, int a)
     text_right(x0 + 304, y + 10, buf, F_CAP, mix(C_BG, C_MUTED, a));
 }
 
+/* the speed is the core's spoken-word speed: its chip is there only while
+   a podcast or an audiobook plays */
+static int np_nchips(void)
+{
+    struct mp3entry *id3 = playing_id3();
+    return id3 && rb->dsp_timestretch_available()
+           && rb->path_matches_autoresume(id3->path) ? NCHIPS : NCHIPS - 1;
+}
+
+static const char *chip_value(int i, char *buf, int n)
+{
+    struct user_settings *gs = rb->global_settings;
+    static const char *const speeds[] = { "1x", "1.25x", "1.5x", "1.75x", "2x" };
+    if (i == 0)
+        return gs->playlist_shuffle ? "On" : "Off";     /* the setting says Yes / No */
+    if (i == 1)
+        return rb->option_get_valuestring(chip_set[1], buf, n, gs->repeat_mode);
+    return speeds[clampi((gs->podcast_speed - 100) / 25, 0, 4)];
+}
+
+/* SELECT on a chip: the next value, applied to what plays and saved */
+static void chip_step(int i)
+{
+    struct user_settings *gs = rb->global_settings;
+    if (i == 0)
+        rb->option_select_next_val(chip_set[0], false, true);
+    else if (i == 1)
+    {
+        /* off, all, one, as the core's quick screen cycles them */
+        int m = gs->repeat_mode == REPEAT_OFF ? REPEAT_ALL
+              : gs->repeat_mode == REPEAT_ALL ? REPEAT_ONE : REPEAT_OFF;
+        gs->repeat_mode = m;
+        if (chip_set[1]->choice_setting->option_callback)
+            chip_set[1]->choice_setting->option_callback(m);
+    }
+    else
+    {
+        int v = gs->podcast_speed + 25;
+        gs->podcast_speed = v > 200 ? 100 : v;
+        rb->dsp_set_timestretch(PITCH_SPEED_100 * gs->podcast_speed / 100);
+    }
+    rb->settings_save();
+}
+
 static void draw_np_chips(int x0, int y, int a)
 {
+    char buf[16];
+    int n = np_nchips(), cw = 288 / n;
     rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
     rb->lcd_hline(x0 + 16, x0 + 303, y);
-    for (int i = 0; i < NCHIPS; i++)
+    for (int i = 0; i < n; i++)
     {
-        int x = x0 + 16 + i * 288 / NCHIPS, cw = 288 / NCHIPS;
+        int x = x0 + 16 + i * cw;
         bool on = np_quick && i == np_chip;
         if (on)
             fill(x, y + 2, cw, 48, mix(C_BG, C_SEL, a));
         text(x + 6, y + (on ? 8 : 6), chip_label[i], F_CAP,
              mix(C_BG, on ? C_ONSEL : C_MUTED, a));
-        text(x + 6, y + (on ? 24 : 22), chip_vals[i][chip_val[i]], F_LIST,
+        text(x + 6, y + (on ? 24 : 22), chip_value(i, buf, sizeof(buf)), F_LIST,
              mix(C_BG, on ? C_ONSEL : C_FG, a));
     }
 }
@@ -4204,6 +4283,98 @@ static void panel_open(struct column *n, int cat)
     n->pos = s * 256;
 }
 
+/* ---------- played / unplayed ---------- */
+static void tick(void);
+
+static void ep_write(int idx, bool played)
+{
+    rb->tagcache_update_numeric(idx, tag_playcount, played);
+    rb->tagcache_update_numeric(idx, tag_lastelapsed, 0);
+    rb->tagcache_update_numeric(idx, tag_lastoffset, 0);
+}
+
+/* the playing episode's mark, once another track (or none) plays: the
+   finish of the marked one has been queued by then, ours comes after */
+static void mark_flush(bool now)
+{
+    if (mark_idx < 0)
+        return;
+    struct mp3entry *cur = playing_id3();
+    if (!now && cur && !rb->strcasecmp(db_rel(cur->path), mark_path))
+        return;
+    if (!now && !mark_tick)
+    {
+        mark_tick = *rb->current_tick + HZ / 2;     /* a stop settles */
+        return;
+    }
+    if (!now && TIME_BEFORE(*rb->current_tick, mark_tick))
+        return;
+    ep_write(mark_idx, true);
+    mark_idx = -1;
+}
+
+static void col_place(struct column *c, int s)
+{
+    c->sel = c->open_row = s;
+    c->pos = s * 256;
+    c->open_p = 256;
+    c->close_row = -1;
+}
+
+/* the podcast columns read again, their selections kept on their rows */
+static void pod_reload(void)
+{
+    struct column *c = &cols[depth];
+    load_column(c);
+    col_place(c, clampi(c->sel, 0, MAX(c->count - 1, 0)));
+    if (depth > 0 && cols[depth - 1].kind == K_SHOWS)
+    {
+        struct column *p = &cols[depth - 1];
+        uint32_t key = p->items[p->sel].key;
+        bool ip = p->items[p->sel].sort < 0;
+        load_column(p);
+        int s = 0;
+        for (int i = 0; i < p->count; i++)
+            if (p->items[i].key == key && (p->items[i].sort < 0) == ip)
+                s = i;
+        col_place(p, s);
+        header_for(depth - 1);
+    }
+    if (c->count)
+        header_for(depth);
+    else if (depth > 0)
+        start_level(depth - 1, "back");     /* none left under way */
+}
+
+/* a long SELECT on an episode: played, or unplayed again. The playing
+   one moves on to the next track first. */
+static void ep_toggle(void)
+{
+    struct column *c = &cols[depth];
+    if (c->kind != K_EPISODES || c->count == 0)
+        return;
+    struct item *it = &c->items[c->sel];
+    bool played = it->sort != EP_DONE;
+    int m = ep_mark_find(it->idx);
+    if (m < 0)
+        m = ep_nmarks++ % EP_MARKS;
+    ep_marks[m].idx = it->idx;
+    ep_marks[m].played = played;
+    struct mp3entry *cur = playing_id3();
+    if (played && cur && !rb->strcasecmp(db_rel(cur->path), db_rel(it->file)))
+    {
+        mark_flush(true);
+        mark_idx = it->idx;
+        mark_tick = 0;
+        rb->strlcpy(mark_path, db_rel(it->file), sizeof(mark_path));
+        rb->audio_next();
+    }
+    else
+        ep_write(it->idx, played);
+    tick();
+    pod_reload();
+}
+
 static void enter(void)
 {
     struct column *c = &cols[depth];
@@ -4614,8 +4785,10 @@ static void np_select(void)
         queue_play();
     else if (np_quick)
     {
-        int v = chip_val[np_chip] + 1;
-        chip_val[np_chip] = v < 4 && chip_vals[np_chip][v] ? v : 0;
+        if (np_chip < np_nchips())      /* the track may have changed */
+            chip_step(np_chip);
+        else
+            np_chip = np_nchips() - 1;
     }
     else if (seek_on)
         seek_apply();
@@ -4696,7 +4869,7 @@ static bool update(unsigned long now)
 }
 
 /* ---------- input ---------- */
-static bool play_long, sel_long, menu_long;
+static bool play_long, sel_long, menu_long, ep_press;
 static bool quit;
 
 static void handle(long b)
@@ -4722,7 +4895,7 @@ static void handle(long b)
         else if (np && q_open)
             move_sel(&qcol, dir);
         else if (np && np_quick)
-            np_chip = clampi(np_chip + dir, 0, NCHIPS - 1);
+            np_chip = clampi(np_chip + dir, 0, np_nchips() - 1);
         else if (np && seek_on)
         {
             struct mp3entry *id3 = playing_id3();
@@ -4796,6 +4969,26 @@ static void handle(long b)
                 }
                 break;
             }
+            /* an episode plays on release: held, it is marked played */
+            if (!home_on && cols[depth].kind == K_EPISODES)
+            {
+                if (!rel && !rep)
+                    ep_press = true;
+                else if (rep && ep_press && !sel_long)
+                {
+                    sel_long = true;
+                    ep_toggle();
+                }
+                else if (rel)
+                {
+                    if (ep_press && !sel_long)
+                        enter();
+                    ep_press = sel_long = false;
+                }
+                break;
+            }
+            if (rel)
+                sel_long = ep_press = false;    /* a mark may have left the episodes */
             if (rel || rep)
                 break;
             if (home_on)
@@ -5001,6 +5194,8 @@ enum plugin_status plugin_start(const void *parameter)
 
     for (int i = 0; i < NPCATS; i++)
         pcat_items[i].name = (const char *)rb->str(pcats[i].lang);
+    chip_set[0] = rb->find_setting(&rb->global_settings->playlist_shuffle);
+    chip_set[1] = rb->find_setting(&rb->global_settings->repeat_mode);
     reset_column(&cols[0], 0);
     reset_column(&hcol, 0);
     home_scan();
@@ -5039,6 +5234,7 @@ enum plugin_status plugin_start(const void *parameter)
         }
         if (quit)
             break;
+        mark_flush(false);
 
         unsigned long t_up = NOW_US();
         now_us = t_up;
@@ -5117,6 +5313,7 @@ enum plugin_status plugin_start(const void *parameter)
     }
     session_end();
     boost(&ui_up, false);
+    mark_flush(true);
     art_exit();
     write_log();
 
