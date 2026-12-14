@@ -181,7 +181,7 @@ int plugin_open(const char *plugin, const char *parameter);
  * when this happens please take the opportunity to sort in
  * any new functions "waiting" at the end of the list.
  */
-#define PLUGIN_API_VERSION 292
+#define PLUGIN_API_VERSION 293
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 
@@ -211,6 +211,9 @@ enum plugin_tsr_status {
          existing APIs then also update PLUGIN_MIN_API_VERSION to current
          version
  */
+struct cuesheet;
+struct cuesheet_file;
+
 struct plugin_api {
     const char *rbversion;
     struct user_settings* global_settings;
@@ -1086,6 +1089,9 @@ struct plugin_api {
     void (*tagtree_mark_played)(int idx_id);
     int (*tagtree_marked_played)(void);
 #endif
+    bool (*look_for_cuesheet_file)(struct mp3entry *track_id3,
+                                   struct cuesheet_file *cue_file);
+    bool (*parse_cuesheet)(struct cuesheet_file *cue_file, struct cuesheet *cue);
 };
 
 /* plugin header */

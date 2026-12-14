@@ -52,6 +52,7 @@
    the fonts are Red Hat Display converted with tools/convttf. */
 
 #include "plugin.h"
+#include "cuesheet.h"
 
 /* ---------- timer ---------- */
 #if CONFIG_CPU == S5L8702 || CONFIG_CPU == S5L8720
@@ -477,7 +478,8 @@ static void write_log(void)
 
 /* ---------- data ---------- */
 enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE,
-               K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES, K_PLAYLISTS, K_PLTRACKS };
+               K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES, K_PLAYLISTS, K_PLTRACKS,
+               K_BOOKS, K_CHAPTERS };
 
 struct item {
     const char *name;
@@ -487,11 +489,14 @@ struct item {
     int sort;
     uint32_t key;           /* albums, shows: their cover */
     union {
-        struct { int32_t len, at; };    /* episodes: length and resume position, ms */
+        /* episodes, chapters: length and resume position; books: time
+           left and length; ms */
+        struct { int32_t len, at; };
         /* playlists: the second track, whose cover is under the first's */
         struct { const char *file2; uint32_t key2; };
     };
-    int32_t idx;            /* episodes: their database entry */
+    int32_t idx;            /* episodes: their database entry; chapters:
+                               when heard last, INT32_MIN never */
     short fit_w, fit_len;   /* cached ellipsis for the last width and weight */
     short sfit_w, sfit_len; /* the same for the second line */
 };
@@ -511,7 +516,9 @@ struct column {
     int filt_tag[2];
     int32_t filt_seek[2];
     int nfilt;
-    uint32_t show;          /* episodes: their show's key, 0: those under way */
+    uint32_t show;          /* episodes: their show's key, 0: those under way;
+                               chapters: their book's */
+    const char *title, *author;     /* chapters: their book's */
     struct arena *ar;
 };
 
@@ -521,7 +528,7 @@ struct header {
     char ctx[2][64];
     int lines;
     char sub[64];
-    char count[32];
+    char count[48];
 };
 
 #define MAX_LEVELS 4
@@ -1063,6 +1070,428 @@ static bool load_episodes(struct column *c)
     return c->count > 0;
 }
 
+/* ---------- audiobooks ---------- */
+/* the database's files under /audiobooks. A book is their album, else
+   their folder; an .m4b is a book of its own whatever its album, so is a
+   file without one right in /audiobooks. Its chapters are its files in
+   track order or, for a book of one file, the chapters the file holds,
+   embedded or in a .cue beside it, as playback reads them. Chapters and
+   books are under way, waiting or played as episodes are. */
+#define BOOKS_MAX 64
+#define SKIP_THRESH 3000    /* ms into a chapter, a skip back restarts it */
+
+/* the chapters of the book playing or last started, which Now Playing
+   names and skips between */
+static struct column bcol;
+static char bk_mem[32 * 1024] __attribute__((aligned(16)));
+static struct arena barena = { bk_mem, sizeof(bk_mem), 0, 0 };
+
+static bool is_book_file(const char *path)
+{
+    return !rb->strncasecmp(db_rel(path), "/audiobooks/", 12);
+}
+
+static bool is_m4b(const char *path)
+{
+    const char *dot = rb->strrchr(path, '.');
+    return dot && !rb->strcasecmp(dot, ".m4b");
+}
+
+/* a file's book: its key, which is its cover's too, and its title in buf */
+static uint32_t book_of(const char *path, const char *album, char *buf, size_t n)
+{
+    char dir[MAX_PATH];
+    path = db_rel(path);
+    rb->strlcpy(dir, path, sizeof(dir));
+    char *sl = rb->strrchr(dir, '/');
+    *sl = '\0';
+    bool tagged = album && album[0];
+    bool own = is_m4b(path) || (!tagged && !rb->strcasecmp(dir, "/audiobooks"));
+    if (tagged)
+        rb->strlcpy(buf, album, n);
+    else if (own)
+    {
+        rb->strlcpy(buf, sl + 1, n);
+        char *dot = rb->strrchr(buf, '.');
+        if (dot && dot != buf)
+            *dot = '\0';
+    }
+    else
+        rb->strlcpy(buf, rb->strrchr(dir, '/') + 1, n);
+    if (own)
+        return pod_key(name_key(path), 4);
+    if (tagged)
+        return pod_key(name_key(album), 3);
+    return pod_key(name_key(dir) ^ 0x80000000u, 3);
+}
+
+/* "3 h 22 min", "3 h", "45 min": minutes rounded up */
+static void dur_str(char *buf, size_t n, long ms)
+{
+    long m = (MAX(0, ms) + 59999) / 60000;
+    if (m < 60)
+        rb->snprintf(buf, n, "%ld min", m);
+    else if (m % 60)
+        rb->snprintf(buf, n, "%ld h %ld min", m / 60, m % 60);
+    else
+        rb->snprintf(buf, n, "%ld h", m / 60);
+}
+
+/* under way first, the one heard last on top, then by title */
+static int cmp_books(const void *a, const void *b)
+{
+    const struct item *x = a, *y = b;
+    int px = x->sort == EP_PROG, py = y->sort == EP_PROG;
+    if (px != py)
+        return py - px;
+    if (px && x->seek != y->seek)
+        return y->seek > x->seek ? 1 : -1;
+    return rb->strcasecmp(x->name, y->name);
+}
+
+/* the books, each with how long is left of how long it is; under way
+   when some of it was heard and some not to its end */
+static bool load_books(struct column *c)
+{
+    static unsigned char heard[BOOKS_MAX];  /* bit 0: a file heard, 1: one not played */
+    struct tagcache_search tcs;
+    struct arena *a = c->ar;
+    struct mp3entry *cur = playing_id3();
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    if (!rb->tagcache_search(&tcs, tag_filename))
+        return false;
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (!is_book_file(tcs_buf))
+            continue;
+        struct epinfo e;
+        ep_read(&tcs, tcs_buf, cur, &e);
+        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
+        uint32_t key = book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf));
+        int k = 0;
+        while (k < c->count && c->items[k].key != key)
+            k++;
+        if (k == c->count)
+        {
+            struct item *it = k < BOOKS_MAX ? arena_items(a, 1) : NULL;
+            if (!it)
+                continue;
+            rb->memset(it, 0, sizeof(*it));
+            it->name = arena_str(a, fn_buf);
+            it->file = arena_str(a, tcs_buf);
+            if (entry_tag(&tcs, tag_albumartist, sub_buf, sizeof(sub_buf))
+                || entry_tag(&tcs, tag_artist, sub_buf, sizeof(sub_buf)))
+                it->sub = arena_str(a, sub_buf);
+            it->key = key;
+            it->seek = INT32_MIN;
+            heard[k] = 0;
+            if (!it->name || !it->file)
+            {
+                a->items_used -= sizeof(struct item);
+                continue;
+            }
+            c->count++;
+        }
+        struct item *it = &c->items[k];
+        long left = e.state == EP_DONE ? 0 : e.state == EP_PROG ? MAX(0, e.len - e.at) : e.len;
+        it->len = clamp32((long)it->len + left);
+        it->at = clamp32((long)it->at + e.len);
+        heard[k] |= (e.state != EP_NEW) | (e.state != EP_DONE) << 1;
+        if (e.state != EP_NEW)
+            it->seek = MAX(it->seek, clamp32(e.last));
+    }
+    rb->tagcache_search_finish(&tcs);
+    for (int k = 0; k < c->count; k++)
+        c->items[k].sort = !(heard[k] & 1) ? EP_NEW : !(heard[k] & 2) ? EP_DONE : EP_PROG;
+    rb->qsort(c->items, c->count, sizeof(struct item), cmp_books);
+    return c->count > 0;
+}
+
+/* names with their numbers compared as numbers: "(3)" before "(10)" */
+static int nat_cmp(const char *a, const char *b)
+{
+#define IS_DIGIT(ch) ((ch) >= '0' && (ch) <= '9')
+#define LOWER(ch) ((ch) >= 'A' && (ch) <= 'Z' ? (ch) | 0x20 : (ch))
+    while (*a && *b)
+    {
+        if (IS_DIGIT(*a) && IS_DIGIT(*b))
+        {
+            while (*a == '0') a++;
+            while (*b == '0') b++;
+            int la = 0, lb = 0;
+            while (IS_DIGIT(a[la])) la++;
+            while (IS_DIGIT(b[lb])) lb++;
+            if (la != lb)
+                return la - lb;
+            int r = rb->strncmp(a, b, la);
+            if (r)
+                return r;
+            a += la;
+            b += lb;
+            continue;
+        }
+        int ca = LOWER((unsigned char)*a), cb = LOWER((unsigned char)*b);
+        if (ca != cb)
+            return ca - cb;
+        a++;
+        b++;
+    }
+    return (unsigned char)*a - (unsigned char)*b;
+#undef IS_DIGIT
+#undef LOWER
+}
+
+/* by disc and track, held in seek until sorted, then by file name */
+static int cmp_chapters(const void *a, const void *b)
+{
+    const struct item *x = a, *y = b;
+    if (x->seek != y->seek)
+        return x->seek < y->seek ? -1 : 1;
+    return nat_cmp(rb->strrchr(x->file, '/') + 1, rb->strrchr(y->file, '/') + 1);
+}
+
+/* a book of one file: the chapters it holds in its row's place, the
+   file's state cut at them. Without two chapters, the row stays. */
+static void file_chapters(struct column *c)
+{
+    static struct mp3entry id3;
+    static struct cuesheet cue;
+    struct cuesheet_file cf;
+    struct item one = c->items[0];
+    int fd = rb->open(one.file, O_RDONLY);
+    if (fd < 0)
+        return;
+    bool ok = rb->get_metadata(&id3, fd, one.file);
+    rb->close(fd);
+    if (!ok || !rb->look_for_cuesheet_file(&id3, &cf) || !rb->parse_cuesheet(&cf, &cue)
+        || cue.track_count < 2 || !arena_items(c->ar, cue.track_count - 1))
+        return;
+    long flen = one.len > 0 ? one.len : (long)id3.length;
+    char buf[24];
+    c->count = cue.track_count;
+    for (int i = 0; i < c->count; i++)
+    {
+        struct item *it = &c->items[i];
+        long start = cue.tracks[i].offset;
+        long end = i + 1 < c->count ? (long)cue.tracks[i + 1].offset : flen;
+        *it = one;
+        it->seek = clamp32(start);
+        it->len = clamp32(MAX(0, end - start));
+        const char *t = cue_str(&cue, cue.tracks[i].title);
+        if (!t[0])
+        {
+            rb->snprintf(buf, sizeof(buf), "Chapter %d", i + 1);
+            t = buf;
+        }
+        it->name = arena_str(c->ar, t);
+        if (!it->name)
+            it->name = "?";
+        it->sort = one.sort != EP_PROG ? one.sort
+                 : one.at >= end ? EP_DONE : one.at >= start ? EP_PROG : EP_NEW;
+        it->at = it->sort == EP_PROG ? clamp32(one.at - start) : 0;
+    }
+}
+
+/* the chapters of book c->show, its title and author */
+static bool load_chapters(struct column *c)
+{
+    struct tagcache_search tcs;
+    struct arena *a = c->ar;
+    struct mp3entry *cur = playing_id3();
+    char buf[24];
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    c->title = c->author = NULL;
+    if (!rb->tagcache_search(&tcs, tag_filename))
+        return false;
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (!is_book_file(tcs_buf))
+            continue;
+        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
+        if (book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf)) != c->show)
+            continue;
+        if (!c->title)
+        {
+            c->title = arena_str(a, fn_buf);
+            if (entry_tag(&tcs, tag_albumartist, sub_buf, sizeof(sub_buf))
+                || entry_tag(&tcs, tag_artist, sub_buf, sizeof(sub_buf)))
+                c->author = arena_str(a, sub_buf);
+        }
+        struct epinfo e;
+        ep_read(&tcs, tcs_buf, cur, &e);
+        struct item *it = arena_items(a, 1);
+        if (!it)
+            break;
+        rb->memset(it, 0, sizeof(*it));
+        it->file = arena_str(a, tcs_buf);
+        it->name = entry_tag(&tcs, tag_title, fn_buf, sizeof(fn_buf))
+                   ? arena_str(a, fn_buf) : it->file ? rb->strrchr(it->file, '/') + 1 : NULL;
+        long disc = rb->tagcache_get_numeric(&tcs, tag_discnumber);
+        long trk = rb->tagcache_get_numeric(&tcs, tag_tracknumber);
+        it->seek = (disc > 0 ? disc : 0) * 1000 + (trk > 0 ? trk : 0);
+        it->key = c->show;
+        it->sort = e.state;
+        it->len = clamp32(e.len);
+        it->at = clamp32(e.at);
+        it->idx = e.state == EP_NEW ? INT32_MIN : clamp32(e.last);
+        if (!it->name || !it->file)
+        {
+            a->items_used -= sizeof(struct item);
+            break;
+        }
+        c->count++;
+    }
+    rb->tagcache_search_finish(&tcs);
+    rb->qsort(c->items, c->count, sizeof(struct item), cmp_chapters);
+    for (int i = 0; i < c->count; i++)
+        c->items[i].seek = -1;      /* a whole file: no place in it */
+    if (c->count == 1)
+        file_chapters(c);
+    /* files all titled alike, the book's name often: numbered instead */
+    bool same = c->count > 1;
+    for (int i = 1; same && i < c->count; i++)
+        same = !rb->strcmp(c->items[i].name, c->items[0].name);
+    for (int i = 0; same && i < c->count; i++)
+    {
+        rb->snprintf(buf, sizeof(buf), "Chapter %d", i + 1);
+        const char *s = arena_str(a, buf);
+        if (s)
+            c->items[i].name = s;
+    }
+    return c->count > 0;
+}
+
+/* bcol takes book key's chapters */
+static void bcol_load(uint32_t key)
+{
+    rb->memset(&bcol, 0, sizeof(bcol));
+    bcol.kind = K_CHAPTERS;
+    bcol.ar = &barena;
+    bcol.show = key;
+    if (!load_chapters(&bcol))
+        bcol.count = 0;
+}
+
+/* bcol takes a column of chapters, its strings copied */
+static void bcol_copy(const struct column *s)
+{
+    struct arena *a = &barena;
+    a->items_used = a->str_used = 0;
+    bcol = *s;
+    bcol.ar = a;
+    bcol.count = 0;
+    bcol.items = arena_items(a, s->count);
+    if (!bcol.items)
+        return;
+    bcol.title = s->title ? arena_str(a, s->title) : NULL;
+    bcol.author = s->author ? arena_str(a, s->author) : NULL;
+    for (int i = 0; i < s->count; i++)
+    {
+        struct item *it = &bcol.items[i];
+        *it = s->items[i];
+        it->name = arena_str(a, it->name);
+        it->file = i && !rb->strcmp(s->items[i].file, s->items[i - 1].file)
+                   ? bcol.items[i - 1].file : arena_str(a, it->file);
+        if (!it->name || !it->file)
+            break;
+        bcol.count++;
+    }
+}
+
+/* the chapter of c at el ms into the playing file, or -1 when that is
+   none of c's */
+static int chapter_at(const struct column *c, const struct mp3entry *cur, long el)
+{
+    if (!cur || !c->count)
+        return -1;
+    const char *path = db_rel(cur->path);
+    if (c->items[0].seek >= 0)
+    {
+        if (rb->strcasecmp(db_rel(c->items[0].file), path))
+            return -1;
+        int k = 0;
+        while (k + 1 < c->count && c->items[k + 1].seek <= el)
+            k++;
+        return k;
+    }
+    for (int k = 0; k < c->count; k++)
+        if (!rb->strcasecmp(db_rel(c->items[k].file), path))
+            return k;
+    return -1;
+}
+
+/* c's chapters as playback stands: the playing one under way and, in a
+   file of chapters, those before it played and those after waiting. Its
+   index, or -1 when none plays */
+static int book_live_at(struct column *c, const struct mp3entry *cur)
+{
+    long el = cur ? (long)cur->elapsed : 0;
+    int k = chapter_at(c, cur, el);
+    if (k < 0)
+        return -1;
+    if (c->items[0].seek < 0)
+    {
+        c->items[k].sort = EP_PROG;
+        c->items[k].at = clamp32(el);
+        return k;
+    }
+    for (int i = 0; i < c->count; i++)
+    {
+        struct item *it = &c->items[i];
+        it->sort = i < k ? EP_DONE : i > k ? EP_NEW : EP_PROG;
+        it->at = i == k ? clamp32(el - it->seek) : 0;
+    }
+    return k;
+}
+
+static long book_left(const struct column *c)
+{
+    long left = 0;
+    for (int i = 0; i < c->count; i++)
+    {
+        const struct item *it = &c->items[i];
+        left += it->sort == EP_DONE ? 0 : it->sort == EP_PROG ? MAX(0, it->len - it->at) : it->len;
+    }
+    return left;
+}
+
+/* how long a book or a chapter lasts, has left, or that it was heard */
+static void left_str(char *buf, size_t n, int state, long ms, bool book)
+{
+    if (state == EP_DONE)
+    {
+        rb->strlcpy(buf, book ? "Finished" : "Played", n);
+        return;
+    }
+    dur_str(buf, n, ms);
+    if (state == EP_PROG)
+        rb->strlcat(buf, " left", n);
+}
+
+/* the second line of a row; books and chapters say where they stand,
+   which playback moves, so theirs is made as it is drawn */
+static const char *row_sub(const struct column *c, const struct item *it, char *buf, size_t n)
+{
+    if (c->kind == K_CHAPTERS)
+    {
+        left_str(buf, n, it->sort, it->sort == EP_PROG ? it->len - it->at : it->len, false);
+        return buf;
+    }
+    if (c->kind != K_BOOKS)
+        return it->sub;
+    int m = 0;
+    if (it->sub && it->sub[0])
+        m = MIN(rb->snprintf(buf, n, "%s \xc2\xb7 ", it->sub), (int)n - 1);
+    left_str(buf + m, n - m, it->sort, it->len, true);
+    return buf;
+}
+
 /* ---------- playlists ---------- */
 /* the .m3u/.m3u8 files of the core's playlist catalog. A playlist's rows
    are its lines as the core counts them, so that row n plays track n of
@@ -1400,6 +1829,8 @@ static bool load_column(struct column *c)
     cols_busy = true;
     bool ok = c->kind == K_SHOWS ? load_shows(c)
             : c->kind == K_EPISODES ? load_episodes(c)
+            : c->kind == K_BOOKS ? load_books(c)
+            : c->kind == K_CHAPTERS ? load_chapters(c)
             : c->kind == K_PLAYLISTS ? load_playlists(c)
             : c->kind == K_PLTRACKS ? load_pltracks(c) : load_tags(c);
     cols_busy = false;
@@ -1446,13 +1877,13 @@ static int row_open(const struct column *c, int k)
     return 0;
 }
 
-/* albums, shows, the episodes under way and playlists with their tracks
-   lead their rows with their cover: two-line rows, whether they have a
-   detail */
+/* albums, shows, the episodes under way, books and playlists with their
+   tracks lead their rows with their cover: two-line rows, whether they
+   have a detail */
 static bool thumbs_in(const struct column *c)
 {
     return c->kind == K_ALBUMS || c->kind == K_SHOWS || (c->kind == K_EPISODES && !c->show)
-           || c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS;
+           || c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS || c->kind == K_BOOKS;
 }
 static bool tall_rows(const struct column *c) { return c->two || thumbs_in(c); }
 static int row_base(const struct column *c) { return tall_rows(c) ? ROW2_H : ROW_H; }
@@ -2517,7 +2948,8 @@ static void home_label_at(int k, int *x, int *y)
 static bool wide_at(int d)
 {
     return d >= 2 || (d == 1 && (cols[1].kind == K_PANEL || cols[1].kind == K_EPISODES
-                                 || cols[1].kind == K_PLTRACKS || cols[1].kind == K_SOON));
+                                 || cols[1].kind == K_PLTRACKS || cols[1].kind == K_SOON
+                                 || cols[1].kind == K_CHAPTERS));
 }
 /* the title stays on: always beside columns; over a settings panel too,
    where the category follows "Settings" */
@@ -2528,13 +2960,14 @@ static bool titled(int d)
 static bool sets_morph;     /* this frame a category's label is the title's */
 /* this frame the stack's covers fly, bit k the one of row k */
 static int stack_pair;
-/* the cover shows with an artist's albums, with an album's tracks and
-   with a show's episodes */
+/* the cover shows with an artist's albums, with an album's tracks, with
+   a show's episodes and with a book's chapters */
 static bool art_at(int d)
 {
     return (d >= 2 && (cols[d].kind == K_ALBUMS
                        || (cols[d].kind == K_TRACKS && cols[d].filt_tag[0] == tag_album)))
-           || (d >= 1 && cols[d].kind == K_EPISODES && cols[d].show);
+           || (d >= 1 && ((cols[d].kind == K_EPISODES && cols[d].show)
+                          || cols[d].kind == K_CHAPTERS));
 }
 
 /* ---------- header blocks ---------- */
@@ -2647,10 +3080,11 @@ static struct slotpos slot(int i, int d)
         s.x = i == 0 ? HOME_X : LCD_WIDTH + 8;
         if (i == 0)
             s.top = hdr_bottom(0) + 4;
-        if (i == 0 && (cols[0].kind == K_SHOWS || cols[0].kind == K_PLAYLISTS))
+        if (i == 0 && (cols[0].kind == K_SHOWS || cols[0].kind == K_PLAYLISTS
+                       || cols[0].kind == K_BOOKS))
         {
-            /* the shows, the playlists: wide, scrolling once the
-               selection is down */
+            /* the shows, the playlists, the books: wide, scrolling once
+               the selection is down */
             s.x = HOME_X - TEXT_INSET;
             s.w = LCD_WIDTH - 2 * s.x;
             s.focus = WIDE_FOCUS;
@@ -2709,14 +3143,19 @@ static const struct epart *ep_art_of(uint32_t key)
 /* the album the browser's cover shows at level d: the one selected among
    an artist's albums, or the one whose tracks are listed; for a show's
    episodes, the selected one's (seek -4) standing on the show's (ukey),
-   else the show's (seek -3) */
+   else the show's (seek -3), as a book's is for its chapters */
 static void art_of_level(int d, uint32_t *key, int32_t *seek, uint32_t *ukey)
 {
     const struct column *c = cols[d].kind == K_ALBUMS ? &cols[d] : &cols[d - 1];
     *key = 0;
     *seek = 0;
     *ukey = 0;
-    if (cols[d].kind == K_EPISODES)
+    if (cols[d].kind == K_CHAPTERS)
+    {
+        *key = cols[d].show;
+        *seek = -3;
+    }
+    else if (cols[d].kind == K_EPISODES)
     {
         const struct column *e = &cols[d];
         *key = e->show;
@@ -3422,25 +3861,42 @@ static void queue_fill(struct column *c, int k)
         it->name = "?";
 }
 
+/* a book's chapters stand in for the queue while one plays: the rows are
+   bcol's own */
+static bool q_book;
+
 static void queue_show(bool open)
 {
     if (open)
     {
         struct column *c = &qcol;
+        int ch = book_live_at(&bcol, playing_id3());
+        q_book = ch >= 0 && bcol.count > 1;
         q_amount = rb->playlist_amount();
-        if (q_amount <= 0)
+        if (q_amount <= 0 && !q_book)
             return;
         rb->memset(c, 0, sizeof(*c));
-        c->kind = K_QUEUE;
         c->two = true;
-        c->ar = &qarena;
-        qarena.items_used = qarena.str_used = 0;
-        int n = MIN(q_amount, (int)(qarena.size / (sizeof(struct item) + 48)));
-        c->items = arena_items(&qarena, n);
-        rb->memset(c->items, 0, n * sizeof(struct item));
-        c->count = n;
-        q_first = rb->playlist_get_first_index(NULL);
-        c->sel = clampi(rb->playlist_get_display_index() - 1, 0, n - 1);
+        if (q_book)
+        {
+            c->kind = K_CHAPTERS;
+            c->ar = &barena;
+            c->items = bcol.items;
+            c->count = bcol.count;
+            c->sel = ch;
+        }
+        else
+        {
+            c->kind = K_QUEUE;
+            c->ar = &qarena;
+            qarena.items_used = qarena.str_used = 0;
+            int n = MIN(q_amount, (int)(qarena.size / (sizeof(struct item) + 48)));
+            c->items = arena_items(&qarena, n);
+            rb->memset(c->items, 0, n * sizeof(struct item));
+            c->count = n;
+            q_first = rb->playlist_get_first_index(NULL);
+            c->sel = clampi(rb->playlist_get_display_index() - 1, 0, n - 1);
+        }
         c->pos = c->sel * 256;
         c->open_row = c->sel;
         c->open_p = 256;
@@ -3451,9 +3907,14 @@ static void queue_show(bool open)
     go(open ? TK_QUEUE_OPEN : TK_QUEUE_CLOSE, open ? "queue open" : "queue close");
 }
 
+static void book_start(int k, bool anim);
+
 static void queue_play(void)
 {
-    rb->playlist_start((q_first + qcol.sel) % q_amount, 0, 0);
+    if (q_book)
+        book_start(qcol.sel, false);
+    else
+        rb->playlist_start((q_first + qcol.sel) % q_amount, 0, 0);
     queue_show(false);
 }
 
@@ -3779,8 +4240,10 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int th = thumbs_in(c) ? THUMB_S + THUMB_GAP : 0;
         if (c->kind == K_PLAYLISTS)
             th += STACK_DW;
-        /* an episode's state closes its row: a dot when new, a bar under way */
-        int ew = c->kind == K_EPISODES ? EP_W : 0;
+        /* an episode's state closes its row: a dot when new, a bar under
+           way; a book's or a chapter's, a bar under way */
+        int ew = c->kind == K_EPISODES || c->kind == K_BOOKS || c->kind == K_CHAPTERS
+                 ? EP_W : 0;
         int maxw = w - 2 * TEXT_INSET - indent - th - ew;
         int key = maxw * 2 + (fnt == F_LISTB);
         if (it->fit_w != key)
@@ -3795,14 +4258,16 @@ static void draw_column(struct column *c, const struct slotpos *sa,
             continue;
         const char *sl = NULL;
         int sw = 0;
-        if (c->two && it->sub)
+        char sbuf[96];
+        const char *sub = c->two ? row_sub(c, it, sbuf, sizeof(sbuf)) : NULL;
+        if (sub)
         {
-            if (it->sfit_w != maxw)
+            if (it->sfit_w != maxw || sub == sbuf)     /* made now: measured now */
             {
                 it->sfit_w = maxw;
-                it->sfit_len = fit_len(it->sub, F_ROW2, maxw);
+                it->sfit_len = fit_len(sub, F_ROW2, maxw);
             }
-            sl = fitted(it->sub, it->sfit_len);
+            sl = fitted(sub, it->sfit_len);
             sw = text_w(sl, F_ROW2);
         }
         int gx = label_x(sa, sb, p, indent, th + (th ? MAX(tw, sw) : tw)) + rx - ox;
@@ -3816,7 +4281,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
             text(bx, ly + lead(F_LIST), sl, F_ROW2,
                  mix(C_BG, mix(C_MUTED, C_ONSEL, cover), rp));
         }
-        if (ew && it->sort != EP_DONE)
+        if (ew && (it->sort == EP_PROG || (it->sort == EP_NEW && c->kind == K_EPISODES)))
         {
             int ex = rx + w - TEXT_INSET - ew, ey = y + h / 2;
             unsigned on = mix(C_ACCENT, C_ONSEL, cover);
@@ -3824,7 +4289,10 @@ static void draw_column(struct column *c, const struct slotpos *sa,
                 fill(ex + ew - 7, ey - 3, 7, 7, mix(C_BG, on, rp));
             else
             {
-                int f = it->len > 0 ? (int)((int64_t)(ew - 4) * it->at / it->len) : 0;
+                /* a book: heard of its length, which is in at */
+                int32_t done = c->kind == K_BOOKS ? it->at - it->len : it->at;
+                int32_t all = c->kind == K_BOOKS ? it->at : it->len;
+                int f = all > 0 ? (int)((int64_t)(ew - 4) * done / all) : 0;
                 fill(ex + 4, ey - 2, ew - 4, 4,
                      mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), cover), rp));
                 fill(ex + 4, ey - 2, clampi(f, 0, ew - 4), 4, mix(C_BG, on, rp));
@@ -3849,8 +4317,9 @@ static void draw_column(struct column *c, const struct slotpos *sa,
                 draw_thumb(gx, y + (h - THUMB_S) / 2, ep_key(it->file), it->key, 0,
                            it->file, AH_EPISODE, rp);
             else
-                draw_thumb(gx, y + (h - THUMB_S) / 2, it->key, 0, it->seek, it->file,
-                           c->kind == K_SHOWS ? AH_SHOW : AH_SETTING, rp);
+                draw_thumb(gx, y + (h - THUMB_S) / 2, it->key, 0,
+                           c->kind == K_BOOKS ? 0 : it->seek, it->file,
+                           c->kind == K_SHOWS || c->kind == K_BOOKS ? AH_SHOW : AH_SETTING, rp);
         }
     }
     use_full();
@@ -4215,9 +4684,13 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
 static void draw_np_meta(int x0, int y, int a)
 {
     struct mp3entry *id3 = playing_id3();
-    char buf[32], l[2][64];
+    char buf[64], l[2][64];
     int lines;
-    const char *title = id3 && id3->title ? id3->title
+    /* a book's chapter: its name, the book's author and title, where the
+       book stands */
+    int ch = id3 ? book_live_at(&bcol, id3) : -1;
+    const char *title = ch >= 0 ? bcol.items[ch].name
+                      : id3 && id3->title ? id3->title
                       : id3 ? rb->strrchr(id3->path, '/') + 1 : "Nothing playing";
     wrap2(title, F_HEAD, 164, l, &lines);
     for (int i = 0; i < lines; i++, y += font_h[F_HEAD])
@@ -4225,15 +4698,31 @@ static void draw_np_meta(int x0, int y, int a)
     y += 2;
     if (!id3)
         return;
-    const char *ar = id3->artist ? id3->artist : "";
-    const char *alb = id3->album ? id3->album : "";
+    const char *ar = ch >= 0 ? (bcol.author ? bcol.author : "") : id3->artist ? id3->artist : "";
+    const char *alb = ch >= 0 ? (bcol.title ? bcol.title : "") : id3->album ? id3->album : "";
     text(x0 + 140, y, fitted(ar, fit_len(ar, F_SUB, 164)), F_SUB, mix(C_BG, C_FG, a));
     y += font_h[F_SUB] + 2;
     text(x0 + 140, y, fitted(alb, fit_len(alb, F_SUB, 164)), F_SUB, mix(C_BG, C_MUTED, a));
     y += font_h[F_SUB] + 8;
+    if (ch >= 0)
+    {
+        int m = bcol.count > 1 ? rb->snprintf(buf, sizeof(buf), "Chapter %d of %d \xc2\xb7 ",
+                                              ch + 1, bcol.count) : 0;
+        long left = book_left(&bcol);
+        left_str(buf + m, sizeof(buf) - m, left ? EP_PROG : EP_DONE, left, true);
+        text(x0 + 140, y, fitted(buf, fit_len(buf, F_CAP, 164)), F_CAP, mix(C_BG, C_MUTED, a));
+        return;
+    }
     rb->snprintf(buf, sizeof(buf), "%d of %d",
                  rb->playlist_get_display_index(), rb->playlist_amount());
     text(x0 + 140, y, buf, F_CAP, mix(C_BG, C_MUTED, a));
+}
+
+/* the playing book's chapter at el ms when it is a part of the file */
+static const struct item *file_chapter(const struct mp3entry *id3, long el)
+{
+    int k = chapter_at(&bcol, id3, el);
+    return k >= 0 && bcol.items[k].seek >= 0 ? &bcol.items[k] : NULL;
 }
 
 /* transport; a lookup thickens the bar and moves a thumb */
@@ -4244,6 +4733,13 @@ static void draw_np_prog(int x0, int y, int a)
     unsigned long el = id3 ? id3->elapsed : 0, len = id3 ? id3->length : 0;
     if (seek_on)
         el = seek_ms;
+    /* a chapter of a file: its own part of it */
+    const struct item *fc = file_chapter(id3, el);
+    if (fc)
+    {
+        el = el > (unsigned long)fc->seek ? MIN(el - fc->seek, (unsigned long)fc->len) : 0;
+        len = fc->len;
+    }
     int fw = len ? (int)(288ull * el / len) : 0;
     int th = seek_on ? 6 : 4, ty = y + 2 - th / 2;
     fill(x0 + 16, ty, 288, th, mix(C_BG, C_SURFACE, a));
@@ -4327,10 +4823,14 @@ static void draw_queue(int x0, int py)
     char buf[24];
     fill(x0, py, LCD_WIDTH - x0, LCD_HEIGHT - py, C_BG);
     int y = py + 6;
-    text(x0 + HOME_X, y, "Up next", F_HEAD, C_FG);
+    text(x0 + HOME_X, y, q_book ? "Chapters" : "Up next", F_HEAD, C_FG);
     y += lead(F_HEAD);
-    rb->snprintf(buf, sizeof(buf), "%d of %d",
-                 rb->playlist_get_display_index(), q_amount);
+    if (q_book)
+        rb->snprintf(buf, sizeof(buf), "%d of %d",
+                     book_live_at(&bcol, playing_id3()) + 1, bcol.count);
+    else
+        rb->snprintf(buf, sizeof(buf), "%d of %d",
+                     rb->playlist_get_display_index(), q_amount);
     text(x0 + HOME_X, y, buf, F_SUB, C_MUTED);
     struct slotpos s = { x0 + HOME_X - TEXT_INSET, LCD_WIDTH - 2 * (HOME_X - TEXT_INSET),
                          y + font_h[F_SUB] + 6, 150, 256, 256, 0 };
@@ -4772,7 +5272,7 @@ static void draw_frame(void)
 static void header_for(int d)
 {
     struct column *c = &cols[d];
-    char count[32];
+    char count[48];
     const char *noun = c->kind == K_ARTISTS ? "artists" : c->kind == K_ALBUMS ? "albums"
                      : c->kind == K_GENRES ? "genres" : "tracks";
     if (c->kind == K_ROOT)
@@ -4814,6 +5314,33 @@ static void header_for(int d)
             rb->snprintf(count, sizeof(count), "%d episode%s", c->count, c->count == 1 ? "" : "s");
         set_header(d, c->kind == K_SHOWS ? "All shows" : cols[d - 1].items[cols[d - 1].sel].name,
                    "", count);
+        return;
+    }
+    if (c->kind == K_BOOKS)
+    {
+        int prog = 0;
+        for (int i = 0; i < c->count; i++)
+            prog += c->items[i].sort == EP_PROG;
+        if (prog)
+            rb->snprintf(count, sizeof(count), "%d books, %d under way", c->count, prog);
+        else
+            rb->snprintf(count, sizeof(count), "%d book%s", c->count, c->count == 1 ? "" : "s");
+        set_header(d, "All books", "", count);
+        return;
+    }
+    if (c->kind == K_CHAPTERS)
+    {
+        int m = MIN(rb->snprintf(count, sizeof(count), "%d chapter%s \xc2\xb7 ", c->count,
+                                 c->count == 1 ? "" : "s"), (int)sizeof(count) - 1);
+        bool any = false, all = true;
+        for (int i = 0; i < c->count; i++)
+        {
+            any |= c->items[i].sort != EP_NEW;
+            all &= c->items[i].sort == EP_DONE;
+        }
+        left_str(count + m, sizeof(count) - m, all ? EP_DONE : any ? EP_PROG : EP_NEW,
+                 book_left(c), true);
+        set_header(d, c->title ? c->title : "", c->author ? c->author : "", count);
         return;
     }
     if (c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS)
@@ -4903,21 +5430,25 @@ static void col_place(struct column *c, int s)
     c->close_row = -1;
 }
 
-/* a column of podcasts read again, its selection kept on its show or its
-   episode wherever that moved; failing that, on the same row */
-static void pod_load_keep(struct column *c)
+/* a column of podcasts or books read again, its selection kept on its
+   show, episode, book or chapter wherever that moved; failing that, on
+   the same row */
+static void load_keep(struct column *c)
 {
     static char file[MAX_PATH];
     struct item *it = c->count ? &c->items[c->sel] : NULL;
     uint32_t key = it ? it->key : 0;
+    int32_t seek = it ? it->seek : 0;
     bool ip = it && it->sort < 0;
-    if (it && c->kind == K_EPISODES)
+    bool by_file = c->kind == K_EPISODES || c->kind == K_CHAPTERS;
+    if (it && by_file)
         rb->strlcpy(file, it->file, sizeof(file));  /* the arena is rewritten */
     int s = c->sel;
     load_column(c);
     for (int i = 0; it && i < c->count; i++)
-        if (c->kind == K_EPISODES ? !rb->strcmp(c->items[i].file, file)
-                                  : c->items[i].key == key && (c->items[i].sort < 0) == ip)
+        if (by_file ? !rb->strcmp(c->items[i].file, file)
+                      && (c->kind != K_CHAPTERS || c->items[i].seek == seek)
+                    : c->items[i].key == key && (c->items[i].sort < 0) == ip)
         {
             s = i;
             break;
@@ -4929,10 +5460,10 @@ static void pod_load_keep(struct column *c)
 static void pod_reload(void)
 {
     struct column *c = &cols[depth];
-    pod_load_keep(c);
+    load_keep(c);
     if (depth > 0 && cols[depth - 1].kind == K_SHOWS)
     {
-        pod_load_keep(&cols[depth - 1]);
+        load_keep(&cols[depth - 1]);
         header_for(depth - 1);
     }
     if (c->count)
@@ -4992,6 +5523,82 @@ static bool pod_watch(void)
     return true;
 }
 
+/* the books' columns read again */
+static void book_reload(void)
+{
+    load_keep(&cols[depth]);
+    if (depth > 0 && cols[0].kind == K_BOOKS)
+    {
+        load_keep(&cols[0]);
+        header_for(0);
+    }
+    header_for(depth);
+}
+
+/* a book's file starting, ending or stopping: bcol follows the book
+   playing, and the books' lists read the database again. Called while
+   the screen is still. True when the screen changed. */
+static bool book_watch(void)
+{
+    static char last[MAX_PATH];
+    static bool was, primed;
+    struct mp3entry *cur = playing_id3();
+    const char *now = cur ? cur->path : "";
+    if (primed && !rb->strcmp(now, last))
+        return false;
+    bool is = cur && is_book_file(now);
+    bool hit = primed && (was || is);
+    primed = true;
+    was = is;
+    rb->strlcpy(last, now, sizeof(last));
+    if (is)
+    {
+        char title[8];
+        bcol_load(book_of(now, cur->album, title, sizeof(title)));
+    }
+    if (q_open && q_book)
+    {
+        if (is && bcol.count > 1)
+        {
+            qcol.items = bcol.items;
+            qcol.count = bcol.count;
+            col_place(&qcol, clampi(qcol.sel, 0, bcol.count - 1));
+        }
+        else
+            queue_show(false);
+    }
+    if (!hit)
+        return false;
+    if (!home_on && section == H_BOOKS
+        && (cols[depth].kind == K_BOOKS || cols[depth].kind == K_CHAPTERS))
+        book_reload();
+    return true;
+}
+
+/* between reads, the playing book's rows follow playback: its chapters'
+   states, its time left. True when the screen changed. */
+static bool book_live(void)
+{
+    struct mp3entry *cur = playing_id3();
+    if (!cur || home_on || section != H_BOOKS || book_live_at(&bcol, cur) < 0)
+        return false;
+    struct column *c = &cols[depth];
+    if (c->kind == K_CHAPTERS && c->show == bcol.show)
+    {
+        book_live_at(c, cur);
+        header_for(depth);
+        return true;
+    }
+    for (int i = 0; c->kind == K_BOOKS && i < c->count; i++)
+        if (c->items[i].key == bcol.show)
+        {
+            c->items[i].len = clamp32(book_left(&bcol));
+            c->items[i].sort = EP_PROG;
+            return true;
+        }
+    return false;
+}
+
 /* the playing episode's row counts its minutes down, without reading the
    database: its second line moves to a buffer of its own. True when the
    screen changed. */
@@ -5027,11 +5634,103 @@ static bool pod_live(void)
     return false;
 }
 
+static void np_toggle(bool open);
+
+/* the playlist made, its track idx plays from el ms (0: where the core
+   resumes it) once the first frame of Now Playing opening is out */
+static long play_el;
+static void np_play(int idx, long el)
+{
+    play_pending = idx;
+    play_el = el;
+    art_rides = false;      /* the cover flies in, it does not ride */
+    scene_capture();
+    np_open = true;
+    np_quick = false;
+    seek_on = false;
+    seek_hold = 0;
+    q_open = false;
+    vol_shown = false;
+    go(TK_PLAY, "play");
+}
+
+/* chapter k of bcol's book, from where it was left when it is under
+   way, else from its start. In the file playing that is a seek;
+   otherwise the book becomes the playlist, Now Playing opening over the
+   list when anim */
+static void book_start(int k, bool anim)
+{
+    const struct item *it = &bcol.items[k];
+    struct mp3entry *cur = playing_id3();
+    bool in_file = it->seek >= 0;
+    long el = (it->sort == EP_PROG ? it->at : 0) + (in_file ? it->seek : 0);
+    if (in_file && cur && !rb->strcasecmp(db_rel(cur->path), db_rel(it->file)))
+    {
+        rb->audio_pre_ff_rewind();
+        rb->audio_ff_rewind(el);
+        if (anim)
+            np_toggle(true);
+        return;
+    }
+    if (rb->playlist_create(NULL, NULL) != 0)
+        return;
+    for (int i = 0; i < (in_file ? 1 : bcol.count); i++)
+        rb->playlist_insert_track(NULL, bcol.items[i].file, PLAYLIST_INSERT_LAST, false, false);
+    rb->playlist_sync(NULL);
+    if (in_file && !el)
+        el = 1;     /* from its start, not where the core would resume it */
+    if (anim)
+        np_play(in_file ? 0 : k, el);
+    else
+        rb->playlist_start(in_file ? 0 : k, el, 0);
+}
+
+/* SELECT on a book: on with it. The chapter heard last when it is
+   under way, else the one after it; from the start once all are
+   heard. Playing already: Now Playing. */
+static void book_resume(void)
+{
+    struct column *c = &cols[depth];
+    const struct item *it = &c->items[c->sel];
+    struct mp3entry *cur = playing_id3();
+    if (bcol.show == it->key && book_live_at(&bcol, cur) >= 0)
+    {
+        np_toggle(true);
+        return;
+    }
+    bcol_load(it->key);
+    if (!bcol.count)
+        return;
+    int k = 0;
+    if (bcol.items[0].seek >= 0)
+    {
+        while (k < bcol.count && bcol.items[k].sort != EP_PROG)
+            k++;
+    }
+    else
+    {
+        int last = -1;
+        for (int i = 0; i < bcol.count; i++)
+            if (bcol.items[i].idx != INT32_MIN
+                && (last < 0 || bcol.items[i].idx > bcol.items[last].idx))
+                last = i;
+        k = last < 0 ? 0 : bcol.items[last].sort == EP_PROG ? last : last + 1;
+    }
+    book_start(k < bcol.count ? k : 0, true);
+}
+
 static void enter(void)
 {
     struct column *c = &cols[depth];
     if (c->count == 0)
         return;
+    if (c->kind == K_CHAPTERS)
+    {
+        bcol_copy(c);
+        if (c->sel < bcol.count)
+            book_start(c->sel, true);
+        return;
+    }
     if (c->kind == K_TRACKS || c->kind == K_EPISODES || c->kind == K_PLTRACKS)
     {
         /* play the list from here; a playlist is the file itself, loaded
@@ -5052,18 +5751,7 @@ static void enter(void)
             rb->playlist_sync(NULL);
         }
         if (ok)
-        {
-            play_pending = c->sel;  /* after the first frame reaches the LCD */
-            art_rides = false;      /* the cover flies in, it does not ride */
-            scene_capture();
-            np_open = true;
-            np_quick = false;
-            seek_on = false;
-            seek_hold = 0;
-            q_open = false;
-            vol_shown = false;
-            go(TK_PLAY, "play");
-        }
+            np_play(c->sel, 0);
         return;
     }
     if (depth >= MAX_LEVELS - 1)
@@ -5096,6 +5784,12 @@ static void enter(void)
         rb->snprintf(pl_file, sizeof(pl_file), "%s%s%s.%s", pd,
                      pd[rb->strlen(pd) - 1] == '/' ? "" : "/", it->name,
                      it->name + rb->strlen(it->name) + 1);
+    }
+    else if (c->kind == K_BOOKS)
+    {
+        n->kind = K_CHAPTERS;
+        n->show = it->key;
+        rb->strlcpy(pod_art_path, it->file, sizeof(pod_art_path));
     }
     else if (c->kind == K_SHOWS)
     {
@@ -5251,6 +5945,8 @@ static void np_toggle(bool open)
         go(open ? TK_NP_OPEN : TK_NP_CLOSE, open ? "np open" : "np close");
     if (!open && home_on)
         home_refresh();     /* playback may have stopped meanwhile */
+    if (!open)
+        book_live();        /* a chapter may have been skipped to */
 }
 
 static void qs_toggle(bool open)
@@ -5383,11 +6079,16 @@ static void home_select(void)
             soon_count = where;
         }
     }
-    else
+    else    /* H_BOOKS */
     {
-        c->kind = K_SOON;
-        soon_ctx = "Coming soon";
-        soon_count = "";
+        c->kind = K_BOOKS;
+        if (!load_column(c))
+        {
+            reset_column(c, 0);
+            c->kind = K_SOON;
+            soon_ctx = "No audiobooks";
+            soon_count = "Books go in /Audiobooks";
+        }
     }
     scene_capture();
     section = e;
@@ -5462,6 +6163,32 @@ static void seek_apply(void)
     }
     seek_on = false;
     seek_hold = 0;
+}
+
+/* previous / next in a file of chapters: the chapter's start, or the one
+   before it in its first seconds; the file's edges are the track's.
+   False when the track skips. */
+static bool chapter_skip(int dir)
+{
+    struct mp3entry *cur = playing_id3();
+    long el = cur ? (long)cur->elapsed : 0;
+    int k = chapter_at(&bcol, cur, el);
+    if (k < 0 || bcol.items[k].seek < 0)
+        return false;
+    if (dir > 0)
+    {
+        if (++k >= bcol.count)
+            return false;
+    }
+    else if (el - bcol.items[k].seek < SKIP_THRESH)
+    {
+        if (k == 0)
+            return false;
+        k--;
+    }
+    rb->audio_pre_ff_rewind();
+    rb->audio_ff_rewind(bcol.items[k].seek);
+    return true;
 }
 
 /* SELECT, tapped, in Now Playing */
@@ -5584,8 +6311,11 @@ static void handle(long b)
             np_chip = clampi(np_chip + dir, 0, np_nchips() - 1);
         else if (np && seek_on)
         {
+            /* a hundredth of the track, or of the chapter of a file */
             struct mp3entry *id3 = playing_id3();
-            seek_by(dir * MAX(1000L, id3 ? (long)id3->length / 100 : 0));
+            const struct item *fc = file_chapter(id3, seek_ms);
+            long span = fc ? fc->len : id3 ? (long)id3->length : 0;
+            seek_by(dir * MAX(1000L, span / 100));
         }
         else if (np)
             np_volume(dir);
@@ -5655,20 +6385,26 @@ static void handle(long b)
                 }
                 break;
             }
-            /* an episode plays on release: held, it is marked played */
-            if (!home_on && cols[depth].kind == K_EPISODES)
+            /* an episode plays on release: held, it is marked played. A
+               book goes on on release: held, its chapters open. */
+            if (!home_on && (cols[depth].kind == K_EPISODES || cols[depth].kind == K_BOOKS))
             {
+                bool book = cols[depth].kind == K_BOOKS;
                 if (!rel && !rep)
                     ep_press = true;
                 else if (rep && ep_press && !sel_long)
                 {
                     sel_long = true;
-                    ep_toggle();
+                    if (book) enter();
+                    else ep_toggle();
                 }
                 else if (rel)
                 {
                     if (ep_press && !sel_long)
-                        enter();
+                    {
+                        if (book) book_resume();
+                        else enter();
+                    }
                     ep_press = sel_long = false;
                 }
                 break;
@@ -5733,8 +6469,11 @@ static void handle(long b)
                 else
                 {
                     seek_on = false;
-                    if (dir > 0) rb->audio_next();
-                    else rb->audio_prev();
+                    if (!chapter_skip(dir))
+                    {
+                        if (dir > 0) rb->audio_next();
+                        else rb->audio_prev();
+                    }
                 }
             }
             break;
@@ -5922,10 +6661,13 @@ enum plugin_status plugin_start(const void *parameter)
         {
             if (pod_watch())
                 dirty = true;
+            if (book_watch())
+                dirty = true;
             if (TIME_AFTER(*rb->current_tick, live_due))
             {
                 live_due = *rb->current_tick + 10 * HZ;
                 dirty |= pod_live();
+                dirty |= book_live();
             }
         }
 
@@ -5973,7 +6715,7 @@ enum plugin_status plugin_start(const void *parameter)
             {
                 /* the browser is off screen before the disk and the audio
                    DMA start competing with lcd_update for the bus */
-                rb->playlist_start(play_pending, 0, 0);
+                rb->playlist_start(play_pending, play_el, 0);
                 play_pending = -1;
             }
             if (resume_pending)

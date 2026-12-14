@@ -106,6 +106,7 @@ extern struct battery_tables_t device_battery_tables; /* powermgmt.c */
 /* File handle leak prophylaxis */
 #include "bitarray.h"
 #include "file_internal.h" /* for MAX_OPEN_FILES */
+#include "cuesheet.h"
 
 #define PCOC_WRAPPER(_x_)   WRAPPER(_x_)
 
@@ -922,6 +923,8 @@ static const struct plugin_api rockbox_api = {
     tagtree_mark_played,
     tagtree_marked_played,
 #endif
+    look_for_cuesheet_file,
+    parse_cuesheet,
 };
 
 static int plugin_buffer_handle;
