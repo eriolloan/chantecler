@@ -838,7 +838,7 @@ static void ep_read(struct tagcache_search *tcs, const char *path,
     if (live)
     {
         e->at = cur->elapsed;
-        offset = e->at > 0;
+        offset = 1;             /* under way, even in its first second */
         e->last = LONG_MAX;
     }
     e->state = e->at > 0 || offset > 0 ? EP_PROG
@@ -4393,6 +4393,41 @@ static bool pod_watch(void)
     return true;
 }
 
+/* the playing episode's row counts its minutes down, without reading the
+   database: its second line moves to a buffer of its own. True when the
+   screen changed. */
+static bool pod_live(void)
+{
+    static char sub[96];
+    struct column *c = &cols[depth];
+    struct mp3entry *cur = playing_id3();
+    if (!cur || home_on || section != H_PODCASTS || c->kind != K_EPISODES)
+        return false;
+    const char *path = db_rel(cur->path);
+    for (int i = 0; i < c->count; i++)
+    {
+        struct item *it = &c->items[i];
+        if (it->sort != EP_PROG || rb->strcasecmp(db_rel(it->file), path))
+            continue;
+        it->at = clamp32(cur->elapsed);
+        int m = 0;
+        const char *dot = rb->strstr(it->sub, "\xc2\xb7 ");     /* In Progress: whose */
+        if (dot)
+            m = MIN((int)(dot + 3 - it->sub), (int)sizeof(sub) - 1);
+        char buf[96];
+        rb->strlcpy(buf, it->sub, m + 1);
+        rb->snprintf(buf + m, sizeof(buf) - m, "%ld min left",
+                     (MAX(0, (long)cur->length - (long)cur->elapsed) + 59999) / 60000);
+        if (!rb->strcmp(buf, it->sub))
+            return true;        /* the bar moved */
+        rb->strlcpy(sub, buf, sizeof(sub));
+        it->sub = sub;
+        it->sfit_w = -1;
+        return true;
+    }
+    return false;
+}
+
 static void enter(void)
 {
     struct column *c = &cols[depth];
@@ -5228,6 +5263,7 @@ enum plugin_status plugin_start(const void *parameter)
     bool dirty = true;
     unsigned long art_seen = 0;
     long last_min = -1;
+    long live_due = *rb->current_tick + 30 * HZ;   /* the podcast rows' minutes */
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     bool ui_up = false;
     while (!quit)
@@ -5253,8 +5289,16 @@ enum plugin_status plugin_start(const void *parameter)
         }
         if (quit)
             break;
-        if (!anim && !tk_on && pod_watch())
-            dirty = true;
+        if (!anim && !tk_on)
+        {
+            if (pod_watch())
+                dirty = true;
+            if (TIME_AFTER(*rb->current_tick, live_due))
+            {
+                live_due = *rb->current_tick + 30 * HZ;
+                dirty |= pod_live();
+            }
+        }
 
         unsigned long t_up = NOW_US();
         now_us = t_up;
