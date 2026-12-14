@@ -476,7 +476,7 @@ static void write_log(void)
 
 /* ---------- data ---------- */
 enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE,
-               K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES };
+               K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES, K_PLAYLISTS, K_PLTRACKS };
 
 struct item {
     const char *name;
@@ -1058,13 +1058,301 @@ static bool load_episodes(struct column *c)
     return c->count > 0;
 }
 
+/* ---------- playlists ---------- */
+/* the .m3u/.m3u8 files of the core's playlist catalog. A playlist's rows
+   are its lines as the core counts them, so that row n plays track n of
+   the file the core loads; the database names those it has. */
+#define PL_TRACKS 2048
+static char pl_file[MAX_PATH];      /* the playlist whose tracks are listed */
+
+static const char *pl_dir(void)
+{
+    const char *d = rb->global_settings->playlist_catalog_dir;
+    return d[0] ? d : "/Playlists";
+}
+
+static bool is_playlist(const char *name)
+{
+    const char *ext = rb->strrchr(name, '.');
+    return ext && (!rb->strcasecmp(ext, ".m3u") || !rb->strcasecmp(ext, ".m3u8"));
+}
+
+/* a playlist's lines as the core indexes them: '\n' and '\r' both end
+   one, empty ones are none, the UTF-8 BOM is skipped. Long lines are cut. */
+struct plreader { int fd, n, at; bool first; char buf[1024]; };
+
+static void pl_open(struct plreader *r, int fd)
+{
+    r->fd = fd;
+    r->n = r->at = 0;
+    r->first = true;
+}
+
+static bool pl_line(struct plreader *r, char *line, int size)
+{
+    int len = 0;
+    while (1)
+    {
+        if (r->at >= r->n)
+        {
+            r->n = rb->read(r->fd, r->buf, sizeof(r->buf));
+            r->at = 0;
+            if (r->n <= 0)
+                break;
+        }
+        char ch = r->buf[r->at++];
+        if (ch == '\n' || ch == '\r')
+        {
+            if (len)
+                break;
+            continue;
+        }
+        if (len < size - 1)
+            line[len++] = ch;
+    }
+    line[len] = '\0';
+    bool bom = r->first && !rb->strncmp(line, "\xef\xbb\xbf", 3);
+    r->first = false;
+    if (bom)
+    {
+        rb->memmove(line, line + 3, len - 2);
+        len -= 3;
+        if (!len)
+            return pl_line(r, line, size);     /* nothing but the BOM */
+    }
+    return len > 0;
+}
+
+/* a line as a path from the root, the way the core reads it: '\' made
+   '/', trailing blanks and a drive dropped, relative to the playlist's
+   folder; "." and ".." folded */
+static void pl_resolve(const char *dir, char *line, char *out, int size)
+{
+    char tmp[MAX_PATH];
+    int n = rb->strlen(line);
+    while (n && (line[n - 1] == ' ' || line[n - 1] == '\t'))
+        line[--n] = '\0';
+    for (char *p = line; *p; p++)
+        if (*p == '\\')
+            *p = '/';
+    const char *s = line;
+    if (((s[0] | 0x20) >= 'a' && (s[0] | 0x20) <= 'z') && s[1] == ':')
+        s += 2;
+    if (s[0] == '/')
+        rb->strlcpy(tmp, s, sizeof(tmp));
+    else
+        rb->snprintf(tmp, sizeof(tmp), "%s/%s", dir, s);
+    int o = 0;
+    for (const char *p = tmp; *p; )
+    {
+        while (*p == '/')
+            p++;
+        const char *e = p;
+        while (*e && *e != '/')
+            e++;
+        int l = e - p;
+        if (l == 2 && p[0] == '.' && p[1] == '.')
+            while (o > 0 && out[--o] != '/')
+                ;
+        else if (l && !(l == 1 && p[0] == '.') && o + 1 + l < size)
+        {
+            out[o++] = '/';
+            rb->memcpy(out + o, p, l);
+            o += l;
+        }
+        p = e;
+    }
+    if (!o)
+        out[o++] = '/';
+    out[o] = '\0';
+}
+
+/* a track's cover without its album's name: its folder's, as Now
+   Playing keys an untagged one */
+static uint32_t dir_key(const char *path)
+{
+    char dir[MAX_PATH];
+    rb->strlcpy(dir, path, sizeof(dir));
+    char *sl = rb->strrchr(dir, '/');
+    if (sl)
+        *sl = '\0';
+    return name_key(dir) ^ 0x80000000u;
+}
+
+/* the catalog's playlists, each with its count and its first track's
+   cover. The name is stored "Name\0ext": the file is name + '.' + ext. */
+static bool load_playlists(struct column *c)
+{
+    static struct plreader r;
+    struct arena *a = c->ar;
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    const char *pd = pl_dir();
+    DIR *dir = rb->opendir(pd);
+    if (!dir)
+        return false;
+    struct dirent *de;
+    while ((de = rb->readdir(dir)))
+    {
+        if (!is_playlist((char *)de->d_name))
+            continue;
+        struct item *it = arena_items(a, 1);
+        if (!it)
+            break;
+        rb->memset(it, 0, sizeof(*it));
+        char *name = (char *)arena_str(a, (char *)de->d_name);
+        if (!name)
+        {
+            a->items_used -= sizeof(struct item);
+            break;
+        }
+        *rb->strrchr(name, '.') = '\0';
+        it->name = name;
+        c->count++;
+    }
+    rb->closedir(dir);
+    rb->qsort(c->items, c->count, sizeof(struct item), cmp_name);
+    char buf[32];
+    for (int i = 0; i < c->count; i++)
+    {
+        struct item *it = &c->items[i];
+        const char *ext = it->name + rb->strlen(it->name) + 1;
+        rb->snprintf(fn_buf, sizeof(fn_buf), "%s%s%s.%s", pd,
+                     pd[rb->strlen(pd) - 1] == '/' ? "" : "/", it->name, ext);
+        int n = 0;
+        int fd = rb->open(fn_buf, O_RDONLY);
+        if (fd >= 0)
+        {
+            rb->strlcpy(sub_buf, fn_buf, sizeof(sub_buf));
+            *rb->strrchr(sub_buf, '/') = '\0';
+            pl_open(&r, fd);
+            while (pl_line(&r, tcs_buf, sizeof(tcs_buf)))
+            {
+                if (tcs_buf[0] == '#')
+                    continue;
+                if (!n++)
+                {
+                    pl_resolve(sub_buf, tcs_buf, fn_buf, sizeof(fn_buf));
+                    it->file = arena_str(a, fn_buf);
+                    it->key = it->file ? dir_key(it->file) : 0;
+                }
+            }
+            rb->close(fd);
+        }
+        rb->snprintf(buf, sizeof(buf), "%d track%s", n, n == 1 ? "" : "s");
+        it->sub = arena_str(a, buf);
+    }
+    return c->count > 0;
+}
+
+/* a path's hash, case folded as FAT names are */
+static uint32_t path_hash(const char *s)
+{
+    uint32_t h = 2166136261u;
+    while (*s)
+    {
+        unsigned char ch = *s++;
+        h = (h ^ (ch >= 'A' && ch <= 'Z' ? ch | 0x20 : ch)) * 16777619u;
+    }
+    return h;
+}
+
+struct plhash { uint32_t h; int i; };
+static int cmp_plhash(const void *a, const void *b)
+{
+    const struct plhash *x = a, *y = b;
+    return x->h < y->h ? -1 : x->h > y->h;
+}
+
+/* the open playlist's tracks in its order; one pass over the database
+   names them, the file's name standing in for the others */
+static bool load_pltracks(struct column *c)
+{
+    static struct plreader r;
+    static struct plhash hs[PL_TRACKS];
+    struct arena *a = c->ar;
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    int fd = rb->open(pl_file, O_RDONLY);
+    if (fd < 0)
+        return false;
+    char dir[MAX_PATH];
+    rb->strlcpy(dir, pl_file, sizeof(dir));
+    *rb->strrchr(dir, '/') = '\0';
+    pl_open(&r, fd);
+    while (c->count < PL_TRACKS && pl_line(&r, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (tcs_buf[0] == '#')
+            continue;
+        pl_resolve(dir, tcs_buf, fn_buf, sizeof(fn_buf));
+        struct item *it = arena_items(a, 1);
+        if (!it)
+            break;
+        rb->memset(it, 0, sizeof(*it));
+        it->file = arena_str(a, fn_buf);
+        if (!it->file)
+        {
+            a->items_used -= sizeof(struct item);
+            break;
+        }
+        it->name = rb->strrchr(it->file, '/') + 1;
+        it->key = dir_key(it->file);
+        hs[c->count] = (struct plhash){ path_hash(it->file), c->count };
+        c->count++;
+    }
+    rb->close(fd);
+    rb->qsort(hs, c->count, sizeof(hs[0]), cmp_plhash);
+    struct tagcache_search tcs;
+    int left = c->count;
+    if (left && rb->tagcache_search(&tcs, tag_filename))
+    {
+        while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+        {
+            const char *p = db_rel(tcs_buf);
+            uint32_t h = path_hash(p);
+            int lo = 0, hi = c->count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (hs[mid].h < h)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+            /* a track listed twice is named twice */
+            for (int j = lo; j < c->count && hs[j].h == h; j++)
+            {
+                struct item *it = &c->items[hs[j].i];
+                if (it->idx || rb->strcasecmp(it->file, p))
+                    continue;
+                it->idx = 1;
+                left--;
+                if (entry_tag(&tcs, tag_title, sub_buf, sizeof(sub_buf)))
+                    it->name = arena_str(a, sub_buf) ?: it->name;
+                if (entry_tag(&tcs, tag_artist, sub_buf, sizeof(sub_buf)))
+                    it->sub = arena_str(a, sub_buf);
+                if (entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)))
+                    it->key = name_key(sub_buf);
+            }
+        }
+        rb->tagcache_search_finish(&tcs);
+    }
+    return c->count > 0;
+}
+
 /* the art loader prefetches from the list on screen: not while it is
    half built, which it is while the database reads yield */
 static bool load_column(struct column *c)
 {
     cols_busy = true;
     bool ok = c->kind == K_SHOWS ? load_shows(c)
-            : c->kind == K_EPISODES ? load_episodes(c) : load_tags(c);
+            : c->kind == K_EPISODES ? load_episodes(c)
+            : c->kind == K_PLAYLISTS ? load_playlists(c)
+            : c->kind == K_PLTRACKS ? load_pltracks(c) : load_tags(c);
     cols_busy = false;
     return ok;
 }
@@ -1109,11 +1397,13 @@ static int row_open(const struct column *c, int k)
     return 0;
 }
 
-/* albums, shows and the episodes under way lead their rows with their
-   cover: two-line rows, whether they have a detail */
+/* albums, shows, the episodes under way and playlists with their tracks
+   lead their rows with their cover: two-line rows, whether they have a
+   detail */
 static bool thumbs_in(const struct column *c)
 {
-    return c->kind == K_ALBUMS || c->kind == K_SHOWS || (c->kind == K_EPISODES && !c->show);
+    return c->kind == K_ALBUMS || c->kind == K_SHOWS || (c->kind == K_EPISODES && !c->show)
+           || c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS;
 }
 static bool tall_rows(const struct column *c) { return c->two || thumbs_in(c); }
 static int row_base(const struct column *c) { return tall_rows(c) ? ROW2_H : ROW_H; }
@@ -2149,7 +2439,7 @@ static void home_label_at(int k, int *x, int *y)
 static bool wide_at(int d)
 {
     return d >= 2 || (d == 1 && (cols[1].kind == K_PANEL || cols[1].kind == K_EPISODES
-                                 || cols[1].kind == K_SOON));
+                                 || cols[1].kind == K_PLTRACKS || cols[1].kind == K_SOON));
 }
 /* the title stays on: always beside columns; over a settings panel too,
    where the category follows "Settings" */
@@ -2277,9 +2567,10 @@ static struct slotpos slot(int i, int d)
         s.x = i == 0 ? HOME_X : LCD_WIDTH + 8;
         if (i == 0)
             s.top = hdr_bottom(0) + 4;
-        if (i == 0 && cols[0].kind == K_SHOWS)
+        if (i == 0 && (cols[0].kind == K_SHOWS || cols[0].kind == K_PLAYLISTS))
         {
-            /* the shows: wide, scrolling once the selection is down */
+            /* the shows, the playlists: wide, scrolling once the
+               selection is down */
             s.x = HOME_X - TEXT_INSET;
             s.w = LCD_WIDTH - 2 * s.x;
             s.focus = WIDE_FOCUS;
@@ -4225,6 +4516,14 @@ static void header_for(int d)
                    "", count);
         return;
     }
+    if (c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS)
+    {
+        const char *what = c->kind == K_PLAYLISTS ? "playlist" : "track";
+        rb->snprintf(count, sizeof(count), "%d %s%s", c->count, what, c->count == 1 ? "" : "s");
+        set_header(d, c->kind == K_PLAYLISTS ? "All playlists"
+                      : cols[d - 1].items[cols[d - 1].sel].name, "", count);
+        return;
+    }
     rb->snprintf(count, sizeof(count), "%d %s", c->count, noun);
     /* how the column was reached, or what it belongs to */
     const struct column *up = &cols[d - 1];
@@ -4433,14 +4732,27 @@ static void enter(void)
     struct column *c = &cols[depth];
     if (c->count == 0)
         return;
-    if (c->kind == K_TRACKS || c->kind == K_EPISODES)
+    if (c->kind == K_TRACKS || c->kind == K_EPISODES || c->kind == K_PLTRACKS)
     {
-        /* play the list from here */
-        if (rb->playlist_create(NULL, NULL) == 0)
+        /* play the list from here; a playlist is the file itself, loaded
+           as the core loads it: its rows are its tracks */
+        bool ok;
+        if (c->kind == K_PLTRACKS)
+        {
+            static char dir[MAX_PATH];
+            rb->strlcpy(dir, pl_file, sizeof(dir));
+            char *sl = rb->strrchr(dir, '/');
+            *sl = '\0';
+            ok = rb->playlist_create(dir[0] ? dir : "/", sl + 1) != -1;
+        }
+        else if ((ok = rb->playlist_create(NULL, NULL) == 0))
         {
             for (int i = 0; i < c->count; i++)
                 rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
             rb->playlist_sync(NULL);
+        }
+        if (ok)
+        {
             play_pending = c->sel;  /* after the first frame reaches the LCD */
             art_rides = false;      /* the cover flies in, it does not ride */
             scene_capture();
@@ -4476,6 +4788,14 @@ static void enter(void)
     {
         static const enum colkind next[] = { K_ARTISTS, K_ALBUMS, K_GENRES };
         n->kind = next[c->sel];
+    }
+    else if (c->kind == K_PLAYLISTS)
+    {
+        const char *pd = pl_dir();
+        n->kind = K_PLTRACKS;
+        rb->snprintf(pl_file, sizeof(pl_file), "%s%s%s.%s", pd,
+                     pd[rb->strlen(pd) - 1] == '/' ? "" : "/", it->name,
+                     it->name + rb->strlen(it->name) + 1);
     }
     else if (c->kind == K_SHOWS)
     {
@@ -4748,6 +5068,19 @@ static void home_select(void)
             c->kind = K_SOON;
             soon_ctx = "No podcasts";
             soon_count = "Episodes go in /Podcasts";
+        }
+    }
+    else if (e == H_PLAYLISTS)
+    {
+        c->kind = K_PLAYLISTS;
+        if (!load_column(c))
+        {
+            static char where[MAX_PATH + 16];
+            rb->snprintf(where, sizeof(where), "Playlists go in %s", pl_dir());
+            reset_column(c, 0);
+            c->kind = K_SOON;
+            soon_ctx = "No playlists";
+            soon_count = where;
         }
     }
     else
@@ -5200,16 +5533,12 @@ static void home_scan(void)
     home_us[0] = t1 - t0;
     home_us[1] = NOW_US() - t1;
 
-    DIR *dir = rb->opendir("/Playlists");
+    DIR *dir = rb->opendir(pl_dir());
     if (dir)
     {
         struct dirent *de;
         while ((de = rb->readdir(dir)))
-        {
-            const char *ext = rb->strrchr((char *)de->d_name, '.');
-            if (ext && (!rb->strcasecmp(ext, ".m3u") || !rb->strcasecmp(ext, ".m3u8")))
-                n_playlists++;
-        }
+            n_playlists += is_playlist((char *)de->d_name);
         rb->closedir(dir);
     }
 }
@@ -5263,7 +5592,7 @@ enum plugin_status plugin_start(const void *parameter)
     bool dirty = true;
     unsigned long art_seen = 0;
     long last_min = -1;
-    long live_due = *rb->current_tick + 30 * HZ;   /* the podcast rows' minutes */
+    long live_due = *rb->current_tick + 10 * HZ;   /* the podcast rows' minutes */
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     bool ui_up = false;
     while (!quit)
@@ -5295,7 +5624,7 @@ enum plugin_status plugin_start(const void *parameter)
                 dirty = true;
             if (TIME_AFTER(*rb->current_tick, live_due))
             {
-                live_due = *rb->current_tick + 30 * HZ;
+                live_due = *rb->current_tick + 10 * HZ;
                 dirty |= pod_live();
             }
         }
