@@ -181,7 +181,7 @@ int plugin_open(const char *plugin, const char *parameter);
  * when this happens please take the opportunity to sort in
  * any new functions "waiting" at the end of the list.
  */
-#define PLUGIN_API_VERSION 291
+#define PLUGIN_API_VERSION 292
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 
@@ -1083,6 +1083,8 @@ struct plugin_api {
 #ifdef HAVE_TAGCACHE
     void (*tagcache_update_numeric)(int idx_id, int tag, long data);
     bool (*path_matches_autoresume)(const char *filepath);
+    void (*tagtree_mark_played)(int idx_id);
+    int (*tagtree_marked_played)(void);
 #endif
 };
 

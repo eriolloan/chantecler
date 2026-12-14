@@ -802,11 +802,6 @@ static bool is_episode(const char *path)
 #define EP_MARKS 16
 static struct { int idx; bool played; } ep_marks[EP_MARKS];
 static int ep_nmarks;
-/* the playing episode marked played: its write waits for the track to
-   change, or finishing it would write its resume point over the mark */
-static int mark_idx = -1;
-static long mark_tick;
-static char mark_path[MAX_PATH];
 
 static int ep_mark_find(int idx)
 {
@@ -825,16 +820,18 @@ static void ep_read(struct tagcache_search *tcs, const char *path,
     e->mtime = rb->tagcache_get_numeric(tcs, tag_mtime);
     e->len = rb->tagcache_get_numeric(tcs, tag_length);
     bool live = cur && !rb->strcasecmp(db_rel(cur->path), db_rel(path));
+    /* the playing episode marked played shows played while it plays on */
+    bool marked = live && tcs->idx_id == rb->tagtree_marked_played();
     int m = ep_mark_find(tcs->idx_id);
-    if (m >= 0 && live && tcs->idx_id != mark_idx)
+    if (m >= 0 && live && !marked)
     {
         ep_marks[m].idx = -1;       /* heard again: playback has the say */
         m = -1;
     }
-    if (m >= 0)
+    if (m >= 0 || marked)
     {
         e->at = 0;
-        e->state = ep_marks[m].played ? EP_DONE : EP_NEW;
+        e->state = marked || ep_marks[m].played ? EP_DONE : EP_NEW;
         return;
     }
     if (live)
@@ -4293,26 +4290,6 @@ static void ep_write(int idx, bool played)
     rb->tagcache_update_numeric(idx, tag_lastoffset, 0);
 }
 
-/* the playing episode's mark, once another track (or none) plays: the
-   finish of the marked one has been queued by then, ours comes after */
-static void mark_flush(bool now)
-{
-    if (mark_idx < 0)
-        return;
-    struct mp3entry *cur = playing_id3();
-    if (!now && cur && !rb->strcasecmp(db_rel(cur->path), mark_path))
-        return;
-    if (!now && !mark_tick)
-    {
-        mark_tick = *rb->current_tick + HZ / 2;     /* a stop settles */
-        return;
-    }
-    if (!now && TIME_BEFORE(*rb->current_tick, mark_tick))
-        return;
-    ep_write(mark_idx, true);
-    mark_idx = -1;
-}
-
 static void col_place(struct column *c, int s)
 {
     c->sel = c->open_row = s;
@@ -4347,7 +4324,7 @@ static void pod_reload(void)
 }
 
 /* a long SELECT on an episode: played, or unplayed again. The playing
-   one moves on to the next track first. */
+   one plays on; the core leaves it no resume point when it ends. */
 static void ep_toggle(void)
 {
     struct column *c = &cols[depth];
@@ -4360,17 +4337,10 @@ static void ep_toggle(void)
         m = ep_nmarks++ % EP_MARKS;
     ep_marks[m].idx = it->idx;
     ep_marks[m].played = played;
+    ep_write(it->idx, played);
     struct mp3entry *cur = playing_id3();
-    if (played && cur && !rb->strcasecmp(db_rel(cur->path), db_rel(it->file)))
-    {
-        mark_flush(true);
-        mark_idx = it->idx;
-        mark_tick = 0;
-        rb->strlcpy(mark_path, db_rel(it->file), sizeof(mark_path));
-        rb->audio_next();
-    }
-    else
-        ep_write(it->idx, played);
+    if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(it->file)))
+        rb->tagtree_mark_played(played ? it->idx : -1);
     tick();
     pod_reload();
 }
@@ -5234,7 +5204,6 @@ enum plugin_status plugin_start(const void *parameter)
         }
         if (quit)
             break;
-        mark_flush(false);
 
         unsigned long t_up = NOW_US();
         now_us = t_up;
@@ -5313,7 +5282,6 @@ enum plugin_status plugin_start(const void *parameter)
     }
     session_end();
     boost(&ui_up, false);
-    mark_flush(true);
     art_exit();
     write_log();
 

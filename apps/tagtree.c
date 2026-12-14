@@ -1010,6 +1010,20 @@ static void tagtree_buffer_event(unsigned short id, void *ev_data)
     tagcache_search_finish(&tcs);
 }
 
+/* the playing track marked played (-1: none): when it finishes, however
+   it finishes, it leaves no resume point behind */
+static long marked_played = -1;
+
+void tagtree_mark_played(int idx_id)
+{
+    marked_played = idx_id;
+}
+
+int tagtree_marked_played(void)
+{
+    return marked_played;
+}
+
 static void tagtree_track_finish_event(unsigned short id, void *ev_data)
 {
     (void)id;
@@ -1024,7 +1038,10 @@ static void tagtree_track_finish_event(unsigned short id, void *ev_data)
     }
     tagcache_idx--;
 
-    bool auto_skip = te->flags & TEF_AUTO_SKIP;
+    /* the marked track is the one playing: the next to finish */
+    bool marked = tagcache_idx == marked_played;
+    marked_played = -1;
+    bool auto_skip = (te->flags & TEF_AUTO_SKIP) || marked;
     bool runtimedb = global_settings.runtimedb;
     bool autoresume = global_settings.autoresume_enable;
 

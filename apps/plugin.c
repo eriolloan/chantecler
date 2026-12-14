@@ -919,6 +919,8 @@ static const struct plugin_api rockbox_api = {
 #ifdef HAVE_TAGCACHE
     tagcache_update_numeric,
     path_matches_autoresume,
+    tagtree_mark_played,
+    tagtree_marked_played,
 #endif
 };
 
