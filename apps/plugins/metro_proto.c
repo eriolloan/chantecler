@@ -566,6 +566,16 @@ static struct {
     int left_min, unread;
 } pod;
 static void pod_scan(void);
+/* the book heard last, for home's panel; left_other: what is left of its
+   files but the one playing, which counts down live */
+static struct {
+    bool heard;
+    int count;
+    char title[52], author[52], path[MAX_PATH];
+    uint32_t key;
+    long left_other, left_file;
+} bk;
+static void book_scan(void);
 static char pod_art_path[MAX_PATH];     /* an episode of the show listed */
 static const char *soon_ctx, *soon_count;   /* what an empty page says */
 
@@ -4944,6 +4954,44 @@ static void draw_pod(int x0, int dy, int a)
         text(x, LCD_HEIGHT - 8 - font_h[F_CAP] + dy, buf, F_CAP, muted);
 }
 
+/* the book heard last: its cover, title, author and time left */
+static void draw_book(int x0, int dy, int a)
+{
+    char buf[32], d[24];
+    unsigned ink = mix(C_SURFACE, C_FG, a), muted = mix(C_SURFACE, C_MUTED, a);
+    int x = x0 + 24, y = 20 + dy, s = 112, w = 112;
+    if (bk.heard)
+    {
+        int fade = 256;
+        bool none;
+        const fb_data *px = art_get(bk.key, 0, bk.path, AH_SHOW, true, &fade, &none);
+        if (!px || fade < 256)
+            fill(x, y, s, s, mix(C_SURFACE, C_SEP, a));
+        if (px)
+            blit_cover(px, ART_S, bk.key, x * 256, y * 256, s * 256, s * 256, a * fade / 256);
+        else if (none)
+            draw_note(x, y, s, s, muted);
+        y += s + 10;
+        text(x, y, fitted(bk.title, fit_len(bk.title, F_LISTB, w)), F_LISTB, ink);
+        y += lead(F_LISTB);
+        if (bk.author[0])
+        {
+            text(x, y, fitted(bk.author, fit_len(bk.author, F_SUB, w)), F_SUB, ink);
+            y += lead(F_SUB);
+        }
+        /* the file playing counts down */
+        struct mp3entry *cur = playing_id3();
+        long left = bk.left_other + bk.left_file;
+        if (cur && is_book_file(cur->path) && !rb->strcasecmp(db_rel(cur->path), db_rel(bk.path)))
+            left = bk.left_other + MAX(0, (long)cur->length - (long)cur->elapsed);
+        dur_str(d, sizeof(d), left);
+        rb->snprintf(buf, sizeof(buf), "%s left", d);
+        text(x, y, fitted(buf, fit_len(buf, F_SUB, w)), F_SUB, muted);
+    }
+    fmt_count(buf, sizeof(buf), bk.count, "book");
+    text(x, LCD_HEIGHT - 8 - font_h[F_CAP] + dy, buf, F_CAP, muted);
+}
+
 /* what entry e shows on the panel; Now Playing's cover is a node of its own */
 static void draw_hcontent(int e, int x0, int dy, int a)
 {
@@ -4968,6 +5016,10 @@ static void draw_hcontent(int e, int x0, int dy, int a)
             if (pod.any)
                 draw_pod(x0, dy, a);
             break;
+        case H_BOOKS:
+            if (bk.count)
+                draw_book(x0, dy, a);
+            break;
         case H_PLAYLISTS:
             if (!n_playlists)
                 break;
@@ -4975,7 +5027,7 @@ static void draw_hcontent(int e, int x0, int dy, int a)
             text(x, y, buf, F_LISTB, muted);
             break;
         default:
-            break;      /* Audiobooks, Settings: nothing to show */
+            break;      /* Settings: nothing to show */
     }
 }
 
@@ -5569,6 +5621,7 @@ static bool book_watch(void)
     }
     if (!hit)
         return false;
+    book_scan();
     if (!home_on && section == H_BOOKS
         && (cols[depth].kind == K_BOOKS || cols[depth].kind == K_CHAPTERS))
         book_reload();
@@ -6084,10 +6137,21 @@ static void home_select(void)
         c->kind = K_BOOKS;
         if (!load_column(c))
         {
+            /* files there that the database has not taken in yet */
+            bool files = false;
+            DIR *dir = rb->opendir("/Audiobooks");
+            if (dir)
+            {
+                struct dirent *de;
+                while (!files && (de = rb->readdir(dir)))
+                    files = de->d_name[0] != '.';
+                rb->closedir(dir);
+            }
             reset_column(c, 0);
             c->kind = K_SOON;
-            soon_ctx = "No audiobooks";
-            soon_count = "Books go in /Audiobooks";
+            soon_ctx = files ? "Not in the database yet" : "No audiobooks";
+            soon_count = files ? "It takes new files in after a restart"
+                               : "Books go in /Audiobooks";
         }
     }
     scene_capture();
@@ -6556,6 +6620,62 @@ static void pod_scan(void)
     rb->tagcache_search_finish(&tcs);
 }
 
+/* the book heard last, its time left summed over its files */
+static void book_scan(void)
+{
+    static uint32_t keys[BOOKS_MAX];
+    struct tagcache_search tcs;
+    struct mp3entry *cur = playing_id3();
+    long best = 0;
+    rb->memset(&bk, 0, sizeof(bk));
+    if (!rb->tagcache_search(&tcs, tag_filename))
+        return;
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (!is_book_file(tcs_buf))
+            continue;
+        struct epinfo e;
+        ep_read(&tcs, tcs_buf, cur, &e);
+        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
+        uint32_t key = book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf));
+        int k = 0;
+        while (k < bk.count && keys[k] != key)
+            k++;
+        if (k == bk.count && k < BOOKS_MAX)
+            keys[bk.count++] = key;
+        if (e.state == EP_NEW || e.last <= best)
+            continue;
+        best = e.last;
+        bk.heard = true;
+        bk.key = key;
+        rb->strlcpy(bk.title, fn_buf, sizeof(bk.title));
+        rb->strlcpy(bk.path, tcs_buf, sizeof(bk.path));
+        if (!entry_tag(&tcs, tag_albumartist, bk.author, sizeof(bk.author))
+            && !entry_tag(&tcs, tag_artist, bk.author, sizeof(bk.author)))
+            bk.author[0] = '\0';
+    }
+    rb->tagcache_search_finish(&tcs);
+    if (!bk.heard || !rb->tagcache_search(&tcs, tag_filename))
+        return;
+    /* its files' time left: the one heard last apart, for the countdown */
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (!is_book_file(tcs_buf))
+            continue;
+        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
+        if (book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf)) != bk.key)
+            continue;
+        struct epinfo e;
+        ep_read(&tcs, tcs_buf, cur, &e);
+        long left = e.state == EP_DONE ? 0 : e.state == EP_PROG ? MAX(0, e.len - e.at) : e.len;
+        if (!rb->strcmp(tcs_buf, bk.path))
+            bk.left_file = left;
+        else
+            bk.left_other += left;
+    }
+    rb->tagcache_search_finish(&tcs);
+}
+
 static void home_scan(void)
 {
     unsigned long t0 = NOW_US();
@@ -6568,7 +6688,10 @@ static void home_scan(void)
     }
     unsigned long t1 = NOW_US();
     if (st && st->ready)
+    {
         pod_scan();
+        book_scan();
+    }
     home_us[0] = t1 - t0;
     home_us[1] = NOW_US() - t1;
 
