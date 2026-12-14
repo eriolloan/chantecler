@@ -62,6 +62,9 @@
 #include "playlist_viewer.h"
 #include "playlist_catalog.h"
 #include "menus/exported_menus.h"
+#ifdef HAVE_SHELL
+#include "shell/shell.h"
+#endif
 #ifdef HAVE_RTC_ALARM
 #include "rtc.h"
 #endif
@@ -361,6 +364,14 @@ static int recscrn(void* param)
     return GO_TO_ROOT;
 }
 #endif
+#ifdef HAVE_SHELL
+/* Now Playing is the interface's */
+static int shellnp(void* param)
+{
+    (void)param;
+    return shell_screen(true);
+}
+#else
 static int wpsscrn(void* param)
 {
     int ret_val = GO_TO_PREVIOUS;
@@ -422,6 +433,7 @@ static int wpsscrn(void* param)
 
     return ret_val;
 }
+#endif /* HAVE_SHELL */
 #if CONFIG_TUNER
 static int radio(void* param)
 {
@@ -503,7 +515,11 @@ static const struct root_items items[] = {
 #ifdef HAVE_TAGCACHE
     [GO_TO_DBBROWSER] =     { browser, (void*)GO_TO_DBBROWSER, &tagcache_menu },
 #endif
+#ifdef HAVE_SHELL
+    [GO_TO_WPS] =           { shellnp, NULL, &playback_settings },
+#else
     [GO_TO_WPS] =           { wpsscrn, NULL, &playback_settings },
+#endif
     [GO_TO_MAINMENU] =      { system_panel_screen, NULL,
                                                             &manage_settings },
 
@@ -727,6 +743,7 @@ static int item_callback(int action,
     return action;
 }
 
+#ifndef HAVE_SHELL
 static int get_selection(int last_screen)
 {
     int i;
@@ -742,6 +759,7 @@ static int get_selection(int last_screen)
     return 0;
 }
 
+#endif
 static inline int load_screen(int screen)
 {
     /* set the global_status.last_screen before entering,
@@ -868,6 +886,7 @@ static int load_plugin_screen(char *key)
     return ret_val;
 }
 
+#ifndef HAVE_SHELL
 static void ignore_back_button_stub(bool ignore)
 {
 #if (CONFIG_PLATFORM&PLATFORM_ANDROID)
@@ -878,6 +897,7 @@ static void ignore_back_button_stub(bool ignore)
 #endif
 }
 
+#endif
 static int root_menu_setup_screens(void)
 {
     int new_screen = next_screen;
@@ -951,6 +971,11 @@ static int root_menu_setup_screens(void)
 #endif
     }
 #endif /*(HAVE_HEADPHONE_DETECTION) || (HAVE_LINEOUT_DETECTION)*/
+#ifdef HAVE_SHELL
+    /* the interface, or its Now Playing */
+    if (new_screen != GO_TO_WPS)
+        new_screen = GO_TO_ROOT;
+#endif
     return new_screen;
 }
 
@@ -967,6 +992,18 @@ void root_menu(void)
     {
         switch (next_screen)
         {
+#ifdef HAVE_SHELL
+            /* the interface stands for the root menu and the System
+               panel, which the file and plugin browsers go back to */
+            case MENU_ATTACHED_USB:
+            case MENU_SELECTED_EXIT:
+            case GO_TO_ROOT:
+            case GO_TO_MAINMENU:
+                last_screen = GO_TO_ROOT;
+                global_status.last_screen = GO_TO_ROOT;
+                next_screen = shell_screen(false);
+                break;
+#else
             case MENU_ATTACHED_USB:
             case MENU_SELECTED_EXIT:
                 /* fall through */
@@ -985,6 +1022,7 @@ void root_menu(void)
                 if (next_screen != GO_TO_PREVIOUS)
                     last_screen = GO_TO_ROOT;
                 break;
+#endif
 #ifdef HAVE_TAGCACHE
             case GO_TO_DBBROWSER:
 #endif

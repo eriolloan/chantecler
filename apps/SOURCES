@@ -33,6 +33,9 @@ voice_thread.c
 rbcodec_helpers.c
 menus/main_menu.c
 menus/settings_panel.c
+#ifdef HAVE_SHELL
+shell/shell.c
+#endif
 menus/playback_menu.c
 menus/playlist_menu.c
 #ifdef HAVE_RECORDING

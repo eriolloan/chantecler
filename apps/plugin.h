@@ -1131,6 +1131,8 @@ extern unsigned char plugin_end_addr[];
 #define str(x) language_strings[x]
 
 int plugin_load(const char* plugin, const void* parameter);
+/* the table plugins get, for the core's code written against it */
+const struct plugin_api *plugin_get_api(void);
 
 /* defined by the plugin */
 extern const struct plugin_api *rb;

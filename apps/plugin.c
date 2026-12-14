@@ -1172,6 +1172,11 @@ size_t plugin_reserve_buffer(size_t buffer_size)
     return (PLUGIN_BUFFER_SIZE - locked_size);
 }
 
+const struct plugin_api *plugin_get_api(void)
+{
+    return &rockbox_api;
+}
+
 /* Returns a pointer to the portion of the plugin buffer that is not already
    being used.  If no plugin is loaded, returns the entire plugin buffer */
 void* plugin_get_buffer(size_t *buffer_size)

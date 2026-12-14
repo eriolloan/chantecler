@@ -200,7 +200,6 @@ render_bench.c
 #if LCD_WIDTH == 320 && LCD_HEIGHT == 240 && defined(HAVE_TAGCACHE) \
     && defined(HAVE_QUICKSCREEN)
 /* prototype of the sliding UI engine, laid out for 320x240 */
-metro_proto.c
 #endif
 #endif
 

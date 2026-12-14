@@ -218,6 +218,9 @@
 
 #define HAVE_HARDWARE_CLICK
 
+/* the interface of apps/shell in place of the root menu and the WPS */
+#define HAVE_SHELL
+
 /* Define this if you have adjustable CPU frequency */
 #define HAVE_ADJUSTABLE_CPU_FREQ
 

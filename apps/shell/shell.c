@@ -18,8 +18,11 @@
  *
  ****************************************************************************/
 
-/* Prototype of the sliding ("Metro") UI engine, run as a plugin so it can be
-   measured on the device before any of it moves into the core.
+/* The interface: home, the library, Now Playing and Settings, on a scene
+   of sliding columns. The root menu loop hands it the screen
+   (shell_screen); it hands it back for the core's own screens (file
+   browser, plugins, the settings it does not draw) and comes back where
+   it was.
 
    - Music columns from the real database: Artist / Album / Genre, then
      albums, then tracks (a genre goes straight to its tracks). Columns slide
@@ -29,8 +32,9 @@
      column's row grid, its labels flushed right and muted. Deeper levels
      drop the title: the artist / album name heads the screen, and an
      album's tracks run full width under its cover.
-   - A settings panel (demo values) with a switch, a slider that captures
-     the wheel, a choice row and headers.
+   - Settings: the System panel's settings, inline (switch, slider that
+     captures the wheel, choice row, headers); its other rows open the
+     core's screens.
    - Now Playing, opened by a long press on PLAY, staggered in. The wheel
      sets the volume (a ring over the cover), SELECT starts a lookup in the
      track (wheel, SELECT to jump, MENU to cancel), a held PREV / NEXT
@@ -40,19 +44,27 @@
      unplayed again.
    - Album covers: a thumbnail on every album row, the cover over an
      album's tracks and in Now Playing. A background thread decodes each
-     cover once into ROCKBOX_DIR/metro, then only reads it back.
+     cover once into ROCKBOX_DIR/covers, then only reads it back.
 
    Every frame is drawn in full straight into the framebuffer: lcd_update()
    copies it out to the DMA buffer, so the next frame can be drawn while the
    LCD is still being fed. Frame times are logged per animation to
-   ROCKBOX_DIR/metro_proto.txt, with a breakdown of every frame that came
-   late.
+   ROCKBOX_DIR/frames.txt each time the interface hands the screen over,
+   with a breakdown of every frame that came late.
 
    Colours, sizes and positions are the "Plat" theme of the Penpot mock-ups;
-   the fonts are Red Hat Display converted with tools/convttf. */
+   the fonts are Red Hat Display converted with tools/convttf.
+
+   It still calls the core through the plugin API's table (rb), as it did
+   as a plugin. */
 
 #include "plugin.h"
 #include "cuesheet.h"
+#include "root_menu.h"
+#include "menus/exported_menus.h"
+#include "shell/shell.h"
+
+const struct plugin_api *rb;    /* plugin.h's, for the core here */
 
 /* ---------- timer ---------- */
 #if CONFIG_CPU == S5L8702 || CONFIG_CPU == S5L8720
@@ -438,10 +450,10 @@ static void session_end(void)
 static void art_log(int fd);
 static void write_log(void)
 {
-    int fd = rb->open(ROCKBOX_DIR "/metro_proto.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int fd = rb->open(ROCKBOX_DIR "/frames.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         return;
-    rb->fdprintf(fd, "metro_proto frame log (%s)\n", fonts_missing ?
+    rb->fdprintf(fd, "frame log (%s)\n", fonts_missing ?
                  "FONTS MISSING, UI font used" : "Red Hat Display");
     rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame\n");
     for (int i = 0; i < nsessions; i++)
@@ -1948,7 +1960,7 @@ static void select_row(struct column *c, int s)
 #define EP_W        28          /* an episode's state, at its row's end */
 #define ART_PX      (ART_S * ART_S)
 #define THUMB_PX    (THUMB_S * THUMB_S)
-#define ART_DIR     ROCKBOX_DIR "/metro"
+#define ART_DIR     ROCKBOX_DIR "/covers"
 #define ART_IDX     ART_DIR "/art.idx"
 #define ART_BIG     ART_DIR "/art140.dat"
 #define ART_THUMB   ART_DIR "/art32.dat"
@@ -2781,8 +2793,8 @@ static const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int
     return NULL;
 }
 
-/* the loader's memory, taken from the start of the plugin buffer */
-static void art_init(char **buf, size_t *size)
+/* the loader's memory, taken from the start of the interface's */
+static void art_carve(char **buf, size_t *size)
 {
     char *p = *buf;
     aidx = (struct idxent *)(void *)p;      p += IDX_MAX * sizeof(struct idxent);
@@ -2796,16 +2808,24 @@ static void art_init(char **buf, size_t *size)
     art_scratch = p;                        p += ART_SCRATCH;
     *size -= p - *buf;
     *buf = p;
+    art_quit = true;
+}
 
+/* the cache opens and the loader starts: on the way in */
+static void art_start(void)
+{
+    if (!art_quit)
+        return;
+    art_quit = art_poked = false;
     art_open();
     rb->queue_init(&art_q, false);
     art_tid = rb->create_thread(art_thread, art_stack, sizeof(art_stack), 0,
-                                "metro art" IF_PRIO(, PRIORITY_BACKGROUND)
+                                "covers" IF_PRIO(, PRIORITY_BACKGROUND)
                                 IF_COP(, CPU));
     art_idle = !art_tid;    /* no thread: nothing will come, nothing to wait for */
 }
 
-/* the loader stops and the cache closes: before leaving, and before the
+/* the loader stops and the cache closes: on the way out, and before the
    disk goes over to USB */
 static void art_exit(void)
 {
@@ -5604,7 +5624,15 @@ static void reset_column(struct column *n, int level)
     n->close_row = -1;
 }
 
-static void soon_open(const char *what, const char *why);
+/* the loop ends, for a core screen (leave_lang, the System panel row it
+   opens) or after USB (usb_back) */
+static bool quit, usb_back;
+static int leave_lang;
+static void core_open(int lang)
+{
+    leave_lang = lang;
+    quit = true;
+}
 
 /* a settings category opens its panel, with its first row selected */
 static void panel_open(struct column *n, int cat)
@@ -5980,7 +6008,7 @@ static void enter(void)
     {
         if (!pcats[c->sel].rows)
         {
-            soon_open(it->name, "Not in the prototype");
+            core_open(pcats[c->sel].lang);
             return;
         }
         panel_open(n, c->sel);
@@ -6074,21 +6102,6 @@ static void move_sel(struct column *c, int dir)
     select_row(c, s);
 }
 
-/* a page with nothing on it yet: a section to come, a screen only the
-   core has */
-static void soon_open(const char *what, const char *why)
-{
-    if (depth >= MAX_LEVELS - 1)
-        return;
-    struct column *n = &cols[depth + 1];
-    reset_column(n, depth + 1);
-    n->kind = K_SOON;
-    soon_ctx = what;
-    soon_count = why;
-    header_for(depth + 1);
-    start_level(depth + 1, "soon");
-}
-
 /* a switch flips, a value steps to the next, both applied and saved at
    once; a slider takes the wheel until the next press */
 static void panel_select(void)
@@ -6098,7 +6111,7 @@ static void panel_select(void)
     const struct settings_list *s = prow_set[k];
     if (p->kind == P_LINK)
     {
-        soon_open(prow_items[k].name, "Not in the prototype");
+        core_open(p->lang);
         return;
     }
     if (!s)
@@ -6510,7 +6523,6 @@ static bool update(unsigned long now)
 
 /* ---------- input ---------- */
 static bool play_long, sel_long, menu_long, ep_press;
-static bool quit;
 
 static void handle(long b)
 {
@@ -6562,10 +6574,7 @@ static void handle(long b)
             if (rep && !menu_long)
             {
                 menu_long = true;
-                if (home_on && !np)
-                    quit = true;        /* held on home: leave */
-                else
-                    qs_toggle(!qs_open);
+                qs_toggle(!qs_open);
                 break;
             }
             if (!rel)
@@ -6706,10 +6715,12 @@ static void handle(long b)
             break;
         }
         default:
+            /* the USB screen runs in there, the disk away from the
+               cache, and returns once unplugged */
             if (b == SYS_USB_CONNECTED)
                 art_exit();
             if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
-                quit = true;
+                usb_back = quit = true;
             break;
     }
 }
@@ -6727,13 +6738,6 @@ static void load_fonts(void)
         }
         font_h[i] = rb->font_get(fonts[i])->height;
     }
-}
-
-static void unload_fonts(void)
-{
-    for (int i = 0; i < F_COUNT; i++)
-        if (fonts[i] != FONT_UI)
-            rb->font_unload(fonts[i]);
 }
 
 /* ---------- home's numbers, read at start; the podcast panel again as
@@ -6868,13 +6872,17 @@ static void home_scan(void)
     }
 }
 
-enum plugin_status plugin_start(const void *parameter)
+/* ---------- in and out ---------- */
+#define SHELL_MEM   (2u << 20)
+static char shell_mem[SHELL_MEM] __attribute__((aligned(16)));
+
+/* once: the memory shared out, the fonts loaded */
+static void setup(void)
 {
-    (void)parameter;
-    size_t size;
-    char *buf = rb->plugin_get_buffer(&size);
-    size &= ~(size_t)15;
-    art_init(&buf, &size);
+    rb = plugin_get_api();
+    char *buf = shell_mem;
+    size_t size = SHELL_MEM;
+    art_carve(&buf, &size);
     /* level 1 holds the long lists (all artists / albums), level 0 the
        podcasts' shows; the queue gets an eighth */
     size_t share[MAX_LEVELS] = { size / 16, size * 5 / 16, size / 4, size / 4 };
@@ -6887,6 +6895,33 @@ enum plugin_status plugin_start(const void *parameter)
     qarena.base = buf;
     qarena.size = (size / 8 - 64) & ~(size_t)15;
 
+    load_fonts();
+    ring_init();
+    for (int i = 0; i < NPCATS; i++)
+        pcat_items[i].name = (const char *)rb->str(pcats[i].lang);
+    chip_set[0] = rb->find_setting(&rb->global_settings->playlist_shuffle);
+    chip_set[1] = rb->find_setting(&rb->global_settings->repeat_mode);
+}
+
+/* home, from an empty scene: its rows walk in the way they come back from
+   a section. At the start, and after USB, the library maybe changed. */
+static void open_home(void)
+{
+    depth = 0;
+    np_open = q_open = qs_open = editing = false;
+    edit_p = 0;
+    reset_column(&cols[0], 0);
+    reset_column(&hcol, 0);
+    home_scan();
+    home_on = true;
+    home_refresh();
+    n_a = 0;
+    go(TK_HOME_BACK, "open");
+}
+
+/* the screen taken from the theme, and the covers coming again */
+static void show(void)
+{
     rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
     rb->viewport_set_defaults(&vp_full, SCREEN_MAIN);
     vp_full.x = vp_full.y = 0;
@@ -6897,23 +6932,18 @@ enum plugin_status plugin_start(const void *parameter)
     rb->lcd_set_viewport(&vp_full);
     fb = vp_full.buffer->fb_ptr;
     fb_stride = vp_full.buffer->stride;
-    load_fonts();
-    ring_init();
+    art_start();
+}
 
-    for (int i = 0; i < NPCATS; i++)
-        pcat_items[i].name = (const char *)rb->str(pcats[i].lang);
-    chip_set[0] = rb->find_setting(&rb->global_settings->playlist_shuffle);
-    chip_set[1] = rb->find_setting(&rb->global_settings->repeat_mode);
-    reset_column(&cols[0], 0);
-    reset_column(&hcol, 0);
-    home_scan();
-    home_on = true;
-    home_refresh();
-    /* the plugin opens on an empty scene, so home's rows walk in the way
-       they come back from a section */
-    n_a = 0;
-    go(TK_HOME_BACK, "open");
+static void hide(void)
+{
+    art_exit();
+    rb->lcd_set_viewport(NULL);
+    rb->viewportmanager_theme_undo(SCREEN_MAIN, true);
+}
 
+static void run(void)
+{
     bool dirty = true;
     unsigned long art_seen = 0;
     long last_min = -1;
@@ -7034,11 +7064,45 @@ enum plugin_status plugin_start(const void *parameter)
     }
     session_end();
     boost(&ui_up, false);
-    art_exit();
-    write_log();
+}
 
-    unload_fonts();
-    rb->lcd_set_viewport(NULL);
-    rb->viewportmanager_theme_undo(SCREEN_MAIN, true);
-    return PLUGIN_OK;
+int shell_screen(bool now_playing)
+{
+    static bool ready;
+    if (!ready)
+    {
+        setup();
+        show();
+        open_home();
+        ready = true;
+    }
+    else
+        show();
+    if (now_playing && rb->audio_status())
+        np_toggle(true);
+    for (;;)
+    {
+        quit = false;
+        run();
+        if (usb_back)
+        {
+            /* the USB screen left the theme on */
+            usb_back = false;
+            show();
+            open_home();
+            continue;
+        }
+        hide();
+        write_log();
+        int lang = leave_lang;
+        leave_lang = 0;
+        int ret = system_panel_go(lang);
+        if (ret != GO_TO_PREVIOUS && ret != MENU_ATTACHED_USB)
+            return ret;
+        /* the screen closed: back where the interface was, or home after
+           USB */
+        show();
+        if (ret == MENU_ATTACHED_USB)
+            open_home();
+    }
 }
