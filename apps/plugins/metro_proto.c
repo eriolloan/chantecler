@@ -88,11 +88,6 @@ static void boost(bool *up, bool on)
 #define C_SEL       LCD_RGBPACK(0x04, 0x4c, 0xc7)
 #define C_PASSIVE   LCD_RGBPACK(0xb9, 0xc4, 0xf2)
 #define C_TRACK     LCD_RGBPACK(0xc4, 0xc4, 0xc4)
-/* a playlist's two covers, stacked: each in a white edge, the front one
-   shading the one under it, which shades the page more lightly */
-#define C_CARD      LCD_RGBPACK(0xff, 0xff, 0xff)
-#define C_SHADE     LCD_RGBPACK(0x79, 0x79, 0x79)
-#define C_SHADE_FAR LCD_RGBPACK(0xaf, 0xaf, 0xaf)
 /* themes whose selection has no background keep their separators */
 #define SEL_HIDES_SEPARATORS true
 /* home's labels sit in by their distance from the selection (a bell);
@@ -1495,8 +1490,10 @@ static void select_row(struct column *c, int s)
 #define ART_S       140
 #define THUMB_S     32
 #define THUMB_GAP   8
-#define STACK_STEP  3       /* a playlist's second cover, under its first */
-#define STACK_D     (STACK_STEP + 2)    /* the stack is that much bigger */
+#define STACK_BX    3       /* a playlist's second cover, under its first */
+#define STACK_BY    2
+#define STACK_DW    6       /* the stack is that much wider */
+#define STACK_DH    5       /* and taller */
 #define EP_W        28          /* an episode's state, at its row's end */
 #define ART_PX      (ART_S * ART_S)
 #define THUMB_PX    (THUMB_S * THUMB_S)
@@ -2884,7 +2881,7 @@ static bool row_thumb(int k, int *x, int *y)
         top -= row_h(c, i);
     int h = row_h(c, k);
     *x = s.x + TEXT_INSET + SEL_INDENT * row_open(c, k) / 256;
-    *y = top + (h - THUMB_S - (c->kind == K_PLAYLISTS ? STACK_D : 0)) / 2;
+    *y = top + (h - THUMB_S - (c->kind == K_PLAYLISTS ? STACK_DH : 0)) / 2;
     return *y > s.top - THUMB_S && *y < LCD_HEIGHT;
 }
 
@@ -2902,8 +2899,8 @@ static void stack_nodes(struct node *out, int *n)
         if (it->file2)
         {
             p = nd(out, n, NID(ND_STACK, 1), false);
-            p->stack.x = x + STACK_STEP;
-            p->stack.y = y + STACK_STEP;
+            p->stack.x = x + STACK_BX;
+            p->stack.y = y + STACK_BY;
             p->stack.lines = 256;
             p->stack.key = it->key2;
             p->stack.file = it->file2;
@@ -3601,19 +3598,71 @@ static void draw_thumb(int x, int y, uint32_t key, uint32_t ukey, int32_t seek,
     us_art += NOW_US() - t0;
 }
 
-/* a playlist's covers: the first track's on the second's, STACK_STEP
-   down and right. Each has a 1 px white edge where it lies on something:
-   the back one on its shade on the page, 2 px off, the front one on the
-   back one, which it shades too. lines 0..256 fades edges and shades,
-   which the covers shed as they fly apart to their rows */
+/* a playlist's covers: the first track's on the second's, STACK_BX right
+   and STACK_BY down. The front one casts a black shade, 1 px down and
+   right; the back one its own shade, then a third cover's edge and that
+   one's shade, both 1 px smaller. Those three are tones of whatever they
+   lie on, the page or the selection: its hue at a set lightness. Only
+   the right and bottom edge of each shows, so each tone reads the bare
+   background. lines 0..256 fades shades and edge, which the covers shed
+   as they fly apart to their rows */
+enum { TN_SHADE, TN_EDGE, TN_FAR, TN_BLACK };
 
-/* fill_a() of what of a rectangle falls on a cover's square */
-static void fill_on(int x, int y, int w, int h, int cx, int cy, unsigned c, int alpha)
+/* the tone t of colour c: HSL lightness 0..255 from c's, by a line through
+   the mock-up's values on white and on a mid blue, and c's saturation
+   scaled */
+static unsigned tone_of(unsigned c, int t)
 {
-    int x0 = MAX(x, cx), y0 = MAX(y, cy);
-    int x1 = MIN(x + w, cx + THUMB_S), y1 = MIN(y + h, cy + THUMB_S);
-    if (x1 > x0 && y1 > y0)
-        fill_a(x0, y0, x1 - x0, y1 - y0, c, alpha);
+    /* lightness on white, its change per unit of c's lightness lost
+       (1/256), saturation kept (1/256) */
+    static const short tl[3][3] = {
+        { 48,  20, 202 },       /* the back cover's shade */
+        { 198, -18, 256 },      /* a third cover's edge */
+        { 119, -57, 190 },      /* its shade */
+    };
+    int r = RGB_UNPACK_RED(c), g = RGB_UNPACK_GREEN(c), b = RGB_UNPACK_BLUE(c);
+    int l2 = MAX(r, MAX(g, b)) + MIN(r, MIN(g, b));     /* twice the lightness */
+    int lt = tl[t][0] + (510 - l2) * tl[t][1] / 512;
+    /* the chroma HSL allows at a lightness: 255 - |2L - 255| */
+    int den = l2 > 255 ? 510 - l2 : l2;
+    int num = lt > 127 ? 510 - 2 * lt : 2 * lt;
+    int s = den > 0 ? num * tl[t][2] / den : 0;
+    return LCD_RGBPACK(clampi(lt + (2 * r - l2) * s / 512, 0, 255),
+                       clampi(lt + (2 * g - l2) * s / 512, 0, 255),
+                       clampi(lt + (2 * b - l2) * s / 512, 0, 255));
+}
+
+/* a rectangle of the screen turned to tone t, at an opacity 0..256 */
+static void fill_tone(int x, int y, int w, int h, int t, int alpha)
+{
+    unsigned a = alpha * 32 / 256;
+    x += clip_x;
+    y += clip_y;
+    int x1 = MIN(x + w, bl_x1), y1 = MIN(y + h, bl_y1);
+    x = MAX(x, bl_x0);
+    y = MAX(y, bl_y0);
+    if (!a || x >= x1 || y >= y1)
+        return;
+    for (int r = y; r < y1; r++)
+    {
+        fb_data *d = fb + r * fb_stride;
+        for (int i = x; i < x1; i++)
+            put_px(d + i, spread(tone_of(d[i], t)), a);
+    }
+}
+
+/* the right and bottom edge of an n px square, what shows of it under
+   the one above */
+static void stack_edge(int x, int y, int n, int t, int alpha)
+{
+    if (t == TN_BLACK)
+    {
+        fill_a(x + n - 1, y, 1, n, LCD_BLACK, alpha);
+        fill_a(x, y + n - 1, n - 1, 1, LCD_BLACK, alpha);
+        return;
+    }
+    fill_tone(x + n - 1, y, 1, n, t, alpha);
+    fill_tone(x, y + n - 1, n - 1, 1, t, alpha);
 }
 
 static void draw_stack_back(int x, int y, uint32_t key, const char *file,
@@ -3622,23 +3671,19 @@ static void draw_stack_back(int x, int y, uint32_t key, const char *file,
     int la = lines * alpha / 256;
     if (la)
     {
-        fill_a(x + 2, y + 2, THUMB_S, THUMB_S, C_SHADE_FAR, la);
-        fill_a(x, y, THUMB_S + 1, THUMB_S + 1, C_CARD, la);
+        stack_edge(x + 4, y + 4, THUMB_S - 1, TN_FAR, la);
+        stack_edge(x + 3, y + 3, THUMB_S - 1, TN_EDGE, la);
+        stack_edge(x + 1, y + 1, THUMB_S, TN_SHADE, la);
     }
     draw_thumb(x, y, key, 0, 0, file, AH_SETTING, alpha);
 }
 
-/* bx, by: the back cover, the only thing the front one's edge and shade
-   fall on */
-static void draw_stack_front(int x, int y, bool back, int bx, int by,
-                             uint32_t key, const char *file, int lines, int alpha)
+static void draw_stack_front(int x, int y, bool back, uint32_t key,
+                             const char *file, int lines, int alpha)
 {
     int la = lines * alpha / 256;
     if (la && back)
-    {
-        fill_on(x + 2, y + 2, THUMB_S, THUMB_S, bx, by, C_SHADE, la);
-        fill_on(x, y, THUMB_S + 1, THUMB_S + 1, bx, by, C_CARD, la);
-    }
+        stack_edge(x + 1, y + 1, THUMB_S, TN_BLACK, la);
     draw_thumb(x, y, key, 0, 0, file, AH_SETTING, alpha);
 }
 
@@ -3729,7 +3774,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         /* an album's thumbnail leads its label: the two move as one block */
         int th = thumbs_in(c) ? THUMB_S + THUMB_GAP : 0;
         if (c->kind == K_PLAYLISTS)
-            th += STACK_D;
+            th += STACK_DW;
         /* an episode's state closes its row: a dot when new, a bar under way */
         int ew = c->kind == K_EPISODES ? EP_W : 0;
         int maxw = w - 2 * TEXT_INSET - indent - th - ew;
@@ -3789,12 +3834,11 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         {
             if (c->kind == K_PLAYLISTS)
             {
-                int ty = y + (h - THUMB_S - STACK_D) / 2;
+                int ty = y + (h - THUMB_S - STACK_DH) / 2;
                 if (it->file2)
-                    draw_stack_back(gx + STACK_STEP, ty + STACK_STEP, it->key2, it->file2,
+                    draw_stack_back(gx + STACK_BX, ty + STACK_BY, it->key2, it->file2,
                                     256, rp);
-                draw_stack_front(gx, ty, it->file2, gx + STACK_STEP, ty + STACK_STEP,
-                                 it->key, it->file, 256, rp);
+                draw_stack_front(gx, ty, it->file2, it->key, it->file, 256, rp);
             }
             /* episodes under way: each one's own, on its show's */
             else if (c->kind == K_EPISODES)
@@ -4618,7 +4662,6 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
         case ND_STACK:
         {
             /* only in flight: at rest the rows draw their own covers */
-            static int back_x, back_y;
             int k = b->id & 15;
             if (!(stack_pair >> k & 1))
                 break;
@@ -4629,14 +4672,10 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                       : a->stack.lines > b->stack.lines ? 256 - clampi(2 * p, 0, 256)
                       : clampi(2 * p - 256, 0, 256);
             if (k)
-            {
-                back_x = x;
-                back_y = y;
                 draw_stack_back(x, y, b->stack.key, b->stack.file, lines, alpha);
-            }
             else
-                draw_stack_front(x, y, stack_pair & 2, back_x, back_y,
-                                 b->stack.key, b->stack.file, lines, alpha);
+                draw_stack_front(x, y, stack_pair & 2, b->stack.key, b->stack.file,
+                                 lines, alpha);
             break;
         }
         default:
