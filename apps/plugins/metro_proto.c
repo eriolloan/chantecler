@@ -3602,35 +3602,38 @@ static void draw_thumb(int x, int y, uint32_t key, uint32_t ukey, int32_t seek,
    and STACK_BY down. The front one casts a black shade, 1 px down and
    right; the back one its own shade, then a third cover's edge and that
    one's shade, both 1 px smaller. Those three are tones of whatever they
-   lie on, the page or the selection: its hue at a set lightness. Only
+   lie on, the page or the selection: it, mixed with white or black to a
+   set brightness, so its hue stays exactly its own. Only
    the right and bottom edge of each shows, so each tone reads the bare
    background. lines 0..256 fades shades and edge, which the covers shed
    as they fly apart to their rows */
 enum { TN_SHADE, TN_EDGE, TN_FAR, TN_BLACK };
 
-/* the tone t of colour c: HSL lightness 0..255 from c's, by a line through
-   the mock-up's values on white and on a mid blue (the edge's tuned on the
-   selection), and c's saturation scaled */
+/* the tone t of colour c: c mixed with white to brighten it, or scaled
+   towards black to darken it, until its luma reaches a line through the
+   mock-up's values on white and the selection's on the device. A mix with
+   white or black keeps the channels' ratios of differences, so the hue;
+   saturation fades with the mix, as a tint's does */
 static unsigned tone_of(unsigned c, int t)
 {
-    /* lightness on white, its change per unit of c's lightness lost
-       (1/256), saturation kept (1/256) */
-    static const short tl[3][3] = {
-        { 48,  20, 202 },       /* the back cover's shade */
-        { 198, -88, 256 },      /* a third cover's edge: on the selection, a
-                                   step lighter than it, no more */
-        { 119, -57, 190 },      /* its shade */
+    /* luma on white, and how much less per unit of c's luma below white
+       (1/256) */
+    static const short tl[3][2] = {
+        { 47,  0 },             /* the back cover's shade */
+        { 198, 121 },           /* a third cover's edge: dimmer than white,
+                                   a step brighter than the selection */
+        { 119, 79 },            /* its shade */
     };
     int r = RGB_UNPACK_RED(c), g = RGB_UNPACK_GREEN(c), b = RGB_UNPACK_BLUE(c);
-    int l2 = MAX(r, MAX(g, b)) + MIN(r, MIN(g, b));     /* twice the lightness */
-    int lt = tl[t][0] + (510 - l2) * tl[t][1] / 512;
-    /* the chroma HSL allows at a lightness: 255 - |2L - 255| */
-    int den = l2 > 255 ? 510 - l2 : l2;
-    int num = lt > 127 ? 510 - 2 * lt : 2 * lt;
-    int s = den > 0 ? num * tl[t][2] / den : 0;
-    return LCD_RGBPACK(clampi(lt + (2 * r - l2) * s / 512, 0, 255),
-                       clampi(lt + (2 * g - l2) * s / 512, 0, 255),
-                       clampi(lt + (2 * b - l2) * s / 512, 0, 255));
+    int y = (77 * r + 150 * g + 29 * b) >> 8;
+    int yt = tl[t][0] - (255 - y) * tl[t][1] / 256;
+    if (yt >= y)
+    {
+        int a = y < 255 ? (yt - y) * 256 / (255 - y) : 0;
+        return LCD_RGBPACK(lerp(r, 255, a), lerp(g, 255, a), lerp(b, 255, a));
+    }
+    yt = MAX(yt, 0);
+    return LCD_RGBPACK(r * yt / y, g * yt / y, b * yt / y);
 }
 
 /* a rectangle of the screen turned to tone t, at an opacity 0..256 */
