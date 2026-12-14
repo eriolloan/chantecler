@@ -88,6 +88,11 @@ static void boost(bool *up, bool on)
 #define C_SEL       LCD_RGBPACK(0x04, 0x4c, 0xc7)
 #define C_PASSIVE   LCD_RGBPACK(0xb9, 0xc4, 0xf2)
 #define C_TRACK     LCD_RGBPACK(0xc4, 0xc4, 0xc4)
+/* a playlist's two covers, stacked: each in a white edge, the front one
+   shading the one under it, which shades the page more lightly */
+#define C_CARD      LCD_RGBPACK(0xff, 0xff, 0xff)
+#define C_SHADE     LCD_RGBPACK(0x79, 0x79, 0x79)
+#define C_SHADE_FAR LCD_RGBPACK(0xaf, 0xaf, 0xaf)
 /* themes whose selection has no background keep their separators */
 #define SEL_HIDES_SEPARATORS true
 /* home's labels sit in by their distance from the selection (a bell);
@@ -250,18 +255,19 @@ static const char *fitted(const char *s, int len)
 /* the clip in screen coordinates, for what is drawn straight into the
    framebuffer */
 static int bl_x0, bl_y0, bl_x1 = LCD_WIDTH, bl_y1 = LCD_HEIGHT;
+static int clip_x, clip_y;      /* the viewport's origin on the screen */
 
 static void use_full(void)
 {
     rb->lcd_set_viewport(&vp_full);
     rb->lcd_set_drawmode(DRMODE_FG);
+    clip_x = clip_y = 0;
     bl_x0 = bl_y0 = 0;
     bl_x1 = LCD_WIDTH;
     bl_y1 = LCD_HEIGHT;
 }
 
 /* clip to a rectangle: drawing coordinates become relative to it */
-static int clip_x, clip_y;
 static void use_clip(int x, int y, int w, int h)
 {
     if (x < 0) { w += x; x = 0; }
@@ -485,7 +491,11 @@ struct item {
     int32_t seek;           /* tag file position, for filters */
     int sort;
     uint32_t key;           /* albums, shows: their cover */
-    int32_t len, at;        /* episodes: length and resume position, ms */
+    union {
+        struct { int32_t len, at; };    /* episodes: length and resume position, ms */
+        /* playlists: the second track, whose cover is under the first's */
+        struct { const char *file2; uint32_t key2; };
+    };
     int32_t idx;            /* episodes: their database entry */
     short fit_w, fit_len;   /* cached ellipsis for the last width and weight */
     short sfit_w, sfit_len; /* the same for the second line */
@@ -1179,8 +1189,79 @@ static uint32_t dir_key(const char *path)
     return name_key(dir) ^ 0x80000000u;
 }
 
-/* the catalog's playlists, each with its count and its first track's
-   cover. The name is stored "Name\0ext": the file is name + '.' + ext. */
+/* a path's hash, case folded as FAT names are */
+static uint32_t path_hash(const char *s)
+{
+    uint32_t h = 2166136261u;
+    while (*s)
+    {
+        unsigned char ch = *s++;
+        h = (h ^ (ch >= 'A' && ch <= 'Z' ? ch | 0x20 : ch)) * 16777619u;
+    }
+    return h;
+}
+
+struct plhash { uint32_t h; int i; };
+static struct plhash pl_hs[PL_TRACKS];
+static int cmp_plhash(const void *a, const void *b)
+{
+    const struct plhash *x = a, *y = b;
+    return x->h < y->h ? -1 : x->h > y->h;
+}
+
+/* one pass over the database for the n paths hashed in pl_hs: each one
+   found goes to hit() with its entry, a path listed twice twice */
+static struct column *db_col;
+static void db_pass(int n, const char *(*path)(int), void (*hit)(struct tagcache_search *, int))
+{
+    rb->qsort(pl_hs, n, sizeof(pl_hs[0]), cmp_plhash);
+    struct tagcache_search tcs;
+    int left = n;
+    if (!left || !rb->tagcache_search(&tcs, tag_filename))
+        return;
+    while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        const char *p = db_rel(tcs_buf);
+        uint32_t h = path_hash(p);
+        int lo = 0, hi = n;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (pl_hs[mid].h < h)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        for (int j = lo; j < n && pl_hs[j].h == h; j++)
+        {
+            int i = pl_hs[j].i;
+            if (i < 0 || rb->strcasecmp(path(i), p))
+                continue;
+            pl_hs[j].i = -1;
+            left--;
+            hit(&tcs, i);
+        }
+    }
+    rb->tagcache_search_finish(&tcs);
+}
+
+/* the playlists' first two tracks, keyed by album as their rows will be */
+static const char *pl_head_path(int i)
+{
+    const struct item *it = &db_col->items[i >> 1];
+    return i & 1 ? it->file2 : it->file;
+}
+
+static void pl_head_hit(struct tagcache_search *tcs, int i)
+{
+    struct item *it = &db_col->items[i >> 1];
+    if (entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf)))
+        *(i & 1 ? &it->key2 : &it->key) = name_key(sub_buf);
+}
+
+/* the catalog's playlists, each with its count and the covers of its
+   first two tracks. The name is stored "Name\0ext": the file is name +
+   '.' + ext. */
 static bool load_playlists(struct column *c)
 {
     static struct plreader r;
@@ -1232,11 +1313,12 @@ static bool load_playlists(struct column *c)
             {
                 if (tcs_buf[0] == '#')
                     continue;
-                if (!n++)
+                if (n++ < 2)
                 {
                     pl_resolve(sub_buf, tcs_buf, fn_buf, sizeof(fn_buf));
-                    it->file = arena_str(a, fn_buf);
-                    it->key = it->file ? dir_key(it->file) : 0;
+                    const char *f = arena_str(a, fn_buf);
+                    *(n == 1 ? &it->file : &it->file2) = f;
+                    *(n == 1 ? &it->key : &it->key2) = f ? dir_key(f) : 0;
                 }
             }
             rb->close(fd);
@@ -1244,26 +1326,33 @@ static bool load_playlists(struct column *c)
         rb->snprintf(buf, sizeof(buf), "%d track%s", n, n == 1 ? "" : "s");
         it->sub = arena_str(a, buf);
     }
+    int nh = 0;
+    for (int i = 0; i < c->count && nh + 2 <= PL_TRACKS; i++)
+    {
+        const struct item *it = &c->items[i];
+        if (it->file)
+            pl_hs[nh++] = (struct plhash){ path_hash(it->file), 2 * i };
+        if (it->file2)
+            pl_hs[nh++] = (struct plhash){ path_hash(it->file2), 2 * i + 1 };
+    }
+    db_col = c;
+    db_pass(nh, pl_head_path, pl_head_hit);
     return c->count > 0;
 }
 
-/* a path's hash, case folded as FAT names are */
-static uint32_t path_hash(const char *s)
-{
-    uint32_t h = 2166136261u;
-    while (*s)
-    {
-        unsigned char ch = *s++;
-        h = (h ^ (ch >= 'A' && ch <= 'Z' ? ch | 0x20 : ch)) * 16777619u;
-    }
-    return h;
-}
+/* a playlist's track named from its entry */
+static const char *pltrack_path(int i) { return db_col->items[i].file; }
 
-struct plhash { uint32_t h; int i; };
-static int cmp_plhash(const void *a, const void *b)
+static void pltrack_hit(struct tagcache_search *tcs, int i)
 {
-    const struct plhash *x = a, *y = b;
-    return x->h < y->h ? -1 : x->h > y->h;
+    struct item *it = &db_col->items[i];
+    struct arena *a = db_col->ar;
+    if (entry_tag(tcs, tag_title, sub_buf, sizeof(sub_buf)))
+        it->name = arena_str(a, sub_buf) ?: it->name;
+    if (entry_tag(tcs, tag_artist, sub_buf, sizeof(sub_buf)))
+        it->sub = arena_str(a, sub_buf);
+    if (entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf)))
+        it->key = name_key(sub_buf);
 }
 
 /* the open playlist's tracks in its order; one pass over the database
@@ -1271,7 +1360,6 @@ static int cmp_plhash(const void *a, const void *b)
 static bool load_pltracks(struct column *c)
 {
     static struct plreader r;
-    static struct plhash hs[PL_TRACKS];
     struct arena *a = c->ar;
     a->items_used = a->str_used = 0;
     c->items = (struct item *)(void *)a->base;
@@ -1301,46 +1389,12 @@ static bool load_pltracks(struct column *c)
         }
         it->name = rb->strrchr(it->file, '/') + 1;
         it->key = dir_key(it->file);
-        hs[c->count] = (struct plhash){ path_hash(it->file), c->count };
+        pl_hs[c->count] = (struct plhash){ path_hash(it->file), c->count };
         c->count++;
     }
     rb->close(fd);
-    rb->qsort(hs, c->count, sizeof(hs[0]), cmp_plhash);
-    struct tagcache_search tcs;
-    int left = c->count;
-    if (left && rb->tagcache_search(&tcs, tag_filename))
-    {
-        while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
-        {
-            const char *p = db_rel(tcs_buf);
-            uint32_t h = path_hash(p);
-            int lo = 0, hi = c->count;
-            while (lo < hi)
-            {
-                int mid = (lo + hi) / 2;
-                if (hs[mid].h < h)
-                    lo = mid + 1;
-                else
-                    hi = mid;
-            }
-            /* a track listed twice is named twice */
-            for (int j = lo; j < c->count && hs[j].h == h; j++)
-            {
-                struct item *it = &c->items[hs[j].i];
-                if (it->idx || rb->strcasecmp(it->file, p))
-                    continue;
-                it->idx = 1;
-                left--;
-                if (entry_tag(&tcs, tag_title, sub_buf, sizeof(sub_buf)))
-                    it->name = arena_str(a, sub_buf) ?: it->name;
-                if (entry_tag(&tcs, tag_artist, sub_buf, sizeof(sub_buf)))
-                    it->sub = arena_str(a, sub_buf);
-                if (entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)))
-                    it->key = name_key(sub_buf);
-            }
-        }
-        rb->tagcache_search_finish(&tcs);
-    }
+    db_col = c;
+    db_pass(c->count, pltrack_path, pltrack_hit);
     return c->count > 0;
 }
 
@@ -1441,6 +1495,8 @@ static void select_row(struct column *c, int s)
 #define ART_S       140
 #define THUMB_S     32
 #define THUMB_GAP   8
+#define STACK_STEP  3       /* a playlist's second cover, under its first */
+#define STACK_D     (STACK_STEP + 2)    /* the stack is that much bigger */
 #define EP_W        28          /* an episode's state, at its row's end */
 #define ART_PX      (ART_S * ART_S)
 #define THUMB_PX    (THUMB_S * THUMB_S)
@@ -2214,6 +2270,31 @@ static void blit(const fb_data *src, int sstride, int x, int y, int w, int h, in
     }
 }
 
+/* fill() at an opacity, 0..256 */
+static void fill_a(int x, int y, int w, int h, unsigned c, int alpha)
+{
+    unsigned a = alpha * 32 / 256;
+    if (a >= 32)
+    {
+        fill(x, y, w, h, c);
+        return;
+    }
+    x += clip_x;
+    y += clip_y;
+    int x1 = MIN(x + w, bl_x1), y1 = MIN(y + h, bl_y1);
+    x = MAX(x, bl_x0);
+    y = MAX(y, bl_y0);
+    if (!a || x >= x1 || y >= y1)
+        return;
+    uint32_t sp = spread(c);
+    for (int r = y; r < y1; r++)
+    {
+        fb_data *d = fb + r * fb_stride;
+        for (int i = x; i < x1; i++)
+            put_px(d + i, sp, a);
+    }
+}
+
 /* how much of pixel [p, p + 256) the span [a, b) covers, 1/256 units */
 static int cover_of(int p, int a, int b)
 {
@@ -2448,6 +2529,8 @@ static bool titled(int d)
     return !wide_at(d) || (d == 1 && section == H_SETTINGS);
 }
 static bool sets_morph;     /* this frame a category's label is the title's */
+/* this frame the stack's covers fly, bit k the one of row k */
+static int stack_pair;
 /* the cover shows with an artist's albums, with an album's tracks and
    with a show's episodes */
 static bool art_at(int d)
@@ -2678,12 +2761,14 @@ static int title_x(int d) { return d == 0 ? HOME_X : titled(d) ? HOME_X - TITLE_
 /* home's menu and panel come first; the title comes after the lists: a
    section's title grows out of home's menu across the rows coming in, and
    a list softens its cut edge by fading what is under it */
-enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_BART, ND_SHEET,
+/* ND_STACK is a playlist's two covers, flying between their stack on the
+   playlist's row and the rows of its first two tracks */
+enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_STACK, ND_BART, ND_SHEET,
              ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_ART, ND_QUEUE, ND_QS, ND_SB, ND_KINDS };
 static const char *kind_name(int k)
 {
     static const char *const names[ND_KINDS] = {
-        "home", "home-panel", "header", "list", "title", "cover-under", "sheet",
+        "home", "home-panel", "header", "list", "title", "stack", "cover-under", "sheet",
         "np-meta", "np-progress", "np-chips", "cover", "queue", "quick", "statusbar",
     };
     return k >= 0 && k < ND_KINDS ? names[k] : "-";
@@ -2704,6 +2789,8 @@ struct node {
            own; dim 0..256 takes from its alpha */
         struct { int x, y, w, h; uint32_t key, ukey; int32_t seek; int dim; bool panel; } rect;
         struct { int relx, rely; } band;        /* NP parts, quick screen */
+        /* a playlist's cover; lines: its edge and shade, 0..256 */
+        struct { int x, y, lines; uint32_t key; const char *file; } stack;
         struct { int py; } sheet;
         struct { int w; } sb;
     };
@@ -2778,6 +2865,71 @@ static struct node *nd(struct node *out, int *n, int id, bool rel)
     return p;
 }
 
+static int slot_top(const struct slotpos *s, int above, int f, int ha, int hb);
+
+/* where row k of the active list has its thumbnail, as the list is now */
+static bool row_thumb(int k, int *x, int *y)
+{
+    const struct column *c = &cols[depth];
+    struct slotpos s = slot(depth, depth);
+    int a = clampi(c->pos >> 8, 0, c->count - 1), f = c->pos & 255;
+    int ha = row_h(c, a), hb = a + 1 < c->count ? row_h(c, a + 1) : ha;
+    int above = 0;
+    for (int i = 0; i < a; i++)
+        above += row_h(c, i);
+    int top = slot_top(&s, above, f, ha, hb);
+    for (int i = a; i < k; i++)
+        top += row_h(c, i);
+    for (int i = k; i < a; i++)
+        top -= row_h(c, i);
+    int h = row_h(c, k);
+    *x = s.x + TEXT_INSET + SEL_INDENT * row_open(c, k) / 256;
+    *y = top + (h - THUMB_S - (c->kind == K_PLAYLISTS ? STACK_D : 0)) / 2;
+    return *y > s.top - THUMB_S && *y < LCD_HEIGHT;
+}
+
+/* the selected playlist's stack, or the covers of a playlist's first two
+   rows: the back one first */
+static void stack_nodes(struct node *out, int *n)
+{
+    const struct column *c = &cols[depth];
+    int x, y;
+    if (c->kind == K_PLAYLISTS && c->count && c->items[c->sel].file
+        && row_thumb(c->sel, &x, &y))
+    {
+        const struct item *it = &c->items[c->sel];
+        struct node *p;
+        if (it->file2)
+        {
+            p = nd(out, n, NID(ND_STACK, 1), false);
+            p->stack.x = x + STACK_STEP;
+            p->stack.y = y + STACK_STEP;
+            p->stack.lines = 256;
+            p->stack.key = it->key2;
+            p->stack.file = it->file2;
+        }
+        p = nd(out, n, NID(ND_STACK, 0), false);
+        p->stack.x = x;
+        p->stack.y = y;
+        p->stack.lines = 256;
+        p->stack.key = it->key;
+        p->stack.file = it->file;
+    }
+    else if (c->kind == K_PLTRACKS)
+    {
+        for (int k = MIN(c->count, 2) - 1; k >= 0; k--)
+        {
+            if (!row_thumb(k, &x, &y))
+                continue;
+            struct node *p = nd(out, n, NID(ND_STACK, k), false);
+            p->stack.x = x;
+            p->stack.y = y;
+            p->stack.key = c->items[k].key;
+            p->stack.file = c->items[k].file;
+        }
+    }
+}
+
 /* the current state, as nodes, in drawing order */
 static int scene_build(struct node *out)
 {
@@ -2814,6 +2966,7 @@ static int scene_build(struct node *out)
             p->list.act = i == depth ? 256 : 0;
             p->list.s = slot(i, depth);
         }
+        stack_nodes(out, &n);
     }
     if (np_open && !playing)
     {
@@ -2929,6 +3082,13 @@ static struct fx fx_for(int id, int role, int kind)
                 f.dx = (kind == TK_IN) == leaving ? -48 : 48;
                 f.delay = leaving ? 0 : 90;
                 f.dur = leaving ? 130 : 170;
+            }
+            else if (k == ND_STACK)
+            {
+                /* the second cover leaves the stack, or reaches it, a
+                   row's stagger after the first */
+                f.dur = 320;
+                f.delay = (id & 15) ? 40 : 0;
             }
             else if (k == ND_ART && role != FX_PAIR)
             {
@@ -3181,6 +3341,11 @@ static void node_blend(const struct node *fr, struct node *to, int p)
         case ND_SB:
             to->sb.w = lerp(fr->sb.w, to->sb.w, p);
             break;
+        case ND_STACK:
+            to->stack.x = lerp(fr->stack.x, to->stack.x, p);
+            to->stack.y = lerp(fr->stack.y, to->stack.y, p);
+            to->stack.lines = lerp(fr->stack.lines, to->stack.lines, p);
+            break;
         case ND_TITLE:
             /* its text and its end, home or a section, stay discrete */
             to->title.x = lerp(fr->title.x, to->title.x, p);
@@ -3418,6 +3583,65 @@ static int label_x(const struct slotpos *sa, const struct slotpos *sb,
     return lerp(la, lb, p) - clip_x;
 }
 
+/* a thumbnail, its square held while it decodes */
+static void draw_thumb(int x, int y, uint32_t key, uint32_t ukey, int32_t seek,
+                       const char *file, int how, int alpha)
+{
+    struct cover cv;
+    cover_get(key, ukey, seek, file, how, false, &cv);
+    if (!cv.px || cv.fade < 256)
+        fill(x, y, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, alpha));
+    unsigned long t0 = NOW_US();
+    if (cv.under)
+        blit(cv.under, THUMB_S, x + clip_x, y + clip_y, THUMB_S, THUMB_S,
+             alpha * cv.ufade / 256);
+    if (cv.px)
+        blit(cv.px, THUMB_S, x + clip_x, y + clip_y, THUMB_S, THUMB_S,
+             alpha * cv.fade / 256);
+    us_art += NOW_US() - t0;
+}
+
+/* a playlist's covers: the first track's on the second's, STACK_STEP
+   down and right. Each has a 1 px white edge where it lies on something:
+   the back one on its shade on the page, 2 px off, the front one on the
+   back one, which it shades too. lines 0..256 fades edges and shades,
+   which the covers shed as they fly apart to their rows */
+
+/* fill_a() of what of a rectangle falls on a cover's square */
+static void fill_on(int x, int y, int w, int h, int cx, int cy, unsigned c, int alpha)
+{
+    int x0 = MAX(x, cx), y0 = MAX(y, cy);
+    int x1 = MIN(x + w, cx + THUMB_S), y1 = MIN(y + h, cy + THUMB_S);
+    if (x1 > x0 && y1 > y0)
+        fill_a(x0, y0, x1 - x0, y1 - y0, c, alpha);
+}
+
+static void draw_stack_back(int x, int y, uint32_t key, const char *file,
+                            int lines, int alpha)
+{
+    int la = lines * alpha / 256;
+    if (la)
+    {
+        fill_a(x + 2, y + 2, THUMB_S, THUMB_S, C_SHADE_FAR, la);
+        fill_a(x, y, THUMB_S + 1, THUMB_S + 1, C_CARD, la);
+    }
+    draw_thumb(x, y, key, 0, 0, file, AH_SETTING, alpha);
+}
+
+/* bx, by: the back cover, the only thing the front one's edge and shade
+   fall on */
+static void draw_stack_front(int x, int y, bool back, int bx, int by,
+                             uint32_t key, const char *file, int lines, int alpha)
+{
+    int la = lines * alpha / 256;
+    if (la && back)
+    {
+        fill_on(x + 2, y + 2, THUMB_S, THUMB_S, bx, by, C_SHADE, la);
+        fill_on(x, y, THUMB_S + 1, THUMB_S + 1, bx, by, C_CARD, la);
+    }
+    draw_thumb(x, y, key, 0, 0, file, AH_SETTING, alpha);
+}
+
 static void draw_column(struct column *c, const struct slotpos *sa,
                         const struct slotpos *sb, int p, int act,
                         int st_ms, int st_step)
@@ -3504,6 +3728,8 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int indent = SEL_INDENT * open / 256;
         /* an album's thumbnail leads its label: the two move as one block */
         int th = thumbs_in(c) ? THUMB_S + THUMB_GAP : 0;
+        if (c->kind == K_PLAYLISTS)
+            th += STACK_D;
         /* an episode's state closes its row: a dot when new, a bar under way */
         int ew = c->kind == K_EPISODES ? EP_W : 0;
         int maxw = w - 2 * TEXT_INSET - indent - th - ew;
@@ -3555,26 +3781,28 @@ static void draw_column(struct column *c, const struct slotpos *sa,
                 fill(ex + 4, ey - 2, clampi(f, 0, ew - 4), 4, mix(C_BG, on, rp));
             }
         }
-        if (th)
+        /* covers on their way between a playlist's stack and its rows are
+           drawn by the flight */
+        bool flying = (c->kind == K_PLAYLISTS && stack_pair && k == c->sel)
+                      || (c->kind == K_PLTRACKS && k < 2 && (stack_pair >> k & 1));
+        if (th && !flying)
         {
+            if (c->kind == K_PLAYLISTS)
+            {
+                int ty = y + (h - THUMB_S - STACK_D) / 2;
+                if (it->file2)
+                    draw_stack_back(gx + STACK_STEP, ty + STACK_STEP, it->key2, it->file2,
+                                    256, rp);
+                draw_stack_front(gx, ty, it->file2, gx + STACK_STEP, ty + STACK_STEP,
+                                 it->key, it->file, 256, rp);
+            }
             /* episodes under way: each one's own, on its show's */
-            int ty = y + (h - THUMB_S) / 2;
-            struct cover cv;
-            if (c->kind == K_EPISODES)
-                cover_get(ep_key(it->file), it->key, 0, it->file, AH_EPISODE, false, &cv);
+            else if (c->kind == K_EPISODES)
+                draw_thumb(gx, y + (h - THUMB_S) / 2, ep_key(it->file), it->key, 0,
+                           it->file, AH_EPISODE, rp);
             else
-                cover_get(it->key, 0, it->seek, it->file,
-                         c->kind == K_SHOWS ? AH_SHOW : AH_SETTING, false, &cv);
-            if (!cv.px || cv.fade < 256)
-                fill(gx, ty, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, rp));
-            unsigned long t0 = NOW_US();
-            if (cv.under)
-                blit(cv.under, THUMB_S, gx + clip_x, ty + clip_y, THUMB_S, THUMB_S,
-                     rp * cv.ufade / 256);
-            if (cv.px)
-                blit(cv.px, THUMB_S, gx + clip_x, ty + clip_y, THUMB_S, THUMB_S,
-                     rp * cv.fade / 256);
-            us_art += NOW_US() - t0;
+                draw_thumb(gx, y + (h - THUMB_S) / 2, it->key, 0, it->seek, it->file,
+                           c->kind == K_SHOWS ? AH_SHOW : AH_SETTING, rp);
         }
     }
     use_full();
@@ -4387,6 +4615,30 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
         case ND_SB:
             draw_statusbar(lerp(a->sb.w, b->sb.w, p));
             break;
+        case ND_STACK:
+        {
+            /* only in flight: at rest the rows draw their own covers */
+            static int back_x, back_y;
+            int k = b->id & 15;
+            if (!(stack_pair >> k & 1))
+                break;
+            int x = lerp(a->stack.x, b->stack.x, p), y = lerp(a->stack.y, b->stack.y, p);
+            /* shed early on the way out of the stack, put on late on the
+               way into it */
+            int lines = a->stack.lines == b->stack.lines ? b->stack.lines
+                      : a->stack.lines > b->stack.lines ? 256 - clampi(2 * p, 0, 256)
+                      : clampi(2 * p - 256, 0, 256);
+            if (k)
+            {
+                back_x = x;
+                back_y = y;
+                draw_stack_back(x, y, b->stack.key, b->stack.file, lines, alpha);
+            }
+            else
+                draw_stack_front(x, y, stack_pair & 2, back_x, back_y,
+                                 b->stack.key, b->stack.file, lines, alpha);
+            break;
+        }
         default:
             break;
     }
@@ -4426,6 +4678,11 @@ static void draw_frame(void)
         sets_morph = tk_on && ta >= 0 && tb >= 0 && section == H_SETTINGS
                      && !sc_a[ta].title.home && !sc_b[tb].title.home
                      && sc_a[ta].title.d + sc_b[tb].title.d == 1;
+        stack_pair = 0;
+        for (int k = 0; tk_on && k < 2; k++)
+            if (scene_find(sc_a, n_a, NID(ND_STACK, k)) >= 0
+                && scene_find(sc_b, n_b, NID(ND_STACK, k)) >= 0)
+                stack_pair |= 1 << k;
     }
 
     if (!tk_on)
