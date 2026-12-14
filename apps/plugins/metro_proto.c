@@ -542,7 +542,7 @@ static bool home_on;                    /* home is the screen, target state */
 static int section = H_MUSIC;           /* what the browser shows */
 static bool resume_ok, resume_pending;
 static char resume_path[MAX_PATH];
-static uint32_t resume_key;
+static uint32_t resume_key, resume_show;
 static int lib_albums, lib_artists, lib_tracks, n_playlists;
 static struct {
     bool any, in_prog;
@@ -776,6 +776,7 @@ struct epinfo { int state; long len, at, mtime, last; };
 #define POD_SHOWS 64
 
 static struct mp3entry *playing_id3(void);
+static uint32_t track_key(const struct mp3entry *id3);
 
 /* database paths carry a volume specifier (/<HDD0>/...), playback paths
    don't */
@@ -825,10 +826,35 @@ static uint32_t ep_show(struct tagcache_search *tcs, const char *path, char *buf
     if (entry_tag(tcs, tag_album, buf, n))
         return pod_key(name_key(buf), 1);
     char dir[MAX_PATH];
-    rb->strlcpy(dir, path, sizeof(dir));
+    rb->strlcpy(dir, db_rel(path), sizeof(dir));
     *rb->strrchr(dir, '/') = '\0';
     rb->strlcpy(buf, rb->strrchr(dir, '/') + 1, n);
     return pod_key(name_key(dir) ^ 0x80000000u, 1);
+}
+
+/* a track's cover key and, for an episode, its show's, which stands in
+   when the episode embeds none */
+static void track_cover(const struct mp3entry *id3, uint32_t *key, uint32_t *show)
+{
+    *show = 0;
+    if (!is_episode(id3->path))
+    {
+        *key = track_key(id3);
+        return;
+    }
+    *key = ep_key(id3->path);
+    uint32_t k = name_key(id3->album);
+    if (k)
+    {
+        *show = pod_key(k, 1);
+        return;
+    }
+    char dir[MAX_PATH];
+    rb->strlcpy(dir, db_rel(id3->path), sizeof(dir));
+    char *sl = rb->strrchr(dir, '/');
+    if (sl)
+        *sl = '\0';
+    *show = pod_key(name_key(dir) ^ 0x80000000u, 1);
 }
 
 /* newest first: shows by their latest episode, episodes by date or, those
@@ -1048,9 +1074,12 @@ static int row_open(const struct column *c, int k)
     return 0;
 }
 
-/* albums and shows lead their rows with their cover: two-line rows,
-   whether they have a detail */
-static bool thumbs_in(const struct column *c) { return c->kind == K_ALBUMS || c->kind == K_SHOWS; }
+/* albums, shows and the episodes under way lead their rows with their
+   cover: two-line rows, whether they have a detail */
+static bool thumbs_in(const struct column *c)
+{
+    return c->kind == K_ALBUMS || c->kind == K_SHOWS || (c->kind == K_EPISODES && !c->show);
+}
 static bool tall_rows(const struct column *c) { return c->two || thumbs_in(c); }
 static int row_base(const struct column *c) { return tall_rows(c) ? ROW2_H : ROW_H; }
 static int row_sel(const struct column *c) { return tall_rows(c) ? ROW2_SEL_H : ROW_SEL_H; }
@@ -1736,6 +1765,31 @@ static const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int 
     return NULL;
 }
 
+/* a cover and its key; with ukey, an episode's: without a cover of its
+   own it shows its show's (ukey), which also stays under its own while
+   that fades in */
+struct cover { const fb_data *px, *under; uint32_t key, ukey; int fade, ufade; bool none; };
+static void cover_get(uint32_t key, uint32_t ukey, int32_t seek, const char *path, int how,
+                      bool big, struct cover *c)
+{
+    c->under = NULL;
+    c->key = key;
+    c->ukey = ukey;
+    c->fade = c->ufade = 256;
+    c->px = art_get(key, seek, path, how, big, &c->fade, &c->none);
+    if (!ukey || (c->px && c->fade == 256))
+        return;
+    bool sn;
+    c->under = art_get(ukey, seek, path, AH_SHOW, big, &c->ufade, &sn);
+    if (c->px)
+        return;
+    c->px = c->under;
+    c->key = ukey;
+    c->fade = c->ufade;
+    c->none = sn;
+    c->under = NULL;
+}
+
 /* home's cover at full size, NULL until it is in */
 static const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int how,
                                int *fade)
@@ -2062,6 +2116,13 @@ static bool wide_at(int d)
     return d >= 2 || (d == 1 && (cols[1].kind == K_PANEL || cols[1].kind == K_EPISODES
                                  || cols[1].kind == K_SOON));
 }
+/* the title stays on: always beside columns; over a settings panel too,
+   where the category follows "Settings" */
+static bool titled(int d)
+{
+    return !wide_at(d) || (d == 1 && section == H_SETTINGS);
+}
+static bool sets_morph;     /* this frame a category's label is the title's */
 /* the cover shows with an artist's albums, with an album's tracks and
    with a show's episodes */
 static bool art_at(int d)
@@ -2074,7 +2135,7 @@ static bool art_at(int d)
 /* ---------- header blocks ---------- */
 /* under the title on levels 0-1; deeper the title is gone and the name
    heads the screen in the headline font */
-static int hdr_y(int d) { return wide_at(d) ? HDR_Y2 : HDR_Y; }
+static int hdr_y(int d) { return titled(d) ? HDR_Y : HDR_Y2; }
 static int hdr_w(int d)
 {
     if (d == 0)
@@ -2134,7 +2195,7 @@ static void wrap2(const char *s, int f, int w, char l[2][64], int *lines)
 static void set_header(int d, const char *ctx, const char *sub, const char *count)
 {
     struct header *h = &hdrs[d];
-    h->font = wide_at(d) ? F_HEAD : F_LIST;
+    h->font = titled(d) ? F_LIST : F_HEAD;
     wrap2(ctx, h->font, hdr_w(d), h->ctx, &h->lines);
     rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hdr_w(d))), sizeof(h->sub));
     rb->strlcpy(h->count, count, sizeof(h->count));
@@ -2227,7 +2288,7 @@ static void art_rect(int d, int *x, int *y, int *w, int *h)
 
 /* the episodes whose covers the last scenes showed (seek -4): the one
    selected and the one before, which a transition may still draw */
-struct epart { uint32_t key, show; char path[MAX_PATH]; };
+struct epart { uint32_t key; char path[MAX_PATH]; };
 static struct epart ep_arts[2];
 static int ep_art_last;
 
@@ -2241,12 +2302,14 @@ static const struct epart *ep_art_of(uint32_t key)
 
 /* the album the browser's cover shows at level d: the one selected among
    an artist's albums, or the one whose tracks are listed; for a show's
-   episodes, the selected one's (seek -4), else the show's (seek -3) */
-static void art_of_level(int d, uint32_t *key, int32_t *seek)
+   episodes, the selected one's (seek -4) standing on the show's (ukey),
+   else the show's (seek -3) */
+static void art_of_level(int d, uint32_t *key, int32_t *seek, uint32_t *ukey)
 {
     const struct column *c = cols[d].kind == K_ALBUMS ? &cols[d] : &cols[d - 1];
     *key = 0;
     *seek = 0;
+    *ukey = 0;
     if (cols[d].kind == K_EPISODES)
     {
         const struct column *e = &cols[d];
@@ -2257,12 +2320,12 @@ static void art_of_level(int d, uint32_t *key, int32_t *seek)
             return;
         *key = ep_key(f);
         *seek = -4;
+        *ukey = e->show;
         if (!ep_art_of(*key))
         {
             ep_art_last ^= 1;
             struct epart *a = &ep_arts[ep_art_last];
             a->key = *key;
-            a->show = e->show;
             rb->strlcpy(a->path, f, sizeof(a->path));
         }
     }
@@ -2276,7 +2339,7 @@ static void art_of_level(int d, uint32_t *key, int32_t *seek)
 static struct mp3entry *playing_id3(void);
 
 static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
-static int title_x(int d) { return d == 0 ? HOME_X : !wide_at(d) ? HOME_X - TITLE_STEP : -240; }
+static int title_x(int d) { return d == 0 ? HOME_X : titled(d) ? HOME_X - TITLE_STEP : -240; }
 
 /* ---------- scene graph ---------- */
 /* A screen is a list of nodes with stable ids, emitted in drawing order.
@@ -2311,8 +2374,9 @@ struct node {
         struct { int d, x, y; } hdr;
         struct { int col, act; struct slotpos s; } list;
         /* cover, queue; seek -1: the playing track's, -2: the resume
-           track's; dim 0..256 takes from its alpha */
-        struct { int x, y, w, h; uint32_t key; int32_t seek; int dim; bool panel; } rect;
+           track's; ukey: an episode's show, whose cover stands in for its
+           own; dim 0..256 takes from its alpha */
+        struct { int x, y, w, h; uint32_t key, ukey; int32_t seek; int dim; bool panel; } rect;
         struct { int relx, rely; } band;        /* NP parts, quick screen */
         struct { int py; } sheet;
         struct { int w; } sb;
@@ -2443,7 +2507,13 @@ static int scene_build(struct node *out)
         p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
         struct mp3entry *id3 = playing_id3();
         /* resuming: the track is not loaded yet, its cover is known */
-        p->rect.key = id3 ? track_key(id3) : resume_ok ? resume_key : 0;
+        if (id3)
+            track_cover(id3, &p->rect.key, &p->rect.ukey);
+        else if (resume_ok)
+        {
+            p->rect.key = resume_key;
+            p->rect.ukey = resume_show;
+        }
         p->rect.seek = id3 ? -1 : -2;
     }
     else if (home_on)
@@ -2460,7 +2530,13 @@ static int scene_build(struct node *out)
             p->rect.dim = hcol.pos;
             p->rect.panel = true;
             struct mp3entry *id3 = playing_id3();
-            p->rect.key = id3 ? track_key(id3) : resume_key;
+            if (id3)
+                track_cover(id3, &p->rect.key, &p->rect.ukey);
+            else
+            {
+                p->rect.key = resume_key;
+                p->rect.ukey = resume_show;
+            }
             p->rect.seek = id3 ? -1 : -2;
         }
     }
@@ -2468,7 +2544,7 @@ static int scene_build(struct node *out)
     {
         p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
         art_rect(depth, &p->rect.x, &p->rect.y, &p->rect.w, &p->rect.h);
-        art_of_level(depth, &p->rect.key, &p->rect.seek);
+        art_of_level(depth, &p->rect.key, &p->rect.seek, &p->rect.ukey);
     }
     if (np_open)
     {
@@ -3117,6 +3193,9 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         }
         const char *label = fitted(it->name, it->fit_len);
         int tw = text_w(label, fnt);
+        /* the category's label is on its way to the title */
+        if (sets_morph && c == &cols[0] && k == c->sel)
+            continue;
         const char *sl = NULL;
         int sw = 0;
         if (c->two && it->sub)
@@ -3156,20 +3235,24 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         }
         if (th)
         {
-            int ty = y + (h - THUMB_S) / 2, fade = 256;
-            bool none;
-            const fb_data *px = art_get(it->key, it->seek, it->file,
-                                        c->kind == K_SHOWS ? AH_SHOW : AH_SETTING,
-                                        false, &fade, &none);
-            if (!px || fade < 256)
+            /* episodes under way: each one's own, on its show's */
+            int ty = y + (h - THUMB_S) / 2;
+            struct cover cv;
+            if (c->kind == K_EPISODES)
+                cover_get(ep_key(it->file), it->key, 0, it->file, AH_EPISODE, false, &cv);
+            else
+                cover_get(it->key, 0, it->seek, it->file,
+                         c->kind == K_SHOWS ? AH_SHOW : AH_SETTING, false, &cv);
+            if (!cv.px || cv.fade < 256)
                 fill(gx, ty, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, rp));
-            if (px)
-            {
-                unsigned long t0 = NOW_US();
-                blit(px, THUMB_S, gx + clip_x, ty + clip_y, THUMB_S, THUMB_S,
-                     rp * fade / 256);
-                us_art += NOW_US() - t0;
-            }
+            unsigned long t0 = NOW_US();
+            if (cv.under)
+                blit(cv.under, THUMB_S, gx + clip_x, ty + clip_y, THUMB_S, THUMB_S,
+                     rp * cv.ufade / 256);
+            if (cv.px)
+                blit(cv.px, THUMB_S, gx + clip_x, ty + clip_y, THUMB_S, THUMB_S,
+                     rp * cv.fade / 256);
+            us_art += NOW_US() - t0;
         }
     }
     use_full();
@@ -3225,12 +3308,31 @@ static void draw_statusbar(int w)
 }
 
 /* title per level: a muted prefix then the name; a section is titled by
-   its entry on home */
+   its entry on home, a settings category by the section then its name */
+#define SET_PRE "Settings "
 static void title_of(int d, const char **pre, const char **name)
 {
-    (void)d;
     *pre = "";
     *name = home_names[section];
+    if (section == H_SETTINGS && d >= 1)
+    {
+        *pre = SET_PRE;
+        *name = cols[0].items[cols[0].sel].name;
+    }
+}
+
+/* where the selected category's label rests on the settings list: what
+   its part of the title grows from */
+static void sets_label_at(int *x, int *y)
+{
+    const struct column *c = &cols[0];
+    struct slotpos s = slot(0, 0);
+    int above = 0;
+    for (int i = 0; i < c->sel; i++)
+        above += row_h(c, i);
+    int h = row_h(c, c->sel);
+    *x = s.x + TEXT_INSET + SEL_INDENT;
+    *y = slot_top(&s, above, 0, h, h) + (h - font_h[F_LIST]) / 2;
 }
 
 static void draw_title(int x, int d, int alpha)
@@ -3416,35 +3518,19 @@ static bool node_path(const struct node *n, const char **path)
 
 static int node_how(const struct node *n)
 {
-    return n->rect.seek == -3 ? AH_SHOW : n->rect.seek == -4 ? AH_EPISODE : AH_SETTING;
+    return n->rect.ukey ? AH_EPISODE : n->rect.seek == -3 ? AH_SHOW : AH_SETTING;
 }
 
-/* a cover node's pixels and their key; an episode without a cover of its
-   own shows its show's, which stays under its own while it fades in */
-struct cover { const fb_data *px, *under; uint32_t key, ukey; int fade, ufade; bool none; };
+/* a cover node's pixels */
 static void node_art(const struct node *n, struct cover *c)
 {
     const char *path;
-    c->px = c->under = NULL;
-    c->key = n->rect.key;
-    c->fade = 256;
-    c->none = true;
     if (!node_path(n, &path))
+    {
+        *c = (struct cover){ .key = n->rect.key, .fade = 256, .none = true };
         return;
-    c->px = art_get(c->key, n->rect.seek, path, node_how(n), true, &c->fade, &c->none);
-    if (n->rect.seek != -4 || (c->px && c->fade == 256))
-        return;
-    const struct epart *e = ep_art_of(n->rect.key);
-    bool sn;
-    c->ukey = e->show;
-    c->under = art_get(e->show, -3, pod_art_path, AH_SHOW, true, &c->ufade, &sn);
-    if (c->px)
-        return;
-    c->px = c->under;
-    c->key = c->ukey;
-    c->fade = c->ufade;
-    c->none = sn;
-    c->under = NULL;
+    }
+    cover_get(n->rect.key, n->rect.ukey, n->rect.seek, path, node_how(n), true, c);
 }
 
 /* the full-size cover of a node drawn larger than the cache's covers */
@@ -3453,6 +3539,9 @@ static const fb_data *node_hero(const struct node *n, int w8, int *fade)
     const char *path;
     if (w8 <= ART_S * 256 || !node_path(n, &path))
         return NULL;
+    /* an episode without a cover: its show's */
+    if (n->rect.ukey && art_known_none(n->rect.key))
+        return hero_get(n->rect.ukey, n->rect.seek, path, AH_SHOW, fade);
     return hero_get(n->rect.key, n->rect.seek, path, node_how(n), fade);
 }
 
@@ -3796,6 +3885,24 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                            C_FG, alpha);
                 break;
             }
+            if (sets_morph)
+            {
+                /* into a settings category: "Settings" steps left and
+                   dims, the category's label grows from its row into the
+                   title right behind it */
+                int q = b->title.d == 1 ? p : 256 - p;  /* 256: in the category */
+                int tx = lerp(HOME_X, HOME_X - TITLE_STEP, q);
+                text(tx, TITLE_Y, "Settings", F_TITLE,
+                     mix(C_BG, mix(C_FG, C_MUTED, q), alpha));
+                int lx, ly;
+                sets_label_at(&lx, &ly);
+                int ex = HOME_X - TITLE_STEP + text_w(SET_PRE, F_TITLE);
+                int x8 = lx * 256 + (ex - lx) * q, y8 = ly * 256 + (TITLE_Y - ly) * q;
+                text_morph(cols[0].items[cols[0].sel].name, F_LISTB, F_TITLE, x8, y8, q,
+                           clampi(q * 3, 0, 256),
+                           mix(C_ONSEL, C_FG, clampi(q * 2, 0, 256)), alpha);
+                break;
+            }
             /* the title slides 48 px per level, cross-fading when its
                text changes */
             int tx = lerp(a->title.x, b->title.x, p);
@@ -3943,6 +4050,9 @@ static void draw_frame(void)
         int tb = scene_find(sc_b, n_b, NID(ND_TITLE, 0));
         title_morph = tk_on && ta >= 0 && tb >= 0
                       && sc_a[ta].title.home != sc_b[tb].title.home;
+        sets_morph = tk_on && ta >= 0 && tb >= 0 && section == H_SETTINGS
+                     && !sc_a[ta].title.home && !sc_b[tb].title.home
+                     && sc_a[ta].title.d + sc_b[tb].title.d == 1;
     }
 
     if (!tk_on)
@@ -4007,14 +4117,15 @@ static void header_for(int d)
         set_header(d, "", "", "");
         return;
     }
+    /* a category: its name is in the title */
     if (c->kind == K_PANEL)
     {
-        set_header(d, cols[d - 1].items[cols[d - 1].sel].name, "", "");
+        set_header(d, titled(d) ? "" : cols[d - 1].items[cols[d - 1].sel].name, "", "");
         return;
     }
     if (c->kind == K_SOON)
     {
-        set_header(d, soon_ctx, "", soon_count);
+        set_header(d, titled(d) && section == H_SETTINGS ? "" : soon_ctx, "", soon_count);
         return;
     }
     if (c->kind == K_SHOWS || c->kind == K_EPISODES)
@@ -4331,12 +4442,12 @@ static void resume_find(void)
     {
         static struct mp3entry id3;
         rb->strlcpy(resume_path, info.filename, sizeof(resume_path));
-        resume_key = 0;
+        resume_key = resume_show = 0;
         int fd = rb->open(resume_path, O_RDONLY);
         if (fd >= 0)
         {
             if (rb->get_metadata(&id3, fd, resume_path))
-                resume_key = track_key(&id3);
+                track_cover(&id3, &resume_key, &resume_show);
             rb->close(fd);
         }
         resume_crc = gs->resume_crc32;
