@@ -2071,7 +2071,9 @@ static void art_close(void)
 }
 
 /* the index in RAM; a slot past the end of either data file was never
-   completed and is dropped. Another layout starts the cache over. */
+   completed and is dropped. Another layout starts the cache over. A key
+   found without a cover is looked at again each session, a cover.jpg
+   added since may be there: older caches hold such entries, skipped. */
 static void art_open(void)
 {
     struct idxhdr h;
@@ -2105,10 +2107,9 @@ static void art_open(void)
     {
         nread++;
         int slot = e.v >> 1;
-        if ((e.v & 1) && slot >= done)
+        if (!(e.v & 1) || slot >= done)
             continue;
-        if (e.v & 1)
-            art_slots = MAX(art_slots, slot + 1);
+        art_slots = MAX(art_slots, slot + 1);
         if (idx_find(e.key) < 0)
             idx_insert(e.key, e.v);
     }
@@ -2121,7 +2122,7 @@ static void idx_add(uint32_t key, uint32_t v)
     if (aidx_n >= IDX_MAX || idx_find(key) >= 0)
         return;
     idx_insert(key, v);
-    if (art_fd_idx >= 0)
+    if (art_fd_idx >= 0 && (v & 1))     /* "none" stays for the session */
     {
         struct idxent e = { key, v };
         rb->write(art_fd_idx, &e, sizeof(e));
