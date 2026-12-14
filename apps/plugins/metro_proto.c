@@ -1953,7 +1953,7 @@ static void select_row(struct column *c, int s)
 #define ART_BIG     ART_DIR "/art140.dat"
 #define ART_THUMB   ART_DIR "/art32.dat"
 #define ART_MAGIC   0x4d415254ul        /* "MART" */
-#define ART_VERSION 1
+#define ART_VERSION 2
 #define IDX_MAX     4096
 #define THUMB_SLOTS 96
 #define BIG_SLOTS   3
@@ -1968,7 +1968,13 @@ static void select_row(struct column *c, int s)
 #define T_ART_FADE  150     /* ms, a cover that arrives fades in */
 
 struct idxhdr { uint32_t magic, version, big, thumb; };
-struct idxent { uint32_t key, v; };     /* v: slot << 1 | has art */
+/* v: slot << 1 | has art; sig: the source the cover came from, its file
+   and size. In RAM, v's top bit says the source was looked at again this
+   session; a key with no cover is held there only, and in the file a
+   later entry stands over an earlier one, a key's with no art drops it. */
+struct idxent { uint32_t key, v, sig; };
+#define IDX_CHECKED 0x80000000u
+#define IDX_SLOT(v) ((int)(((v) & ~IDX_CHECKED) >> 1))
 struct artslot { uint32_t key; unsigned long t, used; };
 /* where a cover is looked for: as the album art setting says; a show's,
    its folder's image file first, then the first of its episodes that
@@ -1980,6 +1986,7 @@ static struct idxent *aidx;             /* sorted by key */
 static int aidx_n, art_slots;
 static fb_data *thumb_px, *big_px, *art_tmp, *thumb_tmp;
 static fb_data *scaled_px;      /* the last cover scaled at rest */
+static uint32_t scaled_key;     /* whose */
 static fb_data *hero_px;
 static struct artslot hero;             /* key 0: nothing in hero_px */
 static struct artwant want_hero;
@@ -2040,20 +2047,34 @@ static int idx_find(uint32_t key)
     return -1;
 }
 
-static void idx_insert(uint32_t key, uint32_t v)
+/* key's entry set, added when it has none */
+static void idx_set(uint32_t key, uint32_t v, uint32_t sig)
 {
-    if (aidx_n >= IDX_MAX)
-        return;
-    int lo = 0, hi = aidx_n;
-    while (lo < hi)
+    int i = idx_find(key);
+    if (i < 0)
     {
-        int m = (lo + hi) / 2;
-        if (aidx[m].key < key) lo = m + 1; else hi = m;
+        if (aidx_n >= IDX_MAX)
+            return;
+        int lo = 0, hi = aidx_n;
+        while (lo < hi)
+        {
+            int m = (lo + hi) / 2;
+            if (aidx[m].key < key) lo = m + 1; else hi = m;
+        }
+        rb->memmove(&aidx[lo + 1], &aidx[lo], (aidx_n - lo) * sizeof(aidx[0]));
+        aidx_n++;
+        i = lo;
     }
-    rb->memmove(&aidx[lo + 1], &aidx[lo], (aidx_n - lo) * sizeof(aidx[0]));
-    aidx[lo].key = key;
-    aidx[lo].v = v;
-    aidx_n++;
+    aidx[i] = (struct idxent){ key, v, sig };
+}
+
+static void idx_drop(uint32_t key)
+{
+    int i = idx_find(key);
+    if (i < 0)
+        return;
+    aidx_n--;
+    rb->memmove(&aidx[i], &aidx[i + 1], (aidx_n - i) * sizeof(aidx[0]));
 }
 
 static bool art_known_none(uint32_t key)
@@ -2071,9 +2092,7 @@ static void art_close(void)
 }
 
 /* the index in RAM; a slot past the end of either data file was never
-   completed and is dropped. Another layout starts the cache over. A key
-   found without a cover is looked at again each session, a cover.jpg
-   added since may be there: older caches hold such entries, skipped. */
+   completed and is dropped. Another layout starts the cache over. */
 static void art_open(void)
 {
     struct idxhdr h;
@@ -2103,28 +2122,29 @@ static void art_open(void)
     int nt = rb->lseek(art_fd_th, 0, SEEK_END) / (int)(THUMB_PX * sizeof(fb_data));
     int done = MIN(nb, nt), nread = 0;
     struct idxent e;
-    while (aidx_n < IDX_MAX && rb->read(art_fd_idx, &e, sizeof(e)) == sizeof(e))
+    while (rb->read(art_fd_idx, &e, sizeof(e)) == sizeof(e))
     {
         nread++;
-        int slot = e.v >> 1;
-        if (!(e.v & 1) || slot >= done)
-            continue;
-        art_slots = MAX(art_slots, slot + 1);
-        if (idx_find(e.key) < 0)
-            idx_insert(e.key, e.v);
+        int slot = IDX_SLOT(e.v);
+        if (!(e.v & 1))
+            idx_drop(e.key);
+        else if (slot < done)
+        {
+            art_slots = MAX(art_slots, slot + 1);
+            idx_set(e.key, e.v & ~IDX_CHECKED, e.sig);
+        }
     }
     /* appends go after the last whole entry */
     rb->lseek(art_fd_idx, sizeof(h) + nread * sizeof(e), SEEK_SET);
 }
 
-static void idx_add(uint32_t key, uint32_t v)
+/* key's entry set, and written to the cache when save */
+static void idx_put(uint32_t key, uint32_t v, uint32_t sig, bool save)
 {
-    if (aidx_n >= IDX_MAX || idx_find(key) >= 0)
-        return;
-    idx_insert(key, v);
-    if (art_fd_idx >= 0 && (v & 1))     /* "none" stays for the session */
+    idx_set(key, v, sig);
+    if (save && art_fd_idx >= 0)
     {
-        struct idxent e = { key, v };
+        struct idxent e = { key, v & ~IDX_CHECKED, sig };
         rb->write(art_fd_idx, &e, sizeof(e));
     }
 }
@@ -2174,12 +2194,25 @@ static bool art_first_embedded(void)
     return ok;
 }
 
+/* the source art_decode came to first, 0: none. A cover replaced has
+   another size, nearly always: the file's for an image, the picture's for
+   one embedded, which moves the audio after it too. */
+static uint32_t art_sig;
+
+static uint32_t src_sig(const char *path, uint32_t a, uint32_t b)
+{
+    uint32_t h = name_key(path) ^ a * 2654435761u ^ b * 40503u;
+    return h ? h : 1;
+}
+
 /* the cover of art_path, scaled to fit an s px square and centred on the
-   surface colour in dst. AH_SETTING: embedded or in a file, in the order
-   the album art setting prefers, files only when it is off (as PictureFlow
-   does); AH_SHOW and AH_EPISODE: see their enum */
+   surface colour in dst; without dst, only where it is, in art_sig.
+   AH_SETTING: embedded or in a file, in the order the album art setting
+   prefers, files only when it is off (as PictureFlow does); AH_SHOW and
+   AH_EPISODE: see their enum */
 static bool art_decode(int s, fb_data *dst, int how)
 {
+    art_sig = 0;
     if (!rb->get_metadata(&art_id3, -1, art_path))
         return false;
     int pref = how == AH_SHOW ? AA_PREFER_IMAGE_FILE
@@ -2200,6 +2233,10 @@ static bool art_decode(int s, fb_data *dst, int how)
             /* embedded: first when preferred, last when files are */
             if (!emb || pref != (pass == 0 ? AA_PREFER_EMBEDDED : AA_PREFER_IMAGE_FILE))
                 continue;
+            if (!art_sig)
+                art_sig = src_sig(art_path, art_id3.albumart.pos, art_id3.albumart.size);
+            if (!dst)
+                return true;
             int fd = rb->open(art_path, O_RDONLY);
             if (fd < 0)
                 continue;
@@ -2211,6 +2248,15 @@ static bool art_decode(int s, fb_data *dst, int how)
         else if (how != AH_EPISODE
                  && rb->search_albumart_files(&art_id3, ":", art_img, sizeof(art_img)))
         {
+            if (!art_sig)
+            {
+                int fd = rb->open(art_img, O_RDONLY);
+                art_sig = src_sig(art_img, fd >= 0 ? (uint32_t)rb->ffilesize(fd) : 0, 0);
+                if (fd >= 0)
+                    rb->close(fd);
+            }
+            if (!dst)
+                return true;
             const char *ext = rb->strrchr(art_img, '.');
             if (ext && !rb->strcasecmp(ext, ".bmp"))
                 ret = rb->read_bmp_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
@@ -2218,7 +2264,7 @@ static bool art_decode(int s, fb_data *dst, int how)
                 ret = rb->read_jpeg_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
         }
     }
-    if (ret <= 0 || bm.width <= 0 || bm.height <= 0)
+    if (!dst || ret <= 0 || bm.width <= 0 || bm.height <= 0)
         return false;
     int w = MIN(bm.width, s), h = MIN(bm.height, s);
     int ox = (s - w) / 2, oy = (s - h) / 2;
@@ -2306,6 +2352,16 @@ static void art_publish(struct artslot *s, uint32_t key)
         art_arrival = s->t;
 }
 
+/* art_tmp and thumb_tmp into the cache's slot */
+static bool art_store(int slot)
+{
+    int bb = ART_PX * sizeof(fb_data), tb = THUMB_PX * sizeof(fb_data);
+    return rb->lseek(art_fd_big, (off_t)slot * bb, SEEK_SET) >= 0
+           && rb->write(art_fd_big, art_tmp, bb) == bb
+           && rb->lseek(art_fd_th, (off_t)slot * tb, SEEK_SET) >= 0
+           && rb->write(art_fd_th, thumb_tmp, tb) == tb;
+}
+
 /* one cover into RAM: read back from the disk cache, or decoded (and then
    added to the cache). Nothing here yields between choosing a slot and
    filling it but the disk read, and the slot is marked empty during it.
@@ -2327,7 +2383,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
         s[v].key = 0;
         unsigned long t0 = NOW_US();
         int bytes = px * sizeof(fb_data);
-        bool ok = fd >= 0 && rb->lseek(fd, (off_t)(aidx[i].v >> 1) * bytes, SEEK_SET) >= 0
+        bool ok = fd >= 0 && rb->lseek(fd, (off_t)IDX_SLOT(aidx[i].v) * bytes, SEEK_SET) >= 0
                   && rb->read(fd, dst, bytes) == bytes;
         unsigned long dt = NOW_US() - t0;
         ast.rd++;
@@ -2336,7 +2392,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
         if (ok)
             art_publish(&s[v], key);
         else
-            aidx[i].v = 0;      /* unreadable: no cover for this session */
+            aidx[i].v = IDX_CHECKED;    /* unreadable: no cover for this session */
         return true;
     }
 
@@ -2353,7 +2409,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     if (!ok)
     {
         ast.none++;
-        idx_add(key, 0);
+        idx_put(key, IDX_CHECKED, 0, false);    /* looked for again next session */
         return true;
     }
     ast.dec++;
@@ -2379,17 +2435,9 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
 
     /* into the cache: the data first, the index entry that points at it
        last, so an interrupted write leaves no entry behind */
-    if (art_fd_idx < 0 || aidx_n >= IDX_MAX)
+    if (art_fd_idx < 0 || aidx_n >= IDX_MAX || !art_store(art_slots))
         return true;
-    int slot = art_slots;
-    int bb = ART_PX * sizeof(fb_data), tb = THUMB_PX * sizeof(fb_data);
-    if (rb->lseek(art_fd_big, (off_t)slot * bb, SEEK_SET) < 0
-        || rb->write(art_fd_big, art_tmp, bb) != bb
-        || rb->lseek(art_fd_th, (off_t)slot * tb, SEEK_SET) < 0
-        || rb->write(art_fd_th, thumb_tmp, tb) != tb)
-        return true;
-    art_slots++;
-    idx_add(key, (uint32_t)slot << 1 | 1);
+    idx_put(key, (uint32_t)art_slots++ << 1 | 1 | IDX_CHECKED, art_sig, true);
     return true;
 }
 
@@ -2403,7 +2451,9 @@ static bool art_deferred;
 /* home's cover at full size: from its file when it holds this key, else,
    with decode, decoded and written there. False when there was nothing to
    do: not in the file and no decode, or the screen moves and decoding waits */
-struct herohdr { uint32_t magic, key, size; };
+/* sig: the source, as the cache's index has it; another there, the
+   cover is decoded again */
+struct herohdr { uint32_t magic, key, size, sig; };
 static uint32_t hero_miss;              /* a key the file was found not to hold */
 static bool hero_load(const struct artwant *w, bool decode)
 {
@@ -2412,9 +2462,11 @@ static bool hero_load(const struct artwant *w, bool decode)
     if (hero_miss != w->key)
     {
         hero.key = 0;
+        int i = idx_find(w->key);
         int fd = rb->open(ART_HERO, O_RDONLY);
         bool ok = fd >= 0 && rb->read(fd, &h, sizeof(h)) == sizeof(h)
                   && h.magic == ART_MAGIC && h.key == w->key && h.size == HERO_S
+                  && (i < 0 || aidx[i].sig == h.sig)
                   && rb->read(fd, hero_px, bytes) == bytes;
         if (fd >= 0)
             rb->close(fd);
@@ -2446,7 +2498,7 @@ static bool hero_load(const struct artwant *w, bool decode)
         hero_none = w->key;
         return true;
     }
-    h = (struct herohdr){ ART_MAGIC, w->key, HERO_S };
+    h = (struct herohdr){ ART_MAGIC, w->key, HERO_S, art_sig };
     int fd = rb->open(ART_HERO, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd >= 0)
     {
@@ -2465,6 +2517,77 @@ static bool hero_load(const struct artwant *w, bool decode)
 static bool art_missing(const struct artslot *s, int n, uint32_t key)
 {
     return key && slot_of(s, n, key) < 0 && !art_known_none(key);
+}
+
+/* key's cover gone from RAM, wherever it was */
+static void art_forget(uint32_t key)
+{
+    for (int i = 0; i < THUMB_SLOTS; i++)
+        if (thumbs[i].key == key)
+            thumbs[i].key = 0;
+    for (int i = 0; i < BIG_SLOTS; i++)
+        if (bigs[i].key == key)
+            bigs[i].key = 0;
+    if (hero.key == key)
+        hero.key = 0;
+    if (hero_none == key)
+        hero_none = 0;
+    if (hero_miss == key)
+        hero_miss = 0;
+    if (scaled_key == key)
+        scaled_key = 0;
+}
+
+/* a cover read back from the cache, once a session: where it comes from
+   looked up again, not decoded. Another file or another size: decoded
+   anew into its slot; none any more: the key has none. While the screen
+   moves, this waits. False when there was nothing to do. */
+static bool art_check(const struct artwant *w)
+{
+    int i = idx_find(w->key);
+    if (i < 0 || !(aidx[i].v & 1) || (aidx[i].v & IDX_CHECKED))
+        return false;
+    if (NOW_US() - ui_move_us < T_ART_HOLD * 1000ul)
+    {
+        art_deferred = true;
+        return false;
+    }
+    aidx[i].v |= IDX_CHECKED;
+    uint32_t v = aidx[i].v, was = aidx[i].sig;
+    if (w->path)
+        rb->strlcpy(art_path, w->path, sizeof(art_path));
+    else if (!art_track(w->seek))
+        return true;        /* the album is gone from the database */
+    static char from[MAX_PATH];
+    rb->strlcpy(from, art_path, sizeof(from));
+    static bool dec_up;
+    boost(&dec_up, true);
+    art_decoding = true;
+    bool ok = art_decode(0, NULL, w->how);
+    if (ok && art_sig == was)
+    {
+        art_decoding = false;
+        boost(&dec_up, false);
+        return true;
+    }
+    rb->strlcpy(art_path, from, sizeof(art_path));
+    ok = ok && art_decode(ART_S, art_tmp, w->how);
+    art_decoding = false;
+    boost(&dec_up, false);
+    art_forget(w->key);
+    if (ok)
+    {
+        art_thumb(art_tmp, thumb_tmp);
+        ok = art_fd_idx >= 0 && art_store(IDX_SLOT(v));
+    }
+    if (ok)
+        idx_put(w->key, v, art_sig, true);
+    else
+    {
+        idx_put(w->key, IDX_CHECKED, 0, art_fd_idx >= 0);  /* none: dropped from the file */
+        art_arrival = NOW_US();     /* nothing comes in: the screen redraws for it */
+    }
+    return true;
 }
 
 static bool art_can(uint32_t key)
@@ -2503,6 +2626,16 @@ static bool art_job(void)
             && art_load(w.key, w.seek, w.path, w.how, false))
             return true;
     }
+    /* the covers on screen that came from the cache: still what their
+       files hold? */
+    for (int i = 0; i < n_want_big; i++)
+        if (art_check(&want_big[i]))
+            return true;
+    for (int i = 0; i < n_want_th; i++)
+        if (art_check(&want_th[i]))
+            return true;
+    if (hero_wanted && art_check(&want_hero))
+        return true;
     struct column *c = &cols[depth];
     if (cols_busy || np_open || c->kind != K_ALBUMS)
         return false;
@@ -2580,6 +2713,17 @@ static const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int 
     {
         s[i].used = art_frame;
         *fade = art_fade(&s[i]);
+        /* from the cache and not yet checked this session: wanted, for
+           the loader to look at its source */
+        int x = idx_find(key);
+        if (x >= 0 && (aidx[x].v & 1) && !(aidx[x].v & IDX_CHECKED))
+        {
+            if (big && n_want_big < (int)ARRAYLEN(want_big))
+                want_big[n_want_big++] = (struct artwant){ key, seek, path, how };
+            else if (!big && n_want_th < WANT_THUMBS)
+                want_th[n_want_th++] = (struct artwant){ key, seek, path, how };
+            art_poke();
+        }
         return (big ? big_px + i * ART_PX : thumb_px + i * THUMB_PX);
     }
     if (art_known_none(key))
@@ -2786,7 +2930,6 @@ static void scale_cover(const fb_data *src, int s, fb_data *dst, int dstride,
 }
 
 /* so a cover at rest is scaled once */
-static uint32_t scaled_key;
 static int scaled_w, scaled_h;
 
 /* a cover drawn into a rectangle given in 1/256 px. On whole pixels at the
