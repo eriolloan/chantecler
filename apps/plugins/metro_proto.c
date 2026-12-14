@@ -553,6 +553,7 @@ static struct {
     uint32_t key;
     int left_min, unread;
 } pod;
+static void pod_scan(void);
 static char pod_art_path[MAX_PATH];     /* an episode of the show listed */
 static const char *soon_ctx, *soon_count;   /* what an empty page says */
 
@@ -3863,7 +3864,12 @@ static void draw_pod(int x0, int dy, int a)
     {
         text(x, y, fitted(pod.ep, fit_len(pod.ep, F_SUB, w)), F_SUB, ink);
         y += lead(F_SUB);
-        rb->snprintf(buf, sizeof(buf), "%d min left", pod.left_min);
+        /* the one playing counts down */
+        struct mp3entry *cur = playing_id3();
+        int left = pod.left_min;
+        if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(pod.path)))
+            left = (int)((MAX(0, (long)cur->length - (long)cur->elapsed) + 59999) / 60000);
+        rb->snprintf(buf, sizeof(buf), "%d min left", left);
         text(x, y, buf, F_SUB, muted);
     }
     rb->snprintf(buf, sizeof(buf), "%d unplayed", pod.unread);
@@ -4298,27 +4304,42 @@ static void col_place(struct column *c, int s)
     c->close_row = -1;
 }
 
-/* the podcast columns read again, their selections kept on their rows */
+/* a column of podcasts read again, its selection kept on its show or its
+   episode wherever that moved; failing that, on the same row */
+static void pod_load_keep(struct column *c)
+{
+    static char file[MAX_PATH];
+    struct item *it = c->count ? &c->items[c->sel] : NULL;
+    uint32_t key = it ? it->key : 0;
+    bool ip = it && it->sort < 0;
+    if (it && c->kind == K_EPISODES)
+        rb->strlcpy(file, it->file, sizeof(file));  /* the arena is rewritten */
+    int s = c->sel;
+    load_column(c);
+    for (int i = 0; it && i < c->count; i++)
+        if (c->kind == K_EPISODES ? !rb->strcmp(c->items[i].file, file)
+                                  : c->items[i].key == key && (c->items[i].sort < 0) == ip)
+        {
+            s = i;
+            break;
+        }
+    col_place(c, clampi(s, 0, MAX(c->count - 1, 0)));
+}
+
+/* the podcast columns read again */
 static void pod_reload(void)
 {
     struct column *c = &cols[depth];
-    load_column(c);
-    col_place(c, clampi(c->sel, 0, MAX(c->count - 1, 0)));
+    pod_load_keep(c);
     if (depth > 0 && cols[depth - 1].kind == K_SHOWS)
     {
-        struct column *p = &cols[depth - 1];
-        uint32_t key = p->items[p->sel].key;
-        bool ip = p->items[p->sel].sort < 0;
-        load_column(p);
-        int s = 0;
-        for (int i = 0; i < p->count; i++)
-            if (p->items[i].key == key && (p->items[i].sort < 0) == ip)
-                s = i;
-        col_place(p, s);
+        pod_load_keep(&cols[depth - 1]);
         header_for(depth - 1);
     }
     if (c->count)
         header_for(depth);
+    else if (depth > 0 && np_open)
+        depth--;                            /* under the sheet: no flight */
     else if (depth > 0)
         start_level(depth - 1, "back");     /* none left under way */
 }
@@ -4343,6 +4364,33 @@ static void ep_toggle(void)
         rb->tagtree_mark_played(played ? it->idx : -1);
     tick();
     pod_reload();
+    pod_scan();
+}
+
+/* an episode starting, ending or stopping changes what the podcast lists
+   and home's panel say: they read the database again. Called while the
+   screen is still; music coming and going leaves them be. True when the
+   screen changed. */
+static bool pod_watch(void)
+{
+    static char last[MAX_PATH];
+    static bool was_ep, primed;     /* the start read them already */
+    struct mp3entry *cur = playing_id3();
+    const char *now = cur ? cur->path : "";
+    if (primed && !rb->strcmp(now, last))
+        return false;
+    bool is_ep = cur && is_episode(now);
+    bool hit = primed && (was_ep || is_ep);
+    primed = true;
+    was_ep = is_ep;
+    rb->strlcpy(last, now, sizeof(last));
+    if (!hit)
+        return false;
+    pod_scan();
+    if (!home_on && section == H_PODCASTS
+        && (cols[depth].kind == K_SHOWS || cols[depth].kind == K_EPISODES))
+        pod_reload();
+    return true;
 }
 
 static void enter(void)
@@ -5054,7 +5102,8 @@ static void unload_fonts(void)
             rb->font_unload(fonts[i]);
 }
 
-/* ---------- home's numbers, read once at start ---------- */
+/* ---------- home's numbers, read at start; the podcast panel again as
+   episodes play and get marked ---------- */
 static int count_unique(int tag)
 {
     struct tagcache_search tcs;
@@ -5204,6 +5253,8 @@ enum plugin_status plugin_start(const void *parameter)
         }
         if (quit)
             break;
+        if (!anim && !tk_on && pod_watch())
+            dirty = true;
 
         unsigned long t_up = NOW_US();
         now_us = t_up;
