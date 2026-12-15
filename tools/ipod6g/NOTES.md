@@ -20,5 +20,7 @@ Ce qu'un bootloader à nous permettrait :
   - Ce qu'on en ferait : brancher un chargeur sur l'iPod éteint ouvrirait
     directement l'écran de charge. Aujourd'hui, il ne s'ouvre que si on
     éteint l'iPod pendant qu'il charge.
+  - Constaté sur l'appareil : brancher un chargeur secteur sur l'iPod
+    éteint le démarre sur l'accueil, avec le toast « Charging ».
 - **Habiller l'écran « Low battery »** du bootloader : aujourd'hui, c'est du
   texte brut, dans `battery_trap()` (`bootloader/ipod-s5l87xx.c`).
