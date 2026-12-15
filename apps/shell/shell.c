@@ -3711,9 +3711,9 @@ static int cur_py;                      /* the sheet's top edge, this frame */
 
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
           TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE,
-          TK_UNPLAY, TK_HOME_OPEN, TK_HOME_BACK };
+          TK_UNPLAY, TK_HOME_OPEN, TK_HOME_BACK, TK_VIEW_OPEN, TK_VIEW_CLOSE };
 static const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260,
-                                  200, 200, 360, 400, 400 };
+                                  200, 200, 360, 400, 400, 260, 260 };
 static int tkind;
 static unsigned long tk_t0;
 static bool tk_on;
@@ -3984,7 +3984,7 @@ static struct fx fx_for(int id, int role, int kind)
                     f.dur = 210;
                 }
             }
-            else if ((k == ND_HDR || k == ND_CLK) && role != FX_PAIR)
+            else if (k == ND_HDR && role != FX_PAIR)
             {
                 /* the header leaves sideways and its replacement comes
                    in from the other side, a little later */
@@ -4009,6 +4009,24 @@ static struct fx fx_for(int id, int role, int kind)
                 f.fade = 0;
                 f.dur = 300;
                 f.delay = kind == TK_IN ? 100 : 0;
+            }
+            break;
+        case TK_VIEW_OPEN:
+        case TK_VIEW_CLOSE:
+            /* a view over a list: the view slides in from the right and
+               back out, the list only fades, left as it was seen */
+            if (role == FX_PAIR)
+                break;
+            if (k == ND_CLK)
+            {
+                f.dx = 48;
+                f.delay = kind == TK_VIEW_OPEN ? 60 : 0;
+                f.dur = kind == TK_VIEW_OPEN ? 200 : 140;
+            }
+            else
+            {
+                f.delay = kind == TK_VIEW_OPEN ? 0 : 60;
+                f.dur = kind == TK_VIEW_OPEN ? 120 : 200;
             }
             break;
         case TK_NP_OPEN:
@@ -4786,8 +4804,9 @@ static void draw_stack_front(int x, int y, bool back, uint32_t key,
     draw_thumb(x, y, key, 0, 0, file, AH_SETTING, alpha);
 }
 
+/* st_step 0: no staircase, the rows fade in place by alpha */
 static void draw_column(struct column *c, const struct slotpos *sa,
-                        const struct slotpos *sb, int p, int act,
+                        const struct slotpos *sb, int p, int act, int alpha,
                         int st_ms, int st_step)
 {
     int sx = lerp(sa->x, sb->x, p), w = lerp(sa->w, sb->w, p);
@@ -4826,8 +4845,8 @@ static void draw_column(struct column *c, const struct slotpos *sa,
     int by = row_is_header(c, a) ? top_a + ha : top_a + f * ha / 256;
     /* rows arrive from a short offset but leave for good: they travel to
        the right edge, clearing the slot the column behind slides into */
-    int dist = st_step < 0 ? LCD_WIDTH - ox : 72;
-    int bp = stagger_p(st_ms, st_step, a - k);
+    int dist = !st_step ? 0 : st_step < 0 ? LCD_WIDTH - ox : 72;
+    int bp = st_step ? stagger_p(st_ms, st_step, a - k) : alpha;
     if (bp)
         fill_r(ox + dist * (256 - bp) / 256, by, w, bh, met->radius,
                mix(C_BG, mix(C_PASSIVE, C_SEL, act), bp), 256);
@@ -4838,7 +4857,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int raw = row_cover(c, k);
         int cover = raw * act / 256;
         int open = row_open(c, k);
-        int rp = stagger_p(st_ms, st_step, r);
+        int rp = st_step ? stagger_p(st_ms, st_step, r) : alpha;
         int rx = ox + dist * (256 - rp) / 256;
         if (!rp)
             continue;
@@ -5749,7 +5768,7 @@ static void draw_queue(int x0, int py)
     text(x0 + HOME_X, y, buf, F_SUB, C_MUTED);
     struct slotpos s = { x0 + HOME_X - TEXT_INSET, LCD_WIDTH - 2 * (HOME_X - TEXT_INSET),
                          y + font_h[F_SUB] + 6, 150, 256, 256, 0 };
-    draw_column(&qcol, &s, &s, 256, 256, 0, 0);
+    draw_column(&qcol, &s, &s, 256, 256, 256, 0, 0);
 }
 
 /* the quick screen: brightness and sleep timer, over everything */
@@ -6034,6 +6053,7 @@ static bool clk_moving(void)
 
 static void clk_enter(void)
 {
+    scene_capture();        /* the transition leaves what is on screen */
     struct tm *tm = rb->get_time();
     clk_tm0 = *tm;
     clk_v[CI_FMT] = rb->global_settings->timeformat ? 1 : 0;
@@ -6051,11 +6071,12 @@ static void clk_enter(void)
     tw_set(&tw_seg, clk_v[CI_FMT] * 256);
     tw_set(&tw_field, 0);
     clk_open = true;
-    go(TK_IN, "clock open");
+    go(TK_VIEW_OPEN, "clock open");
 }
 
 static void clk_close(void)
 {
+    scene_capture();
     struct tm tm = clk_tm0;
     tm.tm_hour = clk_v[CI_HOUR];
     tm.tm_min = clk_v[CI_MIN];
@@ -6077,7 +6098,7 @@ static void clk_close(void)
         rb->settings_save();
     }
     clk_open = false;
-    go(TK_OUT, "clock close");
+    go(TK_VIEW_CLOSE, "clock close");
 }
 
 static void clk_focus(int i)
@@ -6468,7 +6489,7 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                 sa.fol = sb.fol = v->fol;
             }
             draw_column(&cols[b->list.col], &sa, &sb, p,
-                        lerp(a->list.act, b->list.act, p), st_ms, st_step);
+                        lerp(a->list.act, b->list.act, p), alpha, st_ms, st_step);
             break;
         }
         case ND_SHEET:
