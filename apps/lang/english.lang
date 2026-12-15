@@ -12153,13 +12153,13 @@
   desc: in sound_settings
   user: core
   <source>
-    *: "Maximum Volume Limit"
+    *: "Volume Limit"
   </source>
   <dest>
-    *: "Maximum Volume Limit"
+    *: "Volume Limit"
   </dest>
   <voice>
-    *: "Maximum Volume Limit"
+    *: "Volume Limit"
   </voice>
 </phrase>
 <phrase>

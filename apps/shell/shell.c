@@ -871,7 +871,7 @@ struct prow { enum pkind kind; int lang; const char *text; size_t off; };
 #define PR_LINK(l)      { P_LINK, (l), NULL, 0 }
 static const struct prow sound_rows[] = {
     PR_LINK(LANG_EQUALIZER),
-    PR_LINK(LANG_VOLUME_LIMIT),
+    PR_SET(LANG_VOLUME_LIMIT, volume_limit),
     PR_HEAD(LANG_HEADPHONES),
     PR_SET(LANG_HEADPHONE_PLUG_RESUME, unplug_resume),
 };
@@ -5309,15 +5309,24 @@ static inline void blend_at(int x, int y, uint32_t c, uint32_t a)
     *d = (fb_data)(o | (o >> 16));
 }
 
-/* a full ring from 12 o'clock, filled clockwise up to pct; vis 0..256 */
-static void draw_gauge(int cx, int cy, int pct, int vis)
+/* a volume as the overlay words it, 0..100 */
+static int vol_pct(int v)
 {
-    int lim = 1024 * pct / 100;
+    int vmin = rb->sound_min(SOUND_VOLUME), vmax = rb->sound_max(SOUND_VOLUME);
+    return (v - vmin) * 100 / (vmax - vmin);
+}
+
+/* a full ring from 12 o'clock, filled clockwise up to pct; past cap, out of
+   reach, the track fades; vis 0..256 */
+static void draw_gauge(int cx, int cy, int pct, int cap, int vis)
+{
+    int lim = 1024 * pct / 100, top = 1024 * cap / 100;
     uint32_t on = spread(C_ACCENT), off = spread(C_TRACK);
     for (int i = 0; i < nring; i++)
     {
         const struct ringpx *r = &ring[i];
-        blend_at(cx + r->x, cy + r->y, r->u < lim ? on : off, (uint32_t)(r->cov * vis) >> 11);
+        int a = r->u >= top ? vis / 3 : vis;
+        blend_at(cx + r->x, cy + r->y, r->u < lim ? on : off, (uint32_t)(r->cov * a) >> 11);
     }
 }
 
@@ -5499,10 +5508,9 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
                   mix(bg, C_MUTED, ia));
     if (!vv)
         return;
-    int vmin = rb->sound_min(SOUND_VOLUME), vmax = rb->sound_max(SOUND_VOLUME);
-    int pct = (rb->global_status->volume - vmin) * 100 / (vmax - vmin);
+    int pct = vol_pct(rb->global_status->volume);
     int va = vv * a / 256, cx = x + w / 2, cy = y + 50;
-    draw_gauge(cx, cy, pct, va);
+    draw_gauge(cx, cy, pct, vol_pct(rb->global_settings->volume_limit), va);
     draw_speaker(cx, cy, pct == 0 ? 0 : pct <= 33 ? 1 : pct <= 66 ? 2 : 3, bg, va);
     rb->snprintf(buf, sizeof(buf), "%d%%", pct);
     text(cx - text_w(buf, F_SUB) / 2, cy + RING_RO + 1, buf, F_SUB, mix(bg, C_FG, va));
@@ -6276,6 +6284,41 @@ static void core_open(int lang)
     quit = true;
 }
 
+/* the volume limit, a custom setting in the core: an int one here, so it
+   slides, worded in the volume overlay's percent; none at the top */
+static const char *vlim_format(char *buf, size_t size, int v, const char *unit)
+{
+    (void)unit;
+    if (v >= rb->sound_max(SOUND_VOLUME))
+        return rb->str(LANG_OFF);
+    rb->snprintf(buf, size, "%d%%", vol_pct(v));
+    return buf;
+}
+
+/* a limit below the volume brings the volume down to it at once */
+static void vlim_apply(int v)
+{
+    (void)v;
+    rb->sound_set(SOUND_VOLUME, rb->global_status->volume);
+}
+
+static const struct settings_list *vlim_setting(void)
+{
+    static struct int_setting info = {
+        .option_callback = vlim_apply, .formatter = vlim_format,
+    };
+    static struct settings_list s = {
+        .flags = F_INT_SETTING | F_T_INT | F_NO_WRAP,
+        .lang_id = LANG_VOLUME_LIMIT,
+        .int_setting = &info,
+    };
+    info.step = 1;          /* the wheel's step on the volume too */
+    info.min = rb->sound_min(SOUND_VOLUME);
+    info.max = rb->sound_max(SOUND_VOLUME);
+    s.setting = &rb->global_settings->volume_limit;
+    return &s;
+}
+
 /* auto's hours only with auto, a theme's colours only with that theme */
 static bool prow_wanted(const struct prow *p)
 {
@@ -6309,8 +6352,10 @@ static void panel_open(struct column *n, int cat)
     {
         rb->memset(&prow_items[i], 0, sizeof(prow_items[i]));
         prow_items[i].name = prow_label(&prows[i]);
-        prow_set[i] = prows[i].kind == P_SETTING
-                      ? rb->find_setting((char *)rb->global_settings + prows[i].off) : NULL;
+        prow_set[i] = prows[i].kind != P_SETTING ? NULL
+                      : prows[i].off == offsetof(struct user_settings, volume_limit)
+                      ? vlim_setting()
+                      : rb->find_setting((char *)rb->global_settings + prows[i].off);
     }
     int s = 0;
     while (s < n->count - 1 && prows[s].kind == P_HEADER)
@@ -7034,7 +7079,8 @@ static void home_back(void)
 static void np_volume(int dir)
 {
     int v = rb->global_status->volume + dir;
-    v = clampi(v, rb->sound_min(SOUND_VOLUME), rb->sound_max(SOUND_VOLUME));
+    v = clampi(v, rb->sound_min(SOUND_VOLUME),
+               MIN(rb->sound_max(SOUND_VOLUME), rb->global_settings->volume_limit));
     rb->global_status->volume = v;
     rb->sound_set(SOUND_VOLUME, v);
     if (!vol_shown || vol_vis() == 0)
