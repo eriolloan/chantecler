@@ -244,19 +244,51 @@ static const struct colorway cw_ludique[] = {
 
 /* ---------- fonts ---------- */
 enum { F_TITLE, F_HEAD, F_LIST, F_LISTB, F_SUB, F_CAP, F_HOME, F_ROW2, F_COUNT };
-static const char *const font_files[F_COUNT] = {
-    FONT_DIR "/34-RedHatDisplay-Black.fnt",
-    FONT_DIR "/20-RedHatDisplay-Bold.fnt",
-    FONT_DIR "/16-RedHatDisplay-SemiBold.fnt",
-    FONT_DIR "/16-RedHatDisplay-Bold.fnt",
-    FONT_DIR "/14-RedHatDisplay-SemiBold.fnt",
-    FONT_DIR "/12-RedHatDisplay-SemiBold.fnt",
-    FONT_DIR "/18-RedHatDisplay-ExtraBold.fnt",     /* home: the selected entry */
-    FONT_DIR "/13-RedHatDisplay-Medium.fnt",        /* lists: the second line */
+/* each theme's, by role; Affiche's and Ludique's as their Penpot boards */
+static const char *const font_files[3][F_COUNT] = {
+    {   /* Plat: Red Hat Display */
+        FONT_DIR "/34-RedHatDisplay-Black.fnt",
+        FONT_DIR "/20-RedHatDisplay-Bold.fnt",
+        FONT_DIR "/16-RedHatDisplay-SemiBold.fnt",
+        FONT_DIR "/16-RedHatDisplay-Bold.fnt",
+        FONT_DIR "/14-RedHatDisplay-SemiBold.fnt",
+        FONT_DIR "/12-RedHatDisplay-SemiBold.fnt",
+        FONT_DIR "/18-RedHatDisplay-ExtraBold.fnt",     /* home: the selected entry */
+        FONT_DIR "/13-RedHatDisplay-Medium.fnt",        /* lists: the second line */
+    },
+    {   /* Affiche: Archivo */
+        FONT_DIR "/40-Archivo-Black.fnt",
+        FONT_DIR "/20-Archivo-Black.fnt",
+        FONT_DIR "/16-Archivo-Medium.fnt",
+        FONT_DIR "/16-Archivo-Bold.fnt",
+        FONT_DIR "/14-Archivo-Medium.fnt",
+        FONT_DIR "/12-Archivo-Medium.fnt",
+        FONT_DIR "/18-Archivo-Black.fnt",
+        FONT_DIR "/13-Archivo-Medium.fnt",
+    },
+    {   /* Ludique: Fredoka */
+        FONT_DIR "/28-Fredoka-SemiBold.fnt",
+        FONT_DIR "/20-Fredoka-Bold.fnt",
+        FONT_DIR "/16-Fredoka-SemiBold.fnt",
+        FONT_DIR "/16-Fredoka-Bold.fnt",
+        FONT_DIR "/14-Fredoka-Medium.fnt",
+        FONT_DIR "/12-Fredoka-Medium.fnt",
+        FONT_DIR "/18-Fredoka-Bold.fnt",
+        FONT_DIR "/13-Fredoka-Medium.fnt",
+    },
+};
+/* the full screens' titles: USB, charging, battery empty */
+static const char *const big_font_files[3] = {
+    FONT_DIR "/28-RedHatDisplay-Black.fnt",
+    FONT_DIR "/28-Archivo-Black.fnt",
+    FONT_DIR "/28-Fredoka-SemiBold.fnt",
 };
 static int fonts[F_COUNT];
 static int font_h[F_COUNT];
+static int font_theme = -1;     /* whose fonts are loaded */
+static int font_gen;            /* rows' measures are of this load's */
 static bool fonts_missing;
+static void load_fonts(void);
 
 /* ---------- screen ---------- */
 static struct viewport vp_full, vp_clip;
@@ -409,6 +441,9 @@ static void text_right(int xr, int y, const char *s, int f, unsigned c)
 {
     text(xr - text_w(s, f), y, s, f, c);
 }
+
+/* a row's cached measure, of the fonts loaded now */
+#define FIT_KEY(k) ((k) + (font_gen & 31) * 1024)
 
 /* the longest prefix of s that fits maxw, "..." appended when cut;
    returns the prefix length (-1: the whole string fits) */
@@ -693,7 +728,8 @@ struct item {
     };
     int32_t idx;            /* episodes: their database entry; chapters:
                                when heard last, INT32_MIN never */
-    short fit_w, fit_len;   /* cached ellipsis for the last width and weight */
+    short fit_w, fit_len;   /* cached ellipsis for the last width and weight,
+                               and fonts (FIT_KEY) */
     short sfit_w, sfit_len; /* the same for the second line */
 };
 
@@ -4373,7 +4409,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
            : set_slides(s) ? 80 + text_w(v, F_LIST)
            : text_w(v, F_LIST) + (swatch ? 18 : 0);
     int fnt = on ? F_LISTB : F_LIST;
-    int maxw = xr - ww - 8 - lx, key = maxw * 2 + on;
+    int maxw = xr - ww - 8 - lx, key = FIT_KEY(maxw * 2 + on);
     if (it->fit_w != key)
     {
         it->fit_w = key;
@@ -4639,7 +4675,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int ew = c->kind == K_EPISODES || c->kind == K_BOOKS || c->kind == K_CHAPTERS
                  ? EP_W : 0;
         int maxw = w - 2 * TEXT_INSET - indent - th - ew;
-        int key = maxw * 2 + (fnt == F_LISTB);
+        int key = FIT_KEY(maxw * 2 + (fnt == F_LISTB));
         if (it->fit_w != key)
         {
             it->fit_w = key;
@@ -4656,9 +4692,9 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         const char *sub = c->two ? row_sub(c, it, sbuf, sizeof(sbuf)) : NULL;
         if (sub)
         {
-            if (it->sfit_w != maxw || sub == sbuf)     /* made now: measured now */
+            if (it->sfit_w != FIT_KEY(maxw) || sub == sbuf)    /* made now: measured now */
             {
-                it->sfit_w = maxw;
+                it->sfit_w = FIT_KEY(maxw);
                 it->sfit_len = fit_len(sub, F_ROW2, maxw);
             }
             sl = fitted(sub, it->sfit_len);
@@ -6647,6 +6683,7 @@ static void panel_select(void)
         rb->option_select_next_val(s, false, true);
     rb->settings_save();
     pal_apply();
+    load_fonts();
     if (s->setting == &rb->global_settings->shell_appearance
         || s->setting == &rb->global_settings->shell_theme)
     {
@@ -7273,11 +7310,21 @@ static void handle(long b)
 }
 
 /* ---------- setup ---------- */
+/* the theme's fonts, those of another one let go */
 static void load_fonts(void)
 {
+    int t = clampi(rb->global_settings->shell_theme, 0, 2);
+    if (t == font_theme)
+        return;
+    for (int i = 0; font_theme >= 0 && i < F_COUNT; i++)
+        if (fonts[i] != FONT_UI)
+            rb->font_unload(fonts[i]);
+    font_theme = t;
+    font_gen++;
+    fonts_missing = false;
     for (int i = 0; i < F_COUNT; i++)
     {
-        fonts[i] = rb->font_load(font_files[i]);
+        fonts[i] = rb->font_load(font_files[t][i]);
         if (fonts[i] < 0)
         {
             fonts[i] = FONT_UI;
@@ -7927,7 +7974,7 @@ bool shell_usb_begin(void)
     use_full();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
     usb_bar();
-    usb_font = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt");
+    usb_font = rb->font_load(big_font_files[font_theme]);
     if (!ntick)
         tick_init();
     /* every glyph drawn once, cached while the font files are still
@@ -8166,7 +8213,7 @@ static void charge_screen(void)
     rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
     rb->lcd_set_viewport(&vp_full);
     use_full();
-    charge_font = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt");
+    charge_font = rb->font_load(big_font_files[font_theme]);
 
     struct charge c = { .lvl = -1 };
     charge_read(&c);
@@ -8390,7 +8437,7 @@ static void empty_screen(void)
     paint_mask(BATT_X, BATT_Y, ART_BATT_SLIVER_W, ART_BATT_SLIVER_H, art_batt_sliver,
                C_EMPTY, 256);
     static const char sub[] = "Connect your iPod to charge it";
-    int f = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt");
+    int f = rb->font_load(big_font_files[font_theme]);
     big_title(f, "Battery empty", 140, C_FG);
     text((LCD_WIDTH - text_w(sub, F_SUB)) / 2, 173, sub, F_SUB, C_MUTED);
     rb->lcd_update();
