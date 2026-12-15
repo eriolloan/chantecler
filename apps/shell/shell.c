@@ -99,6 +99,7 @@ enum { TH_PLAT, TH_AFFICHE, TH_LUDIQUE };
 static struct pal {
     bool dark;
     unsigned bg, fg, muted, surface, accent, onsel, sep, passive, track;
+    unsigned line;          /* the full screens' drawings: the accent where it reads */
     /* toasts: the other way round from the screen, their icons in the
        kinds' colours; done is the accent as the other variant has it */
     unsigned toast, toast_fg, toast_dim, toast_track;
@@ -110,6 +111,7 @@ static struct pal {
 #define C_SURFACE   (pal.surface)
 #define C_ACCENT    (pal.accent)
 #define C_ONSEL     (pal.onsel)
+#define C_LINE      (pal.line)
 #define C_SEP       (pal.sep)
 #define C_SEL       (pal.accent)
 #define C_PASSIVE   (pal.passive)
@@ -368,6 +370,8 @@ static bool pal_apply(void)
         p.muted = c[CW_MUTED];
         p.accent = c[CW_ACCENT];
         p.onsel = c[CW_ONSEL];
+        /* Ludique's light accents are pastel on pastel: 2:1 at best */
+        p.line = gs->shell_theme == TH_LUDIQUE && !dark ? p.muted : p.accent;
         p.track = p.sep;
         /* the toast the screen's text, its text the screen's ground */
         p.toast = p.fg;
@@ -421,6 +425,8 @@ static bool pal_apply(void)
         p.toast_warn = LCD_RGBPACK(0xff, 0xb0, 0x20);
         p.toast_error = LCD_RGBPACK(0xff, 0x5c, 0x5c);
     }
+    if (!cw)
+        p.line = p.accent;
     if (!rb->memcmp(&p, &pal, sizeof(p)))
         return false;
     pal = p;
@@ -7914,7 +7920,7 @@ static void usb_art(int y, int vis)
         {
             int g = 63 - ((m[i] >> 5) & 63);    /* green: the finest channel */
             if (g)
-                d[i] = mix(d[i], C_ACCENT, (g * 256 / 63) * vis >> 8);
+                d[i] = mix(d[i], C_LINE, (g * 256 / 63) * vis >> 8);
         }
     }
 }
@@ -8021,7 +8027,7 @@ static void usb_tick(int dy, int vis, int ring, int stroke)
             continue;
         int a = ((p->cov * (p->ring ? 128 : 192) >> 8) * f >> 8) * vis >> 8;
         fb_data *d = fb + y * fb_stride + p->x;
-        *d = mix(*d, C_ACCENT, a);
+        *d = mix(*d, C_LINE, a);
     }
 }
 
@@ -8261,7 +8267,7 @@ static void charge_frame(const struct charge *c, long t)
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
     int pb = c->again ? 256 : rise(t);
     int by = BATT_Y + USB_RISE * (256 - pb) / 256;
-    paint_mask(BATT_X, by, ART_BATT_BODY_W, ART_BATT_BODY_H, art_batt_body, C_ACCENT, pb);
+    paint_mask(BATT_X, by, ART_BATT_BODY_W, ART_BATT_BODY_H, art_batt_body, C_LINE, pb);
     /* charging become charged: the bolt gone before the rest fills */
     long l0 = c->again ? T_SWAP_OUT : T_LVL_IN, fill_ms = T_FILL * (c->lvl - c->from) / 256;
     int f = c->lvl;
@@ -8555,7 +8561,7 @@ static void empty_screen(void)
 {
     struct viewport *last = toast_vp();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
-    paint_mask(BATT_X, BATT_Y, ART_BATT_BODY_W, ART_BATT_BODY_H, art_batt_body, C_ACCENT, 256);
+    paint_mask(BATT_X, BATT_Y, ART_BATT_BODY_W, ART_BATT_BODY_H, art_batt_body, C_LINE, 256);
     paint_mask(BATT_X, BATT_Y, ART_BATT_SLIVER_W, ART_BATT_SLIVER_H, art_batt_sliver,
                C_EMPTY, 256);
     static const char sub[] = "Connect your iPod to charge it";
