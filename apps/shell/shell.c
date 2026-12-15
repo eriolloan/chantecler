@@ -199,10 +199,25 @@ static const struct colorway cw_ludique[] = {
    past its sides, cut at the panel's left edge; false sits it inside */
 #define HOME_ART_FILL true
 
-#define ROW_H       26      /* size.list.row */
-#define ROW_SEL_H   32      /* size.list.row-selected */
-#define ROW2_H      40      /* two-line rows: label + muted detail */
-#define ROW2_SEL_H  46
+/* what a theme sets besides its colours and fonts */
+struct metrics {
+    short row_h, row_sel_h;     /* size.list.row, row-selected */
+    short row2_h, row2_sel_h;   /* two-line rows: label + muted detail */
+    short lead_cut;             /* lines of a block sit tighter than the
+                                   fonts' height: their line gap's share */
+    short hdr_y;                /* context line, under the title */
+    bool caps;                  /* captions in capitals */
+};
+static const struct metrics theme_metrics[3] = {
+    { 26, 32, 40, 46, 4, 56, false },   /* Plat */
+    { 26, 34, 40, 48, 0, 60, true },    /* Affiche */
+    { 28, 36, 42, 50, 1, 54, false },   /* Ludique */
+};
+static const struct metrics *met = &theme_metrics[0];
+#define ROW_H       (met->row_h)
+#define ROW_SEL_H   (met->row_sel_h)
+#define ROW2_H      (met->row2_h)
+#define ROW2_SEL_H  (met->row2_sel_h)
 #define ROW_EDIT_H  40      /* size.list.row-editing */
 #define HEADER_H    22      /* size.list.header */
 #define TEXT_INSET  4       /* space.list.text-inset */
@@ -216,10 +231,10 @@ static const struct colorway cw_ludique[] = {
 #define COL_STEP    (ACTIVE_X - PASSIVE_X)
 #define TITLE_Y     20
 #define TITLE_STEP  48      /* layout.title.step */
-#define HDR_Y       56      /* context line, under the title */
+#define HDR_Y       (met->hdr_y)
 #define HDR_Y2      24      /* deeper levels: no title, the name heads the block */
 #define HDR_BAR_W   56      /* a wait's bar, after its name in the header */
-#define LEAD_CUT    4       /* lines of a block sit tighter than the fonts' height */
+#define LEAD_CUT    (met->lead_cut)
 #define ART2_X      184     /* layout.art.l2.x */
 #define ART2_Y      (-40)   /* layout.art.l2.y */
 #define ART2_H      140
@@ -418,16 +433,41 @@ static void fill(int x, int y, int w, int h, unsigned c)
     rb->lcd_fillrect(x, y, w, h);
 }
 
+/* captions in capitals where the theme wants them: ASCII and Latin-1's
+   letters, each the same length in UTF-8 */
+static const char *capped(const char *s, int f, char *buf, size_t size)
+{
+    if (f != F_CAP || !met->caps)
+        return s;
+    size_t i = 0;
+    for (; s[i] && i < size - 1; i++)
+    {
+        unsigned char ch = s[i];
+        if (ch >= 'a' && ch <= 'z')
+            ch -= 'a' - 'A';
+        else if (i > 0 && (unsigned char)s[i - 1] == 0xc3 && ch >= 0xa0 && ch <= 0xbe
+                 && ch != 0xb7)
+            ch -= 0x20;     /* à..þ but ÷ */
+        buf[i] = ch;
+    }
+    buf[i] = '\0';
+    return buf;
+}
+
 static int text_w(const char *s, int f)
 {
+    char buf[128];
     int w, h;
+    s = capped(s, f, buf, sizeof(buf));
     rb->font_getstringsize((const unsigned char *)s, &w, &h, fonts[f]);
     return w;
 }
 
 static void text(int x, int y, const char *s, int f, unsigned c)
 {
+    char buf[128];
     unsigned long t0 = NOW_US();
+    s = capped(s, f, buf, sizeof(buf));
     rb->lcd_setfont(fonts[f]);
     rb->lcd_set_foreground(c);
     rb->lcd_putsxy(x, y, (const unsigned char *)s);
@@ -7321,6 +7361,7 @@ static void load_fonts(void)
             rb->font_unload(fonts[i]);
     font_theme = t;
     font_gen++;
+    met = &theme_metrics[t];
     fonts_missing = false;
     for (int i = 0; i < F_COUNT; i++)
     {
