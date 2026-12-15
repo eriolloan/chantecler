@@ -43,6 +43,9 @@
 #include "icons.h"
 
 #include "bitmaps/usblogo.h"
+#ifdef HAVE_SHELL
+#include "shell/shell.h"
+#endif
 
 #ifdef HAVE_REMOTE_LCD
 #include "bitmaps/remote_usblogo.h"
@@ -75,7 +78,8 @@ static void draw_usb_keypad_mode(struct viewport *title)
 }
 #endif /* USB_ENABLE_HID */
 
-static void handle_usb_events(struct viewport *title)
+/* own: the interface's screen, no keypad mode drawn over it */
+static void handle_usb_events(struct viewport *title, bool own)
 {
 #if CONFIG_STORAGE_HAS(MMC) && !defined(SIMULATOR)
     int next_update = 0;
@@ -91,8 +95,8 @@ static void handle_usb_events(struct viewport *title)
         if (global_settings.usb_hid)
         {
             button = get_hid_usb_action();
-            if (button == ACTION_USB_HID_MODE_SWITCH_NEXT ||
-                button == ACTION_USB_HID_MODE_SWITCH_PREV)
+            if (!own && (button == ACTION_USB_HID_MODE_SWITCH_NEXT ||
+                         button == ACTION_USB_HID_MODE_SWITCH_PREV))
                 draw_usb_keypad_mode(title);
         }
         else
@@ -106,6 +110,12 @@ static void handle_usb_events(struct viewport *title)
             return;
         if (button == SYS_CHARGER_DISCONNECTED)
             reset_runtime();
+#ifdef HAVE_SHELL
+        if (own)
+            shell_usb_tick();
+#else
+        (void)own;
+#endif
 
 /* USB-MMC bridge can report activity */
 #if CONFIG_STORAGE_HAS(MMC) && !defined(SIMULATOR)
@@ -261,8 +271,16 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
          * generic cleanup here */
         screen->set_viewport(NULL);
         screen->scroll_stop();
-        usb_screen_fix_viewports(screen, &usb_screen_vps_ar[i]);
     }
+    /* the interface's screen, once it is up (the theme off, as it
+       leaves it); before, at boot, the core's */
+    bool own = false;
+#ifdef HAVE_SHELL
+    own = !early_usb && shell_usb_begin();
+#endif
+    if (!own)
+        FOR_NB_SCREENS(i)
+            usb_screen_fix_viewports(&screens[i], &usb_screen_vps_ar[i]);
 
 #if 0 /* handled in usb_screen_fix_viewports() */
     /* update the UI before disabling fonts, this maximizes the propability
@@ -276,11 +294,12 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
         font_disable_all();
     }
     usb_acknowledge(SYS_USB_CONNECTED_ACK, seqnum);
-    usb_screens_draw(usb_screen_vps_ar);
-    handle_usb_events(title);
+    if (!own)
+        usb_screens_draw(usb_screen_vps_ar);
+    handle_usb_events(title, own);
 
 #if defined(USB_ENABLE_HID)
-    if (global_settings.usb_hid)
+    if (global_settings.usb_hid && !own)
         screens[SCREEN_MAIN].scroll_stop_viewport(title);
     if (global_settings.usb_keypad_mode != usb_keypad_mode)
     {

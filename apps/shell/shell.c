@@ -63,6 +63,7 @@
 #include "root_menu.h"
 #include "menus/exported_menus.h"
 #include "shell/shell.h"
+#include "bitmaps/usb_dock.h"
 
 const struct plugin_api *rb;    /* plugin.h's, for the core here */
 
@@ -7066,9 +7067,63 @@ static void run(void)
     boost(&ui_up, false);
 }
 
+/* ---------- the USB screen, drawn for the core's (usb_screen.c) ---------- */
+#define USB_TITLE_Y 40      /* the mock-up's baseline (64) */
+#define USB_SUB_Y   73
+#define USB_ART_X   78
+#define USB_ART_Y   110
+static bool ready;
+static int usb_min, usb_lvl;
+
+static void usb_bar(void)
+{
+    struct tm *tm = rb->get_time();
+    usb_min = tm ? tm->tm_min : -1;
+    usb_lvl = rb->battery_level();
+    draw_statusbar(LCD_WIDTH);
+}
+
+bool shell_usb_begin(void)
+{
+    if (!ready)
+        return false;
+    rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
+    rb->lcd_set_viewport(&vp_full);
+    use_full();
+    fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
+    usb_bar();
+    /* the title's size is this screen's only: loaded for it, gone after */
+    int f = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt");
+    static const char title[] = "USB connected", sub[] = "Eject before disconnecting";
+    int tf = f >= 0 ? f : fonts[F_TITLE];
+    int w;
+    rb->font_getstringsize((const unsigned char *)title, &w, NULL, tf);
+    rb->lcd_setfont(tf);
+    rb->lcd_set_foreground(C_FG);
+    rb->lcd_putsxy((LCD_WIDTH - w) / 2, USB_TITLE_Y, (const unsigned char *)title);
+    if (f >= 0)
+        rb->font_unload(f);
+    text((LCD_WIDTH - text_w(sub, F_SUB)) / 2, USB_SUB_Y, sub, F_SUB, C_MUTED);
+    rb->lcd_bitmap((const fb_data *)usb_dock, USB_ART_X, USB_ART_Y,
+                   BMPWIDTH_usb_dock, BMPHEIGHT_usb_dock);
+    /* the bar's glyphs, cached while the font files are still there */
+    text_w("0123456789:%", F_CAP);
+    rb->lcd_update();
+    rb->backlight_on();
+    return true;
+}
+
+void shell_usb_tick(void)
+{
+    struct tm *tm = rb->get_time();
+    if ((tm ? tm->tm_min : -1) == usb_min && rb->battery_level() == usb_lvl)
+        return;
+    usb_bar();
+    rb->lcd_update_rect(0, 0, LCD_WIDTH, SB_H);
+}
+
 int shell_screen(bool now_playing)
 {
-    static bool ready;
     if (!ready)
     {
         setup();
@@ -7086,8 +7141,10 @@ int shell_screen(bool now_playing)
         run();
         if (usb_back)
         {
-            /* the USB screen left the theme on */
+            /* the screen again as on the way in: settings were applied
+               anew once unplugged */
             usb_back = false;
+            hide();
             show();
             open_home();
             continue;
