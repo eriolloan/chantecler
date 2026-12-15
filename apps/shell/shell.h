@@ -21,6 +21,7 @@
 #define _SHELL_H_
 
 #include <stdbool.h>
+#include <stdarg.h>
 
 /* The interface, where it was left (home the first time), with Now
    Playing over it when asked and something plays. Returns the GO_TO_*
@@ -37,5 +38,10 @@ void shell_usb_show(void);
 void shell_usb_stopped(bool stopped);
 void shell_usb_tick(void);
 void shell_usb_end(void);
+
+/* The core's splash and progress splash, as the interface's toasts: false
+   until the interface is up, then the core's are drawn. */
+bool shell_splash(int ticks, long id, const char *fmt, va_list ap);
+bool shell_splash_progress(int current, int total, const char *fmt, va_list ap);
 
 #endif /* _SHELL_H_ */

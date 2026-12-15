@@ -102,6 +102,16 @@ static void boost(bool *up, bool on)
 #define C_SEL       LCD_RGBPACK(0x04, 0x4c, 0xc7)
 #define C_PASSIVE   LCD_RGBPACK(0xb9, 0xc4, 0xf2)
 #define C_TRACK     LCD_RGBPACK(0xc4, 0xc4, 0xc4)
+/* toasts: dark on every theme light, its icons in the kinds' colours */
+#define C_TOAST     LCD_RGBPACK(0x1a, 0x1a, 0x1a)
+#define C_TOAST_FG  LCD_RGBPACK(0xff, 0xff, 0xff)
+#define C_TOAST_DIM LCD_RGBPACK(0xa3, 0xa3, 0xa3)
+#define C_TOAST_TRACK LCD_RGBPACK(0x4d, 0x4d, 0x4d)
+#define C_TOAST_DONE  LCD_RGBPACK(0x4d, 0x8d, 0xff)  /* the accent, lit for the dark */
+#define C_TOAST_INFO  LCD_RGBPACK(0x8f, 0x8f, 0x8f)
+#define C_TOAST_WARN  LCD_RGBPACK(0xff, 0xb0, 0x20)
+#define C_TOAST_ERROR LCD_RGBPACK(0xff, 0x5c, 0x5c)
+#define C_EMPTY     LCD_RGBPACK(0xe5, 0x48, 0x4d)    /* the battery's last sliver */
 /* themes whose selection has no background keep their separators */
 #define SEL_HIDES_SEPARATORS true
 /* home's labels sit in by their distance from the selection (a bell);
@@ -130,6 +140,7 @@ static void boost(bool *up, bool on)
 #define TITLE_STEP  48      /* layout.title.step */
 #define HDR_Y       56      /* context line, under the title */
 #define HDR_Y2      24      /* deeper levels: no title, the name heads the block */
+#define HDR_BAR_W   56      /* a wait's bar, after its name in the header */
 #define LEAD_CUT    4       /* lines of a block sit tighter than the fonts' height */
 #define ART2_X      184     /* layout.art.l2.x */
 #define ART2_Y      (-40)   /* layout.art.l2.y */
@@ -542,6 +553,8 @@ struct header {
     int lines;
     char sub[64];
     char count[48];
+    bool busy;              /* the count names a work under way: */
+    int wait;               /* its bar, db_progress()'s */
 };
 
 #define MAX_LEVELS 4
@@ -3222,6 +3235,7 @@ static void set_header(int d, const char *ctx, const char *sub, const char *coun
     wrap2(ctx, h->font, hdr_w(d), h->ctx, &h->lines);
     rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hdr_w(d))), sizeof(h->sub));
     rb->strlcpy(h->count, count, sizeof(h->count));
+    h->busy = false;
 }
 
 /* ---------- layout per level ---------- */
@@ -4587,6 +4601,264 @@ static void sets_label_at(int *x, int *y)
     *y = slot_top(&s, above, 0, h, h) + (h - font_h[F_LIST]) / 2;
 }
 
+/* ---------- toasts ---------- */
+/* What the core and the interface tell: a dark block at the bottom, an
+   icon (the kind's colour; the kind's glyph, or the message's own) and
+   one or two lines. It rises in, holds its kind's time, fades out; a new
+   one replaces it. In the interface it never blocks: the buttons act on
+   the screen below. Over a core screen it holds the core's thread, as
+   the core's splash did, and gives the screen back as it found it. A
+   wait (the core's splash left up while it works, or its progress bar)
+   is drawn at once and stays until the screen is drawn again. */
+enum { TK_DONE, TK_INFO, TK_WARN, TK_ERROR, TK_WAIT, TK_CANCEL, TK_EMPTY };
+enum { TI_KIND, TI_PHONES, TI_BATTERY };
+#define TOAST_M      8      /* px from the screen's edges */
+#define TOAST_H1     40     /* one line */
+#define TOAST_H2     54     /* two */
+#define TOAST_ICON_X 12     /* in the toast */
+#define TOAST_TEXT_X 42
+#define TOAST_TEXT_W (LCD_WIDTH - 2 * TOAST_M - TOAST_TEXT_X - 12)
+#define TOAST_RISE   8
+#define TOAST_BAR    3
+#define TOAST_SPAN   (TOAST_H2 + TOAST_M + TOAST_RISE)  /* rows it may cover */
+#define T_TOAST_IN   180
+#define T_TOAST_OUT  150
+#define T_SLIDE      1400   /* ms, an unknown wait's segment across its bar */
+#define BAR_UNKNOWN  (-2)
+static const short toast_hold[] = { 1500, 2000, 3000, 3000, 2000 };  /* by kind */
+
+#include "shell/toast_art.h"
+
+struct toast {
+    char kind, icon;
+    char title[64], detail[64];
+    int bar;                /* -1 none, 0..256 done, BAR_UNKNOWN */
+    unsigned long t0;       /* us, when it came */
+};
+static struct toast toast;
+static bool toast_on;
+static bool live;           /* the interface's loop has the screen */
+static bool wait_shown;     /* a wait drawn over the frame: the next one clears it */
+
+/* a coverage mask painted in c, vis 0..256 */
+static void paint_mask(int x, int y, int w, int h, const unsigned char *m,
+                       unsigned c, int vis)
+{
+    for (int j = 0; j < h; j++, m += w)
+    {
+        if ((unsigned)(y + j) >= LCD_HEIGHT)
+            continue;
+        fb_data *d = fb + (y + j) * fb_stride + x;
+        for (int i = 0; i < w; i++)
+            if (m[i])
+                d[i] = mix(d[i], c, (m[i] + (m[i] >> 7)) * vis >> 8);
+    }
+}
+
+/* c over a rectangle at vis 0..256 */
+static void veil(int x, int y, int w, int h, unsigned c, int vis)
+{
+    if (vis >= 256)
+    {
+        fill(x, y, w, h, c);
+        return;
+    }
+    uint32_t s = spread(c), a = vis >> 3;
+    for (int j = clampi(y, 0, LCD_HEIGHT); j < clampi(y + h, 0, LCD_HEIGHT); j++)
+    {
+        fb_data *d = fb + j * fb_stride;
+        for (int i = x; i < x + w; i++)
+        {
+            uint32_t p = spread(d[i]);
+            uint32_t o = ((((s - p) * a) >> 5) + p) & M_GRB;
+            d[i] = (fb_data)(o | (o >> 16));
+        }
+    }
+}
+
+/* a bar: done 0..256, or a segment sliding by the clock */
+static void draw_bar(int x, int y, int w, int frac, unsigned track,
+                     unsigned on)
+{
+    fill(x, y, w, TOAST_BAR, track);
+    if (frac != BAR_UNKNOWN)
+    {
+        fill(x, y, w * clampi(frac, 0, 256) / 256, TOAST_BAR, on);
+        return;
+    }
+    int seg = w / 4, ms = (int)((NOW_US() / 1000) % T_SLIDE);
+    int a = -seg + (w + seg) * ms / T_SLIDE;
+    int l = MAX(a, 0), r = MIN(a + seg, w);
+    fill(x + l, y, r - l, TOAST_BAR, on);
+}
+
+static int toast_h(const struct toast *t)
+{
+    return t->detail[0] ? TOAST_H2 : TOAST_H1;
+}
+
+/* the toast with its bottom edge rising dy px to its place, vis 0..256 */
+static void toast_draw(const struct toast *t, int dy, int vis)
+{
+    static const unsigned char *const shape[4] = {
+        art_done_shape, art_info_shape, art_warn_shape, art_error_shape };
+    static const unsigned char *const glyph[4] = {
+        art_done_glyph, art_info_glyph, art_warn_glyph, art_error_glyph };
+    static const unsigned tint[4] = {
+        C_TOAST_DONE, C_TOAST_INFO, C_TOAST_WARN, C_TOAST_ERROR };
+    int h = toast_h(t);
+    int x = TOAST_M, y = LCD_HEIGHT - TOAST_M - h + dy;
+    int w = LCD_WIDTH - 2 * TOAST_M;
+    use_full();
+    veil(x, y, w, h, C_TOAST, vis);
+    /* what is opaque (the text, the glyphs' cut-outs) fades against the
+       toast as it shows over the theme's background */
+    unsigned under = mix(C_BG, C_TOAST, vis);
+    int iy = y + (h - ART_INFO_SHAPE_H) / 2;
+    int ix = x + TOAST_ICON_X;
+    int k = t->kind == TK_WAIT ? TK_INFO : t->kind;
+    if (t->icon == TI_PHONES)
+        paint_mask(ix, iy, ART_PHONES_W, ART_PHONES_H, art_phones, C_TOAST_FG, vis);
+    else if (t->icon == TI_BATTERY)
+        paint_mask(ix, iy, ART_BATTERY_W, ART_BATTERY_H, art_battery, tint[k], vis);
+    else
+    {
+        paint_mask(ix, iy, ART_INFO_SHAPE_W, ART_INFO_SHAPE_H, shape[k], tint[k], vis);
+        paint_mask(ix, iy, ART_INFO_GLYPH_W, ART_INFO_GLYPH_H, glyph[k],
+                   k == TK_DONE ? C_TOAST_FG : under, vis);
+    }
+    int tx = x + TOAST_TEXT_X;
+    if (t->detail[0])
+    {
+        int ty = y + (h - font_h[F_LIST] - font_h[F_SUB] + 2) / 2;
+        text(tx, ty, t->title, F_LIST, mix(under, C_TOAST_FG, vis));
+        text(tx, ty + font_h[F_LIST] - 2, t->detail, F_SUB,
+             mix(under, C_TOAST_DIM, vis));
+    }
+    else
+        text(tx, y + (h - font_h[F_LIST]) / 2, t->title, F_LIST,
+             mix(under, C_TOAST_FG, vis));
+    if (t->bar != -1)
+        draw_bar(x, y + h - TOAST_BAR, w, t->bar, mix(under, C_TOAST_TRACK, vis),
+                 mix(under, C_TOAST_DONE, vis));
+}
+
+/* where the toast is ms after it came: false once gone */
+static bool toast_at(const struct toast *t, long ms, int *dy, int *vis)
+{
+    long hold = toast_hold[(int)t->kind];
+    if (ms < T_TOAST_IN)
+    {
+        int p = ease((int)(ms * 256 / T_TOAST_IN));
+        *dy = TOAST_RISE * (256 - p) / 256;
+        *vis = p;
+        return true;
+    }
+    *dy = 0;
+    ms -= T_TOAST_IN + hold;
+    *vis = ms <= 0 ? 256 : 256 - (int)(ms * 256 / T_TOAST_OUT);
+    return *vis > 0;
+}
+
+/* the text: the first '\n' starts the detail line, else a line too long
+   for the toast goes on in it; the core's other splash escapes are
+   spaces */
+static void toast_text(struct toast *t, const char *s)
+{
+    char tmp[128], *d = tmp;
+    if (*s == '\f')
+        s++;
+    for (; *s && d < tmp + sizeof(tmp) - 1; s++)
+        *d++ = (*s == '\t' || *s == '\r' || *s == '\v' || *s == '\b' || *s == '\f')
+               ? ' ' : *s;
+    *d = '\0';
+    char *nl = rb->strchr(tmp, '\n');
+    t->detail[0] = '\0';
+    if (nl)
+    {
+        *nl = '\0';
+        for (char *p = nl + 1; *p; p++)
+            if (*p == '\n')
+                *p = ' ';
+        rb->strlcpy(t->detail, fitted(nl + 1, fit_len(nl + 1, F_SUB, TOAST_TEXT_W)),
+                    sizeof(t->detail));
+    }
+    else if (text_w(tmp, F_LIST) > TOAST_TEXT_W)
+    {
+        char l[2][64];
+        int n;
+        wrap2(tmp, F_LIST, TOAST_TEXT_W, l, &n);
+        rb->strlcpy(t->title, l[0], sizeof(t->title));
+        rb->strlcpy(t->detail, l[1], sizeof(t->detail));
+        return;
+    }
+    rb->strlcpy(t->title, fitted(tmp, fit_len(tmp, F_LIST, TOAST_TEXT_W)),
+                sizeof(t->title));
+}
+
+/* the interface's own: shown over its frames from the next one */
+static void toast_show(int kind, int icon, const char *title, const char *detail)
+{
+    toast.kind = kind;
+    toast.icon = icon;
+    toast.bar = -1;
+    rb->strlcpy(toast.title, title, sizeof(toast.title));
+    rb->strlcpy(toast.detail, detail ? detail : "", sizeof(toast.detail));
+    toast.t0 = NOW_US();
+    toast_on = true;
+}
+
+/* coming in or fading out: frames to draw */
+static bool toast_moving(unsigned long now)
+{
+    if (!toast_on)
+        return false;
+    long ms = (long)((now - toast.t0) / 1000);
+    return ms < T_TOAST_IN || ms >= T_TOAST_IN + toast_hold[(int)toast.kind];
+}
+
+/* ms until it starts fading out, while it holds */
+static long toast_due(unsigned long now)
+{
+    long ms = (long)((now - toast.t0) / 1000);
+    return T_TOAST_IN + toast_hold[(int)toast.kind] - ms;
+}
+
+/* over the frame just drawn */
+static void toast_frame(unsigned long now)
+{
+    int dy, vis;
+    if (!toast_on)
+        return;
+    if (!toast_at(&toast, (long)((now - toast.t0) / 1000), &dy, &vis))
+        toast_on = false;
+    else
+        toast_draw(&toast, dy, vis);
+}
+
+/* the core's playlist would not start: the file it keeps the queue in
+   could not be written, or the playlist asked for read */
+static void play_failed(bool reading)
+{
+    toast_show(TK_ERROR, TI_KIND, "Can't start playback",
+               reading ? "The playlist couldn't be read"
+                       : "The playlist file couldn't be written");
+}
+
+/* ---------- the database being built: a bar in the header ---------- */
+/* -1: not at work; else how far, 0..256, or BAR_UNKNOWN */
+static int db_progress(void)
+{
+    struct tagcache_stat *st = rb->tagcache_get_stat();
+    if (!st)
+        return -1;
+    if (st->commit_step > 0)
+        return (st->commit_step - 1) * 256 / MAX(1, tagcache_get_max_commit_step());
+    if (st->ready || st->processed_entries <= 0)
+        return -1;
+    return st->progress >= 0 ? st->progress * 256 / 100 : BAR_UNKNOWN;
+}
+
 static void draw_title(int x, int d, int alpha)
 {
     const char *pre, *name;
@@ -4611,6 +4883,10 @@ static void draw_header(int d, int x, int y, int alpha)
     }
     if (h->count[0])
         text(x, y, h->count, F_SUB, mix(C_BG, C_MUTED, alpha));
+    if (h->busy)        /* the work under way, after its name */
+        draw_bar(x + text_w(h->count, F_SUB) + 8,
+                 y + (font_h[F_SUB] - TOAST_BAR) / 2 + 1, HDR_BAR_W, h->wait,
+                 mix(C_BG, C_TRACK, alpha), mix(C_BG, C_ACCENT, alpha));
 }
 
 /* ---------- drawing: Now Playing panel ---------- */
@@ -5514,11 +5790,16 @@ static void header_for(int d)
     if (c->kind == K_ROOT)
     {
         struct tagcache_stat *st = rb->tagcache_get_stat();
-        if (st && st->ready)
+        int w = db_progress();
+        if (w != -1)
+            rb->strlcpy(count, "Updating database", sizeof(count));
+        else if (st && st->ready)
             rb->snprintf(count, sizeof(count), "%d tracks", st->total_entries);
         else
             rb->strlcpy(count, "Database not ready", sizeof(count));
         set_header(d, fonts_missing ? "Fonts missing: UI font" : "All music", "", count);
+        hdrs[d].busy = w != -1;
+        hdrs[d].wait = w;
         return;
     }
     if (c->kind == K_SETS)
@@ -5733,6 +6014,7 @@ static void ep_toggle(void)
     ep_marks[m].idx = it->idx;
     ep_marks[m].played = played;
     ep_write(it->idx, played);
+    toast_show(TK_DONE, TI_KIND, played ? "Marked as played" : "Marked as unplayed", NULL);
     struct mp3entry *cur = playing_id3();
     if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(it->file)))
         rb->tagtree_mark_played(played ? it->idx : -1);
@@ -5918,7 +6200,10 @@ static void book_start(int k, bool anim)
         return;
     }
     if (rb->playlist_create(NULL, NULL) != 0)
+    {
+        play_failed(false);
         return;
+    }
     for (int i = 0; i < (in_file ? 1 : bcol.count); i++)
         rb->playlist_insert_track(NULL, bcol.items[i].file, PLAYLIST_INSERT_LAST, false, false);
     rb->playlist_sync(NULL);
@@ -5997,6 +6282,8 @@ static void enter(void)
         }
         if (ok)
             np_play(c->sel, 0);
+        else
+            play_failed(c->kind == K_PLTRACKS);
         return;
     }
     if (depth >= MAX_LEVELS - 1)
@@ -6716,13 +7003,21 @@ static void handle(long b)
             break;
         }
         default:
+        {
             /* the USB screen runs in there, the disk away from the
                cache, and returns once unplugged */
             if (b == SYS_USB_CONNECTED)
                 art_exit();
+#ifdef HAVE_HEADPHONE_DETECTION
+            /* the core pauses what plays when they go */
+            if (b == SYS_PHONE_UNPLUGGED
+                && rb->audio_status() == AUDIO_STATUS_PLAY)
+                toast_show(TK_INFO, TI_PHONES, "Headphones unplugged", "Playback paused");
+#endif
             if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
                 usb_back = quit = true;
             break;
+        }
     }
 }
 
@@ -6938,9 +7233,57 @@ static void show(void)
 
 static void hide(void)
 {
+    toast_on = false;
     art_exit();
     rb->lcd_set_viewport(NULL);
     rb->viewportmanager_theme_undo(SCREEN_MAIN, true);
+}
+
+/* the battery: a warning at 10 %, again at 5 %; charging, or a level
+   back over 15 %, starts over */
+static int batt_warned = 100;
+static bool batt_watch(void)
+{
+    int lvl = rb->battery_level();
+    if (lvl < 0)
+        return false;
+    if (rb->charger_inserted() || lvl > 15)
+    {
+        batt_warned = 100;
+        return false;
+    }
+    int step = lvl <= 5 ? 5 : lvl <= 10 ? 10 : 100;
+    if (step >= batt_warned)
+        return false;
+    batt_warned = step;
+    char d[48];
+    rb->snprintf(d, sizeof(d), step == 5 ? "%d%% left · Connect to charge" : "%d%% left", lvl);
+    toast_show(TK_WARN, TI_BATTERY, "Battery low", d);
+    return true;
+}
+
+/* the database at work, ten times a second while Music's header shows
+   it: its bar, and the header again once it starts or ends */
+static unsigned long db_seen_us;
+static bool db_watch(unsigned long now)
+{
+    if (home_on || now - db_seen_us < 100000)
+        return false;
+    db_seen_us = now;
+    bool changed = false;
+    for (int i = 0; i <= depth; i++)
+    {
+        if (cols[i].kind != K_ROOT)
+            continue;
+        int w = db_progress();
+        if (hdrs[i].busy != (w != -1))
+            header_for(i);
+        else if (!hdrs[i].busy || (w == hdrs[i].wait && w != BAR_UNKNOWN))
+            continue;
+        hdrs[i].wait = w;
+        changed = true;
+    }
+    return changed;
 }
 
 static void run(void)
@@ -6951,10 +7294,12 @@ static void run(void)
     long live_due = *rb->current_tick + 10 * HZ;   /* the podcast rows' minutes */
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     bool ui_up = false;
+    live = true;
     while (!quit)
     {
         bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0)
-                    || (q_open && col_moving(&qcol)) || art_fading();
+                    || (q_open && col_moving(&qcol)) || art_fading()
+                    || toast_moving(NOW_US());
         for (int i = 0; i <= depth; i++)
             anim |= col_moving(&cols[i]);
         if (home_on)
@@ -6963,8 +7308,10 @@ static void run(void)
         if (!anim)
             session_end();      /* idle: the next movement is a new animation */
         /* while the art loader works, look for what it brings in often */
-        long b = anim ? rb->button_get(false)
-                      : rb->button_get_w_tmo(art_idle ? HZ / 2 : HZ / 25);
+        long tmo = art_idle ? HZ / 2 : HZ / 25;
+        if (toast_on && !anim)  /* up again when it starts fading out */
+            tmo = clampi(toast_due(NOW_US()) * HZ / 1000 + 1, 1, tmo);
+        long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(tmo);
         unsigned long t_in = NOW_US();
         while (b != BUTTON_NONE)
         {
@@ -6986,7 +7333,11 @@ static void run(void)
                 dirty |= pod_live();
                 dirty |= book_live();
             }
+            dirty |= batt_watch();
+            dirty |= db_watch(NOW_US());
         }
+        dirty |= wait_shown;    /* a wait left over the frame goes */
+        wait_shown = false;
 
         unsigned long t_up = NOW_US();
         now_us = t_up;
@@ -6994,7 +7345,7 @@ static void run(void)
         bool moving = update(t_up);
         if (moving || tk_on)
             ui_move_us = t_up;
-        anim = moving || art_fading();
+        anim = moving || art_fading() || toast_moving(t_up);
         if (art_arrival != art_seen)
         {
             art_seen = art_arrival;
@@ -7025,6 +7376,7 @@ static void run(void)
         if (anim || dirty)
         {
             draw_frame();
+            toast_frame(NOW_US());
             unsigned long t1 = NOW_US();
             rb->lcd_update();
             unsigned long t2 = NOW_US();
@@ -7065,6 +7417,7 @@ static void run(void)
     }
     session_end();
     boost(&ui_up, false);
+    live = false;
 }
 
 /* ---------- the USB screen, drawn for the core's (usb_screen.c) ---------- */
@@ -7348,6 +7701,189 @@ void shell_usb_tick(void)
         return;
     usb_bar();
     rb->lcd_update_rect(0, 0, LCD_WIDTH, SB_H);
+}
+
+/* ---------- the core's splashes, as toasts ---------- */
+/* The core's messages by what they ask of the user (its lang IDs). One
+   given by its ID is found by it; one composed ("%s %s") by its start. */
+static const struct { short id; char kind; } toast_kinds[] = {
+    { LANG_CANCEL, TK_CANCEL },
+    { LANG_TIMEOUT, TK_CANCEL },
+    { LANG_WARNING_BATTERY_EMPTY, TK_EMPTY },
+    { LANG_SETTINGS_SAVED, TK_DONE },
+    { LANG_RESET_DONE_CLEAR, TK_DONE },
+    { LANG_MARKED_PLAYED, TK_DONE },
+    { LANG_MARKED_UNPLAYED, TK_DONE },
+    { LANG_BOOKMARK_CREATE_SUCCESS, TK_DONE },
+    { LANG_SETTINGS_LOADED, TK_DONE },
+    { LANG_LANGUAGE_LOADED, TK_DONE },
+    { LANG_KEYBOARD_LOADED, TK_DONE },
+    { LANG_QUEUE_LAST, TK_DONE },
+    { LANG_PLEASE_REBOOT, TK_WARN },
+    { LANG_WARNING_BATTERY_LOW, TK_WARN },
+    { LANG_DISK_FULL, TK_WARN },
+    { LANG_COLOR_UNACCEPTABLE, TK_WARN },
+    { LANG_PLUGIN_WRONG_VERSION, TK_WARN },
+    { LANG_PLUGIN_WRONG_MODEL, TK_WARN },
+    { LANG_REC_DIR_NOT_WRITABLE, TK_WARN },
+    { LANG_FAILED, TK_ERROR },
+    { LANG_READ_FAILED, TK_ERROR },
+    { LANG_PLAYLIST_DIRECTORY_ACCESS_ERROR, TK_ERROR },
+    { LANG_PLAYLIST_ACCESS_ERROR, TK_ERROR },
+    { LANG_PLAYLIST_CONTROL_ACCESS_ERROR, TK_ERROR },
+    { LANG_PLAYLIST_CONTROL_INVALID, TK_ERROR },
+    { LANG_PLAYLIST_BUFFER_FULL, TK_ERROR },
+    { LANG_PLUGIN_CANT_OPEN, TK_ERROR },
+    { LANG_PLUGIN_ERROR, TK_ERROR },
+    { LANG_OPEN_PLUGIN_NOT_A_PLUGIN, TK_ERROR },
+    { LANG_FILE_NOT_FOUND, TK_ERROR },
+    { LANG_FONT_LOAD_ERROR, TK_ERROR },
+    { LANG_SHOWDIR_BUFFER_FULL, TK_ERROR },
+    { LANG_FILETYPES_FULL, TK_ERROR },
+    { LANG_BOOKMARK_CREATE_FAILURE, TK_ERROR },
+    { LANG_WAIT, TK_WAIT },
+    { LANG_SCANNING_DISK, TK_WAIT },
+    { LANG_TAGCACHE_INIT, TK_WAIT },
+    { LANG_BUILDING_DATABASE, TK_WAIT },
+    { LANG_PLAYLIST_SEARCH_MSG, TK_WAIT },
+    { LANG_PLAYLIST_INSERT_COUNT, TK_WAIT },
+    { LANG_DB_COMMIT_WAIT, TK_WAIT },
+    { LANG_CREATING, TK_WAIT },
+    { LANG_SHUTTINGDOWN, TK_WAIT },
+};
+
+/* the rest: what stays up while the core works is a wait, else news */
+static int toast_kind(long id, const char *s, int ticks)
+{
+    for (unsigned i = 0; i < ARRAYLEN(toast_kinds); i++)
+        if (id == toast_kinds[i].id)
+            return toast_kinds[i].kind;
+    if (id < 0)
+        for (unsigned i = 0; i < ARRAYLEN(toast_kinds); i++)
+        {
+            const char *p = (const char *)rb->str(toast_kinds[i].id);
+            size_t n = strcspn(p, "%");
+            if (n >= 4 && !strncmp(s, p, n))
+                return toast_kinds[i].kind;
+        }
+    return ticks ? TK_INFO : TK_WAIT;
+}
+
+/* the screen as the core had it, its viewport back after */
+static struct viewport *toast_vp(void)
+{
+    struct viewport *last = rb->lcd_set_viewport(&vp_full);
+    use_full();
+    return last;
+}
+
+/* drawn at once, left up: the core redraws its screen when done */
+static void toast_still(const struct toast *t)
+{
+    struct viewport *last = toast_vp();
+    rb->lcd_scroll_stop();
+    toast_draw(t, 0, 256);
+    int h = toast_h(t) + TOAST_M;
+    rb->lcd_update_rect(0, LCD_HEIGHT - h, LCD_WIDTH, h);
+    rb->lcd_set_viewport(last);
+    wait_shown = true;
+}
+
+/* over a core screen: in, held, out, the rows under it given back */
+static void toast_block(const struct toast *t)
+{
+    static fb_data under[TOAST_SPAN * LCD_WIDTH];
+    struct viewport *last = toast_vp();
+    rb->lcd_scroll_stop();
+    int y0 = LCD_HEIGHT - TOAST_SPAN;
+    for (int j = 0; j < TOAST_SPAN; j++)
+        rb->memcpy(&under[j * LCD_WIDTH], fb + (y0 + j) * fb_stride,
+                   LCD_WIDTH * sizeof(fb_data));
+    bool up = false;
+    unsigned long t0 = NOW_US();
+    for (;;)
+    {
+        long ms = (long)((NOW_US() - t0) / 1000);
+        int dy, vis;
+        bool on = toast_at(t, ms, &dy, &vis);
+        for (int j = 0; j < TOAST_SPAN; j++)
+            rb->memcpy(fb + (y0 + j) * fb_stride, &under[j * LCD_WIDTH],
+                       LCD_WIDTH * sizeof(fb_data));
+        if (on)
+            toast_draw(t, dy, vis);
+        rb->lcd_update_rect(0, y0, LCD_WIDTH, TOAST_SPAN);
+        if (!on)
+            break;
+        bool moving = ms < T_TOAST_IN || ms >= T_TOAST_IN + toast_hold[(int)t->kind];
+        boost(&up, moving);
+        if (moving)
+            rb->yield();
+        else
+            rb->sleep(MAX(1, (T_TOAST_IN + toast_hold[(int)t->kind] - ms) * HZ / 1000));
+    }
+    boost(&up, false);
+    rb->lcd_set_viewport(last);
+}
+
+/* the battery empty, the core shutting down: the USB screens' layout */
+static void empty_screen(void)
+{
+    struct viewport *last = toast_vp();
+    fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
+    int x = (LCD_WIDTH - ART_EMPTY_BODY_W) / 2, y = 62;
+    paint_mask(x, y, ART_EMPTY_BODY_W, ART_EMPTY_BODY_H, art_empty_body, C_ACCENT, 128);
+    paint_mask(x, y, ART_EMPTY_LEVEL_W, ART_EMPTY_LEVEL_H, art_empty_level, C_EMPTY, 218);
+    static const char title[] = "Battery empty", sub[] = "Connect your iPod to charge it";
+    int f = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt"), w;
+    int tf = f >= 0 ? f : fonts[F_TITLE];
+    rb->font_getstringsize((const unsigned char *)title, &w, NULL, tf);
+    rb->lcd_setfont(tf);
+    rb->lcd_set_foreground(C_FG);
+    rb->lcd_putsxy((LCD_WIDTH - w) / 2, 140, (const unsigned char *)title);
+    text((LCD_WIDTH - text_w(sub, F_SUB)) / 2, 173, sub, F_SUB, C_MUTED);
+    rb->lcd_update();
+    if (f >= 0)
+        rb->font_unload(f);
+    rb->backlight_on();
+    rb->lcd_set_viewport(last);
+}
+
+bool shell_splash(int ticks, long id, const char *fmt, va_list ap)
+{
+    if (!ready)
+        return false;
+    char buf[160];
+    rb->vsnprintf(buf, sizeof(buf), fmt, ap);
+    int kind = toast_kind(id, buf, ticks);
+    if (kind == TK_CANCEL)
+        return true;    /* the screen it goes back to says it */
+    if (kind == TK_EMPTY)
+    {
+        empty_screen();
+        return true;
+    }
+    struct toast t = { .kind = kind, .icon = TI_KIND, .bar = -1 };
+    toast_text(&t, buf);
+    if (!ticks || kind == TK_WAIT)
+        toast_still(&t);
+    else if (live)
+        toast_show(kind, TI_KIND, t.title, t.detail);
+    else
+        toast_block(&t);
+    return true;
+}
+
+bool shell_splash_progress(int current, int total, const char *fmt, va_list ap)
+{
+    if (!ready)
+        return false;
+    char buf[160];
+    rb->vsnprintf(buf, sizeof(buf), fmt, ap);
+    struct toast t = { .kind = TK_WAIT, .icon = TI_KIND,
+                       .bar = total > 0 ? current * 256 / total : BAR_UNKNOWN };
+    toast_text(&t, buf);
+    toast_still(&t);
+    return true;
 }
 
 int shell_screen(bool now_playing)

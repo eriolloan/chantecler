@@ -35,6 +35,9 @@
 #ifndef BOOTLOADER
 #include "misc.h" /* get_current_activity */
 #endif
+#if defined(HAVE_SHELL) && !defined(BOOTLOADER)
+#include "shell/shell.h"
+#endif
 
 static long progress_next_tick, talked_tick;
 
@@ -375,6 +378,13 @@ void splashf(int ticks, const char *fmt, ...)
     /* If fmt is a lang ID then get the corresponding string (which
        still might contain % place holders). */
     fmt = P2STR((unsigned char *)fmt);
+#if defined(HAVE_SHELL) && !defined(BOOTLOADER)
+    va_start(ap, fmt);
+    bool shown = shell_splash(ticks, id, fmt, ap);
+    va_end(ap);
+    if (shown)
+        return;     /* the interface's toast keeps its own time */
+#endif
     FOR_NB_SCREENS(i)
     {
         struct screen * screen = &(screens[i]);
@@ -429,6 +439,13 @@ void splash_progress(int current, int total, const char *fmt, ...)
     /* If fmt is a lang ID then get the corresponding string (which
        still might contain % place holders). */
     fmt = P2STR((unsigned char *)fmt);
+#if defined(HAVE_SHELL) && !defined(BOOTLOADER)
+    va_start(ap, fmt);
+    bool shown = shell_splash_progress(current, total, fmt, ap);
+    va_end(ap);
+    if (shown)
+        return;
+#endif
     FOR_NB_SCREENS(i)
     {
         struct screen * screen = &(screens[i]);
