@@ -3668,15 +3668,17 @@ static int title_x(int d) { return d == 0 ? HOME_X : titled(d) ? HOME_X - TITLE_
    a list softens its cut edge by fading what is under it */
 /* ND_STACK is a playlist's two covers, flying between their stack on the
    playlist's row and the rows of its first two tracks */
-/* ND_CLK is the Time & Date screen, in place of the browser */
-static bool clk_open;
-enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_STACK, ND_BART, ND_CLK,
+/* ND_VIEW is a screen of its own in place of the browser: Time & Date,
+   Storage */
+enum { V_NONE, V_CLOCK, V_STORAGE };
+static int view;
+enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_STACK, ND_BART, ND_VIEW,
              ND_SHEET, ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_ART, ND_QUEUE, ND_QS, ND_SB,
              ND_KINDS };
 static const char *kind_name(int k)
 {
     static const char *const names[ND_KINDS] = {
-        "home", "home-panel", "header", "list", "title", "stack", "cover-under", "clock",
+        "home", "home-panel", "header", "list", "title", "stack", "cover-under", "view",
         "sheet",
         "np-meta", "np-progress", "np-chips", "cover", "queue", "quick", "statusbar",
     };
@@ -3697,7 +3699,7 @@ struct node {
            track's; ukey: an episode's show, whose cover stands in for its
            own; dim 0..256 takes from its alpha */
         struct { int x, y, w, h; uint32_t key, ukey; int32_t seek; int dim; bool panel; } rect;
-        struct { int relx, rely; } band;        /* NP parts, quick screen */
+        struct { int relx, rely, view; } band;  /* NP parts, quick screen, a view */
         /* a playlist's cover; lines: its edge and shade, 0..256 */
         struct { int x, y, lines; uint32_t key; const char *file; } stack;
         struct { int py; } sheet;
@@ -3856,8 +3858,8 @@ static int scene_build(struct node *out)
         p->title.home = true;
         home_label_at(hcol.sel, &p->title.x, &p->title.y);
     }
-    else if (!np_open && clk_open)
-        nd(out, &n, NID(ND_CLK, 0), false);
+    else if (!np_open && view)
+        nd(out, &n, NID(ND_VIEW, 0), false)->band.view = view;
     else if (!np_open)
     {
         p = nd(out, &n, NID(ND_TITLE, 0), false);
@@ -3926,7 +3928,7 @@ static int scene_build(struct node *out)
             p->rect.seek = id3 ? -1 : -2;
         }
     }
-    else if (!clk_open && art_at(depth))
+    else if (!view && art_at(depth))
     {
         p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
         art_rect(depth, &p->rect.x, &p->rect.y, &p->rect.w, &p->rect.h);
@@ -3952,7 +3954,7 @@ static int scene_build(struct node *out)
         p->band.rely = LCD_HEIGHT - QS_H;
     }
     p = nd(out, &n, NID(ND_SB, 0), false);
-    p->sb.w = np_open || clk_open ? LCD_WIDTH : home_on ? HPANEL_X : sb_width(depth);
+    p->sb.w = np_open || view ? LCD_WIDTH : home_on ? HPANEL_X : sb_width(depth);
     return n;
 }
 
@@ -4017,7 +4019,7 @@ static struct fx fx_for(int id, int role, int kind)
                back out, the list only fades, left as it was seen */
             if (role == FX_PAIR)
                 break;
-            if (k == ND_CLK)
+            if (k == ND_VIEW)
             {
                 f.dx = 48;
                 f.delay = kind == TK_VIEW_OPEN ? 60 : 0;
@@ -4208,7 +4210,7 @@ static void node_delta(struct node *n, const struct fx *f)
         case ND_QS:
         case ND_HOME:
         case ND_HPANEL:
-        case ND_CLK:
+        case ND_VIEW:
             n->band.relx += f->dx;
             n->band.rely += f->dy;
             break;
@@ -4511,11 +4513,13 @@ static void draw_switch(int x, int y, bool val, bool on, int al)
 /* ---------- drawing: lists ---------- */
 static unsigned long info_free_kib, info_size_kib;   /* read as General opens */
 
-/* kib in GB, one decimal under 10 */
-static void fmt_gb(char *buf, size_t n, unsigned long kib)
+/* kib in MB under a GB, then in GB, one decimal under 100 */
+static void fmt_size(char *buf, size_t n, unsigned long kib)
 {
     unsigned long t = (unsigned long)((unsigned long long)kib * 10 / (1024 * 1024));
-    if (t < 100)
+    if (t < 10)
+        rb->snprintf(buf, n, "%lu MB", (kib + 512) / 1024);
+    else if (t < 1000)
         rb->snprintf(buf, n, "%lu.%lu GB", t / 10, t % 10);
     else
         rb->snprintf(buf, n, "%lu GB", (t + 5) / 10);
@@ -4538,8 +4542,8 @@ static const char *info_value(int id, char *buf, size_t n)
         case INFO_VERSION:
             return rb->rbversion;
         case INFO_STORAGE:
-            fmt_gb(a, sizeof(a), info_free_kib);
-            fmt_gb(b, sizeof(b), info_size_kib);
+            fmt_size(a, sizeof(a), info_free_kib);
+            fmt_size(b, sizeof(b), info_size_kib);
             rb->snprintf(buf, n, "%s free of %s", a, b);
             return buf;
         default:    /* INFO_BATTERY */
@@ -4583,9 +4587,15 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     }
     if (p->kind == P_INFO)
     {
-        /* read only: the value on the right, the label cut clear of it */
+        /* the value on the right, the label cut clear of it; Storage
+           opens a view of its own */
         const char *v = info_value(p->off, buf, sizeof(buf));
         int fnt = on ? F_LISTB : F_LIST;
+        if (p->off == INFO_STORAGE)
+        {
+            text_right(xr, ty, ">", F_LIST, fg);
+            xr -= text_w(">", F_LIST) + 8;
+        }
         int maxw = xr - text_w(v, F_LIST) - 8 - lx, key = FIT_KEY(maxw * 2 + on);
         if (it->fit_w != key)
         {
@@ -6045,7 +6055,7 @@ static int clk_days(int mon, int year)
 static bool clk_moving(void)
 {
     unsigned long now = NOW_US();
-    return clk_open && (tw_moving(&tw_row, now) || tw_moving(&tw_hour, now)
+    return view == V_CLOCK && (tw_moving(&tw_row, now) || tw_moving(&tw_hour, now)
                         || tw_moving(&tw_min, now) || tw_moving(&tw_seg, now)
                         || tw_moving(&tw_field, now)
                         || (clk_fade >= 0 && now - clk_fade_t0 < T_CLK_FADE * 1000ul));
@@ -6070,7 +6080,7 @@ static void clk_enter(void)
     tw_set(&tw_min, clk_macc * 256);
     tw_set(&tw_seg, clk_v[CI_FMT] * 256);
     tw_set(&tw_field, 0);
-    clk_open = true;
+    view = V_CLOCK;
     go(TK_VIEW_OPEN, "clock open");
 }
 
@@ -6097,7 +6107,7 @@ static void clk_close(void)
         rb->global_settings->timeformat = clk_v[CI_FMT];
         rb->settings_save();
     }
-    clk_open = false;
+    view = V_NONE;
     go(TK_VIEW_CLOSE, "clock close");
 }
 
@@ -6403,6 +6413,251 @@ static void draw_clock(int dx, int alpha)
     }
 }
 
+/* ---------- Storage ---------- */
+/* the disk by kind, as the original firmware showed it: the audio under
+   /Podcasts, under /Audiobooks and anywhere else, walked a few ms a frame
+   as the view opens (the dircache makes it quick); Other is the rest of
+   what is used */
+enum { SK_MUSIC, SK_PODCASTS, SK_BOOKS, SK_OTHER, SK_N };
+static const char *const sk_name[SK_N] = { "Music", "Podcasts", "Audiobooks", "Other" };
+#define STOR_DEPTH      8       /* deeper folders are left to Other */
+#define T_STOR_FADE     300
+
+static struct {
+    unsigned long size_kib, free_kib;
+    unsigned long kib[SK_N];            /* as shown; other: the rest */
+    bool known;                         /* a walk has ended */
+    unsigned long known_t0;             /* when, the kinds fade in */
+    /* the walk */
+    int depth;                          /* -1: not walking */
+    DIR *d[STOR_DEPTH];
+    short plen[STOR_DEPTH];
+    signed char kind[STOR_DEPTH];       /* the kind a folder's audio is */
+    unsigned long long bytes[SK_OTHER];
+    char path[MAX_PATH];
+} stor = { .depth = -1 };
+
+static void stor_stop(void)
+{
+    for (; stor.depth >= 0; stor.depth--)
+        rb->closedir(stor.d[stor.depth]);
+}
+
+static void stor_done(void)
+{
+    unsigned long sum = 0, used = stor.size_kib - MIN(stor.free_kib, stor.size_kib);
+    for (int k = 0; k < SK_OTHER; k++)
+    {
+        stor.kib[k] = (unsigned long)(stor.bytes[k] >> 10);
+        sum += stor.kib[k];
+    }
+    stor.kib[SK_OTHER] = used > sum ? used - sum : 0;
+    if (!stor.known)
+        stor.known_t0 = NOW_US();
+    stor.known = true;
+}
+
+/* the walk, for budget_us at most */
+static void stor_step(unsigned long budget_us)
+{
+    unsigned long t0 = NOW_US();
+    while (stor.depth >= 0 && NOW_US() - t0 < budget_us)
+    {
+        int dp = stor.depth;
+        struct dirent *e = rb->readdir(stor.d[dp]);
+        if (!e)
+        {
+            rb->closedir(stor.d[dp]);
+            if (--stor.depth >= 0)
+                stor.path[stor.plen[stor.depth]] = '\0';
+            else
+                stor_done();
+            continue;
+        }
+        const char *name = e->d_name;
+        if (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2])))
+            continue;
+        struct dirinfo info = rb->dir_get_info(stor.d[dp], e);
+        if (!(info.attribute & ATTR_DIRECTORY))
+        {
+            if ((rb->filetype_get_attr(name) & FILE_ATTR_MASK) == FILE_ATTR_AUDIO)
+                stor.bytes[stor.kind[dp]] += info.size;
+            continue;
+        }
+        size_t n = stor.plen[dp], l = rb->strlen(name);
+        if (dp + 1 >= STOR_DEPTH || n + l + 2 > sizeof(stor.path))
+            continue;
+        char *p = stor.path + n;
+        if (n > 1)
+            *p++ = '/';
+        rb->memcpy(p, name, l + 1);
+        DIR *d = rb->opendir(stor.path);
+        if (!d)
+        {
+            stor.path[n] = '\0';
+            continue;
+        }
+        stor.d[dp + 1] = d;
+        stor.plen[dp + 1] = p + l - stor.path;
+        stor.kind[dp + 1] = dp ? stor.kind[dp]
+                          : !rb->strcasecmp(name, "podcasts") ? SK_PODCASTS
+                          : !rb->strcasecmp(name, "audiobooks") ? SK_BOOKS : SK_MUSIC;
+        stor.depth++;
+    }
+}
+
+static bool stor_busy(void)
+{
+    return view == V_STORAGE
+           && (stor.depth >= 0
+               || (stor.known && NOW_US() - stor.known_t0 < T_STOR_FADE * 1000ul));
+}
+
+static void stor_enter(void)
+{
+    scene_capture();
+    sector_t size, free;
+    volume_size(IF_MV(0,) &size, &free);
+    stor.size_kib = size;
+    stor.free_kib = free;
+    /* walked again each time, what was known stays up meanwhile */
+    stor_stop();
+    rb->memset(stor.bytes, 0, sizeof(stor.bytes));
+    rb->strcpy(stor.path, "/");
+    stor.plen[0] = 1;
+    stor.kind[0] = SK_MUSIC;
+    stor.d[0] = rb->opendir("/");
+    stor.depth = stor.d[0] ? 0 : -1;
+    view = V_STORAGE;
+    go(TK_VIEW_OPEN, "storage open");
+}
+
+static void stor_close(void)
+{
+    scene_capture();
+    stor_stop();
+    view = V_NONE;
+    go(TK_VIEW_CLOSE, "storage close");
+}
+
+/* nothing to set: a short MENU leaves, the rest is held off the list */
+static bool stor_handle(long b)
+{
+    long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
+    switch (base)
+    {
+        case BUTTON_MENU:
+            if (!(b & BUTTON_REL) || menu_long)
+                return false;       /* held: the quick screen */
+            stor_close();
+            return true;
+        case BUTTON_SCROLL_FWD:
+        case BUTTON_SCROLL_BACK:
+        case BUTTON_SELECT:
+        case BUTTON_LEFT:
+        case BUTTON_RIGHT:
+            return true;
+    }
+    return false;
+}
+
+/* the kinds' colours: Plat has hues of its own, two clear of the accent,
+   the colorways their roles */
+static void stor_colors(unsigned c[SK_N])
+{
+    c[SK_MUSIC] = C_ACCENT;
+    c[SK_OTHER] = mix(C_BG, C_MUTED, 154);
+    if (rb->global_settings->shell_theme != TH_PLAT)
+    {
+        c[SK_PODCASTS] = C_FG;
+        c[SK_BOOKS] = C_MUTED;
+        return;
+    }
+    /* violet, orange, teal, pink; the accents each is too near */
+    static const struct { unsigned light, dark; unsigned char near; } hue[] = {
+        { LCD_RGBPACK(0x8e, 0x44, 0xd6), LCD_RGBPACK(0xa0, 0x66, 0xe8), 1 << 1 },
+        { LCD_RGBPACK(0xe8, 0x86, 0x2a), LCD_RGBPACK(0xf0, 0x95, 0x3a), 1 << 3 | 1 << 4 },
+        { LCD_RGBPACK(0x1a, 0x9e, 0x8f), LCD_RGBPACK(0x2b, 0xb3, 0xa3), 1 << 5 | 1 << 6 },
+        { LCD_RGBPACK(0xe0, 0x45, 0x7b), LCD_RGBPACK(0xec, 0x5f, 0x90), 1 << 2 | 1 << 3 },
+    };
+    int acc = rb->global_settings->shell_accent, k = SK_PODCASTS;
+    for (unsigned i = 0; i < ARRAYLEN(hue) && k <= SK_BOOKS; i++)
+        if (!(hue[i].near & (1 << acc)))
+            c[k++] = pal.dark ? hue[i].dark : hue[i].light;
+}
+
+static void draw_storage(int dx, int alpha)
+{
+    /* the bar's place, height, gap, least width, by theme */
+    static const struct { short y, h, gap, minw; } bars[3] = {
+        { 96, 12, 2, 6 }, { 100, 14, 2, 6 }, { 90, 12, 3, 12 },
+    };
+    int th = clampi(rb->global_settings->shell_theme, 0, 2);
+    int by = bars[th].y, bh = bars[th].h, gap = bars[th].gap;
+    int rad = met->radius ? bh / 2 : 0;
+    char a[16], b[16], s[48];
+
+    text(HOME_X + dx, TITLE_Y, "Storage", F_TITLE, mix(C_BG, C_FG, alpha));
+    fmt_size(a, sizeof(a), stor.free_kib);
+    fmt_size(b, sizeof(b), stor.size_kib);
+    rb->snprintf(s, sizeof(s), "%s free of %s", a, b);
+    text(HOME_X + dx, HDR_Y, s, F_SUB, mix(C_BG, C_MUTED, alpha));
+
+    unsigned col[SK_N];
+    stor_colors(col);
+    int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
+    unsigned long total = MAX(stor.size_kib, 1);
+    unsigned free_c = mix(C_BG, C_FG, 23);
+    /* until the walk ends, what is used in one piece */
+    int used_w = (int)((unsigned long long)W * (total - MIN(stor.free_kib, total)) / total);
+    int fa = !stor.known ? 0
+           : clampi((int)((NOW_US() - stor.known_t0) / 1000) * 256 / T_STOR_FADE, 0, 256);
+    if (fa < 256)
+    {
+        fill_r(x0, by, used_w - gap, bh, rad, col[SK_OTHER], alpha);
+        fill_r(x0 + used_w, by, W - used_w, bh, rad, free_c, alpha);
+    }
+    if (!stor.known)
+        return;
+
+    /* the kinds there are, none narrower than its least width */
+    int w[SK_N], x = x0, sum = 0, big = SK_MUSIC;
+    for (int k = 0; k < SK_N; k++)
+    {
+        w[k] = !stor.kib[k] ? 0
+             : MAX(bars[th].minw + gap, (int)((unsigned long long)W * stor.kib[k] / total));
+        sum += w[k];
+        if (w[k] > w[big])
+            big = k;
+    }
+    /* the free space keeps its share, the biggest kind gives way */
+    int room = W - (int)((unsigned long long)W * MIN(stor.free_kib, total) / total);
+    if (sum > room)
+        w[big] -= sum - room;
+    int ka = alpha * fa / 256;
+    for (int k = 0; k < SK_N; k++)
+        if (w[k])
+        {
+            fill_r(x, by, w[k] - gap, bh, rad, col[k], ka);
+            x += w[k];
+        }
+    if (x0 + W - x > gap)
+        fill_r(x, by, x0 + W - x, bh, rad, free_c, ka);
+
+    /* the legend, a row a kind there is */
+    int y = by + bh + 16;
+    for (int k = 0; k < SK_N; k++)
+    {
+        if (!stor.kib[k] && k != SK_OTHER)
+            continue;
+        fill_r(x0, y + 8, 10, 10, met->radius ? 5 : 0, col[k], ka);
+        text(x0 + 18, y + 2, sk_name[k], F_LIST, mix(C_BG, C_FG, ka));
+        fmt_size(a, sizeof(a), stor.kib[k]);
+        text_right(x0 + W, y + 4, a, F_SUB, mix(C_BG, C_MUTED, ka));
+        y += 26;
+    }
+}
+
 /* ---------- full frame ---------- */
 
 /* one node, between its state in the scene being left and the one being
@@ -6554,8 +6809,11 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
         case ND_QS:
             draw_qs(lerp(a->band.rely, b->band.rely, p), alpha);
             break;
-        case ND_CLK:
-            draw_clock(lerp(a->band.relx, b->band.relx, p), alpha);
+        case ND_VIEW:
+            if (b->band.view == V_STORAGE)
+                draw_storage(lerp(a->band.relx, b->band.relx, p), alpha);
+            else
+                draw_clock(lerp(a->band.relx, b->band.relx, p), alpha);
             break;
         case ND_QUEUE:
             draw_queue(lerp(a->rect.x, b->rect.x, p), cur_py);
@@ -7358,6 +7616,11 @@ static void panel_select(void)
         clk_enter();
         return;
     }
+    if (p->kind == P_INFO && p->off == INFO_STORAGE)
+    {
+        stor_enter();
+        return;
+    }
     if (p->kind == P_LINK)
     {
         core_open(p->lang);
@@ -7794,7 +8057,9 @@ static void handle(long b)
     bool rep = b & BUTTON_REPEAT, rel = b & BUTTON_REL;
     bool np = np_open;
 
-    if (clk_open && !np && !qs_open && clk_handle(b))
+    if (view == V_CLOCK && !np && !qs_open && clk_handle(b))
+        return;
+    if (view == V_STORAGE && !np && !qs_open && stor_handle(b))
         return;
     if (base == BUTTON_SCROLL_FWD || base == BUTTON_SCROLL_BACK)
     {
@@ -8319,6 +8584,7 @@ static void run(void)
     while (!quit)
     {
         bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0) || clk_moving()
+                    || stor_busy()
                     || (q_open && col_moving(&qcol)) || art_fading()
                     || toast_moving(NOW_US());
         for (int i = 0; i <= depth; i++)
@@ -8342,6 +8608,11 @@ static void run(void)
         }
         if (quit)
             break;
+        if (stor.depth >= 0)
+        {
+            stor_step(8000);
+            dirty |= stor.depth < 0;    /* the walk ended */
+        }
         if (!anim && !tk_on)
         {
             if (pod_watch())
@@ -8367,7 +8638,9 @@ static void run(void)
         bool moving = update(t_up);
         if (moving || tk_on)
             ui_move_us = t_up;
-        anim = moving || art_fading() || toast_moving(t_up) || clk_moving();
+        anim = moving || art_fading() || toast_moving(t_up) || clk_moving()
+               || (view == V_STORAGE && stor.known
+                   && t_up - stor.known_t0 < T_STOR_FADE * 1000ul);
         if (art_arrival != art_seen)
         {
             art_seen = art_arrival;
