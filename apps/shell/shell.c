@@ -7068,18 +7068,35 @@ static void run(void)
 }
 
 /* ---------- the USB screen, drawn for the core's (usb_screen.c) ---------- */
-#define USB_TITLE_Y 40      /* the mock-up's baseline (64) */
-#define USB_SUB_Y   73
-#define USB_ART_X   78
-#define USB_ART_Y   110
+/* Two states, each three parts that rise into place while fading in, one
+   after the other: connected (title, subtitle, the dock connector), and
+   the host done with the disk (a tick drawn into its ring, title,
+   subtitle). One state goes to the other by playing its way in
+   backwards. */
 #define USB_RISE    40      /* px each part rises as it fades in */
 #define T_USB_RISE  420     /* ms, each part */
-#define T_USB_SUB   70      /* ms, the subtitle after the title */
-#define T_USB_ART   200     /* ms, the illustration after the title */
+#define T_USB_STATE (200 + T_USB_RISE)  /* ms, a state's way in */
+#define USB_ART_X   78
+#define T_TICK_RING 420     /* ms, the ring draws itself, from the part's start */
+#define T_TICK_IN   300     /* ms, then the stroke, from the part's start */
+#define T_TICK_DRAW 260
+enum { USB_IN, USB_STOPPED, USB_NONE };
+enum { UP_TITLE, UP_SUB, UP_DOCK, UP_TICK };
+static const struct usbpart { char what; short y, delay; const char *s; }
+usb_parts[2][3] = {
+    {   /* the title at the mock-up's baseline */
+        { UP_TITLE, 40, 0, "USB connected" },
+        { UP_SUB, 73, 70, "Eject before disconnecting" },
+        { UP_DOCK, 110, 200, NULL },
+    },
+    {
+        { UP_TICK, 0, 0, NULL },
+        { UP_TITLE, 140, 130, "Disconnected" },
+        { UP_SUB, 173, 200, "You can unplug safely" },
+    },
+};
 static bool ready, usb_up;
-static int usb_min, usb_lvl, usb_font = -1;
-static const char usb_title[] = "USB connected";
-static const char usb_sub[] = "Eject before disconnecting";
+static int usb_min, usb_lvl, usb_font = -1, usb_state = USB_NONE;
 
 static void usb_bar(void)
 {
@@ -7089,9 +7106,9 @@ static void usb_bar(void)
     draw_statusbar(LCD_WIDTH);
 }
 
-/* the illustration is a coverage mask (white: none, black: full), painted
-   in the accent: it follows the theme with nothing made for it. vis
-   0..256 fades it in. */
+/* the dock connector is a coverage mask (white: none, black: full),
+   painted in the accent: it follows the theme with nothing made for it.
+   vis 0..256 fades it in. */
 static void usb_art(int y, int vis)
 {
     /* mixed per channel at 8 bits, not blend_at's 5: its rounding turns
@@ -7111,31 +7128,172 @@ static void usb_art(int y, int vis)
     }
 }
 
-/* the screen at t ms: each part rises into place as it fades in */
-static void usb_frame(unsigned long t)
+/* The tick, the mock-up's: a ring 3 px wide, and a stroke 4 px wide over
+   it, out of it at the top right. Its pixels are computed once, in 1/64
+   px, each with its coverage and how far along its line it lies (the
+   ring's angle clockwise from 12 o'clock, the stroke's length), for it to
+   draw itself. */
+#define Q6(v)   ((int)((v) * 64 + 0.5))
+#define TICK_CX Q6(159.5)
+#define TICK_CY Q6(88.5)
+struct tickpx { short x, y, u; unsigned char cov, ring; };
+static struct tickpx tickpx[1600];
+static int ntick, tick_len;
+
+static int isqrt(unsigned v)
 {
-    static const struct { int y, delay; } at[3] = {
-        { USB_TITLE_Y, 0 }, { USB_SUB_Y, T_USB_SUB }, { USB_ART_Y, T_USB_ART },
-    };
-    int vis[3], y[3];
+    unsigned r = 0, b = 1u << 30;
+    while (b > v)
+        b >>= 2;
+    while (b)
+    {
+        if (v >= r + b)
+        {
+            v -= r + b;
+            r = (r >> 1) + b;
+        }
+        else
+            r >>= 1;
+        b >>= 2;
+    }
+    return r;
+}
+
+/* the share of a pixel inside an edge it is e (1/64 px) within, 0..64 */
+static int cov64(int e) { return clampi(e + 32, 0, 64); }
+
+static void tick_init(void)
+{
+    static const int px[3] = { Q6(150.10), Q6(160.83), Q6(193.11) };
+    static const int py[3] = { Q6(85.69), Q6(99.51), Q6(66.42) };
+    int len[2];
+    for (int k = 0; k < 2; k++)
+    {
+        int dx = px[k + 1] - px[k], dy = py[k + 1] - py[k];
+        len[k] = isqrt(dx * dx + dy * dy);
+    }
+    tick_len = len[0] + len[1];
+    for (int y = 54; y < 124; y++)
+        for (int x = 125; x < 198; x++)
+        {
+            int cx = x * 64 + 32, cy = y * 64 + 32;
+            int dx = cx - TICK_CX, dy = cy - TICK_CY;
+            int d = isqrt(dx * dx + dy * dy);
+            int c = MIN(cov64(Q6(31.5) - d), cov64(d - Q6(28.5)));
+            if (c && ntick < (int)ARRAYLEN(tickpx))
+                tickpx[ntick++] = (struct tickpx){ x, y, angle_cw(dx, dy),
+                                                 c * 255 / 64, 1 };
+            /* the stroke's two segments, square ends, the corner round */
+            int best = 0, bu = 0;
+            for (int k = 0; k < 2; k++)
+            {
+                int vx = px[k + 1] - px[k], vy = py[k + 1] - py[k];
+                int wx = cx - px[k], wy = cy - py[k];
+                int s = (wx * vx + wy * vy) / len[k];       /* along */
+                int n = (wx * vy - wy * vx) / len[k];       /* across */
+                int cc = cov64(Q6(2) - (n < 0 ? -n : n))
+                         * MIN(cov64(s), cov64(len[k] - s)) / 64;
+                if (cc > best)
+                {
+                    best = cc;
+                    bu = (k ? len[0] : 0) + clampi(s, 0, len[k]);
+                }
+            }
+            int jx = cx - px[1], jy = cy - py[1];
+            int cj = cov64(Q6(2) - isqrt(jx * jx + jy * jy));
+            if (cj > best)
+            {
+                best = cj;
+                bu = len[0];
+            }
+            if (best && ntick < (int)ARRAYLEN(tickpx))
+                tickpx[ntick++] = (struct tickpx){ x, y, bu, best * 255 / 64, 0 };
+        }
+}
+
+/* the tick dy px low, vis 0..256 faded in, its ring and stroke drawn
+   0..256 of their way */
+static void usb_tick(int dy, int vis, int ring, int stroke)
+{
+    int rl = ring * (1024 + 8) / 256, sl = stroke * (tick_len + 64) / 256;
+    for (int i = 0; i < ntick; i++)
+    {
+        const struct tickpx *p = &tickpx[i];
+        int y = p->y + dy;
+        if (y >= LCD_HEIGHT)
+            continue;
+        /* the drawn end softened over 1 px; the mock-up's opacities, the
+           ring 50 %, the stroke 75 % */
+        int f = p->ring ? clampi((rl - p->u) * 32, 0, 256)
+                        : clampi((sl - p->u) * 4, 0, 256);
+        if (!f)
+            continue;
+        int a = ((p->cov * (p->ring ? 128 : 192) >> 8) * f >> 8) * vis >> 8;
+        fb_data *d = fb + y * fb_stride + p->x;
+        *d = mix(*d, C_ACCENT, a);
+    }
+}
+
+/* a state t ms into its way in */
+static void usb_frame(int state, long t)
+{
+    fill(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H, C_BG);
     for (int i = 0; i < 3; i++)
     {
-        int p = (long)t < at[i].delay ? 0 :
-                ease(MIN(256, (int)((t - at[i].delay) * 256 / T_USB_RISE)));
-        vis[i] = p;
-        y[i] = at[i].y + USB_RISE * (256 - p) / 256;
+        const struct usbpart *pt = &usb_parts[state][i];
+        long e = t - pt->delay;
+        if (e <= 0)
+            continue;
+        int p = ease(MIN(256, (int)(e * 256 / T_USB_RISE)));
+        int dy = USB_RISE * (256 - p) / 256;
+        switch (pt->what)
+        {
+            case UP_TITLE:
+            {
+                /* the title's size is this screen's only */
+                int tf = usb_font >= 0 ? usb_font : fonts[F_TITLE], w;
+                rb->font_getstringsize((const unsigned char *)pt->s, &w, NULL, tf);
+                rb->lcd_setfont(tf);
+                rb->lcd_set_foreground(mix(C_BG, C_FG, p));
+                rb->lcd_putsxy((LCD_WIDTH - w) / 2, pt->y + dy,
+                               (const unsigned char *)pt->s);
+                break;
+            }
+            case UP_SUB:
+                text((LCD_WIDTH - text_w(pt->s, F_SUB)) / 2, pt->y + dy, pt->s,
+                     F_SUB, mix(C_BG, C_MUTED, p));
+                break;
+            case UP_DOCK:
+                usb_art(pt->y + dy, p);
+                break;
+            case UP_TICK:
+                usb_tick(dy, p, ease(MIN(256, (int)(e * 256 / T_TICK_RING))),
+                         e <= T_TICK_IN ? 0 :
+                         ease(MIN(256, (int)((e - T_TICK_IN) * 256 / T_TICK_DRAW))));
+                break;
+        }
     }
-    fill(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H, C_BG);
-    int tf = usb_font >= 0 ? usb_font : fonts[F_TITLE];
-    int w;
-    rb->font_getstringsize((const unsigned char *)usb_title, &w, NULL, tf);
-    rb->lcd_setfont(tf);
-    rb->lcd_set_foreground(mix(C_BG, C_FG, vis[0]));
-    rb->lcd_putsxy((LCD_WIDTH - w) / 2, y[0], (const unsigned char *)usb_title);
-    text((LCD_WIDTH - text_w(usb_sub, F_SUB)) / 2, y[1], usb_sub, F_SUB,
-         mix(C_BG, C_MUTED, vis[1]));
-    if (vis[2])
-        usb_art(y[2], vis[2]);
+}
+
+/* from the state shown to another: the first's way in backwards, then
+   the other's */
+static void usb_play(int to)
+{
+    long back = usb_state == USB_NONE ? 0 : T_USB_STATE, t;
+    boost(&usb_up, true);
+    unsigned long t0 = NOW_US();
+    do
+    {
+        t = (NOW_US() - t0) / 1000;
+        if (t < back)
+            usb_frame(usb_state, back - t);
+        else
+            usb_frame(to, MIN(t - back, T_USB_STATE));
+        rb->lcd_update_rect(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H);
+        rb->yield();
+    } while (t < back + T_USB_STATE);
+    boost(&usb_up, false);
+    usb_state = to;
 }
 
 bool shell_usb_begin(void)
@@ -7147,11 +7305,13 @@ bool shell_usb_begin(void)
     use_full();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
     usb_bar();
-    /* the title's size is this screen's only: loaded for it, gone after */
     usb_font = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt");
+    if (!ntick)
+        tick_init();
     /* every glyph drawn once, cached while the font files are still
        there: once the disk is the host's, only the cache is left */
-    usb_frame(T_USB_ART + T_USB_RISE);
+    usb_frame(USB_IN, T_USB_STATE);
+    usb_frame(USB_STOPPED, T_USB_STATE);
     text_w("0123456789:%", F_CAP);
     fill(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H, C_BG);
     rb->lcd_update();
@@ -7161,19 +7321,24 @@ bool shell_usb_begin(void)
 
 void shell_usb_show(void)
 {
-    boost(&usb_up, true);
-    unsigned long t0 = NOW_US(), t;
-    do
-    {
-        t = (NOW_US() - t0) / 1000;
-        usb_frame(t);
-        rb->lcd_update_rect(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H);
-        rb->yield();
-    } while (t < T_USB_ART + T_USB_RISE);
-    boost(&usb_up, false);
+    usb_play(USB_IN);
+}
+
+void shell_usb_stopped(bool stopped)
+{
+    int to = stopped ? USB_STOPPED : USB_IN;
+    if (to == usb_state)
+        return;
+    rb->backlight_on();
+    usb_play(to);
+}
+
+void shell_usb_end(void)
+{
     if (usb_font >= 0)
         rb->font_unload(usb_font);
     usb_font = -1;
+    usb_state = USB_NONE;
 }
 
 void shell_usb_tick(void)

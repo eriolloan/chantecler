@@ -341,6 +341,19 @@ static void fill_inquiry(IF_MD_NONVOID(int lun));
 static void send_and_read_next(void);
 static bool ejected[NUM_DRIVES];
 static bool locked[NUM_DRIVES];
+static bool stopped[NUM_DRIVES], all_stopped;
+
+/* every drive stopped by the host, or no longer: the screens are told */
+static void stopped_changed(void)
+{
+    bool all = true;
+    for (int i = 0; i < storage_num_drives(); i++)
+        all = all && stopped[i];
+    if (all == all_stopped)
+        return;
+    all_stopped = all;
+    queue_broadcast(all ? SYS_USB_STORAGE_STOPPED : SYS_USB_STORAGE_STARTED, 0);
+}
 
 static bool set_transfer_range(uint64_t usb_lba, uint32_t usb_count,
                                unsigned int multiplier, sector_t hw_sector_cnt)
@@ -548,8 +561,10 @@ static int usb_storage_init_connection(void)
     for(i=0;i<storage_num_drives();i++) {
         locked[i] = false;
         ejected[i] = !check_disk_present(IF_MD(i));
+        stopped[i] = ejected[i];
         queue_broadcast(SYS_USB_LUN_LOCKED, (i<<16)+0);
     }
+    stopped_changed();
     return 0;
 }
 
@@ -1166,6 +1181,10 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
                         ejected[lun]=true;
                     }
                 }
+                /* an ejected drive stays gone until the host configures
+                   the device again */
+                stopped[lun] = (cbw->command_block[4] & 0x01) == 0 || ejected[lun];
+                stopped_changed();
             }
             send_csw(UMS_STATUS_GOOD);
             break;

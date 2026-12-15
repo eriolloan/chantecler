@@ -39,6 +39,7 @@ static long sim_thread_stack[DEFAULT_STACK_SIZE/sizeof(long)];
             /* stack isn't actually used in the sim */
 static const char sim_thread_name[] = "sim";
 static struct event_queue sim_queue;
+static bool sim_usb_stopped;    /* the host's eject, until unplugged */
 
 /* possible events for the sim thread */
 enum {
@@ -113,6 +114,7 @@ void sim_thread(void)
                 /* in usb.c, this is only done for exclusive storage
                  * do it here anyway but don't depend on the acks */
                 queue_broadcast(SYS_USB_DISCONNECTED, 0);
+                sim_usb_stopped = false;
                 break;
 #ifdef HAVE_HOTSWAP
             case SIM_EXT_INSERTED:
@@ -187,6 +189,15 @@ void sim_trigger_usb(bool inserted)
     }
     is_usb_inserted = inserted;
 
+}
+
+void sim_trigger_usb_stop(void)
+{
+    if (!is_usb_inserted)
+        return;
+    sim_usb_stopped = !sim_usb_stopped;
+    queue_broadcast(sim_usb_stopped ? SYS_USB_STORAGE_STOPPED
+                                    : SYS_USB_STORAGE_STARTED, 0);
 }
 
 int usb_detect(void)

@@ -59,6 +59,7 @@ static int mouse_coords = 0;
 #define USB_KEY SDLK_u
 #endif
 #define EXT_KEY SDLK_e
+#define USB_STOP_KEY SDLK_x
 
 #if defined(IRIVER_H100_SERIES) || defined (IRIVER_H300_SERIES)
 int _remote_type=REMOTETYPE_H100_LCD;
@@ -426,6 +427,7 @@ static void show_sim_help(void)
     HELPTXT(SDLK_3, "zoom display level 3");
     HELPTXT(SDLK_4, "toggle display quality");
     HELPTXT(USB_KEY, "toggle USB");
+    HELPTXT(USB_STOP_KEY, "toggle the host's eject, USB in");
 
 #ifdef HAVE_HEADPHONE_DETECTION
     HELPTXT(SDLK_p, "toggle headphone");
@@ -528,6 +530,10 @@ static void button_event(int key, bool pressed)
             usb_connected = !usb_connected;
             sim_trigger_usb(usb_connected);
         }
+        return;
+    case USB_STOP_KEY:
+        if (!pressed)
+            sim_trigger_usb_stop();
         return;
 #ifdef HAVE_HEADPHONE_DETECTION
     case SDLK_p:

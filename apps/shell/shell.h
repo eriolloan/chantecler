@@ -29,9 +29,13 @@ int shell_screen(bool now_playing);
 
 /* The USB screen, readied before the fonts close: false until the
    interface is up, then the core's is shown. Once acknowledged, show
-   brings it in; the tick keeps the bar's clock and battery current. */
+   brings it in; stopped follows the host stopping the disk ("safely
+   remove") and taking it back; the tick keeps the bar's clock and
+   battery current; end once unplugged. */
 bool shell_usb_begin(void);
 void shell_usb_show(void);
+void shell_usb_stopped(bool stopped);
 void shell_usb_tick(void);
+void shell_usb_end(void);
 
 #endif /* _SHELL_H_ */

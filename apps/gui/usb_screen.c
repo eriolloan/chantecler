@@ -111,6 +111,9 @@ static void handle_usb_events(struct viewport *title, bool own)
         if (button == SYS_CHARGER_DISCONNECTED)
             reset_runtime();
 #ifdef HAVE_SHELL
+        if (own && (button == SYS_USB_STORAGE_STOPPED ||
+                    button == SYS_USB_STORAGE_STARTED))
+            shell_usb_stopped(button == SYS_USB_STORAGE_STOPPED);
         if (own)
             shell_usb_tick();
 #else
@@ -301,6 +304,10 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
         shell_usb_show();
 #endif
     handle_usb_events(title, own);
+#ifdef HAVE_SHELL
+    if (own)
+        shell_usb_end();
+#endif
 
 #if defined(USB_ENABLE_HID)
     if (global_settings.usb_hid && !own)

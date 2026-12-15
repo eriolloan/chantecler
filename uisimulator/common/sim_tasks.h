@@ -27,6 +27,8 @@
 void sim_tasks_init(void);
 void sim_trigger_screendump(void);
 void sim_trigger_usb(bool inserted);
+/* the host stops every drive, or starts them again ("safely remove") */
+void sim_trigger_usb_stop(void);
 #ifdef HAVE_HOTSWAP
 void sim_trigger_external(bool inserted);
 #endif

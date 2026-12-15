@@ -50,6 +50,10 @@
 #define SYS_USB_CONNECTED         MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 0)
 #define SYS_USB_CONNECTED_ACK     MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 1)
 #define SYS_USB_DISCONNECTED      MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 2)
+/* the host stopped or ejected every drive ("safely remove"), or took one
+   back after that; the cable is still in */
+#define SYS_USB_STORAGE_STOPPED   MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 3)
+#define SYS_USB_STORAGE_STARTED   MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 7)
 #define SYS_USB_LUN_LOCKED        MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 4)
 #define SYS_USB_READ_DATA         MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 5)
 #define SYS_USB_WRITE_DATA        MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 6)
