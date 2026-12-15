@@ -7072,8 +7072,14 @@ static void run(void)
 #define USB_SUB_Y   73
 #define USB_ART_X   78
 #define USB_ART_Y   110
-static bool ready;
-static int usb_min, usb_lvl;
+#define USB_RISE    40      /* px each part rises as it fades in */
+#define T_USB_RISE  420     /* ms, each part */
+#define T_USB_SUB   70      /* ms, the subtitle after the title */
+#define T_USB_ART   200     /* ms, the illustration after the title */
+static bool ready, usb_up;
+static int usb_min, usb_lvl, usb_font = -1;
+static const char usb_title[] = "USB connected";
+static const char usb_sub[] = "Eject before disconnecting";
 
 static void usb_bar(void)
 {
@@ -7081,6 +7087,55 @@ static void usb_bar(void)
     usb_min = tm ? tm->tm_min : -1;
     usb_lvl = rb->battery_level();
     draw_statusbar(LCD_WIDTH);
+}
+
+/* the illustration is a coverage mask (white: none, black: full), painted
+   in the accent: it follows the theme with nothing made for it. vis
+   0..256 fades it in. */
+static void usb_art(int y, int vis)
+{
+    /* mixed per channel at 8 bits, not blend_at's 5: its rounding turns
+       the light tints grey */
+    const fb_data *m = (const fb_data *)usb_dock;
+    for (int j = 0; j < BMPHEIGHT_usb_dock; j++, m += BMPWIDTH_usb_dock)
+    {
+        if (y + j >= LCD_HEIGHT)
+            break;
+        fb_data *d = fb + (y + j) * fb_stride + USB_ART_X;
+        for (int i = 0; i < BMPWIDTH_usb_dock; i++)
+        {
+            int g = 63 - ((m[i] >> 5) & 63);    /* green: the finest channel */
+            if (g)
+                d[i] = mix(d[i], C_ACCENT, (g * 256 / 63) * vis >> 8);
+        }
+    }
+}
+
+/* the screen at t ms: each part rises into place as it fades in */
+static void usb_frame(unsigned long t)
+{
+    static const struct { int y, delay; } at[3] = {
+        { USB_TITLE_Y, 0 }, { USB_SUB_Y, T_USB_SUB }, { USB_ART_Y, T_USB_ART },
+    };
+    int vis[3], y[3];
+    for (int i = 0; i < 3; i++)
+    {
+        int p = (long)t < at[i].delay ? 0 :
+                ease(MIN(256, (int)((t - at[i].delay) * 256 / T_USB_RISE)));
+        vis[i] = p;
+        y[i] = at[i].y + USB_RISE * (256 - p) / 256;
+    }
+    fill(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H, C_BG);
+    int tf = usb_font >= 0 ? usb_font : fonts[F_TITLE];
+    int w;
+    rb->font_getstringsize((const unsigned char *)usb_title, &w, NULL, tf);
+    rb->lcd_setfont(tf);
+    rb->lcd_set_foreground(mix(C_BG, C_FG, vis[0]));
+    rb->lcd_putsxy((LCD_WIDTH - w) / 2, y[0], (const unsigned char *)usb_title);
+    text((LCD_WIDTH - text_w(usb_sub, F_SUB)) / 2, y[1], usb_sub, F_SUB,
+         mix(C_BG, C_MUTED, vis[1]));
+    if (vis[2])
+        usb_art(y[2], vis[2]);
 }
 
 bool shell_usb_begin(void)
@@ -7093,24 +7148,32 @@ bool shell_usb_begin(void)
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
     usb_bar();
     /* the title's size is this screen's only: loaded for it, gone after */
-    int f = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt");
-    static const char title[] = "USB connected", sub[] = "Eject before disconnecting";
-    int tf = f >= 0 ? f : fonts[F_TITLE];
-    int w;
-    rb->font_getstringsize((const unsigned char *)title, &w, NULL, tf);
-    rb->lcd_setfont(tf);
-    rb->lcd_set_foreground(C_FG);
-    rb->lcd_putsxy((LCD_WIDTH - w) / 2, USB_TITLE_Y, (const unsigned char *)title);
-    if (f >= 0)
-        rb->font_unload(f);
-    text((LCD_WIDTH - text_w(sub, F_SUB)) / 2, USB_SUB_Y, sub, F_SUB, C_MUTED);
-    rb->lcd_bitmap((const fb_data *)usb_dock, USB_ART_X, USB_ART_Y,
-                   BMPWIDTH_usb_dock, BMPHEIGHT_usb_dock);
-    /* the bar's glyphs, cached while the font files are still there */
+    usb_font = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt");
+    /* every glyph drawn once, cached while the font files are still
+       there: once the disk is the host's, only the cache is left */
+    usb_frame(T_USB_ART + T_USB_RISE);
     text_w("0123456789:%", F_CAP);
+    fill(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H, C_BG);
     rb->lcd_update();
     rb->backlight_on();
     return true;
+}
+
+void shell_usb_show(void)
+{
+    boost(&usb_up, true);
+    unsigned long t0 = NOW_US(), t;
+    do
+    {
+        t = (NOW_US() - t0) / 1000;
+        usb_frame(t);
+        rb->lcd_update_rect(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H);
+        rb->yield();
+    } while (t < T_USB_ART + T_USB_RISE);
+    boost(&usb_up, false);
+    if (usb_font >= 0)
+        rb->font_unload(usb_font);
+    usb_font = -1;
 }
 
 void shell_usb_tick(void)

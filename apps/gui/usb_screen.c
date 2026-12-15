@@ -296,6 +296,10 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
     usb_acknowledge(SYS_USB_CONNECTED_ACK, seqnum);
     if (!own)
         usb_screens_draw(usb_screen_vps_ar);
+#ifdef HAVE_SHELL
+    else
+        shell_usb_show();
+#endif
     handle_usb_events(title, own);
 
 #if defined(USB_ENABLE_HID)
