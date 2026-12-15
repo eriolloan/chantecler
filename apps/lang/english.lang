@@ -17611,7 +17611,7 @@
 </phrase>
 <phrase>
   id: LANG_SHELL_THEME
-  desc: display settings: the interface's theme, Plat, Affiche or Ludique
+  desc: display settings: the header of the interface's theme settings
   user: core
   <source>
     *: "Theme"
@@ -17649,5 +17649,19 @@
   </dest>
   <voice>
     *: "Accent colour"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SHELL_STYLE
+  desc: display settings, under Theme: the interface's style, Plat, Affiche or Ludique
+  user: core
+  <source>
+    *: "Style"
+  </source>
+  <dest>
+    *: "Style"
+  </dest>
+  <voice>
+    *: "Style"
   </voice>
 </phrase>

@@ -880,16 +880,14 @@ static const struct prow display_rows[] = {
     PR_SET(LANG_BRIGHTNESS, brightness),
 #endif
     PR_SET(LANG_BACKLIGHT, backlight_timeout),
-    PR_SET(LANG_SHELL_THEME, shell_theme),
+    PR_HEAD(LANG_SHELL_THEME),
+    PR_SET(LANG_SHELL_STYLE, shell_theme),
     PR_SET(LANG_APPEARANCE, shell_appearance),
     PR_SET(LANG_DARK_FROM, shell_dark_from),    /* auto's only */
     PR_SET(LANG_LIGHT_FROM, shell_light_from),
     PR_SET(LANG_ACCENT_COLOUR, shell_accent),   /* the theme's own only */
     PR_SET(LANG_COLORWAY, shell_affiche_cw),
     PR_SET(LANG_COLORWAY, shell_ludique_cw),
-    { P_HEADER, -1, "Rockbox", 0 },
-    PR_LINK(LANG_CUSTOM_THEME),
-    PR_LINK(LANG_CUSTOM_FONT),
 };
 static const struct prow general_rows[] = {
     PR_SET(LANG_POWEROFF_IDLE, poweroff),
