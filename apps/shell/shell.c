@@ -63,6 +63,7 @@
 #include "root_menu.h"
 #include "menus/exported_menus.h"
 #include "shell/shell.h"
+#include "powermgmt.h"
 #include "bitmaps/usb_dock.h"
 
 const struct plugin_api *rb;    /* plugin.h's, for the core here */
@@ -4611,7 +4612,7 @@ static void sets_label_at(int *x, int *y)
    wait (the core's splash left up while it works, or its progress bar)
    is drawn at once and stays until the screen is drawn again. */
 enum { TK_DONE, TK_INFO, TK_WARN, TK_ERROR, TK_WAIT, TK_CANCEL, TK_EMPTY };
-enum { TI_KIND, TI_PHONES, TI_BATTERY };
+enum { TI_KIND, TI_PHONES, TI_BATTERY, TI_CHARGING };
 #define TOAST_M      8      /* px from the screen's edges */
 #define TOAST_H1     40     /* one line */
 #define TOAST_H2     54     /* two */
@@ -4721,6 +4722,8 @@ static void toast_draw(const struct toast *t, int dy, int vis)
         paint_mask(ix, iy, ART_PHONES_W, ART_PHONES_H, art_phones, C_TOAST_FG, vis);
     else if (t->icon == TI_BATTERY)
         paint_mask(ix, iy, ART_BATTERY_W, ART_BATTERY_H, art_battery, tint[k], vis);
+    else if (t->icon == TI_CHARGING)
+        paint_mask(ix, iy, ART_CHARGING_W, ART_CHARGING_H, art_charging, C_TOAST_FG, vis);
     else
     {
         paint_mask(ix, iy, ART_INFO_SHAPE_W, ART_INFO_SHAPE_H, shape[k], tint[k], vis);
@@ -5909,6 +5912,8 @@ static void reset_column(struct column *n, int level)
 /* the loop ends, for a core screen (leave_lang, the System panel row it
    opens) or after USB (usb_back) */
 static bool quit, usb_back;
+static bool charge_go;          /* turned off with power in: the charging screen */
+static long charge_toast_at;    /* tick: power came in, the toast if no host takes it */
 static int leave_lang;
 static void core_open(int lang)
 {
@@ -7007,7 +7012,20 @@ static void handle(long b)
             /* the USB screen runs in there, the disk away from the
                cache, and returns once unplugged */
             if (b == SYS_USB_CONNECTED)
+            {
                 art_exit();
+                charge_toast_at = 0;    /* a host: the USB screen says it */
+            }
+            if (b == SYS_CHARGER_CONNECTED)
+                charge_toast_at = *rb->current_tick + HZ;
+            /* turned off while it charges: it stays up, on the charging
+               screen; the core's power-off timer stopped */
+            if (b == SYS_POWEROFF && rb->charger_inserted())
+            {
+                cancel_shutdown();
+                charge_go = quit = true;
+                break;
+            }
 #ifdef HAVE_HEADPHONE_DETECTION
             /* the core pauses what plays when they go */
             if (b == SYS_PHONE_UNPLUGGED
@@ -7286,6 +7304,21 @@ static bool db_watch(unsigned long now)
     return changed;
 }
 
+/* power in with no host to take the iPod over: a toast once it settles */
+static bool charge_watch(void)
+{
+    if (!charge_toast_at || TIME_BEFORE(*rb->current_tick, charge_toast_at))
+        return false;
+    charge_toast_at = 0;
+    int lvl = rb->battery_level();
+    if (!rb->charger_inserted() || lvl < 0)
+        return false;
+    char d[8];
+    rb->snprintf(d, sizeof(d), "%d%%", lvl);
+    toast_show(TK_INFO, TI_CHARGING, "Charging", d);
+    return true;
+}
+
 static void run(void)
 {
     bool dirty = true;
@@ -7335,6 +7368,7 @@ static void run(void)
             }
             dirty |= batt_watch();
             dirty |= db_watch(NOW_US());
+            dirty |= charge_watch();
         }
         dirty |= wait_shown;    /* a wait left over the frame goes */
         wait_shown = false;
@@ -7703,6 +7737,294 @@ void shell_usb_tick(void)
     rb->lcd_update_rect(0, 0, LCD_WIDTH, SB_H);
 }
 
+/* the big title the USB and battery screens share, centred */
+static void big_title(int f, const char *s, int y, unsigned c)
+{
+    int tf = f >= 0 ? f : fonts[F_TITLE], w;
+    rb->font_getstringsize((const unsigned char *)s, &w, NULL, tf);
+    rb->lcd_setfont(tf);
+    rb->lcd_set_foreground(c);
+    rb->lcd_putsxy((LCD_WIDTH - w) / 2, y, (const unsigned char *)s);
+}
+
+/* ---------- the charging screen: the iPod turned off as it charges ---------- */
+/* Turned off with power in, the iPod stays up on this screen instead,
+   playback paused, the backlight going off as it does unplugged. Power
+   out, it turns off; a button pressed while lit goes home; turned off
+   again, it is. The way in is the USB screen's: the battery, the title,
+   the subtitle rising into place one after the other, the level filling
+   up behind, then its mark: the bolt fading in, or once full, the tick
+   drawing itself. Charging becoming charged fills the rest up, the bolt
+   and the texts fading out, the new ones rising in. */
+#define BATT_X      118     /* the mock-ups' battery, 96x52 */
+#define BATT_Y      62
+#define LVL_X0      Q6(4.5) /* the level's span in it, 1/64 px */
+#define LVL_X1      Q6(78.5)
+#define LVL_Y0      8
+#define LVL_Y1      44
+#define LVL_R       Q6(2)   /* its right corners, part full */
+#define T_LVL_IN    250     /* ms, the level starts filling, from the way in */
+#define T_FILL      700     /* ms, empty to full */
+#define T_BOLT      200
+#define T_SWAP_OUT  150     /* ms, the texts and the bolt going */
+enum { CH_CHARGING, CH_CHARGED };
+struct charge {
+    int st, lvl, from;      /* the state; its level, the one it fills from, 0..256 */
+    bool again;             /* charging become charged: the battery already up */
+    char pct[8], was[8];    /* charging's subtitle, now and as it goes */
+};
+static const char *const charge_title[] = { "Charging", "Charged" };
+static int charge_font = -1;
+
+/* full: the charger done, or the gauge at the top */
+static bool charge_full(int pct)
+{
+    return pct >= 100 || (pct >= 90 && !rb->charging_state());
+}
+
+/* the level f 0..256 of the battery at x, y, vis 0..256: the full one cut
+   at its right edge, its corners rounded */
+static void batt_level(int x, int y, int f, int vis)
+{
+    if (f <= 0 || vis <= 0)
+        return;
+    if (f >= 256)
+    {
+        paint_mask(x, y, ART_BATT_FULL_W, ART_BATT_FULL_H, art_batt_full, C_ACCENT, vis);
+        return;
+    }
+    int r = LVL_X0 + (LVL_X1 - LVL_X0) * f / 256;
+    int iw = MIN((r >> 6) + 1, ART_BATT_FULL_W);
+    for (int j = LVL_Y0; j < LVL_Y1; j++)
+    {
+        const unsigned char *m = art_batt_full + j * ART_BATT_FULL_W;
+        fb_data *d = fb + (y + j) * fb_stride + x;
+        int cy = j * 64 + 32;
+        int ey = MAX(Q6(LVL_Y0) + LVL_R - cy, cy - (Q6(LVL_Y1) - LVL_R));
+        for (int i = 0; i < iw; i++)
+        {
+            if (!m[i])
+                continue;
+            int ex = i * 64 + 32 - (r - LVL_R);
+            int c = ex > 0 && ey > 0 ? cov64(LVL_R - isqrt(ex * ex + ey * ey))
+                                     : cov64(r - (i * 64 + 32));
+            if (c)
+                d[i] = mix(d[i], C_ACCENT,
+                           ((m[i] + (m[i] >> 7)) * c >> 6) * vis >> 8);
+        }
+    }
+}
+
+/* the tick on the full level, drawn 0..256 of its way */
+static void batt_tick(int x, int y, int drawn)
+{
+    int sl = drawn * (255 + 8) / 256;
+    x += ART_BATT_TICK_X;
+    y += ART_BATT_TICK_Y;
+    for (int j = 0; j < ART_BATT_TICK_H; j++)
+    {
+        const unsigned char *m = art_batt_tick + j * ART_BATT_TICK_W;
+        const unsigned char *u = art_batt_tick_pos + j * ART_BATT_TICK_W;
+        fb_data *d = fb + (y + j) * fb_stride + x;
+        for (int i = 0; i < ART_BATT_TICK_W; i++)
+        {
+            /* the drawn end softened over about a pixel */
+            int f = m[i] ? clampi((sl - u[i]) * 32, 0, 256) : 0;
+            if (f)
+                d[i] = mix(d[i], C_ONSEL, (m[i] + (m[i] >> 7)) * f >> 8);
+        }
+    }
+}
+
+/* how long its way in lasts, ms */
+static long charge_len(const struct charge *c)
+{
+    long fill = T_FILL * (c->lvl - c->from) / 256;
+    long mark = (c->again ? T_SWAP_OUT : T_LVL_IN) + fill
+                + (c->st == CH_CHARGED ? T_TICK_DRAW : T_BOLT);
+    return MAX(mark, c->again ? T_SWAP_OUT + 70 + T_USB_RISE : 130 + T_USB_RISE);
+}
+
+/* a part rising into place, e ms after it starts: how far, 0..256 */
+static int rise(long e)
+{
+    return e <= 0 ? 0 : ease(MIN(256, (int)(e * 256 / T_USB_RISE)));
+}
+
+/* its way in, t ms along */
+static void charge_frame(const struct charge *c, long t)
+{
+    fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
+    int pb = c->again ? 256 : rise(t);
+    int by = BATT_Y + USB_RISE * (256 - pb) / 256;
+    paint_mask(BATT_X, by, ART_BATT_BODY_W, ART_BATT_BODY_H, art_batt_body, C_ACCENT, pb);
+    /* charging become charged: the bolt gone before the rest fills */
+    long l0 = c->again ? T_SWAP_OUT : T_LVL_IN, fill_ms = T_FILL * (c->lvl - c->from) / 256;
+    int f = c->lvl;
+    if (t < l0 + fill_ms)
+        f = c->from + (c->lvl - c->from)
+                      * ease(clampi((int)((t - l0) * 256 / MAX(fill_ms, 1)), 0, 256)) / 256;
+    batt_level(BATT_X, by, f, pb);
+    long e = t - l0 - fill_ms;     /* into the mark */
+    if (c->st == CH_CHARGED)
+    {
+        if (e > 0)
+            batt_tick(BATT_X, by, ease(MIN(256, (int)(e * 256 / T_TICK_DRAW))));
+    }
+    else if (e > 0)
+    {
+        int v = MIN(256, (int)(e * 256 / T_BOLT)) * pb >> 8;
+        int bx = BATT_X + ART_BATT_BOLT_X, bby = by + ART_BATT_BOLT_Y;
+        paint_mask(bx, bby, ART_BATT_BOLT_EDGE_W, ART_BATT_BOLT_EDGE_H,
+                   art_batt_bolt_edge, C_ACCENT, v);
+        paint_mask(bx, bby, ART_BATT_BOLT_W, ART_BATT_BOLT_H, art_batt_bolt, C_ONSEL, v);
+    }
+    long t0 = 70;               /* the title's start, the subtitle 60 ms on */
+    if (c->again)
+    {
+        /* charging's texts and bolt going */
+        int v = 256 - MIN(256, (int)(t * 256 / T_SWAP_OUT));
+        if (v > 0)
+        {
+            big_title(charge_font, charge_title[CH_CHARGING], 140, mix(C_BG, C_FG, v));
+            text((LCD_WIDTH - text_w(c->was, F_SUB)) / 2, 173, c->was, F_SUB,
+                 mix(C_BG, C_MUTED, v));
+            int bx = BATT_X + ART_BATT_BOLT_X, bby = by + ART_BATT_BOLT_Y;
+            paint_mask(bx, bby, ART_BATT_BOLT_EDGE_W, ART_BATT_BOLT_EDGE_H,
+                       art_batt_bolt_edge, C_ACCENT, v);
+            paint_mask(bx, bby, ART_BATT_BOLT_W, ART_BATT_BOLT_H, art_batt_bolt, C_ONSEL, v);
+        }
+        t0 = T_SWAP_OUT;
+    }
+    int p = rise(t - t0);
+    if (p)
+        big_title(charge_font, charge_title[c->st], 140 + USB_RISE * (256 - p) / 256,
+                  mix(C_BG, C_FG, p));
+    const char *sub = c->st == CH_CHARGED ? "You can unplug your iPod" : c->pct;
+    p = rise(t - t0 - 60);
+    if (p)
+        text((LCD_WIDTH - text_w(sub, F_SUB)) / 2, 173 + USB_RISE * (256 - p) / 256,
+             sub, F_SUB, mix(C_BG, C_MUTED, p));
+}
+
+/* the level now; false if it did not change */
+static bool charge_read(struct charge *c)
+{
+    int pct = clampi(rb->battery_level(), 0, 100);
+    char s[8];
+    rb->snprintf(s, sizeof(s), "%d%%", pct);
+    int lvl = charge_full(pct) ? 256 : pct * 256 / 100;
+    if (lvl == c->lvl && !rb->strcmp(s, c->pct))
+        return false;
+    rb->strlcpy(c->pct, s, sizeof(c->pct));
+    c->lvl = lvl;
+    return true;
+}
+
+/* until a button goes home; or it turns off */
+static void charge_screen(void)
+{
+    if (rb->audio_status() & AUDIO_STATUS_PLAY)
+        rb->audio_pause();
+    /* dark as soon as unplugged it would be */
+    rb->backlight_set_timeout_plugged(rb->global_settings->backlight_timeout);
+    rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
+    rb->lcd_set_viewport(&vp_full);
+    use_full();
+    charge_font = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt");
+
+    struct charge c = { .lvl = -1 };
+    charge_read(&c);
+    c.st = c.lvl >= 256 ? CH_CHARGED : CH_CHARGING;
+    unsigned long t0 = NOW_US();
+    bool up = false, dirty = true;
+    bool armed = false;     /* the press that turned it off let go */
+    bool lit_press = false; /* a button went down with the screen lit */
+    bool off = false, asked = false;
+    long poll = *rb->current_tick + HZ;
+    for (;;)
+    {
+        long t = (long)((NOW_US() - t0) / 1000);
+        bool moving = t < charge_len(&c);
+        if (moving || dirty)
+        {
+            charge_frame(&c, moving ? t : charge_len(&c));
+            rb->lcd_update();
+            dirty = false;
+        }
+        boost(&up, moving);
+        bool lit = rb->is_backlight_on(true);
+        long b = moving ? rb->button_get(false) : rb->button_get_w_tmo(HZ);
+        if (moving)
+            rb->yield();
+        if (!rb->button_status())
+            armed = true;
+        if (!rb->charger_inserted() && !asked)
+        {
+            /* power out: off, as it was asked to be */
+            asked = true;
+            rb->sys_poweroff();
+        }
+        if (b == SYS_POWEROFF)
+        {
+            if (!asked && !armed)
+            {
+                cancel_shutdown();  /* the same press, still held */
+                continue;
+            }
+            off = true;
+            break;
+        }
+        if (b & SYS_EVENT)
+        {
+            if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
+                break;
+            dirty = true;
+            continue;
+        }
+        if (b != BUTTON_NONE)
+        {
+            dirty = true;       /* the screen maybe asleep */
+            long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
+            if (base & (BUTTON_SCROLL_FWD | BUTTON_SCROLL_BACK))
+                continue;       /* the wheel only lights it */
+            if (!(b & (BUTTON_REL | BUTTON_REPEAT)))
+                lit_press = lit;
+            else if ((b & BUTTON_REL) && lit_press)
+                break;
+            continue;
+        }
+        if (TIME_AFTER(*rb->current_tick, poll))
+        {
+            poll = *rb->current_tick + HZ;
+            int was = c.st;
+            int from = c.lvl;
+            rb->strlcpy(c.was, c.pct, sizeof(c.was));
+            if (charge_read(&c))
+            {
+                if (was == CH_CHARGING && c.lvl >= 256)
+                {
+                    c.st = CH_CHARGED;
+                    c.again = true;
+                    c.from = from;
+                    t0 = NOW_US();
+                    rb->backlight_on();
+                }
+                dirty = true;
+            }
+        }
+    }
+    boost(&up, false);
+    if (charge_font >= 0)
+        rb->font_unload(charge_font);
+    charge_font = -1;
+    rb->backlight_set_timeout_plugged(rb->global_settings->backlight_timeout_plugged);
+    rb->viewportmanager_theme_undo(SCREEN_MAIN, false);
+    /* off: the core's way, back home if it cannot */
+    if (off)
+        rb->default_event_handler(SYS_POWEROFF);
+}
+
 /* ---------- the core's splashes, as toasts ---------- */
 /* The core's messages by what they ask of the user (its lang IDs). One
    given by its ID is found by it; one composed ("%s %s") by its start. */
@@ -7825,21 +8147,17 @@ static void toast_block(const struct toast *t)
     rb->lcd_set_viewport(last);
 }
 
-/* the battery empty, the core shutting down: the USB screens' layout */
+/* the battery empty, the core shutting down: the charging screen's layout */
 static void empty_screen(void)
 {
     struct viewport *last = toast_vp();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
-    int x = (LCD_WIDTH - ART_EMPTY_BODY_W) / 2, y = 62;
-    paint_mask(x, y, ART_EMPTY_BODY_W, ART_EMPTY_BODY_H, art_empty_body, C_ACCENT, 128);
-    paint_mask(x, y, ART_EMPTY_LEVEL_W, ART_EMPTY_LEVEL_H, art_empty_level, C_EMPTY, 218);
-    static const char title[] = "Battery empty", sub[] = "Connect your iPod to charge it";
-    int f = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt"), w;
-    int tf = f >= 0 ? f : fonts[F_TITLE];
-    rb->font_getstringsize((const unsigned char *)title, &w, NULL, tf);
-    rb->lcd_setfont(tf);
-    rb->lcd_set_foreground(C_FG);
-    rb->lcd_putsxy((LCD_WIDTH - w) / 2, 140, (const unsigned char *)title);
+    paint_mask(BATT_X, BATT_Y, ART_BATT_BODY_W, ART_BATT_BODY_H, art_batt_body, C_ACCENT, 256);
+    paint_mask(BATT_X, BATT_Y, ART_BATT_SLIVER_W, ART_BATT_SLIVER_H, art_batt_sliver,
+               C_EMPTY, 256);
+    static const char sub[] = "Connect your iPod to charge it";
+    int f = rb->font_load(FONT_DIR "/28-RedHatDisplay-Black.fnt");
+    big_title(f, "Battery empty", 140, C_FG);
     text((LCD_WIDTH - text_w(sub, F_SUB)) / 2, 173, sub, F_SUB, C_MUTED);
     rb->lcd_update();
     if (f >= 0)
@@ -7903,6 +8221,16 @@ int shell_screen(bool now_playing)
     {
         quit = false;
         run();
+        if (charge_go)
+        {
+            /* back home from it, as from USB */
+            charge_go = false;
+            hide();
+            charge_screen();
+            show();
+            open_home();
+            continue;
+        }
         if (usb_back)
         {
             /* the screen again as on the way in: settings were applied

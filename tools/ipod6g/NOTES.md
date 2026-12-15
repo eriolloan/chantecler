@@ -1,0 +1,24 @@
+# Notes du fork (iPod 6G)
+
+## Pour plus tard : un bootloader à nous
+
+Ce n'est pas prioritaire, et c'est risqué : il faut reflasher le bootloader
+avec mks5lboot, ce que `install.sh` ne fait pas. Si le flash échoue, l'iPod
+se récupère par le mode DFU.
+
+Ce qu'un bootloader à nous permettrait :
+
+- **Savoir ce qui a allumé l'iPod** : un bouton, ou le câble.
+  - Le circuit d'alimentation (PCF50635) garde la cause du réveil dans ses
+    registres `INT1` à `INT5`. Le bootloader les efface au tout début du
+    démarrage, en les lisant dans `pmu_preinit()`
+    (`firmware/target/arm/s5l8702/ipod6g/pmu-6g.c`), et ne la transmet pas
+    au firmware.
+  - Le bootloader pourrait la passer au firmware, par exemple dans un
+    registre libre du circuit d'alimentation, comme le fait déjà le code du
+    Nano 4G avec `0x7f`.
+  - Ce qu'on en ferait : brancher un chargeur sur l'iPod éteint ouvrirait
+    directement l'écran de charge. Aujourd'hui, il ne s'ouvre que si on
+    éteint l'iPod pendant qu'il charge.
+- **Habiller l'écran « Low battery »** du bootloader : aujourd'hui, c'est du
+  texte brut, dans `battery_trap()` (`bootloader/ipod-s5l87xx.c`).
