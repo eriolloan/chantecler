@@ -64,6 +64,7 @@
 #include "menus/exported_menus.h"
 #include "shell/shell.h"
 #include "powermgmt.h"
+#include "mv.h"
 #include "bitmaps/usb_dock.h"
 
 const struct plugin_api *rb;    /* plugin.h's, for the core here */
@@ -864,11 +865,14 @@ static const char *soon_ctx, *soon_count;   /* what an empty page says */
 /* settings: the core's categories, each a panel of rows bound to the
    core's own settings, which apply and save at once; links open screens
    only the core has */
-enum pkind { P_HEADER, P_SETTING, P_LINK };
+enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO };
+/* what an info row reads, in its off */
+enum { INFO_VERSION, INFO_STORAGE, INFO_BATTERY, INFO_RUNTIME };
 struct prow { enum pkind kind; int lang; const char *text; size_t off; };
 #define PR_HEAD(l)      { P_HEADER, (l), NULL, 0 }
 #define PR_SET(l, f)    { P_SETTING, (l), NULL, offsetof(struct user_settings, f) }
 #define PR_LINK(l)      { P_LINK, (l), NULL, 0 }
+#define PR_INFO(t, id)  { P_INFO, -1, (t), (id) }
 static const struct prow sound_rows[] = {
     PR_LINK(LANG_EQUALIZER),
     PR_SET(LANG_VOLUME_LIMIT, volume_limit),
@@ -896,8 +900,10 @@ static const struct prow general_rows[] = {
     { P_HEADER, -1, "Music", 0 },
     PR_SET(LANG_TAGCACHE_AUTOUPDATE, tagcache_autoupdate),
     PR_HEAD(LANG_ABOUT),
-    PR_LINK(LANG_ROCKBOX_INFO),
-    PR_LINK(LANG_RUNNING_TIME),
+    PR_INFO("Version", INFO_VERSION),
+    PR_INFO("Storage", INFO_STORAGE),
+    PR_INFO("Battery", INFO_BATTERY),
+    PR_INFO("Since Last Charge", INFO_RUNTIME),
     PR_LINK(LANG_LEGAL_NOTICES),
 };
 /* the core's System screen, in its order: no rows, a core screen */
@@ -4477,6 +4483,60 @@ static void draw_switch(int x, int y, bool val, bool on, int al)
 }
 
 /* ---------- drawing: lists ---------- */
+static unsigned long info_free_kib, info_size_kib;   /* read as General opens */
+
+/* kib in GB, one decimal under 10 */
+static void fmt_gb(char *buf, size_t n, unsigned long kib)
+{
+    unsigned long t = (unsigned long)((unsigned long long)kib * 10 / (1024 * 1024));
+    if (t < 100)
+        rb->snprintf(buf, n, "%lu.%lu GB", t / 10, t % 10);
+    else
+        rb->snprintf(buf, n, "%lu GB", (t + 5) / 10);
+}
+
+static void fmt_hm(char *buf, size_t n, int min)
+{
+    if (min < 60)
+        rb->snprintf(buf, n, "%d min", min);
+    else
+        rb->snprintf(buf, n, "%d h %d min", min / 60, min % 60);
+}
+
+/* an About row's value, as of this frame */
+static const char *info_value(int id, char *buf, size_t n)
+{
+    char a[16], b[16];
+    switch (id)
+    {
+        case INFO_VERSION:
+            return rb->rbversion;
+        case INFO_STORAGE:
+            fmt_gb(a, sizeof(a), info_free_kib);
+            fmt_gb(b, sizeof(b), info_size_kib);
+            rb->snprintf(buf, n, "%s free of %s", a, b);
+            return buf;
+        case INFO_BATTERY:
+        {
+            int pct = rb->battery_level();
+            if (pct < 0)
+                return "Unknown";
+            if (rb->charging_state())
+                rb->snprintf(buf, n, "%d%% · Charging", pct);
+            else
+            {
+                fmt_hm(a, sizeof(a), rb->battery_time());
+                rb->snprintf(buf, n, "%d%% · %s left", pct, a);
+            }
+            return buf;
+        }
+        default:    /* INFO_RUNTIME */
+            update_runtime();
+            fmt_hm(buf, n, rb->global_status->runtime / 60);
+            return buf;
+    }
+}
+
 static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
                            int cover, int open, int al)
 {
@@ -4497,6 +4557,21 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
             if (buf[i] >= 'a' && buf[i] <= 'z')
                 buf[i] -= 'a' - 'A';
         text(ox + TEXT_INSET, y + 8, buf, F_CAP, mix(C_BG, C_MUTED, al));
+        return;
+    }
+    if (p->kind == P_INFO)
+    {
+        /* read only: the value on the right, the label cut clear of it */
+        const char *v = info_value(p->off, buf, sizeof(buf));
+        int fnt = on ? F_LISTB : F_LIST;
+        int maxw = xr - text_w(v, F_LIST) - 8 - lx, key = FIT_KEY(maxw * 2 + on);
+        if (it->fit_w != key)
+        {
+            it->fit_w = key;
+            it->fit_len = fit_len(it->name, fnt, maxw);
+        }
+        text(lx, ty, fitted(it->name, it->fit_len), fnt, fg);
+        text_right(xr, ty, v, F_LIST, muted);
         return;
     }
     const struct settings_list *s = prow_set[k];
@@ -6342,6 +6417,13 @@ static void panel_open(struct column *n, int cat)
 {
     n->kind = K_PANEL;
     pcat_open = cat;
+    if (pcats[cat].rows == general_rows)
+    {
+        sector_t size, free;
+        volume_size(IF_MV(0,) &size, &free);
+        info_size_kib = size;
+        info_free_kib = free;
+    }
     n->count = 0;
     for (int i = 0; i < pcats[cat].n && n->count < PROWS_MAX; i++)
         if (prow_wanted(&pcats[cat].rows[i]))
