@@ -949,7 +949,7 @@ struct user_settings
 #ifdef HAVE_SHELL
     /* the interface's colours */
     int shell_appearance;   /* light, dark, auto */
-    int shell_dark_from;    /* hours, auto's */
+    int shell_dark_from;    /* minutes past midnight, by half hours: auto's */
     int shell_light_from;
     int shell_accent;
 #endif

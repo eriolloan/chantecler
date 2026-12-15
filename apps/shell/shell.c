@@ -237,9 +237,9 @@ static bool pal_apply(void)
     if (gs->shell_appearance == 2)
     {
         struct tm *tm = rb->get_time();
-        int h = tm ? tm->tm_hour : 12;
+        int now = tm ? tm->tm_hour * 60 + tm->tm_min : 12 * 60;
         int d = gs->shell_dark_from, l = gs->shell_light_from;
-        dark = d < l ? h >= d && h < l : d > l && (h >= d || h < l);
+        dark = d < l ? now >= d && now < l : d > l && (now >= d || now < l);
     }
     int a = clampi(gs->shell_accent, 0, (int)ARRAYLEN(accents) - 1);
     struct pal p;

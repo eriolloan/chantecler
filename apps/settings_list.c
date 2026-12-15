@@ -650,11 +650,12 @@ static const char* formatter_unit_0_is_off(char *buffer, size_t buffer_size,
 }
 
 #ifdef HAVE_SHELL
-static const char* formatter_hour(char *buffer, size_t buffer_size,
+/* minutes past midnight, as a time */
+static const char* formatter_time(char *buffer, size_t buffer_size,
                                   int val, const char *unit)
 {
     (void)unit;
-    snprintf(buffer, buffer_size, "%02d:00", val);
+    snprintf(buffer, buffer_size, "%02d:%02d", val / 60, val % 60);
     return buffer;
 }
 #endif
@@ -2578,10 +2579,10 @@ const struct settings_list settings[] = {
 #ifdef HAVE_SHELL
     CHOICE_SETTING(0, shell_appearance, LANG_APPEARANCE, 0, "appearance",
                    "light,dark,auto", NULL, 3, "Light", "Dark", ID2P(LANG_AUTO)),
-    INT_SETTING(0, shell_dark_from, LANG_DARK_FROM, 21, "dark from",
-                UNIT_INT, 0, 23, 1, formatter_hour, NULL, NULL),
-    INT_SETTING(0, shell_light_from, LANG_LIGHT_FROM, 7, "light from",
-                UNIT_INT, 0, 23, 1, formatter_hour, NULL, NULL),
+    INT_SETTING(0, shell_dark_from, LANG_DARK_FROM, 21 * 60, "dark start",
+                UNIT_INT, 0, 23 * 60 + 30, 30, formatter_time, NULL, NULL),
+    INT_SETTING(0, shell_light_from, LANG_LIGHT_FROM, 7 * 60, "light start",
+                UNIT_INT, 0, 23 * 60 + 30, 30, formatter_time, NULL, NULL),
     CHOICE_SETTING(0, shell_accent, LANG_ACCENT_COLOUR, 0, "accent colour",
                    "blue,purple,pink,red,orange,green,teal,graphite", NULL, 8,
                    "Blue", "Purple", "Pink", "Red", "Orange", "Green", "Teal",
