@@ -17581,3 +17581,45 @@
     *: "General"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_DARK_FROM
+  desc: display settings: the hour the interface turns dark, appearance auto
+  user: core
+  <source>
+    *: "Dark From"
+  </source>
+  <dest>
+    *: "Dark From"
+  </dest>
+  <voice>
+    *: "Dark from"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LIGHT_FROM
+  desc: display settings: the hour the interface turns light, appearance auto
+  user: core
+  <source>
+    *: "Light From"
+  </source>
+  <dest>
+    *: "Light From"
+  </dest>
+  <voice>
+    *: "Light from"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ACCENT_COLOUR
+  desc: display settings: the interface's accent colour
+  user: core
+  <source>
+    *: "Accent"
+  </source>
+  <dest>
+    *: "Accent"
+  </dest>
+  <voice>
+    *: "Accent colour"
+  </voice>
+</phrase>

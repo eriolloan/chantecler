@@ -649,6 +649,16 @@ static const char* formatter_unit_0_is_off(char *buffer, size_t buffer_size,
     return buffer;
 }
 
+#ifdef HAVE_SHELL
+static const char* formatter_hour(char *buffer, size_t buffer_size,
+                                  int val, const char *unit)
+{
+    (void)unit;
+    snprintf(buffer, buffer_size, "%02d:00", val);
+    return buffer;
+}
+#endif
+
 static int32_t getlang_unit_0_is_off(int value, int unit)
 {
     if (value == 0)
@@ -2564,6 +2574,18 @@ const struct settings_list settings[] = {
     OFFON_SETTING(0, playback_log, LANG_LOGGING, false, "play log", NULL),
 #if defined(HAVE_GENERAL_PURPOSE_LED)
     OFFON_SETTING(0, use_led_indicators, LANG_USE_LED_INDICATORS, false, "LED indicators", NULL),
+#endif
+#ifdef HAVE_SHELL
+    CHOICE_SETTING(0, shell_appearance, LANG_APPEARANCE, 0, "appearance",
+                   "light,dark,auto", NULL, 3, "Light", "Dark", ID2P(LANG_AUTO)),
+    INT_SETTING(0, shell_dark_from, LANG_DARK_FROM, 21, "dark from",
+                UNIT_INT, 0, 23, 1, formatter_hour, NULL, NULL),
+    INT_SETTING(0, shell_light_from, LANG_LIGHT_FROM, 7, "light from",
+                UNIT_INT, 0, 23, 1, formatter_hour, NULL, NULL),
+    CHOICE_SETTING(0, shell_accent, LANG_ACCENT_COLOUR, 0, "accent colour",
+                   "blue,purple,pink,red,orange,green,teal,graphite", NULL, 8,
+                   "Blue", "Purple", "Pink", "Red", "Orange", "Green", "Teal",
+                   "Graphite"),
 #endif
 };
 

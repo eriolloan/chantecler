@@ -92,27 +92,48 @@ static void boost(bool *up, bool on)
 #endif
 }
 
-/* ---------- theme: Plat ---------- */
-#define C_BG        LCD_RGBPACK(0xff, 0xff, 0xff)
-#define C_FG        LCD_RGBPACK(0x00, 0x00, 0x00)
-#define C_MUTED     LCD_RGBPACK(0x5c, 0x5c, 0x5c)
-#define C_SURFACE   LCD_RGBPACK(0xf2, 0xf2, 0xf2)
-#define C_ACCENT    LCD_RGBPACK(0x04, 0x4c, 0xc7)
+/* ---------- theme: Plat, light or dark, in an accent ---------- */
+/* the colours by role, set by pal_apply from the settings */
+static struct pal {
+    bool dark;
+    unsigned bg, fg, muted, surface, accent, sep, passive, track;
+    /* toasts: the other way round from the screen, their icons in the
+       kinds' colours; done is the accent as the other variant has it */
+    unsigned toast, toast_fg, toast_dim, toast_track;
+    unsigned toast_done, toast_info, toast_warn, toast_error;
+} pal;
+#define C_BG        (pal.bg)
+#define C_FG        (pal.fg)
+#define C_MUTED     (pal.muted)
+#define C_SURFACE   (pal.surface)
+#define C_ACCENT    (pal.accent)
 #define C_ONSEL     LCD_RGBPACK(0xff, 0xff, 0xff)
-#define C_SEP       LCD_RGBPACK(0xd6, 0xd6, 0xd6)
-#define C_SEL       LCD_RGBPACK(0x04, 0x4c, 0xc7)
-#define C_PASSIVE   LCD_RGBPACK(0xb9, 0xc4, 0xf2)
-#define C_TRACK     LCD_RGBPACK(0xc4, 0xc4, 0xc4)
-/* toasts: dark on every theme light, its icons in the kinds' colours */
-#define C_TOAST     LCD_RGBPACK(0x1a, 0x1a, 0x1a)
-#define C_TOAST_FG  LCD_RGBPACK(0xff, 0xff, 0xff)
-#define C_TOAST_DIM LCD_RGBPACK(0xa3, 0xa3, 0xa3)
-#define C_TOAST_TRACK LCD_RGBPACK(0x4d, 0x4d, 0x4d)
-#define C_TOAST_DONE  LCD_RGBPACK(0x4d, 0x8d, 0xff)  /* the accent, lit for the dark */
-#define C_TOAST_INFO  LCD_RGBPACK(0x8f, 0x8f, 0x8f)
-#define C_TOAST_WARN  LCD_RGBPACK(0xff, 0xb0, 0x20)
-#define C_TOAST_ERROR LCD_RGBPACK(0xff, 0x5c, 0x5c)
+#define C_SEP       (pal.sep)
+#define C_SEL       (pal.accent)
+#define C_PASSIVE   (pal.passive)
+#define C_TRACK     (pal.track)
+#define C_TOAST     (pal.toast)
+#define C_TOAST_FG  (pal.toast_fg)
+#define C_TOAST_DIM (pal.toast_dim)
+#define C_TOAST_TRACK (pal.toast_track)
+#define C_TOAST_DONE  (pal.toast_done)
+#define C_TOAST_INFO  (pal.toast_info)
+#define C_TOAST_WARN  (pal.toast_warn)
+#define C_TOAST_ERROR (pal.toast_error)
 #define C_EMPTY     LCD_RGBPACK(0xe5, 0x48, 0x4d)    /* the battery's last sliver */
+
+/* the accents, the light variant's and the dark's: white text on either
+   reads at 4.5:1 or more; the dark ones share one luminance */
+static const struct { unsigned light, dark; } accents[] = {
+    { LCD_RGBPACK(0x04, 0x4c, 0xc7), LCD_RGBPACK(0x27, 0x6b, 0xe5) },  /* blue */
+    { LCD_RGBPACK(0x6a, 0x3f, 0xc8), LCD_RGBPACK(0x7c, 0x53, 0xed) },  /* purple */
+    { LCD_RGBPACK(0xc2, 0x18, 0x5b), LCD_RGBPACK(0xd5, 0x24, 0x66) },  /* pink */
+    { LCD_RGBPACK(0xc6, 0x28, 0x28), LCD_RGBPACK(0xda, 0x29, 0x1f) },  /* red */
+    { LCD_RGBPACK(0xb8, 0x50, 0x00), LCD_RGBPACK(0xac, 0x5c, 0x16) },  /* orange */
+    { LCD_RGBPACK(0x1b, 0x7a, 0x3d), LCD_RGBPACK(0x25, 0x81, 0x46) },  /* green */
+    { LCD_RGBPACK(0x00, 0x73, 0x7a), LCD_RGBPACK(0x10, 0x7e, 0x82) },  /* teal */
+    { LCD_RGBPACK(0x4a, 0x4a, 0x4a), LCD_RGBPACK(0x71, 0x71, 0x71) },  /* graphite */
+};
 /* themes whose selection has no background keep their separators */
 #define SEL_HIDES_SEPARATORS true
 /* home's labels sit in by their distance from the selection (a bell);
@@ -205,6 +226,67 @@ static unsigned mix(unsigned a, unsigned b, int t) /* a -> b, t 0..256 */
     int ar = RGB_UNPACK_RED(a), ag = RGB_UNPACK_GREEN(a), ab = RGB_UNPACK_BLUE(a);
     int br = RGB_UNPACK_RED(b), bg = RGB_UNPACK_GREEN(b), bb = RGB_UNPACK_BLUE(b);
     return LCD_RGBPACK(lerp(ar, br, t), lerp(ag, bg, t), lerp(ab, bb, t));
+}
+
+/* the variant the settings ask for, auto's by the clock: true when the
+   colours changed */
+static bool pal_apply(void)
+{
+    const struct user_settings *gs = rb->global_settings;
+    bool dark = gs->shell_appearance == 1;
+    if (gs->shell_appearance == 2)
+    {
+        struct tm *tm = rb->get_time();
+        int h = tm ? tm->tm_hour : 12;
+        int d = gs->shell_dark_from, l = gs->shell_light_from;
+        dark = d < l ? h >= d && h < l : d > l && (h >= d || h < l);
+    }
+    int a = clampi(gs->shell_accent, 0, (int)ARRAYLEN(accents) - 1);
+    struct pal p;
+    rb->memset(&p, 0, sizeof(p));    /* the padding too: memcmp below */
+    p.dark = dark;
+    if (dark)
+    {
+        p.bg = LCD_RGBPACK(0x12, 0x12, 0x12);
+        p.fg = LCD_RGBPACK(0xff, 0xff, 0xff);
+        p.muted = LCD_RGBPACK(0xa3, 0xa3, 0xa3);
+        p.surface = LCD_RGBPACK(0x1f, 0x1f, 0x1f);
+        p.sep = LCD_RGBPACK(0x33, 0x33, 0x33);
+        p.track = LCD_RGBPACK(0x4d, 0x4d, 0x4d);
+        p.accent = accents[a].dark;
+        p.passive = mix(p.bg, p.accent, 77);
+        p.toast = LCD_RGBPACK(0xf2, 0xf2, 0xf2);
+        p.toast_fg = LCD_RGBPACK(0x12, 0x12, 0x12);
+        p.toast_dim = LCD_RGBPACK(0x5c, 0x5c, 0x5c);
+        p.toast_track = LCD_RGBPACK(0xc4, 0xc4, 0xc4);
+        p.toast_done = accents[a].light;
+        p.toast_info = LCD_RGBPACK(0x6b, 0x6b, 0x6b);
+        p.toast_warn = LCD_RGBPACK(0xb8, 0x6e, 0x00);
+        p.toast_error = LCD_RGBPACK(0xd3, 0x2f, 0x2f);
+    }
+    else
+    {
+        p.bg = LCD_RGBPACK(0xff, 0xff, 0xff);
+        p.fg = LCD_RGBPACK(0x00, 0x00, 0x00);
+        p.muted = LCD_RGBPACK(0x5c, 0x5c, 0x5c);
+        p.surface = LCD_RGBPACK(0xf2, 0xf2, 0xf2);
+        p.sep = LCD_RGBPACK(0xd6, 0xd6, 0xd6);
+        p.track = LCD_RGBPACK(0xc4, 0xc4, 0xc4);
+        p.accent = accents[a].light;
+        p.passive = mix(p.bg, p.accent, 72);
+        p.toast = LCD_RGBPACK(0x1a, 0x1a, 0x1a);
+        p.toast_fg = LCD_RGBPACK(0xff, 0xff, 0xff);
+        p.toast_dim = LCD_RGBPACK(0xa3, 0xa3, 0xa3);
+        p.toast_track = LCD_RGBPACK(0x4d, 0x4d, 0x4d);
+        p.toast_done = accents[a].dark;
+        p.toast_info = LCD_RGBPACK(0x8f, 0x8f, 0x8f);
+        p.toast_warn = LCD_RGBPACK(0xff, 0xb0, 0x20);
+        p.toast_error = LCD_RGBPACK(0xff, 0x5c, 0x5c);
+    }
+    if (!rb->memcmp(&p, &pal, sizeof(p)))
+        return false;
+    pal = p;
+    return true;
 }
 
 static void fill(int x, int y, int w, int h, unsigned c)
@@ -625,7 +707,11 @@ static const struct prow display_rows[] = {
     PR_SET(LANG_BRIGHTNESS, brightness),
 #endif
     PR_SET(LANG_BACKLIGHT, backlight_timeout),
-    PR_HEAD(LANG_APPEARANCE),
+    PR_SET(LANG_APPEARANCE, shell_appearance),
+    PR_SET(LANG_DARK_FROM, shell_dark_from),    /* auto's only */
+    PR_SET(LANG_LIGHT_FROM, shell_light_from),
+    PR_SET(LANG_ACCENT_COLOUR, shell_accent),
+    { P_HEADER, -1, "Rockbox", 0 },
     PR_LINK(LANG_CUSTOM_THEME),
     PR_LINK(LANG_CUSTOM_FONT),
 };
@@ -652,7 +738,9 @@ static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
 #define NPCATS ((int)ARRAYLEN(pcats))
 #define PROWS_MAX 12
 static struct item pcat_items[NPCATS];
-static const struct prow *prows;        /* the open panel's */
+static const struct prow *prows;        /* the open panel's, those shown */
+static struct prow prow_shown[PROWS_MAX];
+static int pcat_open;
 static const struct settings_list *prow_set[PROWS_MAX];
 static struct item prow_items[PROWS_MAX];
 static bool editing;
@@ -4185,9 +4273,11 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
         return;
     }
     /* the widget on the right, the label cut clear of it */
+    bool swatch = s && s->setting == &rb->global_settings->shell_accent;
     int ww = !s ? text_w(">", F_LIST)
            : set_is(s, F_BOOL_SETTING) ? 28
-           : set_slides(s) ? 80 + text_w(v, F_LIST) : text_w(v, F_LIST);
+           : set_slides(s) ? 80 + text_w(v, F_LIST)
+           : text_w(v, F_LIST) + (swatch ? 18 : 0);
     int fnt = on ? F_LISTB : F_LIST;
     int maxw = xr - ww - 8 - lx, key = maxw * 2 + on;
     if (it->fit_w != key)
@@ -4204,6 +4294,15 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     {
         draw_slider(xr - 72, y + (h - 14) / 2, 72, fr, on, false, al);
         text_right(xr - 80, ty, v, F_LIST, muted);
+    }
+    else if (swatch)
+    {
+        /* the accent's square, ringed where it would sit on itself */
+        int sx = xr - 12, sy = y + (h - 12) / 2;
+        fill(sx, sy, 12, 12, mix(C_BG, on ? C_ONSEL : C_ACCENT, al));
+        if (on)
+            fill(sx + 2, sy + 2, 8, 8, mix(C_BG, C_ACCENT, al));
+        text_right(xr - 18, ty, v, F_LIST, fg);
     }
     else
         text_right(xr, ty, v, F_LIST, fg);
@@ -4705,7 +4804,7 @@ static void toast_draw(const struct toast *t, int dy, int vis)
         art_done_shape, art_info_shape, art_warn_shape, art_error_shape };
     static const unsigned char *const glyph[4] = {
         art_done_glyph, art_info_glyph, art_warn_glyph, art_error_glyph };
-    static const unsigned tint[4] = {
+    const unsigned tint[4] = {
         C_TOAST_DONE, C_TOAST_INFO, C_TOAST_WARN, C_TOAST_ERROR };
     int h = toast_h(t);
     int x = TOAST_M, y = LCD_HEIGHT - TOAST_M - h + dy;
@@ -5921,12 +6020,25 @@ static void core_open(int lang)
     quit = true;
 }
 
+/* auto's hours only with auto */
+static bool prow_wanted(const struct prow *p)
+{
+    if (p->kind == P_SETTING && (p->off == offsetof(struct user_settings, shell_dark_from)
+                                 || p->off == offsetof(struct user_settings, shell_light_from)))
+        return rb->global_settings->shell_appearance == 2;
+    return true;
+}
+
 /* a settings category opens its panel, with its first row selected */
 static void panel_open(struct column *n, int cat)
 {
     n->kind = K_PANEL;
-    prows = pcats[cat].rows;
-    n->count = MIN(pcats[cat].n, PROWS_MAX);
+    pcat_open = cat;
+    n->count = 0;
+    for (int i = 0; i < pcats[cat].n && n->count < PROWS_MAX; i++)
+        if (prow_wanted(&pcats[cat].rows[i]))
+            prow_shown[n->count++] = pcats[cat].rows[i];
+    prows = prow_shown;
     n->items = prow_items;
     for (int i = 0; i < n->count; i++)
     {
@@ -6430,6 +6542,19 @@ static void panel_select(void)
     else
         rb->option_select_next_val(s, false, true);
     rb->settings_save();
+    pal_apply();
+    if (s->setting == &rb->global_settings->shell_appearance)
+    {
+        /* auto's hours come and go below it: the row stays where it is */
+        struct column *c = &cols[depth], keep = *c;
+        panel_open(c, pcat_open);
+        c->sel = keep.sel;
+        c->pos = keep.pos;
+        c->open_row = keep.open_row;
+        c->open_p = keep.open_p;
+        c->close_row = keep.close_row;
+        c->close_p = keep.close_p;
+    }
     session_mark("setting");
 }
 
@@ -6854,7 +6979,10 @@ static void handle(long b)
         else if (home_on)
             move_sel(&hcol, dir);
         else if (editing)
+        {
             rb->panel_step_setting(prow_set[cols[depth].sel], dir);
+            pal_apply();    /* auto's hours */
+        }
         else
             move_sel(&cols[depth], dir);
         return;
@@ -7236,6 +7364,7 @@ static void open_home(void)
 /* the screen taken from the theme, and the covers coming again */
 static void show(void)
 {
+    pal_apply();
     rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
     rb->viewport_set_defaults(&vp_full, SCREEN_MAIN);
     vp_full.x = vp_full.y = 0;
@@ -7397,6 +7526,7 @@ static void run(void)
         if (tm && tm->tm_min != last_min)
         {
             last_min = tm->tm_min;
+            pal_apply();    /* auto turning */
             dirty = true;
         }
         if (np_open && !tk_on)

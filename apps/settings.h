@@ -946,6 +946,13 @@ struct user_settings
     unsigned char rwrs_file[MAX_FILENAME+1];  /* last remote-wrs */
 #endif
 #endif
+#ifdef HAVE_SHELL
+    /* the interface's colours */
+    int shell_appearance;   /* light, dark, auto */
+    int shell_dark_from;    /* hours, auto's */
+    int shell_light_from;
+    int shell_accent;
+#endif
 };
 
 /* global settings */
