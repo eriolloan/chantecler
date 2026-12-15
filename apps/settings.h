@@ -951,7 +951,10 @@ struct user_settings
     int shell_appearance;   /* light, dark, auto */
     int shell_dark_from;    /* minutes past midnight, by half hours: auto's */
     int shell_light_from;
-    int shell_accent;
+    int shell_accent;       /* Plat's */
+    int shell_theme;        /* Plat, Affiche, Ludique */
+    int shell_affiche_cw;   /* the themes' colorways */
+    int shell_ludique_cw;
 #endif
 };
 

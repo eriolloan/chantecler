@@ -17610,6 +17610,34 @@
   </voice>
 </phrase>
 <phrase>
+  id: LANG_SHELL_THEME
+  desc: display settings: the interface's theme, Plat, Affiche or Ludique
+  user: core
+  <source>
+    *: "Theme"
+  </source>
+  <dest>
+    *: "Theme"
+  </dest>
+  <voice>
+    *: "Theme"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COLORWAY
+  desc: display settings: a theme's set of colours
+  user: core
+  <source>
+    *: "Colors"
+  </source>
+  <dest>
+    *: "Colors"
+  </dest>
+  <voice>
+    *: "Colors"
+  </voice>
+</phrase>
+<phrase>
   id: LANG_ACCENT_COLOUR
   desc: display settings: the interface's accent colour
   user: core

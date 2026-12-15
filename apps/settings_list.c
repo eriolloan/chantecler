@@ -2587,6 +2587,15 @@ const struct settings_list settings[] = {
                    "blue,purple,pink,red,orange,green,teal,graphite", NULL, 8,
                    "Blue", "Purple", "Pink", "Red", "Orange", "Green", "Teal",
                    "Graphite"),
+    CHOICE_SETTING(0, shell_theme, LANG_SHELL_THEME, 0, "interface theme",
+                   "plat,affiche,ludique", NULL, 3, "Plat", "Affiche", "Ludique"),
+    CHOICE_SETTING(0, shell_affiche_cw, LANG_COLORWAY, 0, "affiche colors",
+                   "blue pink,red yellow,green orange,violet lime,teal coral", NULL, 5,
+                   "Blue & Pink", "Red & Yellow", "Green & Orange", "Violet & Lime",
+                   "Teal & Coral"),
+    CHOICE_SETTING(0, shell_ludique_cw, LANG_COLORWAY, 0, "ludique colors",
+                   "honey,peach,mint,lagoon,lavender", NULL, 5,
+                   "Honey", "Peach", "Mint", "Lagoon", "Lavender"),
 #endif
 };
 
