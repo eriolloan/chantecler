@@ -65,6 +65,8 @@
 #include "shell/shell.h"
 #include "powermgmt.h"
 #include "mv.h"
+#include "timefuncs.h"
+#include "fixedpoint.h"
 #include "bitmaps/usb_dock.h"
 
 const struct plugin_api *rb;    /* plugin.h's, for the core here */
@@ -867,7 +869,7 @@ static const char *soon_ctx, *soon_count;   /* what an empty page says */
    only the core has */
 enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO };
 /* what an info row reads, in its off */
-enum { INFO_VERSION, INFO_STORAGE, INFO_BATTERY, INFO_RUNTIME };
+enum { INFO_VERSION, INFO_STORAGE, INFO_BATTERY };
 struct prow { enum pkind kind; int lang; const char *text; size_t off; };
 #define PR_HEAD(l)      { P_HEADER, (l), NULL, 0 }
 #define PR_SET(l, f)    { P_SETTING, (l), NULL, offsetof(struct user_settings, f) }
@@ -903,7 +905,6 @@ static const struct prow general_rows[] = {
     PR_INFO("Version", INFO_VERSION),
     PR_INFO("Storage", INFO_STORAGE),
     PR_INFO("Battery", INFO_BATTERY),
-    PR_INFO("Since Last Charge", INFO_RUNTIME),
     PR_LINK(LANG_LEGAL_NOTICES),
 };
 /* the core's System screen, in its order: no rows, a core screen */
@@ -3667,12 +3668,16 @@ static int title_x(int d) { return d == 0 ? HOME_X : titled(d) ? HOME_X - TITLE_
    a list softens its cut edge by fading what is under it */
 /* ND_STACK is a playlist's two covers, flying between their stack on the
    playlist's row and the rows of its first two tracks */
-enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_STACK, ND_BART, ND_SHEET,
-             ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_ART, ND_QUEUE, ND_QS, ND_SB, ND_KINDS };
+/* ND_CLK is the Time & Date screen, in place of the browser */
+static bool clk_open;
+enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_STACK, ND_BART, ND_CLK,
+             ND_SHEET, ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_ART, ND_QUEUE, ND_QS, ND_SB,
+             ND_KINDS };
 static const char *kind_name(int k)
 {
     static const char *const names[ND_KINDS] = {
-        "home", "home-panel", "header", "list", "title", "stack", "cover-under", "sheet",
+        "home", "home-panel", "header", "list", "title", "stack", "cover-under", "clock",
+        "sheet",
         "np-meta", "np-progress", "np-chips", "cover", "queue", "quick", "statusbar",
     };
     return k >= 0 && k < ND_KINDS ? names[k] : "-";
@@ -3851,6 +3856,8 @@ static int scene_build(struct node *out)
         p->title.home = true;
         home_label_at(hcol.sel, &p->title.x, &p->title.y);
     }
+    else if (!np_open && clk_open)
+        nd(out, &n, NID(ND_CLK, 0), false);
     else if (!np_open)
     {
         p = nd(out, &n, NID(ND_TITLE, 0), false);
@@ -3919,7 +3926,7 @@ static int scene_build(struct node *out)
             p->rect.seek = id3 ? -1 : -2;
         }
     }
-    else if (art_at(depth))
+    else if (!clk_open && art_at(depth))
     {
         p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
         art_rect(depth, &p->rect.x, &p->rect.y, &p->rect.w, &p->rect.h);
@@ -3945,7 +3952,7 @@ static int scene_build(struct node *out)
         p->band.rely = LCD_HEIGHT - QS_H;
     }
     p = nd(out, &n, NID(ND_SB, 0), false);
-    p->sb.w = np_open ? LCD_WIDTH : home_on ? HPANEL_X : sb_width(depth);
+    p->sb.w = np_open || clk_open ? LCD_WIDTH : home_on ? HPANEL_X : sb_width(depth);
     return n;
 }
 
@@ -3977,7 +3984,7 @@ static struct fx fx_for(int id, int role, int kind)
                     f.dur = 210;
                 }
             }
-            else if (k == ND_HDR && role != FX_PAIR)
+            else if ((k == ND_HDR || k == ND_CLK) && role != FX_PAIR)
             {
                 /* the header leaves sideways and its replacement comes
                    in from the other side, a little later */
@@ -4183,6 +4190,7 @@ static void node_delta(struct node *n, const struct fx *f)
         case ND_QS:
         case ND_HOME:
         case ND_HPANEL:
+        case ND_CLK:
             n->band.relx += f->dx;
             n->band.rely += f->dy;
             break;
@@ -4516,7 +4524,7 @@ static const char *info_value(int id, char *buf, size_t n)
             fmt_gb(b, sizeof(b), info_size_kib);
             rb->snprintf(buf, n, "%s free of %s", a, b);
             return buf;
-        case INFO_BATTERY:
+        default:    /* INFO_BATTERY */
         {
             int pct = rb->battery_level();
             if (pct < 0)
@@ -4530,10 +4538,6 @@ static const char *info_value(int id, char *buf, size_t n)
             }
             return buf;
         }
-        default:    /* INFO_RUNTIME */
-            update_runtime();
-            fmt_hm(buf, n, rb->global_status->runtime / 60);
-            return buf;
     }
 }
 
@@ -5959,6 +5963,425 @@ static void draw_hpanel(int dx, int alpha)
     }
 }
 
+/* ---------- Time & Date ---------- */
+/* One input in focus at the middle, the next peeking below; SELECT confirms
+   it and the inputs slide up to the next, PREV / NEXT move between them
+   without confirming, MENU leaves and keeps what is set. The title and the
+   line under it read what was confirmed. */
+enum { CI_FMT, CI_HOUR, CI_MIN, CI_MON, CI_DAY, CI_YEAR, CI_N };
+#define CLK_ROW(i)      MIN(i, 3)       /* the date's three fields share a row */
+#define CLK_STEP        123             /* from an input's place to the next's */
+#define CLK_CX          160
+#define DIAL_TOP        92              /* a dial in focus; peeking: 215 */
+#define DIAL_R          48
+#define T_CLK_SLIDE     320
+#define T_CLK_STEP      140
+#define T_CLK_FADE      220
+
+struct tween { int from, to; unsigned long t0; short dur; };
+static int tw_at(const struct tween *t, unsigned long now)
+{
+    int ms = (int)((now - t->t0) / 1000);
+    return ms >= t->dur ? t->to : lerp(t->from, t->to, ease(ms * 256 / t->dur));
+}
+static void tw_go(struct tween *t, int to, unsigned long now, int dur)
+{
+    t->from = tw_at(t, now);
+    t->to = to;
+    t->t0 = now;
+    t->dur = dur;
+}
+static void tw_set(struct tween *t, int v) { t->from = t->to = v; t->dur = 1; t->t0 = 0; }
+static bool tw_moving(const struct tween *t, unsigned long now)
+{
+    return (int)((now - t->t0) / 1000) < t->dur;
+}
+
+static int clk_in;
+static int clk_v[CI_N], clk_ok[CI_N];  /* the values, and those confirmed */
+static int clk_hacc, clk_macc;          /* the dials' turns, unwrapped */
+static struct tm clk_tm0;               /* the clock as it was opened */
+static struct tween tw_row, tw_hour, tw_min, tw_seg, tw_field;
+static int clk_fade = -1;               /* the numeral fading up, confirmed */
+static unsigned long clk_fade_t0;
+
+static const char *const clk_mon[12] = {
+    "jan.", "feb.", "mar.", "apr.", "may", "june",
+    "july", "aug.", "sept.", "oct.", "nov.", "dec.",
+};
+
+static int isqrt(unsigned v);
+static int cov64(int e);
+static bool play_long, sel_long, menu_long, ep_press;
+
+static int imod(int v, int m) { v %= m; return v < 0 ? v + m : v; }
+
+static int clk_days(int mon, int year)
+{
+    static const signed char d[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    return d[mon] + (mon == 1 && leap);
+}
+
+static bool clk_moving(void)
+{
+    unsigned long now = NOW_US();
+    return clk_open && (tw_moving(&tw_row, now) || tw_moving(&tw_hour, now)
+                        || tw_moving(&tw_min, now) || tw_moving(&tw_seg, now)
+                        || tw_moving(&tw_field, now)
+                        || (clk_fade >= 0 && now - clk_fade_t0 < T_CLK_FADE * 1000ul));
+}
+
+static void clk_enter(void)
+{
+    struct tm *tm = rb->get_time();
+    clk_tm0 = *tm;
+    clk_v[CI_FMT] = rb->global_settings->timeformat ? 1 : 0;
+    clk_v[CI_HOUR] = clk_hacc = tm->tm_hour;
+    clk_v[CI_MIN] = clk_macc = tm->tm_min;
+    clk_v[CI_MON] = clampi(tm->tm_mon, 0, 11);
+    clk_v[CI_YEAR] = clampi(tm->tm_year + 1900, 2000, 2099);
+    clk_v[CI_DAY] = clampi(tm->tm_mday, 1, clk_days(clk_v[CI_MON], clk_v[CI_YEAR]));
+    rb->memcpy(clk_ok, clk_v, sizeof(clk_ok));
+    clk_in = CI_FMT;
+    clk_fade = -1;
+    tw_set(&tw_row, 0);
+    tw_set(&tw_hour, clk_hacc * 256);
+    tw_set(&tw_min, clk_macc * 256);
+    tw_set(&tw_seg, clk_v[CI_FMT] * 256);
+    tw_set(&tw_field, 0);
+    clk_open = true;
+    go(TK_IN, "clock open");
+}
+
+static void clk_close(void)
+{
+    struct tm tm = clk_tm0;
+    tm.tm_hour = clk_v[CI_HOUR];
+    tm.tm_min = clk_v[CI_MIN];
+    tm.tm_mon = clk_v[CI_MON];
+    tm.tm_mday = clk_v[CI_DAY];
+    tm.tm_year = clk_v[CI_YEAR] - 1900;
+    /* untouched, the clock keeps its seconds */
+    if (tm.tm_hour != clk_tm0.tm_hour || tm.tm_min != clk_tm0.tm_min
+        || tm.tm_mon != clk_tm0.tm_mon || tm.tm_mday != clk_tm0.tm_mday
+        || tm.tm_year != clk_tm0.tm_year)
+    {
+        tm.tm_sec = 0;
+        set_day_of_week(&tm);
+        set_time(&tm);
+    }
+    if (rb->global_settings->timeformat != clk_v[CI_FMT])
+    {
+        rb->global_settings->timeformat = clk_v[CI_FMT];
+        rb->settings_save();
+    }
+    clk_open = false;
+    go(TK_OUT, "clock close");
+}
+
+static void clk_focus(int i)
+{
+    unsigned long now = NOW_US();
+    if (CLK_ROW(i) == 3)
+    {
+        if (CLK_ROW(clk_in) == 3)
+            tw_go(&tw_field, (i - CI_MON) * 256, now, T_CLK_STEP);
+        else
+            tw_set(&tw_field, (i - CI_MON) * 256);
+    }
+    if (CLK_ROW(i) != CLK_ROW(clk_in))
+        tw_go(&tw_row, CLK_ROW(i) * 256, now, T_CLK_SLIDE);
+    if (i == clk_fade)
+        clk_fade = -1;
+    clk_in = i;
+}
+
+static void clk_turn(int dir)
+{
+    unsigned long now = NOW_US();
+    int *v = clk_v;
+    switch (clk_in)
+    {
+        case CI_FMT:
+            v[CI_FMT] = dir > 0;
+            tw_go(&tw_seg, v[CI_FMT] * 256, now, T_CLK_STEP);
+            break;
+        case CI_HOUR:
+            clk_hacc += dir;
+            v[CI_HOUR] = imod(clk_hacc, 24);
+            tw_go(&tw_hour, clk_hacc * 256, now, T_CLK_STEP);
+            break;
+        case CI_MIN:
+            clk_macc += dir;
+            v[CI_MIN] = imod(clk_macc, 60);
+            tw_go(&tw_min, clk_macc * 256, now, T_CLK_STEP);
+            break;
+        case CI_MON:
+            v[CI_MON] = imod(v[CI_MON] + dir, 12);
+            break;
+        case CI_DAY:
+            v[CI_DAY] = 1 + imod(v[CI_DAY] - 1 + dir, clk_days(v[CI_MON], v[CI_YEAR]));
+            break;
+        default:
+            v[CI_YEAR] = 2000 + imod(v[CI_YEAR] - 2000 + dir, 100);
+            break;
+    }
+    v[CI_DAY] = MIN(v[CI_DAY], clk_days(v[CI_MON], v[CI_YEAR]));
+}
+
+/* the wheel, SELECT, PREV / NEXT and a short MENU are the screen's */
+static bool clk_handle(long b)
+{
+    long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
+    bool rep = b & BUTTON_REPEAT, rel = b & BUTTON_REL;
+    switch (base)
+    {
+        case BUTTON_SCROLL_FWD:
+        case BUTTON_SCROLL_BACK:
+            if (!rel)
+                clk_turn(base == BUTTON_SCROLL_FWD ? 1 : -1);
+            return true;
+        case BUTTON_SELECT:
+            if (rel || rep)
+                return true;
+            clk_ok[clk_in] = clk_v[clk_in];
+            if (clk_in >= CI_MON)       /* a day can follow its month */
+                rb->memcpy(&clk_ok[CI_MON], &clk_v[CI_MON], 3 * sizeof(int));
+            if (clk_in == CI_HOUR || clk_in == CI_MIN)
+            {
+                clk_fade = clk_in;
+                clk_fade_t0 = NOW_US();
+            }
+            if (clk_in == CI_YEAR)
+                clk_close();
+            else
+                clk_focus(clk_in + 1);
+            return true;
+        case BUTTON_LEFT:
+        case BUTTON_RIGHT:
+            if (!rel)
+                clk_focus(imod(clk_in + (base == BUTTON_RIGHT ? 1 : -1), CI_N));
+            return true;
+        case BUTTON_MENU:
+            if (!rel || menu_long)
+                return false;       /* held: the quick screen */
+            clk_close();
+            return true;
+    }
+    return false;
+}
+
+/* a segment with round ends, anti-aliased; ends and half width in 1/64 px */
+static void capsule(int ax, int ay, int bx, int by, int hw, unsigned c, int alpha)
+{
+    int dx = bx - ax, dy = by - ay;
+    int len = MAX(isqrt(dx * dx + dy * dy), 1);
+    uint32_t cs = spread(c);
+    for (int y = (MIN(ay, by) - hw) >> 6; y <= (MAX(ay, by) + hw) >> 6; y++)
+        for (int x = (MIN(ax, bx) - hw) >> 6; x <= (MAX(ax, bx) + hw) >> 6; x++)
+        {
+            int px = (x << 6) + 32 - ax, py = (y << 6) + 32 - ay;
+            int t = (px * dx + py * dy) / len, d;
+            if (t <= 0)
+                d = isqrt(px * px + py * py);
+            else if (t >= len)
+                d = isqrt((px - dx) * (px - dx) + (py - dy) * (py - dy));
+            else
+            {
+                d = (px * dy - py * dx) / len;
+                d = d < 0 ? -d : d;
+            }
+            int cv = cov64(hw - d);
+            if (cv)
+                blend_at(x, y, cs, (uint32_t)(cv * alpha) >> 9);
+        }
+}
+
+/* a ray of the dial at deg, from r0 to r1 (1/64 px) */
+static void dial_ray(int cx, int cy, int deg, int r0, int r1, int hw, unsigned c, int alpha)
+{
+    long s = fp14_sin(deg), k = fp14_cos(deg);
+    capsule(cx * 64 + (int)(s * r0 >> 14), cy * 64 - (int)(k * r0 >> 14),
+            cx * 64 + (int)(s * r1 >> 14), cy * 64 - (int)(k * r1 >> 14), hw, c, alpha);
+}
+
+/* twelve ticks; the hour dial's swell around pos (1/256 of a tick), the
+   minute dial's stay still over a bar that turns with the value */
+static void draw_dial(int cx, int cy, bool hours, int pos, unsigned c, int act, int alpha)
+{
+    if (!hours)
+    {
+        int deg = (int)((long)pos * 6 / 256);
+        dial_ray(cx, cy, imod(deg, 360), 31 * 64 + 38, 54 * 64 + 26, 154,
+                 c, alpha * lerp(128, 192, act) / 256);
+    }
+    for (int k = 0; k < 12; k++)
+    {
+        int s = 0;
+        if (hours)
+        {
+            /* the distance to the value, in 1/256 of a tick, around */
+            int d = imod(k * 256 - pos, 12 * 256);
+            d = MIN(d, 12 * 256 - d);
+            /* (1 - d^2 / 2.35)^2: a third at the next tick, none at 1.5 */
+            int q = 256 - (int)((long)d * d / 256 * 256 / 602);
+            s = q > 0 ? q * q / 256 : 0;
+        }
+        dial_ray(cx, cy, k * 30, lerp(37 * 64 + 38, 34 * 64, s),
+                 lerp(47 * 64 + 38, 56 * 64 + 38, s), lerp(64, 160, s), c, alpha);
+    }
+}
+
+/* the numeral in a dial; one confirmed fades up out of it */
+static void dial_num(int cx, int cy, int which, const char *s, const char *sub, int alpha)
+{
+    int y = cy + 3 - font_h[F_TITLE] / 2;
+    if (clk_fade == which)
+    {
+        int p = clampi((int)((NOW_US() - clk_fade_t0) / 1000) * 256 / T_CLK_FADE, 0, 256);
+        alpha = alpha * (256 - p) / 256;
+        y -= 14 * ease(p) / 256;
+    }
+    if (alpha <= 0)
+        return;
+    if (sub)
+        y -= 6;
+    text(cx - text_w(s, F_TITLE) / 2, y, s, F_TITLE, mix(C_BG, C_FG, alpha));
+    if (sub)
+        text(cx - text_w(sub, F_CAP) / 2, y + font_h[F_TITLE] - 8, sub, F_CAP,
+             mix(C_BG, C_MUTED, alpha));
+}
+
+/* the place of an input r rows from the one in focus (1/256), its alpha */
+static int clk_y(int r, int at, int peek, int *alpha)
+{
+    if (r < 0)
+    {
+        *alpha = clampi(256 + 2 * r, 0, 256);
+        return at + CLK_STEP * r / 256;
+    }
+    *alpha = clampi(768 - 2 * r, 0, 256);   /* whole while it peeks */
+    if (r <= 256)
+        return lerp(at, peek, r);
+    return peek + CLK_STEP * (r - 256) / 256;
+}
+
+static void draw_clock(int dx, int alpha)
+{
+    char t[24], d[24];
+    unsigned long now = NOW_US();
+    int h = clk_ok[CI_HOUR];
+    if (clk_ok[CI_FMT])
+        rb->snprintf(t, sizeof(t), "%d:%02d %s", (h + 11) % 12 + 1, clk_ok[CI_MIN],
+                     h < 12 ? "AM" : "PM");
+    else
+        rb->snprintf(t, sizeof(t), "%02d:%02d", h, clk_ok[CI_MIN]);
+    rb->snprintf(d, sizeof(d), "%s %d, %d", clk_mon[clk_ok[CI_MON]], clk_ok[CI_DAY],
+                 clk_ok[CI_YEAR]);
+    text(HOME_X + dx, TITLE_Y, t, F_TITLE, mix(C_BG, C_FG, alpha));
+    text(HOME_X + dx, HDR_Y, d, F_SUB, mix(C_BG, C_MUTED, alpha));
+
+    int row = tw_at(&tw_row, now);
+    for (int i = 0; i < 4; i++)
+    {
+        int r = i * 256 - row, a;
+        if (r <= -256 || r >= 512)
+            continue;
+        int act = 256 - clampi(r < 0 ? -r : r, 0, 256);
+        unsigned ink = mix(C_MUTED, C_ACCENT, act);
+        unsigned line = mix(C_MUTED, C_LINE, act);  /* the dials' thin strokes */
+        if (i == 0)
+        {
+            /* 24h | AM/PM: the choice's box slides between the halves */
+            int y = clk_y(r, 135, 215, &a);
+            a = a * alpha / 256;
+            int x0 = HOME_X + dx, w = (LCD_WIDTH - 2 * HOME_X) / 2;
+            int sx = x0 + w * tw_at(&tw_seg, now) / 256;
+            fill_r(x0, y, 2 * w, 30, met->radius, C_SURFACE, a);
+            fill_r(sx, y, w, 30, met->radius, ink, a);
+            static const char *const lab[2] = { "24h", "AM/PM" };
+            for (int k = 0; k < 2; k++)
+            {
+                bool on = k == clk_v[CI_FMT];
+                text(x0 + k * w + (w - text_w(lab[k], F_LIST)) / 2,
+                     y + (30 - font_h[F_LIST]) / 2, lab[k], F_LIST,
+                     mix(C_BG, on ? mix(C_FG, C_ONSEL, act) : C_FG, a));
+            }
+        }
+        else if (i < 3)
+        {
+            int y = clk_y(r, DIAL_TOP, 215, &a);
+            a = a * alpha / 256;
+            int cy = y + DIAL_R;
+            bool hours = i == 1;
+            draw_dial(CLK_CX + dx, cy, hours, tw_at(hours ? &tw_hour : &tw_min, now),
+                      mix(C_BG, line, a), act, 256);
+            int na = act * a / 256;
+            char s[4];
+            if (hours && clk_v[CI_FMT])
+            {
+                rb->snprintf(s, sizeof(s), "%d", (clk_v[CI_HOUR] + 11) % 12 + 1);
+                dial_num(CLK_CX + dx, cy, CI_HOUR, s, clk_v[CI_HOUR] < 12 ? "AM" : "PM", na);
+            }
+            else
+            {
+                rb->snprintf(s, sizeof(s), "%02d", hours ? clk_v[CI_HOUR] : clk_v[CI_MIN]);
+                dial_num(CLK_CX + dx, cy, i, s, NULL, na);
+            }
+        }
+        else
+        {
+            /* month, day, year: the field in focus in the accent, between
+               two chevrons */
+            int y = clk_y(r, 125, 218, &a);
+            a = a * alpha / 256;
+            char f[3][8];
+            rb->strlcpy(f[0], clk_mon[clk_v[CI_MON]], sizeof(f[0]));
+            rb->snprintf(f[1], sizeof(f[1]), "%d", clk_v[CI_DAY]);
+            rb->snprintf(f[2], sizeof(f[2]), "%d", clk_v[CI_YEAR]);
+            static const char *const gap[3] = { "  ", ",  ", "" };
+            int fw[3], cx[3], tw = 0;
+            for (int k = 0; k < 3; k++)
+            {
+                fw[k] = text_w(f[k], F_TITLE);
+                tw += fw[k] + text_w(gap[k], F_TITLE);
+            }
+            int x = CLK_CX + dx - tw / 2;
+            int foc = CLK_ROW(clk_in) == 3 ? clk_in - CI_MON : -1;
+            unsigned rest = mix(C_MUTED, mix(C_BG, C_FG, 192), act);
+            for (int k = 0; k < 3; k++)
+            {
+                cx[k] = x + fw[k] / 2;
+                if (k == foc && C_LINE != C_ACCENT)
+                {
+                    /* an accent too pale to be ink: the field on it */
+                    fill_r(x - 6, y + 2, fw[k] + 12, font_h[F_TITLE] - 2, met->radius,
+                           C_ACCENT, a * act / 256);
+                    text(x, y, f[k], F_TITLE, mix(C_BG, mix(rest, C_ONSEL, act), a));
+                }
+                else
+                    text(x, y, f[k], F_TITLE, mix(C_BG, k == foc ? ink : rest, a));
+                x += fw[k];
+                text(x, y, gap[k], F_TITLE, mix(C_BG, rest, a));
+                x += text_w(gap[k], F_TITLE);
+            }
+            if (foc >= 0 && act)
+            {
+                int fp = tw_at(&tw_field, now), k0 = clampi(fp >> 8, 0, 2);
+                int k1 = MIN(k0 + 1, 2), chx = lerp(cx[k0], cx[k1], fp & 255);
+                unsigned ch = mix(C_BG, C_MUTED, a * act / 256);
+                int ty = y + 2 + font_h[F_TITLE] / 2;
+                for (int j = 0; j < 7; j++)
+                {
+                    fill(chx - j, ty - 38 + j, 2 * j + 1, 1, ch);
+                    fill(chx - j, ty + 37 - j, 2 * j + 1, 1, ch);
+                }
+            }
+        }
+    }
+}
+
 /* ---------- full frame ---------- */
 
 /* one node, between its state in the scene being left and the one being
@@ -6109,6 +6532,9 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
         }
         case ND_QS:
             draw_qs(lerp(a->band.rely, b->band.rely, p), alpha);
+            break;
+        case ND_CLK:
+            draw_clock(lerp(a->band.relx, b->band.relx, p), alpha);
             break;
         case ND_QUEUE:
             draw_queue(lerp(a->rect.x, b->rect.x, p), cur_py);
@@ -6906,6 +7332,11 @@ static void panel_select(void)
     int k = cols[depth].sel;
     const struct prow *p = &prows[k];
     const struct settings_list *s = prow_set[k];
+    if (p->kind == P_LINK && p->lang == LANG_TIME_MENU)
+    {
+        clk_enter();
+        return;
+    }
     if (p->kind == P_LINK)
     {
         core_open(p->lang);
@@ -7335,7 +7766,6 @@ static bool update(unsigned long now)
 }
 
 /* ---------- input ---------- */
-static bool play_long, sel_long, menu_long, ep_press;
 
 static void handle(long b)
 {
@@ -7343,6 +7773,8 @@ static void handle(long b)
     bool rep = b & BUTTON_REPEAT, rel = b & BUTTON_REL;
     bool np = np_open;
 
+    if (clk_open && !np && !qs_open && clk_handle(b))
+        return;
     if (base == BUTTON_SCROLL_FWD || base == BUTTON_SCROLL_BACK)
     {
         if (rel)
@@ -7865,7 +8297,7 @@ static void run(void)
     live = true;
     while (!quit)
     {
-        bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0)
+        bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0) || clk_moving()
                     || (q_open && col_moving(&qcol)) || art_fading()
                     || toast_moving(NOW_US());
         for (int i = 0; i <= depth; i++)
@@ -7914,7 +8346,7 @@ static void run(void)
         bool moving = update(t_up);
         if (moving || tk_on)
             ui_move_us = t_up;
-        anim = moving || art_fading() || toast_moving(t_up);
+        anim = moving || art_fading() || toast_moving(t_up) || clk_moving();
         if (art_arrival != art_seen)
         {
             art_seen = art_arrival;
