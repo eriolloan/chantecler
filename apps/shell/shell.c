@@ -8071,7 +8071,6 @@ static const struct { short id; char kind; } toast_kinds[] = {
     { LANG_PLAYLIST_INSERT_COUNT, TK_WAIT },
     { LANG_DB_COMMIT_WAIT, TK_WAIT },
     { LANG_CREATING, TK_WAIT },
-    { LANG_SHUTTINGDOWN, TK_WAIT },
 };
 
 /* the rest: what stays up while the core works is a wait, else news */
@@ -8164,6 +8163,15 @@ static void empty_screen(void)
         rb->font_unload(f);
     rb->backlight_on();
     rb->lcd_set_viewport(last);
+}
+
+bool shell_shutdown(void)
+{
+    if (!ready)
+        return false;
+    rb->lcd_scroll_stop();
+    rb->backlight_off();
+    return true;
 }
 
 bool shell_splash(int ticks, long id, const char *fmt, va_list ap)

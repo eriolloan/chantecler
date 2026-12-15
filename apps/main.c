@@ -175,11 +175,13 @@ int main(void)
     CHART(">init");
     init();
     CHART("<init");
+#ifndef HAVE_SHELL  /* the logo stays until the interface draws its screen */
     FOR_NB_SCREENS(i)
     {
         screens[i].clear_display();
         screens[i].update();
     }
+#endif
     list_init();
     tree_init();
 #if defined(HAVE_DEVICEDATA) && !defined(BOOTLOADER) /* SIMULATOR */

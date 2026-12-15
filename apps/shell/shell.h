@@ -44,4 +44,8 @@ void shell_usb_end(void);
 bool shell_splash(int ticks, long id, const char *fmt, va_list ap);
 bool shell_splash_progress(int current, int total, const char *fmt, va_list ap);
 
+/* The core shutting down: false until the interface is up, then its
+   screen stays as it is and the backlight goes out, with nothing said. */
+bool shell_shutdown(void);
+
 #endif /* _SHELL_H_ */

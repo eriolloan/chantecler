@@ -94,6 +94,9 @@
 #include "cuesheet.h"
 #include "playback.h"
 #include "voice_thread.h"
+#ifdef HAVE_SHELL
+#include "shell/shell.h"
+#endif
 
 #ifdef BOOTFILE
 #if !defined(USB_NONE) && !defined(USB_HANDLED_BY_OF) \
@@ -375,14 +378,23 @@ static bool clean_shutdown(enum shutdown_type sd_type,
 #if defined(HAVE_RECORDING)
         int audio_stat = audio_status();
 #endif
+#ifdef HAVE_SHELL
+        /* the interface's screen left as it is, its light going out */
+        bool quiet = shell_shutdown();
+#else
+        const bool quiet = false;
+#endif
 
-        FOR_NB_SCREENS(i)
-            viewportmanager_theme_enable(i, true, NULL);
-        clear_screen_buffer(false);
-        FOR_NB_SCREENS(i)
+        if (!quiet)
         {
-            screens[i].update();
-            screens[i].scroll_stop();
+            FOR_NB_SCREENS(i)
+                viewportmanager_theme_enable(i, true, NULL);
+            clear_screen_buffer(false);
+            FOR_NB_SCREENS(i)
+            {
+                screens[i].update();
+                screens[i].scroll_stop();
+            }
         }
 
         if (batt_safe)
@@ -392,14 +404,19 @@ static bool clean_shutdown(enum shutdown_type sd_type,
             if (!tagcache_prepare_shutdown())
             {
                 cancel_shutdown();
+                if (quiet)
+                    backlight_on();
                 splash(HZ, ID2P(LANG_TAGCACHE_BUSY));
-                FOR_NB_SCREENS(i)
-                    viewportmanager_theme_undo(i, false);
+                if (!quiet)
+                    FOR_NB_SCREENS(i)
+                        viewportmanager_theme_undo(i, false);
                 return false;
             }
 #endif
             level = battery_level();
-            if (level > 10 || level < 0)
+            if (quiet)
+                ;   /* nothing said with the light out */
+            else if (level > 10 || level < 0)
             {
                 if (global_settings.show_shutdown_message)
                     splash(0, str(LANG_SHUTTINGDOWN));
