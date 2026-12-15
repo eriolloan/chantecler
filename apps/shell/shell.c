@@ -207,11 +207,13 @@ struct metrics {
                                    fonts' height: their line gap's share */
     short hdr_y;                /* context line, under the title */
     bool caps;                  /* captions in capitals */
+    short radius;               /* the selection's, the toast's, the cover's */
+    short prog_h;               /* Now Playing's progress bar */
 };
 static const struct metrics theme_metrics[3] = {
-    { 26, 32, 40, 46, 4, 56, false },   /* Plat */
-    { 26, 34, 40, 48, 0, 60, true },    /* Affiche */
-    { 28, 36, 42, 50, 1, 54, false },   /* Ludique */
+    { 26, 32, 40, 46, 4, 56, false, 0, 4 },     /* Plat */
+    { 26, 34, 40, 48, 0, 60, true, 0, 6 },      /* Affiche */
+    { 28, 36, 42, 50, 1, 54, false, 14, 8 },    /* Ludique */
 };
 static const struct metrics *met = &theme_metrics[0];
 #define ROW_H       (met->row_h)
@@ -4374,14 +4376,84 @@ static void queue_play(void)
     queue_show(false);
 }
 
+/* ---------- drawing: rounded shapes ---------- */
+/* a corner's pixels, (0, 0) the outermost: how much of each the arc
+   covers, 0..32, sampled 4 x 4 */
+#define CORNER_MAX 16
+static unsigned char corner_cov[CORNER_MAX][CORNER_MAX];
+static int corner_r = -1;
+static void corner_prep(int r)
+{
+    if (r == corner_r)
+        return;
+    corner_r = r;
+    int c = 8 * r, rr = c * c;
+    for (int j = 0; j < r; j++)
+        for (int i = 0; i < r; i++)
+        {
+            int n = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++)
+                {
+                    int dx = 8 * i + 1 + 2 * sx - c, dy = 8 * j + 1 + 2 * sy - c;
+                    n += dx * dx + dy * dy <= rr;
+                }
+            corner_cov[j][i] = n * 2;
+        }
+}
+
+/* the four corners' pixels, each painted c at its share of alpha: in
+   (the arc's coverage) or out (what the arc leaves) */
+static void corners(int x, int y, int w, int h, int r, unsigned c, int alpha, bool in)
+{
+    corner_prep(r);
+    for (int j = 0; j < r; j++)
+        for (int i = 0; i < r; i++)
+        {
+            int k = in ? corner_cov[j][i] : 32 - corner_cov[j][i];
+            if (!k)
+                continue;
+            int a = alpha * k / 32;
+            fill_a(x + i, y + j, 1, 1, c, a);
+            fill_a(x + w - 1 - i, y + j, 1, 1, c, a);
+            fill_a(x + i, y + h - 1 - j, 1, 1, c, a);
+            fill_a(x + w - 1 - i, y + h - 1 - j, 1, 1, c, a);
+        }
+}
+
+/* fill_a() with its corners rounded r px */
+static void fill_r(int x, int y, int w, int h, int r, unsigned c, int alpha)
+{
+    r = MIN(MIN(r, w / 2), MIN(h / 2, CORNER_MAX));
+    if (r <= 0)
+    {
+        fill_a(x, y, w, h, c, alpha);
+        return;
+    }
+    fill_a(x, y + r, w, h - 2 * r, c, alpha);
+    fill_a(x + r, y, w - 2 * r, r, c, alpha);
+    fill_a(x + r, y + h - r, w - 2 * r, r, c, alpha);
+    corners(x, y, w, h, r, c, alpha, true);
+}
+
+/* what is drawn in the rectangle, its corners rounded r px against bg */
+static void round_out(int x, int y, int w, int h, int r, unsigned bg)
+{
+    r = MIN(MIN(r, w / 2), MIN(h / 2, CORNER_MAX));
+    if (r > 0)
+        corners(x, y, w, h, r, bg, 256, false);
+}
+
 /* ---------- drawing: widgets ---------- */
 static void draw_slider(int x, int y, int w, int frac, bool on, bool ed, int al)
 {
     int th = ed ? 6 : 4, h = ed ? 18 : 14;
     int ty = y + (h - th) / 2, fw = w * frac / 256, tw = ed ? 6 : 4;
-    fill(x, ty, w, th, mix(C_BG, on ? mix(C_SEL, C_ONSEL, 90) : C_SURFACE, al));
-    fill(x, ty, fw, th, mix(C_BG, on ? C_ONSEL : C_ACCENT, al));
-    fill(x + MIN(fw, w - tw), y, tw, h, mix(C_BG, on ? C_ONSEL : C_FG, al));
+    int r = met->radius ? th / 2 : 0;
+    fill_r(x, ty, w, th, r, mix(C_BG, on ? mix(C_SEL, C_ONSEL, 90) : C_SURFACE, al), 256);
+    fill_r(x, ty, fw, th, r, mix(C_BG, on ? C_ONSEL : C_ACCENT, al), 256);
+    fill_r(x + MIN(fw, w - tw), y, tw, h, met->radius ? tw / 2 : 0,
+           mix(C_BG, on ? C_ONSEL : C_FG, al), 256);
 }
 
 static void draw_switch(int x, int y, bool val, bool on, int al)
@@ -4674,8 +4746,8 @@ static void draw_column(struct column *c, const struct slotpos *sa,
     int dist = st_step < 0 ? LCD_WIDTH - ox : 72;
     int bp = stagger_p(st_ms, st_step, a - k);
     if (bp)
-        fill(ox + dist * (256 - bp) / 256, by, w, bh,
-             mix(C_BG, mix(C_PASSIVE, C_SEL, act), bp));
+        fill_r(ox + dist * (256 - bp) / 256, by, w, bh, met->radius,
+               mix(C_BG, mix(C_PASSIVE, C_SEL, act), bp), 256);
 
     for (int r = 0; k < c->count && y < LCD_HEIGHT - clip_y; y += row_h(c, k), k++, r++)
     {
@@ -4981,7 +5053,10 @@ static void toast_draw(const struct toast *t, int dy, int vis)
     int x = TOAST_M, y = LCD_HEIGHT - TOAST_M - h + dy;
     int w = LCD_WIDTH - 2 * TOAST_M;
     use_full();
-    veil(x, y, w, h, C_TOAST, vis);
+    if (met->radius)
+        fill_r(x, y, w, h, met->radius, C_TOAST, vis);
+    else
+        veil(x, y, w, h, C_TOAST, vis);
     /* what is opaque (the text, the glyphs' cut-outs) fades against the
        toast as it shows over the theme's background */
     unsigned under = mix(C_BG, C_TOAST, vis);
@@ -5407,6 +5482,11 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
         blit_cover(pb, ART_S, cb.key, x8, y8, w8, h8, ab * fb / 256);
     if (ph)
         blit_cover(ph, HERO_S, nb->rect.key, x8, y8, w8, h8, ab * fh / 256);
+    /* the theme's round corners, but where the cover fills home's panel */
+    int rr = ((na->rect.panel ? 0 : met->radius) * (256 - mixp)
+              + (nb->rect.panel ? 0 : met->radius) * mixp) / 256;
+    if (rr)
+        round_out(x, y, w, h, rr, C_BG);
     bl_x0 = sx0;
     bl_y0 = sy0;
     /* no cover at all: the note, on the part in view */
@@ -5484,11 +5564,12 @@ static void draw_np_prog(int x0, int y, int a)
         len = fc->len;
     }
     int fw = len ? (int)(288ull * el / len) : 0;
-    int th = seek_on ? 6 : 4, ty = y + 2 - th / 2;
-    fill(x0 + 16, ty, 288, th, mix(C_BG, C_SURFACE, a));
-    fill(x0 + 16, ty, fw, th, mix(C_BG, C_ACCENT, a));
+    int th = met->prog_h + (seek_on ? 2 : 0), ty = y + 2 - th / 2;
+    int r = met->radius ? th / 2 : 0;
+    fill_r(x0 + 16, ty, 288, th, r, mix(C_BG, C_SURFACE, a), 256);
+    fill_r(x0 + 16, ty, fw, th, r, mix(C_BG, C_ACCENT, a), 256);
     if (seek_on)
-        fill(x0 + 16 + MIN(fw, 284), y - 5, 4, 14, mix(C_BG, C_FG, a));
+        fill_r(x0 + 16 + MIN(fw, 284), y - 5, 4, 14, r ? 2 : 0, mix(C_BG, C_FG, a), 256);
     rb->snprintf(buf, sizeof(buf), "%lu:%02lu", el / 60000, el / 1000 % 60);
     text(x0 + 16, y + 10, buf, seek_on ? F_LISTB : F_CAP,
          mix(C_BG, seek_on ? C_FG : C_MUTED, a));
@@ -5552,7 +5633,7 @@ static void draw_np_chips(int x0, int y, int a)
         int x = x0 + 16 + i * cw;
         bool on = np_quick && i == np_chip;
         if (on)
-            fill(x, y + 2, cw, 48, mix(C_BG, C_SEL, a));
+            fill_r(x, y + 2, cw, 48, met->radius, mix(C_BG, C_SEL, a), 256);
         text(x + 6, y + (on ? 8 : 6), chip_label[i], F_CAP,
              mix(C_BG, on ? C_ONSEL : C_MUTED, a));
         text(x + 6, y + (on ? 24 : 22), chip_value(i, buf, sizeof(buf)), F_LIST,
@@ -5592,7 +5673,7 @@ static void draw_qs(int y, int a)
         int x = 16 + i * 144;
         bool on = i == qs_sel;
         if (on)
-            fill(x, y + 8, 144, QS_H - 16, mix(C_BG, C_SEL, a));
+            fill_r(x, y + 8, 144, QS_H - 16, met->radius, mix(C_BG, C_SEL, a), 256);
         text(x + 6, y + 13, i ? "Sleep" : "Light", F_CAP,
              mix(C_BG, on ? C_ONSEL : C_MUTED, a));
         if (!i)
