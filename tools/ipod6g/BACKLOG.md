@@ -19,9 +19,9 @@ chaque point ; les questions ouvertes aussi.
     mauvais choix peut dérégler l'horloge ou l'alarme.
 - **Fichier de démarrage modifié** : proposer « Redémarrer ? Oui / Non »,
   puis l'écran ROLO.
-  - Maquettes Plat dans Penpot (U1, U2), textuelles, sélecteur de
-    Time & Date. Attend : validation, choix d'une illustration, déclinaison
-    Affiche et Ludique.
+  - Fait, en texte (U1, U2 dans Penpot). Reste : une illustration
+    (pistes : le logo de démarrage, une flèche circulaire, l'anneau du logo
+    qui se referme, l'ancienne et la nouvelle version).
 
 ## Interface
 
