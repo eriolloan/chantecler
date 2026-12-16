@@ -764,7 +764,7 @@ static void write_log(void)
 /* ---------- data ---------- */
 enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE,
                K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES, K_PLAYLISTS, K_PLTRACKS,
-               K_BOOKS, K_CHAPTERS };
+               K_BOOKS, K_CHAPTERS, K_MENU };
 
 struct item {
     const char *name;
@@ -820,7 +820,8 @@ struct header {
     int wait;               /* its bar, db_progress()'s */
 };
 
-#define MAX_LEVELS 4
+/* four of lists, and a context menu one deeper than the last */
+#define MAX_LEVELS 5
 static struct column cols[MAX_LEVELS];
 static struct arena arenas[MAX_LEVELS];
 static struct header hdrs[MAX_LEVELS];
@@ -832,6 +833,28 @@ static struct item root_items[] = {
     { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" },
 };
 static const char *const root_ctx[] = { "by artist", "by album", "by genre" };
+
+/* ---------- context menus ---------- */
+/* A long SELECT on a list's row opens its menu as one level more: the
+   list goes passive on the left, the menu is the active column, its row
+   on the focus line; MENU closes it. Up next has the same over Now
+   Playing. A row's action is its item's sort. */
+enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
+       MA_REMOVE, MA_MOVE, MA_RESHUFFLE, MA_PAUSE, MA_RATING };
+#define MENU_MAX    8
+#define MENU_SEP_H  9
+static struct item menu_items[MENU_MAX];    /* the browser's menu */
+static struct item qm_items[MENU_MAX];      /* Up next's */
+static struct column qmcol;
+static bool qm_open;        /* Up next's menu, target state */
+static int qm_p;            /* 0..256, how far it is open, linear */
+static int qm_from;
+static unsigned long qm_t0;
+static int qm_k;            /* the Up next row it is for */
+static bool q_moving;       /* a row lifted, the wheel moves it */
+static int q_move_from;
+static bool rate_edit;      /* the wheel sets the playing track's rating */
+static int rate_v;          /* 0..10, half stars */
 
 /* ---------- home ---------- */
 enum { H_NP, H_MUSIC, H_PODCASTS, H_BOOKS, H_PLAYLISTS, H_SETTINGS, H_COUNT };
@@ -1060,9 +1083,11 @@ static bool load_tags(struct column *c)
     a->items_used = a->str_used = 0;
     c->items = (struct item *)(void *)a->base;
     c->count = 0;
-    /* the second line: whose album, and for a genre's tracks which album */
+    /* the second line: whose album, and for a genre's tracks which album;
+       an artist's tracks, which only a menu loads, go album by album too */
     bool all_albums = c->kind == K_ALBUMS && !c->nfilt;
-    bool genre_tracks = c->kind == K_TRACKS && c->nfilt && c->filt_tag[0] == tag_genre;
+    bool genre_tracks = c->kind == K_TRACKS && c->nfilt
+                        && (c->filt_tag[0] == tag_genre || c->filt_tag[0] == tag_artist);
     c->two = all_albums || genre_tracks;
 
     if (!rb->tagcache_search(&tcs, tag_of[c->kind]))
@@ -1149,7 +1174,7 @@ static bool is_episode(const char *path)
 /* episodes marked played or unplayed this session: the database takes
    the writes when the disk next idles, reading it back before that gives
    the old state. The marks stand in until the episode plays again. */
-#define EP_MARKS 16
+#define EP_MARKS 64     /* a book's files, all at once */
 static struct { int idx; bool played; } ep_marks[EP_MARKS];
 static int ep_nmarks;
 
@@ -2210,7 +2235,14 @@ static bool panel_slider(const struct column *c, int k)
 /* ---------- rows ---------- */
 static bool row_is_header(const struct column *c, int k)
 {
-    return c->kind == K_PANEL && c->ps->rows[k].kind == P_HEADER;
+    return (c->kind == K_PANEL && c->ps->rows[k].kind == P_HEADER)
+           || (c->kind == K_MENU && c->items[k].sort == MA_SEP);
+}
+
+/* a menu's rows with a value under their label are two lines high */
+static bool menu_tall(const struct column *c, int k)
+{
+    return c->kind == K_MENU && (c->items[k].sort == MA_PAUSE || c->items[k].sort == MA_RATING);
 }
 
 /* how much the selection box covers row k at the animated position */
@@ -2241,12 +2273,19 @@ static bool tall_rows(const struct column *c) { return c->two || thumbs_in(c); }
 static int row_base(const struct column *c) { return tall_rows(c) ? ROW2_H : ROW_H; }
 static int row_sel(const struct column *c) { return tall_rows(c) ? ROW2_SEL_H : ROW_SEL_H; }
 
+/* the selected height of row k */
+static int row_sel_k(const struct column *c, int k)
+{
+    return menu_tall(c, k) ? ROW2_SEL_H : row_sel(c);
+}
+
 static int row_h(const struct column *c, int k)
 {
     if (row_is_header(c, k))
-        return HEADER_H;
+        return c->kind == K_MENU ? MENU_SEP_H : HEADER_H;
     int o = row_open(c, k);
-    int h = row_base(c) + (row_sel(c) - row_base(c)) * o / 256;
+    int base = menu_tall(c, k) ? ROW2_H : row_base(c);
+    int h = base + (row_sel_k(c, k) - base) * o / 256;
     if (k == c->sel && panel_slider(c, k))
         h += (ROW_EDIT_H - ROW_SEL_H) * edit_p / 256;
     return h;
@@ -3451,6 +3490,8 @@ static void home_label_at(int k, int *x, int *y)
    take the screen from level 1 */
 static bool wide_at(int d)
 {
+    if (cols[d].kind == K_MENU)
+        return false;
     return d >= 2 || (d == 1 && (cols[1].kind == K_PANEL || cols[1].kind == K_EPISODES
                                  || cols[1].kind == K_PLTRACKS || cols[1].kind == K_SOON
                                  || cols[1].kind == K_CHAPTERS));
@@ -3459,6 +3500,8 @@ static bool wide_at(int d)
    where the category follows "Settings" */
 static bool titled(int d)
 {
+    if (cols[d].kind == K_MENU)
+        return false;       /* the row it is for heads it */
     return !wide_at(d) || (d == 1 && section == H_SETTINGS);
 }
 static bool sets_morph;     /* this frame a category's label is the title's */
@@ -3484,7 +3527,8 @@ static int hdr_w(int d)
         return LCD_WIDTH - 2 * HOME_X;
     if (art_at(d))
         return ART2_X - HOME_X - 8;
-    return wide_at(d) ? LCD_WIDTH - 2 * HOME_X : ACTIVE_X - HOME_X - 12;
+    return wide_at(d) || cols[d].kind == K_MENU ? LCD_WIDTH - 2 * HOME_X
+                                                : ACTIVE_X - HOME_X - 12;
 }
 static int lead(int f) { return font_h[f] - LEAD_CUT; }    /* line step inside a block */
 static int hdr_bottom(int d)
@@ -3615,7 +3659,11 @@ static struct slotpos slot(int i, int d)
         return s;
     }
     if (i == d)
+    {
         s.x = ACTIVE_X;
+        if (cols[d].kind == K_MENU)
+            s.top = ptop;   /* its rows pass under the header, not over it */
+    }
     else if (i < d)
         s.x = PASSIVE_X - COL_STEP * (d - 1 - i);
     else
@@ -3705,8 +3753,8 @@ static int title_x(int d) { return d == 0 ? HOME_X : titled(d) ? HOME_X - TITLE_
 /* ND_STACK is a playlist's two covers, flying between their stack on the
    playlist's row and the rows of its first two tracks */
 /* ND_VIEW is a screen of its own in place of the browser: Time & Date,
-   Storage, Equalizer */
-enum { V_NONE, V_CLOCK, V_STORAGE, V_EQ };
+   Storage, Equalizer, Track Info */
+enum { V_NONE, V_CLOCK, V_STORAGE, V_EQ, V_INFO };
 static int view;
 enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_STACK, ND_BART, ND_VIEW,
              ND_SHEET, ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_ART, ND_QUEUE, ND_QS, ND_SB,
@@ -4333,9 +4381,13 @@ static void node_blend(const struct node *fr, struct node *to, int p)
    still running, every node is captured mid-flight; snapping it to its
    resting place would jump the frame and restart clocks that the eye has
    already integrated */
+static bool cap_held;       /* the scene on screen is already captured */
+
 static void scene_capture(void)
 {
     static struct node tmp[SCENE_MAX];
+    if (cap_held)
+        return;
     int nt = scene_build(tmp);
     if (tk_on)
     {
@@ -4402,43 +4454,57 @@ static void queue_fill(struct column *c, int k)
    bcol's own */
 static bool q_book;
 
+/* the queue's column read again, its selection on row sel (-1: the
+   track playing). False when there is nothing to list. */
+static bool queue_load(int sel)
+{
+    struct column *c = &qcol;
+    int ch = book_live_at(&bcol, playing_id3());
+    q_book = ch >= 0 && bcol.count > 1;
+    q_amount = rb->playlist_amount();
+    if (q_amount <= 0 && !q_book)
+        return false;
+    rb->memset(c, 0, sizeof(*c));
+    c->two = true;
+    if (q_book)
+    {
+        c->kind = K_CHAPTERS;
+        c->ar = &barena;
+        c->items = bcol.items;
+        c->count = bcol.count;
+        c->sel = ch;
+    }
+    else
+    {
+        c->kind = K_QUEUE;
+        c->ar = &qarena;
+        qarena.items_used = qarena.str_used = 0;
+        int n = MIN(q_amount, (int)(qarena.size / (sizeof(struct item) + 48)));
+        c->items = arena_items(&qarena, n);
+        rb->memset(c->items, 0, n * sizeof(struct item));
+        c->count = n;
+        q_first = rb->playlist_get_first_index(NULL);
+        c->sel = clampi(sel >= 0 ? sel : rb->playlist_get_display_index() - 1, 0, n - 1);
+    }
+    c->pos = c->sel * 256;
+    c->open_row = c->sel;
+    c->open_p = 256;
+    c->close_row = -1;
+    return true;
+}
+
+/* Up next's menu, a row lifted, a rating being set: all let go */
+static void qm_reset(void)
+{
+    qm_open = q_moving = rate_edit = false;
+    qm_p = 0;
+}
+
 static void queue_show(bool open)
 {
-    if (open)
-    {
-        struct column *c = &qcol;
-        int ch = book_live_at(&bcol, playing_id3());
-        q_book = ch >= 0 && bcol.count > 1;
-        q_amount = rb->playlist_amount();
-        if (q_amount <= 0 && !q_book)
-            return;
-        rb->memset(c, 0, sizeof(*c));
-        c->two = true;
-        if (q_book)
-        {
-            c->kind = K_CHAPTERS;
-            c->ar = &barena;
-            c->items = bcol.items;
-            c->count = bcol.count;
-            c->sel = ch;
-        }
-        else
-        {
-            c->kind = K_QUEUE;
-            c->ar = &qarena;
-            qarena.items_used = qarena.str_used = 0;
-            int n = MIN(q_amount, (int)(qarena.size / (sizeof(struct item) + 48)));
-            c->items = arena_items(&qarena, n);
-            rb->memset(c->items, 0, n * sizeof(struct item));
-            c->count = n;
-            q_first = rb->playlist_get_first_index(NULL);
-            c->sel = clampi(rb->playlist_get_display_index() - 1, 0, n - 1);
-        }
-        c->pos = c->sel * 256;
-        c->open_row = c->sel;
-        c->open_p = 256;
-        c->close_row = -1;
-    }
+    if (open && !queue_load(-1))
+        return;
+    qm_reset();
     scene_capture();
     q_open = open;
     go(open ? TK_QUEUE_OPEN : TK_QUEUE_CLOSE, open ? "queue open" : "queue close");
@@ -4863,6 +4929,84 @@ static void draw_stack_front(int x, int y, bool back, uint32_t key,
     draw_thumb(x, y, key, 0, 0, file, AH_SETTING, alpha);
 }
 
+/* ---------- drawing: menu rows ---------- */
+static const char *const pause_after_name[PAUSE_AFTER_NUM_MODES] = {
+    "Off", "This Track", "This Album",
+};
+
+/* a star, 11 px wide, row by row; the left half lit up to lit_w px */
+static const unsigned short star_rows[10] = {
+    0x020, 0x070, 0x070, 0x7ff, 0x3fe, 0x1fc, 0x1fc, 0x3de, 0x38e, 0x603,
+};
+#define STAR_W      11
+#define STAR_STEP   14
+
+static void draw_star(int x, int y, int lit_w, unsigned on, unsigned off)
+{
+    for (int r = 0; r < 10; r++)
+        for (int i = 0; i < STAR_W; i++)
+            if (star_rows[r] >> (STAR_W - 1 - i) & 1)
+                fill(x + i, y + r, 1, 1, i < lit_w ? on : off);
+}
+
+/* five stars for a rating 0..10, a half star a step */
+static void draw_stars(int x, int y, int v, unsigned on, unsigned off)
+{
+    for (int s = 0; s < 5; s++)
+    {
+        int lit = v >= 2 * s + 2 ? STAR_W : v == 2 * s + 1 ? STAR_W / 2 + 1 : 0;
+        draw_star(x + s * STAR_STEP, y, lit, on, off);
+    }
+}
+
+static int rating_now(void)
+{
+    struct mp3entry *id3 = playing_id3();
+    return rate_edit ? rate_v : id3 ? clampi(id3->rating, 0, 10) : 0;
+}
+
+/* a label, cut with "..." to its room; two-line rows carry their value
+   or the stars under it; Chapters opens a level */
+static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
+                          int cover, int open, int a)
+{
+    struct item *it = &c->items[k];
+    if (it->sort == MA_SEP)
+    {
+        fill(x, y + h / 2, w, 1, mix(C_BG, C_SEP, a));
+        return;
+    }
+    unsigned fg = mix(C_BG, mix(C_FG, C_ONSEL, cover), a);
+    unsigned muted = mix(C_BG, mix(C_MUTED, C_ONSEL, cover), a);
+    bool on = cover > 128;
+    int fnt = on ? F_LISTB : F_LIST;
+    int lx = x + TEXT_INSET + SEL_INDENT * open / 256;
+    int xr = x + w - 8;
+    bool tall = menu_tall(c, k);
+    int ly = tall ? y + (h - lead(F_LIST) - font_h[F_ROW2]) / 2 : y + (h - font_h[F_LIST]) / 2;
+    if (it->sort == MA_CHAPTERS)
+    {
+        text_right(xr, ly, ">", F_LIST, fg);
+        xr -= text_w(">", F_LIST) + 8;
+    }
+    int maxw = xr - lx, key = FIT_KEY(maxw * 2 + on);
+    if (it->fit_w != key)
+    {
+        it->fit_w = key;
+        it->fit_len = fit_len(it->name, fnt, maxw);
+    }
+    text(lx, ly, fitted(it->name, it->fit_len), fnt, fg);
+    if (it->sort == MA_PAUSE)
+        text(lx, ly + lead(F_LIST), pause_after_name[audio_get_pause_after()], F_ROW2, muted);
+    else if (it->sort == MA_RATING)
+    {
+        /* being set: the unlit ones show the row's ground through */
+        unsigned off = mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), cover), a);
+        draw_stars(lx, ly + lead(F_LIST) + (font_h[F_ROW2] - 10) / 2, rating_now(),
+                   rate_edit ? fg : muted, off);
+    }
+}
+
 /* st_step 0: no staircase, the rows fade in place by alpha */
 static void draw_column(struct column *c, const struct slotpos *sa,
                         const struct slotpos *sb, int p, int act, int alpha,
@@ -4901,6 +5045,8 @@ static void draw_column(struct column *c, const struct slotpos *sa,
     int bh = row_sel(c);
     if (a == c->sel && panel_slider(c, a) && edit_p)
         bh = row_h(c, a);
+    if (c->kind == K_MENU)
+        bh = lerp(row_sel_k(c, a), row_sel_k(c, MIN(a + 1, c->count - 1)), f);
     int by = row_is_header(c, a) ? top_a + ha : top_a + f * ha / 256;
     /* rows arrive from a short offset but leave for good: they travel to
        the right edge, clearing the slot the column behind slides into */
@@ -4924,6 +5070,11 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         if (c->kind == K_PANEL)
         {
             draw_panel_row(c, k, rx, y, w, h, cover, open, rp);
+            continue;
+        }
+        if (c->kind == K_MENU)
+        {
+            draw_menu_row(c, k, rx, y, w, h, cover, open, rp);
             continue;
         }
 
@@ -4954,7 +5105,14 @@ static void draw_column(struct column *c, const struct slotpos *sa,
             it->fit_w = key;
             it->fit_len = fit_len(it->name, fnt, maxw);
         }
+        /* fitted() has one buffer, which the second line's takes next */
+        char lbuf[128];
         const char *label = fitted(it->name, it->fit_len);
+        if (label != it->name)
+        {
+            rb->strlcpy(lbuf, label, sizeof(lbuf));
+            label = lbuf;
+        }
         int tw = text_w(label, fnt);
         /* the category's label is on its way to the title */
         if (sets_morph && c == &cols[0] && k == c->sel)
@@ -4984,7 +5142,22 @@ static void draw_column(struct column *c, const struct slotpos *sa,
             text(bx, ly + lead(F_LIST), sl, F_ROW2,
                  mix(C_BG, mix(C_MUTED, C_ONSEL, cover), rp));
         }
-        if (ew && (it->sort == EP_PROG || (it->sort == EP_NEW && c->kind == K_EPISODES)))
+        /* the row being moved in Up next: up and down marks on its end */
+        if (c == &qcol && q_moving && k == c->sel)
+        {
+            unsigned m = mix(C_BG, mix(C_FG, C_ONSEL, cover), rp);
+            int mx = rx + w - TEXT_INSET - 8, cy = y + h / 2;
+            for (int i = 0; i < 5; i++)
+            {
+                fill(mx - i, cy - 9 + i, 2, 2, m);
+                fill(mx + i, cy - 9 + i, 2, 2, m);
+                fill(mx - i, cy + 8 - i, 2, 2, m);
+                fill(mx + i, cy + 8 - i, 2, 2, m);
+            }
+        }
+        /* passive, the labels flush right run where the state is */
+        if (ew && spas < 128
+            && (it->sort == EP_PROG || (it->sort == EP_NEW && c->kind == K_EPISODES)))
         {
             int ex = rx + w - TEXT_INSET - ew, ey = y + h / 2;
             unsigned on = mix(C_ACCENT, C_ONSEL, cover);
@@ -5817,24 +5990,50 @@ static void draw_np_chips(int x0, int y, int a)
     }
 }
 
-/* the queue, over Now Playing */
+/* the queue, over Now Playing; its menu, as a level more: the rows go
+   passive on the left, the header names the row the menu is for */
 static void draw_queue(int x0, int py)
 {
     char buf[24];
     fill(x0, py, LCD_WIDTH - x0, LCD_HEIGHT - py, C_BG);
-    int y = py + 6;
-    text(x0 + HOME_X, y, q_book ? "Chapters" : "Up next", F_HEAD, C_FG);
-    y += lead(F_HEAD);
-    if (q_book)
-        rb->snprintf(buf, sizeof(buf), "%d of %d",
-                     book_live_at(&bcol, playing_id3()) + 1, bcol.count);
-    else
-        rb->snprintf(buf, sizeof(buf), "%d of %d",
-                     rb->playlist_get_display_index(), q_amount);
-    text(x0 + HOME_X, y, buf, F_SUB, C_MUTED);
-    struct slotpos s = { x0 + HOME_X - TEXT_INSET, LCD_WIDTH - 2 * (HOME_X - TEXT_INSET),
-                         y + font_h[F_SUB] + 6, 150, 256, 256, 0 };
-    draw_column(&qcol, &s, &s, 256, 256, 256, 0, 0);
+    int m = ease(qm_p);
+    int y = py + 6, hw = LCD_WIDTH - 2 * HOME_X;
+    if (m < 256)
+    {
+        int a = 256 - m;
+        text(x0 + HOME_X, y, q_book ? "Chapters" : "Up next", F_HEAD, mix(C_BG, C_FG, a));
+        if (q_book)
+            rb->snprintf(buf, sizeof(buf), "%d of %d",
+                         book_live_at(&bcol, playing_id3()) + 1, bcol.count);
+        else
+            rb->snprintf(buf, sizeof(buf), "%d of %d",
+                         rb->playlist_get_display_index(), q_amount);
+        text(x0 + HOME_X, y + lead(F_HEAD), buf, F_SUB, mix(C_BG, C_MUTED, a));
+    }
+    if (m > 0 && qm_k < qcol.count)
+    {
+        const struct item *it = &qcol.items[qm_k];
+        const char *nm = it->name ? it->name : "";
+        text(x0 + HOME_X, y, fitted(nm, fit_len(nm, F_HEAD, hw)), F_HEAD, mix(C_BG, C_FG, m));
+        if (it->sub)
+            text(x0 + HOME_X, y + lead(F_HEAD), fitted(it->sub, fit_len(it->sub, F_SUB, hw)),
+                 F_SUB, mix(C_BG, C_MUTED, m));
+    }
+    int top = y + lead(F_HEAD) + font_h[F_SUB] + 6;
+    struct slotpos wide = { x0 + HOME_X - TEXT_INSET, LCD_WIDTH - 2 * (HOME_X - TEXT_INSET),
+                            top, 150, 256, 256, 0 };
+    if (!m)
+    {
+        draw_column(&qcol, &wide, &wide, 256, 256, 256, 0, 0);
+        return;
+    }
+    /* both on the focus line, so the rows above the menu's show */
+    struct slotpos pas = { x0 + PASSIVE_X, COL_W, top, FOCUS_Y, 256, 0, 256 };
+    draw_column(&qcol, &wide, &pas, m, 256 - m, 256, 0, 0);
+    struct slotpos act = { x0 + ACTIVE_X, COL_W, top, pas.focus, 256, 0, 0 };
+    struct slotpos off = act;
+    off.x = LCD_WIDTH + 8;
+    draw_column(&qmcol, &off, &act, m, 256, 256, 0, 0);
 }
 
 static const struct settings_list *prow_setting(const struct prow *p);
@@ -6756,11 +6955,222 @@ static void draw_storage(int dx, int alpha)
     }
 }
 
+/* ---------- Track Info, Album Info ---------- */
+/* what a context menu tells of a track or an album: its tags and its
+   file, a row each, the value right; the wheel scrolls them */
+#define INFO_MAX    12
+#define INFO_ROW    26
+static struct {
+    const char *title;
+    char name[96];
+    int n, top;
+    struct { const char *lab; char val[48]; } r[INFO_MAX];
+} info;
+static struct mp3entry info_id3;
+static void tick(void);
+
+static void info_row(const char *lab, const char *val)
+{
+    if (!val || !val[0] || info.n >= INFO_MAX)
+        return;
+    info.r[info.n].lab = lab;
+    rb->strlcpy(info.r[info.n].val, val, sizeof(info.r[0].val));
+    info.n++;
+}
+
+static void fmt_length(char *buf, size_t n, unsigned long ms)
+{
+    unsigned long s = ms / 1000;
+    if (s >= 3600)
+        rb->snprintf(buf, n, "%lu:%02lu:%02lu", s / 3600, s / 60 % 60, s % 60);
+    else
+        rb->snprintf(buf, n, "%lu:%02lu", s / 60, s % 60);
+}
+
+/* a track's, the one playing's as playback has it, any other's read
+   from its file */
+static void info_track(const char *file)
+{
+    char buf[48];
+    struct mp3entry *id3 = playing_id3();
+    if (!id3 || rb->strcmp(db_rel(id3->path), db_rel(file)))
+    {
+        id3 = &info_id3;
+        rb->memset(id3, 0, sizeof(*id3));
+        int fd = rb->open(file, O_RDONLY);
+        if (fd >= 0)
+        {
+            rb->get_metadata(id3, fd, file);
+            rb->close(fd);
+        }
+    }
+    const char *slash = rb->strrchr(file, '/');
+    info.title = "Track Info";
+    rb->strlcpy(info.name, id3->title ? id3->title : slash ? slash + 1 : file,
+                sizeof(info.name));
+    info_row("Artist", id3->artist);
+    info_row("Album", id3->album);
+    if (id3->albumartist && (!id3->artist || rb->strcmp(id3->albumartist, id3->artist)))
+        info_row("Album Artist", id3->albumartist);
+    info_row("Genre", id3->genre_string);
+    if (id3->year > 0)
+    {
+        rb->snprintf(buf, sizeof(buf), "%d", id3->year);
+        info_row("Year", buf);
+    }
+    if (id3->tracknum > 0)
+    {
+        rb->snprintf(buf, sizeof(buf), "%d", id3->tracknum);
+        info_row("Track", buf);
+    }
+    if (id3->discnum > 0)
+    {
+        rb->snprintf(buf, sizeof(buf), "%d", id3->discnum);
+        info_row("Disc", buf);
+    }
+    if (id3->length)
+    {
+        fmt_length(buf, sizeof(buf), id3->length);
+        info_row("Length", buf);
+    }
+    if (id3->codectype)
+        info_row("Format", rb->get_codec_string(id3->codectype));
+    if (id3->bitrate)
+    {
+        rb->snprintf(buf, sizeof(buf), "%s%u kbps", id3->vbr ? "~" : "", id3->bitrate);
+        info_row("Bitrate", buf);
+    }
+    if (id3->frequency)
+    {
+        rb->snprintf(buf, sizeof(buf), "%lu.%lu kHz", id3->frequency / 1000,
+                     id3->frequency % 1000 / 100);
+        info_row("Sample Rate", buf);
+    }
+    if (id3->filesize)
+    {
+        fmt_size(buf, sizeof(buf), id3->filesize >> 10);
+        info_row("Size", buf);
+    }
+}
+
+static void cat_filters(const struct column *c, int k, struct column *n);
+
+/* an album's, from the database: its tracks and their length */
+static void info_album(const struct column *c, int k)
+{
+    char buf[48];
+    struct column t;
+    rb->memset(&t, 0, sizeof(t));
+    cat_filters(c, k, &t);
+    info.title = "Album Info";
+    rb->strlcpy(info.name, c->items[k].name, sizeof(info.name));
+    struct tagcache_search tcs;
+    int count = 0, year = 0;
+    unsigned long len = 0;
+    bool tagged = false;
+    if (rb->tagcache_search(&tcs, tag_title))
+    {
+        for (int i = 0; i < t.nfilt; i++)
+            rb->tagcache_search_add_filter(&tcs, t.filt_tag[i], t.filt_seek[i]);
+        while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+        {
+            count++;
+            len += MAX(0, rb->tagcache_get_numeric(&tcs, tag_length));
+            year = MAX(year, (int)rb->tagcache_get_numeric(&tcs, tag_year));
+            if (tagged)
+                continue;
+            tagged = true;
+            if (entry_tag(&tcs, tag_albumartist, sub_buf, sizeof(sub_buf))
+                || entry_tag(&tcs, tag_artist, sub_buf, sizeof(sub_buf)))
+                info_row("Artist", sub_buf);
+            if (entry_tag(&tcs, tag_genre, sub_buf, sizeof(sub_buf)))
+                info_row("Genre", sub_buf);
+        }
+        rb->tagcache_search_finish(&tcs);
+    }
+    if (year > 0)
+    {
+        rb->snprintf(buf, sizeof(buf), "%d", year);
+        info_row("Year", buf);
+    }
+    rb->snprintf(buf, sizeof(buf), "%d", count);
+    info_row("Tracks", buf);
+    if (len)
+    {
+        fmt_length(buf, sizeof(buf), len);
+        info_row("Length", buf);
+    }
+}
+
+/* over the menu it came from, which it gives back as it was */
+static void info_open(const struct column *c, int k)
+{
+    scene_capture();
+    info.n = info.top = 0;
+    if (c->kind == K_ALBUMS)
+        info_album(c, k);
+    else
+        info_track(c->items[k].file);
+    view = V_INFO;
+    go(TK_VIEW_OPEN, "info open");
+}
+
+static int info_rows_shown(void)
+{
+    return (LCD_HEIGHT - (HDR_Y + font_h[F_SUB] + 12)) / INFO_ROW;
+}
+
+static bool info_handle(long b)
+{
+    long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
+    switch (base)
+    {
+        case BUTTON_MENU:
+            if (!(b & BUTTON_REL) || menu_long)
+                return false;       /* held: the quick screen */
+            scene_capture();
+            view = V_NONE;
+            go(TK_VIEW_CLOSE, "info close");
+            return true;
+        case BUTTON_SCROLL_FWD:
+        case BUTTON_SCROLL_BACK:
+            if (!(b & BUTTON_REL))
+            {
+                int top = clampi(info.top + (base == BUTTON_SCROLL_FWD ? 1 : -1), 0,
+                                 MAX(0, info.n - info_rows_shown()));
+                if (top != info.top)
+                    tick();
+                info.top = top;
+            }
+            return true;
+        case BUTTON_SELECT:
+        case BUTTON_LEFT:
+        case BUTTON_RIGHT:
+            return true;
+    }
+    return false;
+}
+
+static void draw_info(int dx, int alpha)
+{
+    int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
+    unsigned fg = mix(C_BG, C_FG, alpha), muted = mix(C_BG, C_MUTED, alpha);
+    text(x0, TITLE_Y, info.title, F_TITLE, fg);
+    text(x0, HDR_Y, fitted(info.name, fit_len(info.name, F_SUB, W)), F_SUB, muted);
+    int y = HDR_Y + font_h[F_SUB] + 12;
+    for (int i = info.top; i < info.n && y + INFO_ROW <= LCD_HEIGHT; i++, y += INFO_ROW)
+    {
+        int lw = text_w(info.r[i].lab, F_SUB);
+        text(x0, y + 4, info.r[i].lab, F_SUB, muted);
+        const char *v = info.r[i].val;
+        text_right(x0 + W, y + 2, fitted(v, fit_len(v, F_LIST, W - lw - 12)), F_LIST, fg);
+    }
+}
+
 /* ---------- Equalizer ---------- */
 /* five bands on the core's first five, a preset or Custom's own gains; the
    precut follows the highest gain so nothing clips. The core's bands and
    their menus stay as they were for whoever wants ten */
-static void tick(void);
 #define EQ_N            5
 #define EQ_MAXDB        12
 #define T_EQ_MOVE       200
@@ -7347,6 +7757,8 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
         case ND_VIEW:
             if (b->band.view == V_STORAGE)
                 draw_storage(lerp(a->band.relx, b->band.relx, p), alpha);
+            else if (b->band.view == V_INFO)
+                draw_info(lerp(a->band.relx, b->band.relx, p), alpha);
             else if (b->band.view == V_EQ)
                 draw_eq(lerp(a->band.relx, b->band.relx, p), alpha);
             else
@@ -7488,6 +7900,20 @@ static void header_for(int d)
     if (c->kind == K_SETS)
     {
         set_header(d, "", "", "");
+        return;
+    }
+    /* a menu: the row it is for, its detail or what its list is of */
+    if (c->kind == K_MENU)
+    {
+        const struct column *up = &cols[d - 1];
+        const struct item *it = &up->items[up->sel];
+        char sb[96];
+        const char *sub = row_sub(up, it, sb, sizeof(sb));
+        if (!sub || !sub[0])
+            sub = up->kind == K_TRACKS || up->kind == K_EPISODES || up->kind == K_PLTRACKS
+                  ? hdrs[d - 1].ctx[0] : "";
+        rb->strlcpy(count, sub, sizeof(count));
+        set_header(d, it->name, count, "");
         return;
     }
     /* a category: its name is in the title */
@@ -7921,7 +8347,7 @@ static void pod_reload(void)
         start_level(depth - 1, "back");     /* none left under way */
 }
 
-/* a long SELECT on an episode: played, or unplayed again. The playing
+/* an episode's menu, Mark Played: played, or unplayed again. The playing
    one plays on; the core leaves it no resume point when it ends. */
 static void ep_toggle(void)
 {
@@ -8099,6 +8525,7 @@ static void np_play(int idx, long el)
     seek_on = false;
     seek_hold = 0;
     q_open = false;
+    qm_reset();
     vol_shown = false;
     go(TK_PLAY, "play");
 }
@@ -8171,6 +8598,31 @@ static void book_resume(void)
     book_start(k < bcol.count ? k : 0, true);
 }
 
+/* what row k of an artists', genres' or albums' list stands for, as the
+   filters of the list one level down; an album's under an artist, only
+   that artist's */
+static void cat_filters(const struct column *c, int k, struct column *n)
+{
+    n->filt_tag[0] = c->kind == K_ARTISTS ? tag_artist
+                   : c->kind == K_GENRES ? tag_genre : tag_album;
+    n->filt_seek[0] = c->items[k].seek;
+    n->nfilt = 1;
+    if (c->kind == K_ALBUMS && c->nfilt && c->filt_tag[0] == tag_artist)
+    {
+        n->filt_tag[1] = tag_artist;
+        n->filt_seek[1] = c->filt_seek[0];
+        n->nfilt = 2;
+    }
+}
+
+/* a playlist's file, from its row: the name, a NUL, the extension */
+static void pl_path(const struct item *it, char *buf, size_t n)
+{
+    const char *pd = pl_dir();
+    rb->snprintf(buf, n, "%s%s%s.%s", pd, pd[rb->strlen(pd) - 1] == '/' ? "" : "/",
+                 it->name, it->name + rb->strlen(it->name) + 1);
+}
+
 static void enter(void)
 {
     struct column *c = &cols[depth];
@@ -8233,11 +8685,8 @@ static void enter(void)
     }
     else if (c->kind == K_PLAYLISTS)
     {
-        const char *pd = pl_dir();
         n->kind = K_PLTRACKS;
-        rb->snprintf(pl_file, sizeof(pl_file), "%s%s%s.%s", pd,
-                     pd[rb->strlen(pd) - 1] == '/' ? "" : "/", it->name,
-                     it->name + rb->strlen(it->name) + 1);
+        pl_path(it, pl_file, sizeof(pl_file));
     }
     else if (c->kind == K_BOOKS)
     {
@@ -8252,26 +8701,11 @@ static void enter(void)
         if (it->file)
             rb->strlcpy(pod_art_path, it->file, sizeof(pod_art_path));
     }
-    else if (c->kind == K_ARTISTS || c->kind == K_GENRES)
+    else if (c->kind == K_ARTISTS || c->kind == K_GENRES || c->kind == K_ALBUMS)
     {
-        /* an artist's albums; a genre's tracks */
+        /* an artist's albums; a genre's or an album's tracks */
         n->kind = c->kind == K_ARTISTS ? K_ALBUMS : K_TRACKS;
-        n->filt_tag[0] = c->kind == K_ARTISTS ? tag_artist : tag_genre;
-        n->filt_seek[0] = it->seek;
-        n->nfilt = 1;
-    }
-    else if (c->kind == K_ALBUMS)
-    {
-        n->kind = K_TRACKS;
-        n->filt_tag[0] = tag_album;
-        n->filt_seek[0] = it->seek;
-        n->nfilt = 1;
-        if (c->nfilt && c->filt_tag[0] == tag_artist)
-        {
-            n->filt_tag[1] = tag_artist;
-            n->filt_seek[1] = c->filt_seek[0];
-            n->nfilt = 2;
-        }
+        cat_filters(c, c->sel, n);
     }
     else
         return;
@@ -8312,6 +8746,298 @@ static void move_sel(struct column *c, int dir)
         tick();
     }
     select_row(c, s);
+}
+
+/* ---------- context menus: building, acting ---------- */
+static void menu_reset(struct column *m, struct item *buf)
+{
+    rb->memset(m, 0, sizeof(*m));
+    m->kind = K_MENU;
+    m->items = buf;
+    m->close_row = -1;
+    m->open_p = 256;
+}
+
+static void menu_add(struct column *m, int act, const char *name)
+{
+    struct item *it = &m->items[m->count++];
+    rb->memset(it, 0, sizeof(*it));
+    it->name = name;
+    it->sort = act;
+}
+
+/* the lists a long SELECT opens a menu on */
+static bool menu_on(enum colkind k)
+{
+    return k == K_ARTISTS || k == K_ALBUMS || k == K_GENRES || k == K_TRACKS
+           || k == K_PLTRACKS || k == K_PLAYLISTS || k == K_EPISODES || k == K_BOOKS;
+}
+
+/* Play Next and Queue add to what plays: there has to be something */
+static bool can_queue(void)
+{
+    return rb->audio_status() & AUDIO_STATUS_PLAY;
+}
+
+static void menu_open(void)
+{
+    struct column *c = &cols[depth];
+    if (!c->count || depth >= MAX_LEVELS - 1)
+        return;
+    const struct item *it = &c->items[c->sel];
+    struct column *m = &cols[depth + 1];
+    menu_reset(m, menu_items);
+    m->ar = &arenas[depth + 1];
+    if (c->kind == K_BOOKS)
+    {
+        menu_add(m, MA_CHAPTERS, "Chapters");
+        menu_add(m, MA_FINISHED, it->sort == EP_DONE ? "Mark Unfinished" : "Mark Finished");
+    }
+    else
+    {
+        if (c->kind == K_EPISODES)
+        {
+            menu_add(m, MA_PLAYED, it->sort == EP_DONE ? "Mark Unplayed" : "Mark Played");
+            if (can_queue())
+                menu_add(m, MA_SEP, "");
+        }
+        if (can_queue())
+        {
+            menu_add(m, MA_NEXT, "Play Next");
+            menu_add(m, MA_QUEUE, "Queue");
+        }
+        if (c->kind == K_TRACKS || c->kind == K_PLTRACKS)
+            menu_add(m, MA_INFO, "Track Info");
+        else if (c->kind == K_ALBUMS)
+            menu_add(m, MA_INFO, "Album Info");
+    }
+    if (!m->count)
+        return;         /* nothing playing, nothing to do with an artist */
+    header_for(depth + 1);
+    tick();
+    start_level(depth + 1, "menu");
+}
+
+/* row k's tracks after the one playing (next), or after those added
+   before; how many went in */
+static int menu_enqueue(const struct column *c, int k, bool next)
+{
+    const struct item *it = &c->items[k];
+    int pos = next ? PLAYLIST_INSERT_FIRST : PLAYLIST_INSERT;
+    if (c->kind == K_PLAYLISTS)
+    {
+        static char path[MAX_PATH];
+        pl_path(it, path, sizeof(path));
+        return rb->playlist_insert_playlist(NULL, path, pos, false) >= 0;
+    }
+    if (c->kind == K_TRACKS || c->kind == K_PLTRACKS || c->kind == K_EPISODES)
+        return it->file && rb->playlist_insert_track(NULL, it->file, pos, false, true) >= 0;
+    /* an artist, an album, a genre: its tracks as its list orders them, in
+       the arena of the level the menu holds */
+    struct column t;
+    rb->memset(&t, 0, sizeof(t));
+    t.kind = K_TRACKS;
+    t.ar = &arenas[depth];
+    cat_filters(c, k, &t);
+    if (!load_column(&t))
+        return 0;
+    int n = 0;
+    for (int i = 0; i < t.count; i++)
+        n += rb->playlist_insert_track(NULL, t.items[i].file, n ? PLAYLIST_INSERT : pos,
+                                       false, false) >= 0;
+    rb->playlist_sync(NULL);
+    return n;
+}
+
+/* a book's files all played, or none: as for an episode, marks stand in
+   until the database has taken the writes */
+static void book_mark(const struct item *bk_it, bool done)
+{
+    struct tagcache_search tcs;
+    if (!rb->tagcache_search(&tcs, tag_filename))
+        return;
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (!is_book_file(tcs_buf))
+            continue;
+        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
+        if (book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf)) != bk_it->key)
+            continue;
+        int m = ep_mark_find(tcs.idx_id);
+        if (m < 0)
+            m = ep_nmarks++ % EP_MARKS;
+        ep_marks[m].idx = tcs.idx_id;
+        ep_marks[m].played = done;
+        ep_write(tcs.idx_id, done);
+    }
+    rb->tagcache_search_finish(&tcs);
+    toast_show(TK_DONE, TI_KIND, done ? "Marked as finished" : "Marked as unfinished", NULL);
+}
+
+static void menu_act(void)
+{
+    struct column *m = &cols[depth];
+    struct column *c = &cols[depth - 1];
+    int k = c->sel;
+    switch (m->items[m->sel].sort)
+    {
+        case MA_NEXT:
+        case MA_QUEUE:
+        {
+            bool next = m->items[m->sel].sort == MA_NEXT;
+            if (menu_enqueue(c, k, next) > 0)
+                toast_show(TK_DONE, TI_KIND, next ? "Playing next" : "Queued",
+                           c->items[k].name);
+            start_level(depth - 1, "back");
+            break;
+        }
+        case MA_INFO:
+            info_open(c, k);
+            break;
+        case MA_PLAYED:
+            start_level(depth - 1, "back");
+            ep_toggle();
+            break;
+        case MA_FINISHED:
+        {
+            bool done = c->items[k].sort != EP_DONE;
+            start_level(depth - 1, "back");
+            book_mark(&c->items[k], done);
+            tick();
+            book_reload();
+            break;
+        }
+        case MA_CHAPTERS:
+            /* the chapters take the menu's place: the flight starts from
+               the menu on screen */
+            scene_capture();
+            cap_held = true;
+            depth--;
+            enter();
+            cap_held = false;
+            break;
+    }
+}
+
+/* ---------- Up next's menu ---------- */
+static bool rating_ok(void)
+{
+    struct mp3entry *id3 = playing_id3();
+    return id3 && id3->tagcache_idx && rb->global_settings->runtimedb && tagcache_is_usable();
+}
+
+static void qm_show(bool open)
+{
+    qm_from = qm_p;
+    qm_t0 = NOW_US();
+    qm_open = open;
+}
+
+/* the menu of row k: the track playing is rated, the others removed or
+   moved; the whole list reshuffled, playback paused after a track or
+   an album */
+static void qm_open_for(int k)
+{
+    qm_k = k;
+    menu_reset(&qmcol, qm_items);
+    if (k == rb->playlist_get_display_index() - 1)
+    {
+        if (rating_ok())
+        {
+            menu_add(&qmcol, MA_RATING, "Rating");
+            menu_add(&qmcol, MA_SEP, "");
+        }
+    }
+    else
+    {
+        menu_add(&qmcol, MA_REMOVE, "Remove");
+        menu_add(&qmcol, MA_MOVE, "Move");
+        menu_add(&qmcol, MA_SEP, "");
+    }
+    menu_add(&qmcol, MA_RESHUFFLE, "Reshuffle");
+    menu_add(&qmcol, MA_PAUSE, "Pause After");
+    tick();
+    qm_show(true);
+}
+
+/* the queue read again, the menu gone at once: its rows changed under it */
+static void qm_after(int sel)
+{
+    qm_reset();
+    if (!queue_load(sel))
+        queue_show(false);
+}
+
+static void qm_act(void)
+{
+    int idx = (q_first + qm_k) % MAX(q_amount, 1);
+    switch (qm_items[qmcol.sel].sort)
+    {
+        case MA_REMOVE:
+            playlist_delete(NULL, idx);
+            tick();
+            qm_after(MIN(qm_k, rb->playlist_amount() - 1));
+            break;
+        case MA_MOVE:
+            qm_show(false);
+            q_moving = true;
+            q_move_from = qm_k;
+            select_row(&qcol, qm_k);
+            tick();
+            break;
+        case MA_RESHUFFLE:
+            playlist_randomise(NULL, *rb->current_tick, true);
+            toast_show(TK_DONE, TI_KIND, "Up next reshuffled", NULL);
+            tick();
+            qm_after(-1);
+            break;
+        case MA_PAUSE:
+            audio_set_pause_after((audio_get_pause_after() + 1) % PAUSE_AFTER_NUM_MODES);
+            tick();
+            break;
+        case MA_RATING:
+        {
+            struct mp3entry *id3 = playing_id3();
+            if (!rate_edit)
+                rate_v = id3 ? clampi(id3->rating, 0, 10) : 0;
+            else if (id3 && id3->tagcache_idx)
+            {
+                id3->rating = rate_v;
+                rb->tagcache_update_numeric(id3->tagcache_idx - 1, tag_rating, rate_v);
+            }
+            rate_edit = !rate_edit;
+            tick();
+            break;
+        }
+    }
+}
+
+/* the lifted row goes down or up a place; the playlist only moves it
+   where it is dropped */
+static void q_move_by(int dir)
+{
+    int k = qcol.sel, nk = k + dir;
+    if (nk < 0 || nk >= qcol.count)
+        return;
+    if (!qcol.items[k].name)
+        queue_fill(&qcol, k);
+    if (!qcol.items[nk].name)
+        queue_fill(&qcol, nk);
+    struct item t = qcol.items[k];
+    qcol.items[k] = qcol.items[nk];
+    qcol.items[nk] = t;
+    tick();
+    select_row(&qcol, nk);
+}
+
+static void q_drop(bool keep)
+{
+    int to = qcol.sel;
+    q_moving = false;
+    if (keep && to != q_move_from)
+        playlist_move(NULL, (q_first + q_move_from) % q_amount, (q_first + to) % q_amount);
+    tick();
+    qm_after(keep ? to : q_move_from);
 }
 
 /* a switch flips, a value steps to the next, both applied and saved at
@@ -8423,6 +9149,7 @@ static void np_toggle(bool open)
     seek_on = false;
     seek_hold = 0;
     q_open = false;
+    qm_reset();
     vol_shown = false;
     if (!fly)
         go(open ? TK_NP_OPEN : TK_NP_CLOSE, open ? "np open" : "np close");
@@ -8876,6 +9603,14 @@ static bool update(unsigned long now)
         anim |= col_step(&hcol, k, step);
     if (q_open)
         anim |= col_step(&qcol, k, step);
+    if (qm_p != (qm_open ? 256 : 0))
+    {
+        int t = clampi((int)((now - qm_t0) / 1000) * 256 / T_LEVEL, 0, 256);
+        qm_p = lerp(qm_from, qm_open ? 256 : 0, t);
+        anim = true;
+    }
+    if (qm_p)
+        anim |= col_step(&qmcol, k, step);
     return anim;
 }
 
@@ -8892,6 +9627,8 @@ static void handle(long b)
     if (view == V_STORAGE && !np && !qs_open && stor_handle(b))
         return;
     if (view == V_EQ && !np && !qs_open && eq_handle(b))
+        return;
+    if (view == V_INFO && !np && !qs_open && info_handle(b))
         return;
     if (base == BUTTON_SCROLL_FWD || base == BUTTON_SCROLL_BACK)
     {
@@ -8921,6 +9658,17 @@ static void handle(long b)
                 rb->set_sleeptimer_duration(sleep_min[sleep_idx]);
             }
         }
+        else if (np && q_open && q_moving)
+            q_move_by(dir);
+        else if (np && q_open && rate_edit)
+        {
+            int v = clampi(rate_v + dir, 0, 10);
+            if (v != rate_v)
+                tick();
+            rate_v = v;
+        }
+        else if (np && q_open && qm_open)
+            move_sel(&qmcol, dir);
         else if (np && q_open)
             move_sel(&qcol, dir);
         else if (np && np_quick)
@@ -8977,7 +9725,10 @@ static void handle(long b)
             else if (qs_open) qs_toggle(false);
             else if (np)
             {
-                if (q_open) queue_show(false);
+                if (q_open && q_moving) q_drop(false);
+                else if (q_open && rate_edit) rate_edit = false;
+                else if (q_open && qm_open) qm_show(false);
+                else if (q_open) queue_show(false);
                 else if (np_quick) np_quick = false;
                 else if (seek_on) seek_on = false;      /* cancel: playback never moved */
                 else np_toggle(false);
@@ -9005,13 +9756,29 @@ static void handle(long b)
                 }
                 break;
             }
+            if (np && q_open && (qm_open || q_moving))
+            {
+                /* the menu's row acts, the lifted row drops, at once */
+                if (rel)
+                    sel_long = false;
+                else if (!rep && !sel_long)
+                {
+                    if (q_moving) q_drop(true);
+                    else qm_act();
+                    sel_long = true;    /* the release belongs to this press */
+                }
+                break;
+            }
             if (np)
             {
-                /* tap: lookup (or the chip / queue row); hold: the chips */
+                /* tap: lookup (or the chip / queue row); hold: the chips,
+                   on an Up next row its menu */
                 if (rep && !sel_long)
                 {
                     sel_long = true;
-                    if (!q_open)
+                    if (q_open && !q_book)
+                        qm_open_for(qcol.sel);
+                    else if (!q_open)
                     {
                         seek_on = false;
                         np_quick = !np_quick;
@@ -9026,9 +9793,9 @@ static void handle(long b)
                 }
                 break;
             }
-            /* an episode plays on release: held, it is marked played. A
-               book goes on on release: held, its chapters open. */
-            if (!home_on && (cols[depth].kind == K_EPISODES || cols[depth].kind == K_BOOKS))
+            /* a row with a menu acts on release: held, its menu opens. A
+               book goes on where it was left. */
+            if (!home_on && menu_on(cols[depth].kind))
             {
                 bool book = cols[depth].kind == K_BOOKS;
                 if (!rel && !rep)
@@ -9036,8 +9803,7 @@ static void handle(long b)
                 else if (rep && ep_press && !sel_long)
                 {
                     sel_long = true;
-                    if (book) enter();
-                    else ep_toggle();
+                    menu_open();
                 }
                 else if (rel)
                 {
@@ -9058,6 +9824,8 @@ static void handle(long b)
                 home_select();
             else if (cols[depth].kind == K_PANEL)
                 panel_select();
+            else if (cols[depth].kind == K_MENU)
+                menu_act();
             else
                 enter();
             if (np_open)
@@ -9337,8 +10105,9 @@ static void setup(void)
     size_t size = SHELL_MEM;
     art_carve(&buf, &size);
     /* level 1 holds the long lists (all artists / albums), level 0 the
-       podcasts' shows; the queue gets an eighth */
-    size_t share[MAX_LEVELS] = { size / 16, size * 5 / 16, size / 4, size / 4 };
+       podcasts' shows, level 4 only a menu, which keeps nothing there;
+       the queue gets an eighth */
+    size_t share[MAX_LEVELS] = { size / 16, size * 5 / 16, size / 4, size / 4, 0 };
     for (int i = 0; i < MAX_LEVELS; i++)
     {
         arenas[i].base = buf;
@@ -9362,6 +10131,7 @@ static void open_home(void)
 {
     depth = 0;
     np_open = q_open = qs_open = editing = false;
+    qm_reset();
     edit_p = 0;
     reset_column(&cols[0], 0);
     reset_column(&hcol, 0);
@@ -9492,7 +10262,8 @@ static void run(void)
     {
         bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0) || clk_moving()
                     || stor_busy() || eq_moving() || seek_on || mk.at
-                    || (q_open && col_moving(&qcol)) || art_fading()
+                    || (q_open && col_moving(&qcol)) || qm_p != (qm_open ? 256 : 0)
+                    || (qm_p && col_moving(&qmcol)) || art_fading()
                     || toast_moving(NOW_US());
         for (int i = 0; i <= depth; i++)
             anim |= col_moving(&cols[i]);

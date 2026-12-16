@@ -29,24 +29,13 @@ chaque point ; les questions ouvertes aussi.
   curseur, une seule liste, etc., partagés par tous les écrans, pour que
   chacun se comporte pareil (l'écran de redémarrage avait son propre
   sélecteur, qui ne glissait pas comme celui de Time & Date).
-- **Menu contextuel** : maquettes d'abord (board « MC - Menu contextuel » :
-  le menu remplace la pochette sur la moitié droite, 144 px de texte,
-  8 lignes au plus). SELECT maintenu l'ouvre. Tri fait sur l'inventaire
-  des menus de Rockbox :
-  - Bibliothèque (artiste, album, genre, piste, playlist) : Play Next,
-    Play Later (le « Add » de Rockbox : après les derniers ajouts, dans
-    l'ordre), Add to Playlist, Show Track Info. Pas de Play Last, Queue,
-    variantes Shuffled, Play, PictureFlow, Show in Files ni Delete.
-  - Now Playing n'a pas de menu (SELECT maintenu garde les puces) : ses
-    entrées vont dans la file (PLAY maintenu). Sur une piste de la file :
-    Remove, Move ; pour la liste : Shuffle, Save Current Playlist,
-    Pause After ; pour la piste en cours : Set Song Rating. Pas de
-    View Current Playlist, Cuesheet, Bookmarks ni Pitch.
-  - Épisodes : Mark Played / Unplayed passe dans le menu. Livres : même
-    geste, le menu contient Chapters et Mark Finished / Unfinished.
-  - Pas d'opérations sur les fichiers.
-  - Add to Playlist et Save Current Playlist attendent la création de
-    playlists et le clavier.
+- **Menu contextuel** : fait (maquettes MC1-MC7). SELECT maintenu l'ouvre
+  comme un niveau de plus. Bibliothèque : Play Next, Queue (le « Add » de
+  Rockbox), Album Info / Track Info ; épisodes : Mark Played, Play Next,
+  Queue ; livres : Chapters, Mark Finished ; Up next : Remove, Move,
+  Rating (piste en cours), Reshuffle, Pause After. Now Playing n'a pas de
+  menu. Reste : Add to Playlist et Save as Playlist, qui attendent la
+  création de playlists et le clavier.
 - **Replay gain** : à discuter avant de coder.
 - **Défilement du texte ON/OFF** : dans Display. L'interface coupe les textes
   longs avec « ... » et ne les fait pas défiler : le défilement est à créer.
