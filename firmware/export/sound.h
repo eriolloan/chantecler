@@ -37,6 +37,7 @@ sound_set_type* sound_get_fn(int setting);
 void sound_set_volume(int value);
 void sound_set_balance(int value);
 void sound_set_dsp_boost(int value);
+int sound_get_dsp_boost(void);
 void sound_set_bass(int value);
 void sound_set_treble(int value);
 void sound_set_channels(int value);

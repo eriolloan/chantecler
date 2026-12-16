@@ -36,14 +36,6 @@ chaque point ; les questions ouvertes aussi.
 - **Création de playlists**.
 - **Clavier à l'écran** : maquettes d'abord.
 
-## Son
-
-- **Largeur stéréo**.
-- **Haas**.
-- **Perception des basses**.
-- **Fatigue auditive** : dans le quickscreen ?
-- **Compression** : dans le quickscreen ?
-
 ## Architecture
 
 - **Supprimer les extensions ?**

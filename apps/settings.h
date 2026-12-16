@@ -290,7 +290,10 @@ void sound_settings_apply(void);
 void settings_apply_skins(void);
 
 void settings_apply(bool read_disk);
+int dsp_makeup(void);
 void eq_precut_apply(int precut);
+void pbe_apply(int strength);
+void pbe_precut_apply(int precut);
 void settings_apply_pm_range(void);
 #ifdef HAVE_COMPOSITE_VIDEO_OUT
 void settings_apply_videoout(int mode);

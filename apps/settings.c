@@ -929,12 +929,33 @@ void settings_apply_videoout(int mode)
 }
 #endif
 
-/* The EQ's precut keeps its boosts from clipping; the analog volume rises
-   as much, so a boost adds and nothing else drops */
+/* The DSP's cuts ahead of its boosts, tenth dB: the EQ's precut, and the
+   bass enhancement's own (its shelf sits 0.5 dB under its precut setting).
+   The analog volume rises as much, so a boost adds and nothing else drops */
+int dsp_makeup(void)
+{
+    int m = global_settings.eq_enabled ? global_settings.eq_precut : 0;
+    if (global_settings.pbe)
+        m += 5 - global_settings.pbe_precut;
+    return m;
+}
+
 void eq_precut_apply(int precut)
 {
     dsp_set_eq_precut(precut);
-    sound_set_dsp_boost(global_settings.eq_enabled ? precut : 0);
+    sound_set_dsp_boost(dsp_makeup());
+}
+
+void pbe_apply(int strength)
+{
+    dsp_pbe_enable(strength);
+    sound_set_dsp_boost(dsp_makeup());
+}
+
+void pbe_precut_apply(int precut)
+{
+    dsp_pbe_precut(precut);
+    sound_set_dsp_boost(dsp_makeup());
 }
 
 void settings_apply(bool read_disk)

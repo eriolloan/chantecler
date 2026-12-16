@@ -2051,11 +2051,11 @@ const struct settings_list settings[] = {
     INT_SETTING_NOWRAP(F_SOUNDSETTING, pbe,
                        LANG_PBE, 0,
                        "pbe", UNIT_PERCENT, 0, 100,
-                       25, NULL, NULL, dsp_pbe_enable),
+                       25, NULL, NULL, pbe_apply),
     INT_SETTING_NOWRAP(F_SOUNDSETTING, pbe_precut,
                        LANG_EQUALIZER_PRECUT, -25,
                        "pbe precut", UNIT_DB, -45, 0,
-                       1, db_format, NULL, dsp_pbe_precut),
+                       1, db_format, NULL, pbe_precut_apply),
 #ifdef HAVE_PITCHCONTROL
     /* timestretch */
     OFFON_SETTING(F_SOUNDSETTING, timestretch_enabled, LANG_TIMESTRETCH, true,

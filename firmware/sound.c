@@ -350,6 +350,11 @@ void sound_set_dsp_boost(int value)
         set_prescaled_volume();
 }
 
+int sound_get_dsp_boost(void)
+{
+    return sound_prescaler.dsp_boost;
+}
+
 void sound_set_balance(int value)
 {
     if (!audio_is_initialized)

@@ -806,6 +806,7 @@ struct column {
                                chapters: their book's */
     const char *title, *author;     /* chapters: their book's */
     struct arena *ar;
+    struct pstate *ps;      /* a settings panel's rows */
 };
 
 /* header block: a name (2 lines max), a detail line and a count */
@@ -871,19 +872,32 @@ static const char *soon_ctx, *soon_count;   /* what an empty page says */
 /* settings: the core's categories, each a panel of rows bound to the
    core's own settings, which apply and save at once; links open screens
    only the core has */
-enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO };
+enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO, P_PANEL };
 /* what an info row reads, in its off */
 enum { INFO_VERSION, INFO_STORAGE, INFO_BATTERY };
-struct prow { enum pkind kind; int lang; const char *text; size_t off; };
-#define PR_HEAD(l)      { P_HEADER, (l), NULL, 0 }
-#define PR_SET(l, f)    { P_SETTING, (l), NULL, offsetof(struct user_settings, f) }
-#define PR_LINK(l)      { P_LINK, (l), NULL, 0 }
-#define PR_INFO(t, id)  { P_INFO, -1, (t), (id) }
+/* steps: a value SELECT steps through, though the core's setting is one
+   that would slide */
+struct prow { enum pkind kind; int lang; const char *text; size_t off; bool steps; };
+#define PR_HEAD(l)      { P_HEADER, (l), NULL, 0, false }
+#define PR_SET(l, f)    { P_SETTING, (l), NULL, offsetof(struct user_settings, f), false }
+#define PR_LINK(l)      { P_LINK, (l), NULL, 0, false }
+#define PR_INFO(t, id)  { P_INFO, -1, (t), (id), false }
 static const struct prow sound_rows[] = {
     PR_LINK(LANG_EQUALIZER),
-    PR_SET(LANG_VOLUME_LIMIT, volume_limit),
+    { P_PANEL, -1, "Audio Effects", 0, false },
     PR_HEAD(LANG_HEADPHONES),
     PR_SET(LANG_HEADPHONE_PLUG_RESUME, unplug_resume),
+    PR_SET(LANG_VOLUME_LIMIT, volume_limit),
+};
+/* Sound's Audio Effects, a panel of its own; Volume Leveling is the
+   compressor's settings at once, under its threshold's offset */
+static const struct prow fx_rows[] = {
+    { P_SETTING, -1, "Stereo Width", offsetof(struct user_settings, stereo_width), false },
+    { P_SETTING, -1, "Surround", offsetof(struct user_settings, surround_enabled), false },
+    { P_SETTING, -1, "Bass Depth", offsetof(struct user_settings, pbe), true },
+    { P_SETTING, -1, "Ear Fatigue Reduction", offsetof(struct user_settings, afr_enabled), false },
+    { P_SETTING, -1, "Volume Leveling",
+      offsetof(struct user_settings, compressor_settings.threshold), true },
 };
 static const struct prow display_rows[] = {
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
@@ -907,11 +921,11 @@ static const struct prow general_rows[] = {
 #endif
 #ifdef HAVE_HARDWARE_CLICK
     { P_SETTING, LANG_KEYCLICK_HARDWARE, "Wheel Clicks",
-      offsetof(struct user_settings, keyclick_hardware) },
+      offsetof(struct user_settings, keyclick_hardware), false },
 #endif
     PR_LINK(LANG_TIME_MENU),
     PR_LINK(LANG_LANGUAGE),
-    { P_HEADER, -1, "Music", 0 },
+    { P_HEADER, -1, "Music", 0, false },
     PR_SET(LANG_TAGCACHE_AUTOUPDATE, tagcache_autoupdate),
     PR_HEAD(LANG_ABOUT),
     PR_INFO("Version", INFO_VERSION),
@@ -931,11 +945,16 @@ static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
 #define NPCATS ((int)ARRAYLEN(pcats))
 #define PROWS_MAX 12
 static struct item pcat_items[NPCATS];
-static const struct prow *prows;        /* the open panel's, those shown */
-static struct prow prow_shown[PROWS_MAX];
-static int pcat_open;
-static const struct settings_list *prow_set[PROWS_MAX];
-static struct item prow_items[PROWS_MAX];
+/* a panel's rows, those shown, and their settings; a category's panel
+   and Audio Effects, over it, each have theirs */
+struct pstate {
+    const struct prow *src;
+    int nsrc;
+    struct prow rows[PROWS_MAX];
+    const struct settings_list *set[PROWS_MAX];
+    struct item items[PROWS_MAX];
+};
+static struct pstate pst[2];
 static bool editing;
 static int edit_p;          /* 0..256, row opening while the slider has the wheel */
 static unsigned long edit_t0;
@@ -2178,15 +2197,20 @@ static bool set_slides(const struct settings_list *s)
     return set_is(s, F_INT_SETTING) || set_is(s, F_T_SOUND);
 }
 
+static bool row_slides(const struct prow *p, const struct settings_list *s)
+{
+    return p->kind == P_SETTING && !p->steps && set_slides(s);
+}
+
 static bool panel_slider(const struct column *c, int k)
 {
-    return c->kind == K_PANEL && prows[k].kind == P_SETTING && set_slides(prow_set[k]);
+    return c->kind == K_PANEL && row_slides(&c->ps->rows[k], c->ps->set[k]);
 }
 
 /* ---------- rows ---------- */
 static bool row_is_header(const struct column *c, int k)
 {
-    return c->kind == K_PANEL && prows[k].kind == P_HEADER;
+    return c->kind == K_PANEL && c->ps->rows[k].kind == P_HEADER;
 }
 
 /* how much the selection box covers row k at the animated position */
@@ -3747,11 +3771,16 @@ static const struct settings_list *chip_set[2];     /* shuffle, repeat */
 /* a track waiting for the first frame of the transition to be on screen */
 static int play_pending = -1;
 
-/* the quick screen: a band over everything, brightness and sleep timer */
+/* the quick screen, a band over everything, in two pages: Light, Sleep
+   and, while there is playback, Audio Effects; then those, two by two:
+   the Equalizer, Bass Depth, Ear Fatigue Reduction and Volume Leveling */
 #define QS_H        64
-#define QS_CELLS    2
+#define QS_FX_H     112
+#define QS_CELL_H   48
 static bool qs_open;
-static int qs_sel;          /* 0 Light, 1 Sleep */
+static int qs_page;
+static int qs_sel;          /* the cell in focus, in reading order */
+static int qs_h(void) { return qs_page ? QS_FX_H : QS_H; }
 static int sleep_idx;
 static const short sleep_min[] = { 0, 15, 30, 45, 60, 90, 120 };
 static unsigned long vol_t0;
@@ -3963,7 +3992,7 @@ static int scene_build(struct node *out)
     if (qs_open)
     {
         p = nd(out, &n, NID(ND_QS, 0), false);
-        p->band.rely = LCD_HEIGHT - QS_H;
+        p->band.rely = LCD_HEIGHT - qs_h();
     }
     p = nd(out, &n, NID(ND_SB, 0), false);
     p->sb.w = np_open || view ? LCD_WIDTH : home_on ? HPANEL_X : sb_width(depth);
@@ -4067,14 +4096,14 @@ static struct fx fx_for(int id, int role, int kind)
             else if (k == ND_QUEUE)
                 f.dx = LCD_WIDTH;
             else if (k == ND_QS)
-                f.dy = QS_H + 8;
+                f.dy = qs_h() + 8;
             break;
         case TK_QS_OPEN:
         case TK_QS_CLOSE:
             f.dur = T_NP_STAGE;
             if (k == ND_QS)
             {
-                f.dy = QS_H + 8;
+                f.dy = qs_h() + 8;
                 f.fade = 1;
             }
             break;
@@ -4579,8 +4608,8 @@ static const char *eq_name(void);
 static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
                            int cover, int open, int al)
 {
-    const struct prow *p = &prows[k];
-    struct item *it = &prow_items[k];
+    const struct prow *p = &c->ps->rows[k];
+    struct item *it = &c->ps->items[k];
     char buf[40];
     unsigned fg = mix(C_BG, mix(C_FG, C_ONSEL, cover), al);
     unsigned muted = mix(C_BG, mix(C_MUTED, C_ONSEL, cover), al);
@@ -4619,17 +4648,18 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
         text_right(xr, ty, v, F_LIST, muted);
         return;
     }
-    const struct settings_list *s = prow_set[k];
+    const struct settings_list *s = c->ps->set[k];
+    bool slides = s && row_slides(p, s);
     const char *v = NULL;           /* the value, as the core words it */
     int count = 1, val = 0;
     if (s && !set_is(s, F_BOOL_SETTING))
     {
         v = rb->option_get_valuestring(s, buf, sizeof(buf), *(int *)s->setting);
-        if (set_slides(s))
+        if (slides)
             rb->get_setting_info_for_bar(s, 0, &count, &val);
     }
     int fr = count > 1 ? val * 256 / (count - 1) : 0;
-    if (k == c->sel && s && set_slides(s) && edit_p > 128)
+    if (k == c->sel && slides && edit_p > 128)
     {
         text(lx, y + 3, it->name, F_CAP, fg);
         text_right(xr, y + 17, v, F_LIST, fg);
@@ -4644,7 +4674,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     const char *lv = !s && p->kind == P_LINK && p->lang == LANG_EQUALIZER ? eq_name() : NULL;
     int ww = !s ? text_w(">", F_LIST) + (lv ? text_w(lv, F_LIST) + 8 : 0)
            : set_is(s, F_BOOL_SETTING) ? 28
-           : set_slides(s) ? 80 + text_w(v, F_LIST)
+           : slides ? 80 + text_w(v, F_LIST)
            : text_w(v, F_LIST) + (swatch ? 18 : 0);
     int fnt = on ? F_LISTB : F_LIST;
     int maxw = xr - ww - 8 - lx, key = FIT_KEY(maxw * 2 + on);
@@ -4662,7 +4692,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     }
     else if (set_is(s, F_BOOL_SETTING))
         draw_switch(xr - 28, y + (h - 14) / 2, *(bool *)s->setting, on, al);
-    else if (set_slides(s))
+    else if (slides)
     {
         draw_slider(xr - 72, y + (h - 14) / 2, 72, fr, on, false, al);
         text_right(xr - 80, ty, v, F_LIST, muted);
@@ -5807,33 +5837,73 @@ static void draw_queue(int x0, int py)
     draw_column(&qcol, &s, &s, 256, 256, 256, 0, 0);
 }
 
-/* the quick screen: brightness and sleep timer, over everything */
+static const struct settings_list *prow_setting(const struct prow *p);
+/* Audio Effects is on the quick screen while there is playback */
+static bool qs_fx_ok(void) { return rb->audio_status() & AUDIO_STATUS_PLAY; }
+static int qs_cells(void) { return qs_page ? 4 : qs_fx_ok() ? 3 : 2; }
+
+/* the settings of the quick screen's Audio Effects, cells 1 to 3 */
+static const struct settings_list *qs_fx_set(int i)
+{
+    return prow_setting(&fx_rows[i == 1 ? 2 : i == 2 ? 3 : 4]);
+}
+
+/* a cell: its caption, then its value or slider (fr >= 0), a chevron
+   where it opens a screen */
+static void qs_cell(int x, int y, int w, const char *cap, const char *val, int fr,
+                    bool chev, bool on, int a)
+{
+    if (on)
+        fill_r(x, y, w, QS_CELL_H, met->radius, mix(C_BG, C_SEL, a), 256);
+    text(x + 6, y + 5, cap, F_CAP, mix(C_BG, on ? C_ONSEL : C_MUTED, a));
+    if (fr >= 0)
+    {
+        draw_slider(x + 6, y + 23, w - 12, fr, on, false, a);
+        return;
+    }
+    unsigned c = mix(C_BG, on ? C_ONSEL : C_FG, a);
+    text(x + 6, y + 21, val, F_LIST, c);
+    if (chev)
+        text_right(x + w - 8, y + 21, ">", F_LIST, c);
+}
+
+/* the quick screen, over everything: Light and Sleep, then Audio Effects */
 static void draw_qs(int y, int a)
 {
     char buf[24];
-    fill(0, y, LCD_WIDTH, QS_H, C_BG);
+    fill(0, y, LCD_WIDTH, LCD_HEIGHT - y, C_BG);
     rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
     rb->lcd_hline(0, LCD_WIDTH - 1, y);
-    for (int i = 0; i < QS_CELLS; i++)
+    if (qs_page)
     {
-        int x = 16 + i * 144;
-        bool on = i == qs_sel;
-        if (on)
-            fill_r(x, y + 8, 144, QS_H - 16, met->radius, mix(C_BG, C_SEL, a), 256);
-        text(x + 6, y + 13, i ? "Sleep" : "Light", F_CAP,
-             mix(C_BG, on ? C_ONSEL : C_MUTED, a));
-        if (!i)
+        static const char *const cap[4] = {
+            "Equalizer", "Bass Depth", "Ear Fatigue Reduction", "Volume Leveling",
+        };
+        for (int i = 0; i < 4; i++)
         {
-            draw_slider(x + 6, y + 31, 132, light_pct() * 256 / 100, on, false, a);
-            continue;
+            const char *v;
+            if (i)
+            {
+                const struct settings_list *s = qs_fx_set(i);
+                v = rb->option_get_valuestring(s, buf, sizeof(buf), *(int *)s->setting);
+            }
+            else
+                v = eq_name();
+            qs_cell(16 + (i & 1) * 144, y + 8 + (i >> 1) * QS_CELL_H, 144, cap[i], v, -1,
+                    !i, i == qs_sel, a);
         }
-        int left = rb->get_sleep_timer();
-        if (left > 0)
-            rb->snprintf(buf, sizeof(buf), "%d min", (left + 59) / 60);
-        else
-            rb->strlcpy(buf, "Off", sizeof(buf));
-        text(x + 6, y + 29, buf, F_LIST, mix(C_BG, on ? C_ONSEL : C_FG, a));
+        return;
     }
+    int n = qs_cells(), w = (LCD_WIDTH - 32) / n;
+    int left = rb->get_sleep_timer();
+    if (left > 0)
+        rb->snprintf(buf, sizeof(buf), "%d min", (left + 59) / 60);
+    else
+        rb->strlcpy(buf, "Off", sizeof(buf));
+    qs_cell(16, y + 8, w, "Light", NULL, light_pct() * 256 / 100, false, qs_sel == 0, a);
+    qs_cell(16 + w, y + 8, w, "Sleep", buf, -1, false, qs_sel == 1, a);
+    if (n > 2)
+        qs_cell(16 + 2 * w, y + 8, w, "Audio", "Effects", -1, true, qs_sel == 2, a);
 }
 
 /* ---------- drawing: home ---------- */
@@ -6714,38 +6784,13 @@ static struct {
     int g[EQ_N];                /* Custom's gains */
     struct tween curve[EQ_N];   /* what the curve and knobs show, dB * 256 */
     struct tween scroll, sub;   /* the list's offset, px; Custom's share */
-    int boost;                  /* the analog volume's make-up, tenth dB */
-    int boost_to;               /* and where it goes at boost_at */
-    unsigned long boost_at;     /* 0: nothing pending */
+    /* opened from the quick screen's Audio Effects: what was under it,
+       back as it was when the view closes */
+    bool from_qs, np, home;
+    int view;
 } eq;
-
-/* The analog volume makes up for the precut: down at once, up once the
-   audio already in the buffer, cut less, has played (1/4 s in the view), so
-   neither change is heard louder for a moment */
-static void eq_boost(int cb)
-{
-    if (cb <= eq.boost)
-    {
-        eq.boost = cb;
-        eq.boost_at = 0;
-        sound_set_dsp_boost(cb);
-    }
-    else
-    {
-        eq.boost_to = cb;
-        eq.boost_at = NOW_US() + 350000;
-    }
-}
-
-static void eq_boost_step(bool now)
-{
-    if (eq.boost_at && (now || TIME_AFTER(NOW_US(), eq.boost_at)))
-    {
-        eq.boost = eq.boost_to;
-        eq.boost_at = 0;
-        sound_set_dsp_boost(eq.boost);
-    }
-}
+static void makeup_to(int cb);
+static void makeup_step(bool now);
 
 /* Custom's gains, five bits a band */
 static void eq_custom_get(int g[EQ_N])
@@ -6826,7 +6871,7 @@ static void eq_set(const int g[EQ_N])
     gs->eq_enabled = true;
     dsp_eq_enable(true);
     dsp_set_eq_precut(top);
-    eq_boost(top);
+    makeup_to(dsp_makeup());
     for (int i = 0; i < EQ_NUM_BANDS; i++)
         dsp_set_eq_coefs(i, &gs->eq_band_settings[i]);
 }
@@ -6863,15 +6908,15 @@ static bool eq_moving(void)
     if (view != V_EQ)
         return false;
     unsigned long now = NOW_US();
-    bool m = tw_moving(&eq.scroll, now) || tw_moving(&eq.sub, now) || eq.boost_at;
+    bool m = tw_moving(&eq.scroll, now) || tw_moving(&eq.sub, now);
     for (int i = 0; i < EQ_N; i++)
         m |= tw_moving(&eq.curve[i], now);
     return m;
 }
 
-static void eq_enter(void)
+/* the view, over what the caller has just captured */
+static void eq_open(void)
 {
-    scene_capture();
     eq.sel = eq_current();
     eq.custom = false;
     eq_custom_get(eq.g);
@@ -6881,21 +6926,33 @@ static void eq_enter(void)
         tw_set(&eq.curve[i], g[i] * 256);
     tw_set(&eq.scroll, eq_scroll_for(eq.sel));
     tw_set(&eq.sub, 0);
-    /* the PCM buffer holds seconds already through the DSP: kept to 1/4 s
-       while the view is open, a preset is heard as it is chosen */
-    rb->pcmbuf_set_low_latency(true);
-    eq.boost = rb->global_settings->eq_enabled ? rb->global_settings->eq_precut : 0;
-    eq.boost_at = 0;
     view = V_EQ;
     go(TK_VIEW_OPEN, "eq open");
+}
+
+static void eq_enter(void)
+{
+    scene_capture();
+    eq.from_qs = false;
+    eq_open();
 }
 
 static void eq_close(void)
 {
     scene_capture();
-    eq_boost_step(true);
-    rb->pcmbuf_set_low_latency(false);
-    view = V_NONE;
+    if (eq.from_qs)
+    {
+        /* back to the quick screen's Audio Effects, over what it was over */
+        view = eq.view;
+        np_open = eq.np;
+        home_on = eq.home;
+        qs_open = true;
+        qs_page = 1;
+        qs_sel = 0;
+        eq.from_qs = false;
+    }
+    else
+        view = V_NONE;
     go(TK_VIEW_CLOSE, "eq close");
 }
 
@@ -6969,7 +7026,7 @@ static bool eq_handle(long b)
                 {
                     rb->global_settings->eq_enabled = false;
                     dsp_eq_enable(false);
-                    eq_boost(0);
+                    makeup_to(dsp_makeup());
                 }
                 else
                 {
@@ -7579,6 +7636,178 @@ static const struct settings_list *vlim_setting(void)
     return &s;
 }
 
+/* ---------- audio effects ---------- */
+/* The analog volume makes up for the DSP's cuts ahead of its boosts
+   (dsp_makeup): down at once, up once the audio already in the buffer, cut
+   less, has played (1/4 s while an effect is being set, low latency), so
+   neither change is heard louder for a moment */
+static struct {
+    int to;                 /* tenth dB, where it goes at at */
+    unsigned long at;       /* 0: nothing pending */
+} mk;
+
+static void makeup_to(int cb)
+{
+    if (cb <= sound_get_dsp_boost())
+    {
+        mk.at = 0;
+        sound_set_dsp_boost(cb);
+    }
+    else
+    {
+        mk.to = cb;
+        mk.at = NOW_US() + 350000;
+    }
+}
+
+static void makeup_step(bool now)
+{
+    if (mk.at && (now || TIME_AFTER(NOW_US(), mk.at)))
+    {
+        mk.at = 0;
+        sound_set_dsp_boost(mk.to);
+    }
+}
+
+/* The PCM buffer holds seconds already through the DSP: kept to 1/4 s
+   while an effect is being set (the Equalizer, Audio Effects, the quick
+   screen's), what is chosen is heard as it is chosen */
+static void low_latency(bool on)
+{
+    static bool was;
+    if (on != was)
+    {
+        was = on;
+        rb->pcmbuf_set_low_latency(on);
+    }
+}
+
+/* the settings of Audio Effects the core words or applies otherwise: an
+   int one each here, with its own words and callback */
+static const struct settings_list *own_int(struct settings_list *s, struct int_setting *i,
+                                           int *v, int min, int max, int step,
+                                           const char *(*fmt)(char *, size_t, int, const char *),
+                                           void (*cb)(int))
+{
+    i->min = min;
+    i->max = max;
+    i->step = step;
+    i->formatter = fmt;
+    i->option_callback = cb;
+    s->flags = F_INT_SETTING | F_T_INT;
+    s->int_setting = i;
+    s->setting = v;
+    return s;
+}
+
+/* Stereo Width: 100 % is the record as it is */
+static const char *sw_format(char *buf, size_t size, int v, const char *unit)
+{
+    (void)unit;
+    if (v == 100)
+        return "Normal";
+    rb->snprintf(buf, size, "%d%%", v);
+    return buf;
+}
+static void sw_apply(int v) { rb->sound_set(SOUND_STEREO_WIDTH, v); }
+
+/* Bass Depth, the core's bass enhancement, in its four steps */
+static const char *pct_off_format(char *buf, size_t size, int v, const char *unit)
+{
+    (void)unit;
+    if (!v)
+        return rb->str(LANG_OFF);
+    rb->snprintf(buf, size, "%d%%", v);
+    return buf;
+}
+static void pbe_set(int v)
+{
+    dsp_pbe_enable(v);
+    makeup_to(dsp_makeup());
+}
+
+/* Volume Leveling: the compressor in three strengths, with a soft knee and
+   its make-up gain, so quiet passages rise as loud ones come down;
+   compressor settings set elsewhere are Custom */
+enum { LV_OFF, LV_LIGHT, LV_MEDIUM, LV_STRONG, LV_CUSTOM };
+static const char *const lv_name[] = { "Off", "Light", "Medium", "Strong", "Custom" };
+static const signed char lv_threshold[] = { 0, -6, -12, -18 };   /* dB */
+static const signed char lv_ratio[] = { 0, 0, 1, 2 };           /* 2:1, 4:1, 6:1 */
+static int lv;
+
+static int lv_current(void)
+{
+    const struct compressor_settings *c = &rb->global_settings->compressor_settings;
+    if (!c->threshold)
+        return LV_OFF;
+    for (int l = LV_LIGHT; l <= LV_STRONG; l++)
+        if (c->threshold == lv_threshold[l] && c->ratio == lv_ratio[l] && c->knee == 1
+            && c->makeup_gain == 1 && c->attack_time == 5 && c->release_time == 500)
+            return l;
+    return LV_CUSTOM;
+}
+
+static const char *lv_format(char *buf, size_t size, int v, const char *unit)
+{
+    (void)buf; (void)size; (void)unit;
+    return lv_name[clampi(v, 0, LV_CUSTOM)];
+}
+
+static void lv_set(int v)
+{
+    if (v > LV_STRONG)
+        return;
+    struct compressor_settings *c = &rb->global_settings->compressor_settings;
+    c->threshold = lv_threshold[v];
+    if (v)
+    {
+        c->ratio = lv_ratio[v];
+        c->knee = 1;
+        c->makeup_gain = 1;
+        c->attack_time = 5;
+        c->release_time = 500;
+    }
+    dsp_set_compressor(c);
+}
+
+/* a row's setting: the core's, or one of those above */
+static const struct settings_list *prow_setting(const struct prow *p)
+{
+    static struct settings_list ss[3];
+    static struct int_setting si[3];
+    struct user_settings *gs = rb->global_settings;
+    if (p->off == offsetof(struct user_settings, volume_limit))
+        return vlim_setting();
+    if (p->off == offsetof(struct user_settings, stereo_width))
+        return own_int(&ss[0], &si[0], &gs->stereo_width, 0, 250, 5, sw_format, sw_apply);
+    if (p->off == offsetof(struct user_settings, pbe))
+        return own_int(&ss[1], &si[1], &gs->pbe, 0, 100, 25, pct_off_format, pbe_set);
+    if (p->off == offsetof(struct user_settings, compressor_settings.threshold))
+    {
+        lv = lv_current();
+        return own_int(&ss[2], &si[2], &lv, LV_OFF, LV_STRONG, 1, lv_format, lv_set);
+    }
+    return rb->find_setting((char *)gs + p->off);
+}
+
+/* the wheel steps a value either way and stops at its ends (SELECT steps
+   it to the next, the first after the last) */
+static void setting_step(const struct settings_list *s, int dir)
+{
+    if (set_is(s, F_INT_SETTING))
+        rb->panel_step_setting(s, dir);
+    else if (set_is(s, F_CHOICE_SETTING))
+    {
+        int *v = s->setting;
+        int n = clampi(*v + dir, 0, s->choice_setting->count - 1);
+        if (n == *v)
+            return;
+        *v = n;
+        if (s->choice_setting->option_callback)
+            s->choice_setting->option_callback(n);
+    }
+}
+
 /* auto's hours only with auto, a theme's colours only with that theme */
 static bool prow_wanted(const struct prow *p)
 {
@@ -7597,12 +7826,15 @@ static bool prow_wanted(const struct prow *p)
     return true;
 }
 
-/* a settings category opens its panel, with its first row selected */
-static void panel_open(struct column *n, int cat)
+/* a panel opens with its first row selected: a settings category's, or
+   Audio Effects over Sound's */
+static void panel_open(struct column *n, const struct prow *src, int nsrc, struct pstate *ps)
 {
     n->kind = K_PANEL;
-    pcat_open = cat;
-    if (pcats[cat].rows == general_rows)
+    n->ps = ps;
+    ps->src = src;
+    ps->nsrc = nsrc;
+    if (src == general_rows)
     {
         sector_t size, free;
         volume_size(IF_MV(0,) &size, &free);
@@ -7610,22 +7842,18 @@ static void panel_open(struct column *n, int cat)
         info_free_kib = free;
     }
     n->count = 0;
-    for (int i = 0; i < pcats[cat].n && n->count < PROWS_MAX; i++)
-        if (prow_wanted(&pcats[cat].rows[i]))
-            prow_shown[n->count++] = pcats[cat].rows[i];
-    prows = prow_shown;
-    n->items = prow_items;
+    for (int i = 0; i < nsrc && n->count < PROWS_MAX; i++)
+        if (prow_wanted(&src[i]))
+            ps->rows[n->count++] = src[i];
+    n->items = ps->items;
     for (int i = 0; i < n->count; i++)
     {
-        rb->memset(&prow_items[i], 0, sizeof(prow_items[i]));
-        prow_items[i].name = prow_label(&prows[i]);
-        prow_set[i] = prows[i].kind != P_SETTING ? NULL
-                      : prows[i].off == offsetof(struct user_settings, volume_limit)
-                      ? vlim_setting()
-                      : rb->find_setting((char *)rb->global_settings + prows[i].off);
+        rb->memset(&ps->items[i], 0, sizeof(ps->items[i]));
+        ps->items[i].name = prow_label(&ps->rows[i]);
+        ps->set[i] = ps->rows[i].kind != P_SETTING ? NULL : prow_setting(&ps->rows[i]);
     }
     int s = 0;
-    while (s < n->count - 1 && prows[s].kind == P_HEADER)
+    while (s < n->count - 1 && ps->rows[s].kind == P_HEADER)
         s++;
     n->sel = n->open_row = s;
     n->pos = s * 256;
@@ -7993,7 +8221,7 @@ static void enter(void)
             core_open(pcats[c->sel].lang);
             return;
         }
-        panel_open(n, c->sel);
+        panel_open(n, pcats[c->sel].rows, pcats[c->sel].n, &pst[0]);
         header_for(depth + 1);
         start_level(depth + 1, "enter");
         return;
@@ -8090,9 +8318,21 @@ static void move_sel(struct column *c, int dir)
    once; a slider takes the wheel until the next press */
 static void panel_select(void)
 {
-    int k = cols[depth].sel;
-    const struct prow *p = &prows[k];
-    const struct settings_list *s = prow_set[k];
+    struct column *c = &cols[depth];
+    int k = c->sel;
+    const struct prow *p = &c->ps->rows[k];
+    const struct settings_list *s = c->ps->set[k];
+    if (p->kind == P_PANEL)
+    {
+        if (depth >= MAX_LEVELS - 1)
+            return;
+        struct column *n = &cols[depth + 1];
+        reset_column(n, depth + 1);
+        panel_open(n, fx_rows, ARRAYLEN(fx_rows), &pst[1]);
+        header_for(depth + 1);
+        start_level(depth + 1, "enter");
+        return;
+    }
     if (p->kind == P_LINK && p->lang == LANG_TIME_MENU)
     {
         clk_enter();
@@ -8115,7 +8355,7 @@ static void panel_select(void)
     }
     if (!s)
         return;
-    if (set_slides(s))
+    if (row_slides(p, s))
     {
         editing = !editing;
         edit_from = edit_p;
@@ -8142,8 +8382,8 @@ static void panel_select(void)
         || s->setting == &rb->global_settings->shell_theme)
     {
         /* rows come and go below it: the row stays where it is */
-        struct column *c = &cols[depth], keep = *c;
-        panel_open(c, pcat_open);
+        struct column keep = *c;
+        panel_open(c, c->ps->src, c->ps->nsrc, c->ps);
         c->sel = keep.sel;
         c->pos = keep.pos;
         c->open_row = keep.open_row;
@@ -8199,8 +8439,45 @@ static void qs_toggle(bool open)
     scene_capture();
     qs_open = open;
     if (open)
-        qs_sel = 0;
+        qs_sel = qs_page = 0;
     go(open ? TK_QS_OPEN : TK_QS_CLOSE, open ? "qs open" : "qs close");
+}
+
+/* from Light and Sleep to Audio Effects, and back with MENU to the cell
+   that opened it: the band grows or shrinks to its page */
+static void qs_page_go(int page)
+{
+    scene_capture();
+    qs_page = page;
+    qs_sel = page ? 0 : qs_cells() - 1;
+    go(TK_QS_OPEN, page ? "qs effects" : "qs back");
+}
+
+/* the quick screen's Equalizer: the view Sound's opens, over whatever was
+   under the quick screen; it comes back to the quick screen as it closes */
+static void qs_eq(void)
+{
+    if (view == V_EQ)
+    {
+        qs_toggle(false);       /* the view is under it already */
+        return;
+    }
+    scene_capture();
+    eq.from_qs = true;
+    eq.np = np_open;
+    eq.home = home_on;
+    eq.view = view;
+    qs_open = np_open = home_on = false;
+    eq_open();
+}
+
+/* an effect being set: heard at once */
+static bool effects_shown(void)
+{
+    if (view == V_EQ || (qs_open && qs_page))
+        return true;
+    const struct column *c = &cols[depth];
+    return !np_open && !home_on && !view && c->kind == K_PANEL && c->ps == &pst[1];
 }
 
 /* ---------- home ---------- */
@@ -8629,8 +8906,16 @@ static void handle(long b)
 #endif
         if (qs_open)
         {
-            if (qs_sel == 0) light_by(dir);
-            else
+            if (qs_page)
+            {
+                if (qs_sel)
+                {
+                    setting_step(qs_fx_set(qs_sel), dir);
+                    rb->settings_save();
+                }
+            }
+            else if (qs_sel == 0) light_by(dir);
+            else if (qs_sel == 1)
             {
                 sleep_idx = clampi(sleep_idx + dir, 0, (int)ARRAYLEN(sleep_min) - 1);
                 rb->set_sleeptimer_duration(sleep_min[sleep_idx]);
@@ -8662,7 +8947,7 @@ static void handle(long b)
         {
             /* turned fast, a long slider (Battery Capacity) takes several
                steps a notch, up to a thirtieth of its range */
-            const struct settings_list *s = prow_set[cols[depth].sel];
+            const struct settings_list *s = cols[depth].ps->set[cols[depth].sel];
             int count = 1, val = 0;
             rb->get_setting_info_for_bar(s, 0, &count, &val);
             for (int i = MIN(fast, MAX(1, count / 30)); i > 0; i--)
@@ -8688,6 +8973,7 @@ static void handle(long b)
                 break;
             if (menu_long)
                 menu_long = false;
+            else if (qs_open && qs_page) qs_page_go(0);
             else if (qs_open) qs_toggle(false);
             else if (np)
             {
@@ -8704,7 +8990,19 @@ static void handle(long b)
         case BUTTON_SELECT:
             if (qs_open)
             {
-                if (rel) qs_sel ^= 1;
+                /* Light and Sleep take turns; Audio Effects opens; its
+                   Equalizer opens its view, the rest step their value */
+                if (!rel)
+                    break;
+                qs_sel = MIN(qs_sel, qs_cells() - 1);   /* playback may have stopped */
+                if (!qs_page && qs_sel == 2) qs_page_go(1);
+                else if (!qs_page) qs_sel ^= 1;
+                else if (!qs_sel) qs_eq();
+                else
+                {
+                    rb->option_select_next_val(qs_fx_set(qs_sel), false, true);
+                    rb->settings_save();
+                }
                 break;
             }
             if (np)
@@ -8800,7 +9098,9 @@ static void handle(long b)
         {
             if (qs_open)
             {
-                if (rel) qs_sel ^= 1;
+                if (rel)
+                    qs_sel = clampi(qs_sel + (base == BUTTON_RIGHT ? 1 : -1), 0,
+                                    qs_cells() - 1);
                 break;
             }
             /* tap: previous / next track; hold: wind, jumping on release */
@@ -9191,7 +9491,7 @@ static void run(void)
     while (!quit)
     {
         bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0) || clk_moving()
-                    || stor_busy() || eq_moving() || seek_on
+                    || stor_busy() || eq_moving() || seek_on || mk.at
                     || (q_open && col_moving(&qcol)) || art_fading()
                     || toast_moving(NOW_US());
         for (int i = 0; i <= depth; i++)
@@ -9222,7 +9522,8 @@ static void run(void)
         }
         dirty |= upd_dirty;
         upd_dirty = false;
-        eq_boost_step(false);
+        makeup_step(false);
+        low_latency(effects_shown());
 #ifdef HAVE_WHEEL_POSITION
         seek_wheel();
 #endif
@@ -9330,6 +9631,8 @@ static void run(void)
     }
     session_end();
     boost(&ui_up, false);
+    low_latency(false);
+    makeup_step(true);
     live = false;
 }
 
