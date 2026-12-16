@@ -227,6 +227,8 @@ extern unsigned long loadaddress;
  *
  * Must call audio_hard_stop() before calling us!
  ***************************************************************************/
+void (*rolo_progress)(int step) = NULL;
+
 int rolo_load(const char* filename)
 {
     unsigned char* ramstart = (void*)&loadaddress;
@@ -234,10 +236,15 @@ int rolo_load(const char* filename)
     size_t filebuf_size;
     int err, length;
 
-    lcd_clear_display();
-    lcd_puts(0, 0, "ROLO");
-    lcd_puts(0, 1, "Loading...");
-    lcd_update();
+    if (rolo_progress)
+        rolo_progress(0);
+    else
+    {
+        lcd_clear_display();
+        lcd_puts(0, 0, "ROLO");
+        lcd_puts(0, 1, "Loading...");
+        lcd_update();
+    }
 #ifdef HAVE_REMOTE_LCD
     lcd_remote_clear_display();
     lcd_remote_puts(0, 0, "ROLO");
@@ -293,6 +300,8 @@ int rolo_load(const char* filename)
     }
     else
         length = err;
+    if (rolo_progress)
+        rolo_progress(1);
 
 #if defined(CPU_PP) && NUM_CORES > 1
     lcd_puts(0, 2, "Waiting for coprocessor...");
@@ -307,16 +316,29 @@ int rolo_load(const char* filename)
 #endif
 
 #ifdef HAVE_STORAGE_FLUSH
-    lcd_puts(0, 1, "Flushing storage buffers...");
-    lcd_update();
+    if (!rolo_progress)
+    {
+        lcd_puts(0, 1, "Flushing storage buffers...");
+        lcd_update();
+    }
     storage_flush();
-    lcd_clear_display();
-    lcd_puts(0, 0, "ROLO");
-    lcd_update();
+    if (rolo_progress)
+        rolo_progress(2);
+    else
+    {
+        lcd_clear_display();
+        lcd_puts(0, 0, "ROLO");
+        lcd_update();
+    }
 #endif
 
-    lcd_puts(0, 1, "Executing...");
-    lcd_update();
+    if (rolo_progress)
+        rolo_progress(3);
+    else
+    {
+        lcd_puts(0, 1, "Executing...");
+        lcd_update();
+    }
 #ifdef HAVE_REMOTE_LCD
     lcd_remote_puts(0, 1, "Executing...");
     lcd_remote_update();

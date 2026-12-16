@@ -70,6 +70,7 @@
 #include "bitmaps/usb_dock.h"
 #include "boot_art.h"
 #include "button.h"
+#include "rolo.h"
 
 const struct plugin_api *rb;    /* plugin.h's, for the core here */
 
@@ -9133,6 +9134,8 @@ static bool charge_watch(void)
     return true;
 }
 
+static bool upd_dirty;      /* the restart prompt was answered Later */
+
 static void run(void)
 {
     bool dirty = true;
@@ -9174,6 +9177,8 @@ static void run(void)
             stor_step(8000);
             dirty |= stor.depth < 0;    /* the walk ended */
         }
+        dirty |= upd_dirty;
+        upd_dirty = false;
         eq_boost_step(false);
 #ifdef HAVE_WHEEL_POSITION
         seek_wheel();
@@ -9574,6 +9579,122 @@ static void big_title(int f, const char *s, int y, unsigned c)
     rb->lcd_setfont(tf);
     rb->lcd_set_foreground(c);
     rb->lcd_putsxy((LCD_WIDTH - w) / 2, y, (const unsigned char *)s);
+}
+
+/* ---------- restart after an update ---------- */
+/* A new firmware copied over USB: restart now or later, on the selector of
+   Time & Date, Restart chosen. The wheel or LEFT/RIGHT choose, SELECT
+   answers, MENU is Later. Restarting, the screen says so and fills a bar
+   as ROLO loads, flushes and jumps. */
+#define UPD_SEG_Y   150
+#define UPD_BAR_X   100
+#define UPD_BAR_Y   170
+#define UPD_BAR_W   120
+
+/* the title, the subtitle under it whatever the theme's title font; the
+   pair ends at bottom */
+static void upd_screen(const char *title, const char *sub, int bottom)
+{
+    use_full();
+    fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
+    usb_bar();
+    int sy = bottom - font_h[F_SUB];
+    big_title(-1, title, sy - font_h[F_TITLE], C_FG);
+    text((LCD_WIDTH - text_w(sub, F_SUB)) / 2, sy, sub, F_SUB, C_MUTED);
+}
+
+static void upd_draw(struct tween *seg, unsigned long now)
+{
+    upd_screen("Update installed", "Restart your iPod to use it", UPD_SEG_Y - 18);
+    int x0 = HOME_X, w = (LCD_WIDTH - 2 * HOME_X) / 2, y = UPD_SEG_Y;
+    int at = tw_at(seg, now);
+    fill_r(x0, y, 2 * w, 30, met->radius, C_SURFACE, 256);
+    fill_r(x0 + w * at / 256, y, w, 30, met->radius, C_ACCENT, 256);
+    static const char *const lab[2] = { "Restart", "Later" };
+    for (int k = 0; k < 2; k++)
+    {
+        /* the label under the box turns as the box comes over it */
+        int on = 256 - clampi(at - k * 256 < 0 ? k * 256 - at : at - k * 256, 0, 256);
+        text(x0 + k * w + (w - text_w(lab[k], F_LIST)) / 2,
+             y + (30 - font_h[F_LIST]) / 2, lab[k], F_LIST, mix(C_FG, C_ONSEL, on));
+    }
+    rb->lcd_update();
+}
+
+/* ROLO's steps: 0 loading, 1 loaded, 2 flushed, 3 jumping */
+static void UNUSED_ATTR upd_progress(int step)
+{
+    if (step == 0)
+        upd_screen("Restarting", "Back in a few seconds", UPD_BAR_Y - 18);
+    fill_r(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, 4, met->radius ? 2 : 0, C_SURFACE, 256);
+    int w = UPD_BAR_W * (step + 1) / 4;
+    fill_r(UPD_BAR_X, UPD_BAR_Y, w, 4, met->radius ? 2 : 0, C_ACCENT, 256);
+    rb->lcd_update();
+}
+
+/* -1: the interface is not up, the core asks; 0: later; 1: restart, the
+   restarting screen up and ROLO set to fill its bar */
+int shell_ask_restart(void)
+{
+    if (!ready)
+        return -1;
+    struct tween seg;
+    int sel = 0;
+    tw_set(&seg, 0);
+    rb->backlight_on();
+    rb->button_clear_queue();
+    for (;;)
+    {
+        unsigned long now = NOW_US();
+        upd_draw(&seg, now);
+        long b = rb->button_get_w_tmo(tw_moving(&seg, now) ? 1 : HZ);
+        if (b == BUTTON_NONE)
+            continue;
+        if (b & SYS_EVENT)
+        {
+            /* plugged in again: asked again once it is out */
+            if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
+            {
+                sel = 1;
+                break;
+            }
+            continue;
+        }
+        int to = sel;
+        switch (b)
+        {
+            case BUTTON_SCROLL_FWD: case BUTTON_SCROLL_FWD | BUTTON_REPEAT:
+            case BUTTON_RIGHT:
+                to = 1;
+                break;
+            case BUTTON_SCROLL_BACK: case BUTTON_SCROLL_BACK | BUTTON_REPEAT:
+            case BUTTON_LEFT:
+                to = 0;
+                break;
+        }
+        if (to != sel)
+        {
+            tick();
+            sel = to;
+            tw_go(&seg, sel * 256, now, T_CLK_STEP);
+        }
+        if (b == (BUTTON_SELECT | BUTTON_REL))
+            break;
+        if (b == (BUTTON_MENU | BUTTON_REL))
+        {
+            sel = 1;
+            break;
+        }
+    }
+    if (sel == 0)
+    {
+#ifdef HAVE_ROLO
+        rolo_progress = upd_progress;
+#endif
+        return 1;
+    }
+    upd_dirty = true;
+    return 0;
 }
 
 /* ---------- the charging screen: the iPod turned off as it charges ---------- */

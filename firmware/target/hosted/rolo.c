@@ -52,12 +52,19 @@ static void rolo_error(const char *text, const char *text2)
     lcd_scroll_stop();
 }
 
+void (*rolo_progress)(int step) = NULL;
+
 int rolo_load(const char* filename)
 {
-    lcd_clear_display();
-    lcd_puts(0, 0, "ROLO...");
-    lcd_puts(0, 1, "Loading");
-    lcd_update();
+    if (rolo_progress)
+        rolo_progress(0);
+    else
+    {
+        lcd_clear_display();
+        lcd_puts(0, 0, "ROLO...");
+        lcd_puts(0, 1, "Loading");
+        lcd_update();
+    }
 #ifdef HAVE_REMOTE_LCD
     lcd_remote_clear_display();
     lcd_remote_puts(0, 0, "ROLO...");

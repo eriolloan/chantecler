@@ -26,6 +26,10 @@
 
 int rolo_load(const char* file);
 
+/* When set, ROLO's steps are shown by it instead of ROLO's own lines:
+   0 loading, 1 loaded, 2 storage flushed, 3 jumping */
+extern void (*rolo_progress)(int step);
+
 #ifdef CPU_PP
 void rolo_restart_cop(void);
 #endif

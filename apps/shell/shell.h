@@ -53,4 +53,8 @@ bool shell_shutdown(void);
    interface draws. */
 void shell_boot(void);
 
+/* A new firmware on the disk: restart into it? -1: the interface is not up,
+   the core asks; 0: later; 1: restart, ROLO showing its progress here. */
+int shell_ask_restart(void);
+
 #endif /* _SHELL_H_ */

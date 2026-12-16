@@ -941,10 +941,17 @@ void check_bootfile(bool do_rolo)
                                                    ID2P(LANG_REBOOT_NOW) };
                     static const struct text_message message={ lines, 2 };
                     button_clear_queue(); /* Empty the keyboard buffer */
-                    if(gui_syncyesno_run(&message, NULL, NULL) == YESNO_YES)
+                    int yes = -1;
+#ifdef HAVE_SHELL
+                    yes = shell_ask_restart();
+#endif
+                    if (yes < 0)
+                        yes = gui_syncyesno_run(&message, NULL, NULL) == YESNO_YES;
+                    if (yes)
                     {
                         audio_hard_stop();
                         rolo_load(BOOTDIR "/" BOOTFILE);
+                        rolo_progress = NULL;   /* it failed, said so */
                     }
                 }
             }
