@@ -879,6 +879,10 @@ struct prow { enum pkind kind; int lang; const char *text; size_t off; };
 static const struct prow sound_rows[] = {
     PR_LINK(LANG_EQUALIZER),
     PR_SET(LANG_VOLUME_LIMIT, volume_limit),
+#ifdef HAVE_HARDWARE_CLICK
+    { P_SETTING, LANG_KEYCLICK_HARDWARE, "Wheel Clicks",
+      offsetof(struct user_settings, keyclick_hardware) },
+#endif
     PR_HEAD(LANG_HEADPHONES),
     PR_SET(LANG_HEADPHONE_PLUG_RESUME, unplug_resume),
 };
@@ -8050,11 +8054,13 @@ static void enter(void)
     session_mark(what);
 }
 
-/* the wheel clicks on the piezo, like the hardware button does */
+/* the wheel clicks on the piezo, like the hardware button does, unless
+   Wheel Clicks is off */
 static void tick(void)
 {
 #if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
-    rb->piezo_button_beep(false, false);
+    if (rb->global_settings->keyclick_hardware)
+        rb->piezo_button_beep(false, false);
 #endif
 }
 

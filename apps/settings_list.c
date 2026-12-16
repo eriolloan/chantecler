@@ -2366,7 +2366,8 @@ const struct settings_list settings[] = {
                    ID2P(LANG_STRONG)),
     OFFON_SETTING(0, keyclick_repeats, LANG_KEYCLICK_REPEATS, false,
                   "keyclick repeats", NULL),
-    OFFON_SETTING(0, keyclick_hardware, LANG_KEYCLICK_HARDWARE, false,
+    /* on: the wheel clicks as Apple's does, the interface's Wheel Clicks */
+    OFFON_SETTING(0, keyclick_hardware, LANG_KEYCLICK_HARDWARE, true,
         "hardware keyclick", NULL),
 #else
     CHOICE_SETTING(0, keyclick, LANG_KEYCLICK, 0,
