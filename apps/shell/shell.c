@@ -898,6 +898,10 @@ static const struct prow display_rows[] = {
 };
 static const struct prow general_rows[] = {
     PR_SET(LANG_POWEROFF_IDLE, poweroff),
+#if BATTERY_CAPACITY_INC > 0
+    /* a battery swapped for a bigger one: its level and time left need it */
+    PR_SET(LANG_BATTERY_CAPACITY, battery_capacity),
+#endif
     PR_LINK(LANG_TIME_MENU),
     PR_LINK(LANG_LANGUAGE),
     { P_HEADER, -1, "Music", 0 },
