@@ -3760,7 +3760,7 @@ static bool vol_shown;
 /* lookup: the wheel, or a held PREV / NEXT, moves a target position */
 static bool seek_on;
 static int seek_hold;       /* -1 / 1 while PREV / NEXT is held */
-static int seek_reps;
+static unsigned long seek_wind_t0, seek_wind_at;   /* held since, last moved */
 static long seek_ms;
 static unsigned long seek_t0;
 
@@ -8390,7 +8390,6 @@ static void seek_start(void)
         return;
     seek_on = true;
     seek_ms = id3->elapsed;
-    seek_reps = 0;
     seek_t0 = NOW_US();
     session_mark("seek");
 }
@@ -8432,6 +8431,31 @@ static void seek_wheel(void)
     seek_wpos = w;
 }
 #endif
+
+/* PREV / NEXT held: the playhead winds every frame, by the time the frame
+   took, at a speed that grows the longer it is held: a 40th of the track
+   or chapter a second at first (8 s at least), four times that after 3 s,
+   so a two-hour book takes about 12 s end to end and a song 8 */
+#define T_WIND_RAMP 3000000ul   /* us to full speed */
+static void seek_wind(void)
+{
+    if (!seek_on || !seek_hold)
+        return;
+    unsigned long now = NOW_US();
+    struct mp3entry *id3 = playing_id3();
+    const struct item *fc = file_chapter(id3, seek_ms);
+    long span = fc ? fc->len : id3 ? (long)id3->length : 0;
+    int ramp = (int)(MIN(now - seek_wind_t0, T_WIND_RAMP) / (T_WIND_RAMP / 256));
+    long rate = MAX(8000L, span / 40);              /* ms a second */
+    rate += 3 * (rate / 256) * ramp;
+    long dt = (long)MIN((now - seek_wind_at) / 1000, 100ul);    /* ms, a stall's capped */
+    long ms = rate * dt / 1000;
+    if (ms)
+    {
+        seek_by(seek_hold * ms);
+        seek_wind_at = now;
+    }
+}
 
 static void seek_apply(void)
 {
@@ -8773,8 +8797,9 @@ static void handle(long b)
                     if (!seek_on)
                         break;
                     seek_hold = dir;
+                    seek_wind_t0 = seek_wind_at = NOW_US();
                 }
-                seek_by(dir * 1000L * (1 + seek_reps++ / 5));
+                /* seek_wind moves it, every frame */
             }
             else if (rel)
             {
@@ -9183,6 +9208,7 @@ static void run(void)
 #ifdef HAVE_WHEEL_POSITION
         seek_wheel();
 #endif
+        seek_wind();
         if (!anim && !tk_on)
         {
             if (pod_watch())
