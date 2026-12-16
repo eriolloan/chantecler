@@ -78,6 +78,9 @@
 #include "bootchart.h"
 #include "logdiskf.h"
 #include "bootdata.h"
+#ifdef HAVE_SHELL
+#include "shell/shell.h"
+#endif
 #if defined(HAVE_DEVICEDATA)
 #include "devicedata.h"
 #endif
@@ -253,6 +256,13 @@ int main(void)
 int show_logo_boot( void ) INIT_ATTR;
 int show_logo_boot( void )
 {
+#ifdef HAVE_SHELL
+    /* dark until the settings say which theme draws the boot screen */
+    lcd_set_background(LCD_BLACK);
+    lcd_clear_display();
+    lcd_update();
+    return 0;
+#endif
     unsigned char version[32];
     int font_h, ver_w;
     snprintf(version, sizeof(version), "Ver. %s", rbversion);
@@ -459,6 +469,9 @@ static void init(void)
     dsp_init();
     settings_reset();
     settings_load();
+#ifdef HAVE_SHELL
+    shell_boot();
+#endif
     settings_apply(true);
     init_battery_tables();
 #ifdef HAVE_DIRCACHE
@@ -724,6 +737,9 @@ static void init(void)
     CHART(">settings_load");
     settings_load();
     CHART("<settings_load");
+#ifdef HAVE_SHELL
+    shell_boot();   /* the theme is known: its boot screen */
+#endif
 
 #if defined(BUTTON_REC) || \
     (CONFIG_KEYPAD == GIGABEAT_PAD) || \

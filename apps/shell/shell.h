@@ -48,4 +48,9 @@ bool shell_splash_progress(int current, int total, const char *fmt, va_list ap);
    screen stays as it is and the backlight goes out, with nothing said. */
 bool shell_shutdown(void);
 
+/* The boot screen, once the settings are read: the theme's ground and the
+   logo in its accent, auto's variant by the clock. It stays until the
+   interface draws. */
+void shell_boot(void);
+
 #endif /* _SHELL_H_ */

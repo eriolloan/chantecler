@@ -68,6 +68,7 @@
 #include "timefuncs.h"
 #include "fixedpoint.h"
 #include "bitmaps/usb_dock.h"
+#include "boot_art.h"
 
 const struct plugin_api *rb;    /* plugin.h's, for the core here */
 
@@ -8982,11 +8983,9 @@ static void open_home(void)
     go(TK_HOME_BACK, "open");
 }
 
-/* the screen taken from the theme, and the covers coming again */
-static void show(void)
+/* the whole screen, drawn straight into */
+static void screen_take(void)
 {
-    pal_apply();
-    rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
     rb->viewport_set_defaults(&vp_full, SCREEN_MAIN);
     vp_full.x = vp_full.y = 0;
     vp_full.width = LCD_WIDTH;
@@ -8996,7 +8995,45 @@ static void show(void)
     rb->lcd_set_viewport(&vp_full);
     fb = vp_full.buffer->fb_ptr;
     fb_stride = vp_full.buffer->stride;
+}
+
+/* the screen taken from the theme, and the covers coming again */
+static void show(void)
+{
+    pal_apply();
+    rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
+    screen_take();
     art_start();
+}
+
+/* TEMPTEST: when the boot screen and the interface came up, in ticks since
+   the firmware started, to /.rockbox/boot_times.txt once */
+static long boot_at = -1, shell_at = -1;
+static void boot_log(void)
+{
+    if (shell_at < 0 || boot_at == -2)
+        return;
+    int fd = rb->open(ROCKBOX_DIR "/boot_times.txt", O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd >= 0)
+    {
+        rb->fdprintf(fd, "boot screen %ld0 ms, interface %ld0 ms, first frame %ld0 ms\n",
+                     boot_at, shell_at, *rb->current_tick);
+        rb->close(fd);
+    }
+    boot_at = -2;
+}
+
+void shell_boot(void)
+{
+    rb = plugin_get_api();
+    pal_apply();
+    screen_take();
+    use_full();
+    fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
+    paint_mask(BOOT_LOGO_X, BOOT_LOGO_Y, BOOT_LOGO_W, BOOT_LOGO_H, boot_logo,
+               C_ACCENT, 256);
+    rb->lcd_update();
+    boot_at = *rb->current_tick;
 }
 
 static void hide(void)
@@ -9173,6 +9210,7 @@ static void run(void)
             toast_frame(NOW_US());
             unsigned long t1 = NOW_US();
             rb->lcd_update();
+            boot_log();     /* TEMPTEST */
             unsigned long t2 = NOW_US();
             if (play_pending >= 0)
             {
@@ -9979,6 +10017,7 @@ int shell_screen(bool now_playing)
     if (!ready)
     {
         setup();
+        shell_at = *rb->current_tick;   /* TEMPTEST */
         show();
         open_home();
         ready = true;
