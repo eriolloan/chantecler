@@ -882,10 +882,6 @@ struct prow { enum pkind kind; int lang; const char *text; size_t off; };
 static const struct prow sound_rows[] = {
     PR_LINK(LANG_EQUALIZER),
     PR_SET(LANG_VOLUME_LIMIT, volume_limit),
-#ifdef HAVE_HARDWARE_CLICK
-    { P_SETTING, LANG_KEYCLICK_HARDWARE, "Wheel Clicks",
-      offsetof(struct user_settings, keyclick_hardware) },
-#endif
     PR_HEAD(LANG_HEADPHONES),
     PR_SET(LANG_HEADPHONE_PLUG_RESUME, unplug_resume),
 };
@@ -908,6 +904,10 @@ static const struct prow general_rows[] = {
 #if BATTERY_CAPACITY_INC > 0
     /* a battery swapped for a bigger one: its level and time left need it */
     PR_SET(LANG_BATTERY_CAPACITY, battery_capacity),
+#endif
+#ifdef HAVE_HARDWARE_CLICK
+    { P_SETTING, LANG_KEYCLICK_HARDWARE, "Wheel Clicks",
+      offsetof(struct user_settings, keyclick_hardware) },
 #endif
     PR_LINK(LANG_TIME_MENU),
     PR_LINK(LANG_LANGUAGE),
@@ -5910,8 +5910,9 @@ static void draw_pod(int x0, int dy, int a)
         text(x, y, buf, F_SUB, muted);
     }
     rb->snprintf(buf, sizeof(buf), "%d unplayed", pod.unread);
-    if (pod.unread)
-        text(x, LCD_HEIGHT - 8 - font_h[F_CAP] + dy, buf, F_CAP, muted);
+    if (pod.unread)     /* centred in the panel, under the cover */
+        text(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
+             buf, F_CAP, muted);
 }
 
 /* the book heard last: its cover, title, author and time left */
@@ -5949,7 +5950,8 @@ static void draw_book(int x0, int dy, int a)
         text(x, y, fitted(buf, fit_len(buf, F_SUB, w)), F_SUB, muted);
     }
     fmt_count(buf, sizeof(buf), bk.count, "book");
-    text(x, LCD_HEIGHT - 8 - font_h[F_CAP] + dy, buf, F_CAP, muted);
+    text(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
+         buf, F_CAP, muted);
 }
 
 /* what entry e shows on the panel; Now Playing's cover is a node of its own */
