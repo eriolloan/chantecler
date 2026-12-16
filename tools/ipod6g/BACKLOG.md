@@ -8,7 +8,8 @@ chaque point ; les questions ouvertes aussi.
 - **Écran de démarrage** : logo de `art/boot_logo.svg`, peint dans l'accent du
   thème sur son fond, variante claire ou sombre selon l'heure en mode auto.
   - Fait : il s'affiche dès que les réglages sont lus (option A) ; écran
-    noir avant. `boot_times.txt` mesure les temps sur l'appareil.
+    noir avant. Mesuré sur l'iPod : logo à 0,43-0,54 s, accueil à
+    1,42-1,53 s après le démarrage du firmware.
   - **À explorer : garder le thème en mémoire hors du disque**, pour peindre
     le bon écran dès 0,15 s au lieu d'attendre les réglages. Piste : un
     octet (thème, accent ou colorway, mode clair/sombre/auto) dans un
@@ -18,6 +19,9 @@ chaque point ; les questions ouvertes aussi.
     mauvais choix peut dérégler l'horloge ou l'alarme.
 - **Fichier de démarrage modifié** : proposer « Redémarrer ? Oui / Non »,
   puis l'écran ROLO.
+  - Maquettes Plat dans Penpot (U1, U2), textuelles, sélecteur de
+    Time & Date. Attend : validation, choix d'une illustration, déclinaison
+    Affiche et Ludique.
 
 ## Interface
 
