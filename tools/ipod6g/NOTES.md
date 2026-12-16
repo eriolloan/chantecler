@@ -24,3 +24,19 @@ Ce qu'un bootloader à nous permettrait :
     éteint le démarre sur l'accueil, avec le toast « Charging ».
 - **Habiller l'écran « Low battery »** du bootloader : aujourd'hui, c'est du
   texte brut, dans `battery_trap()` (`bootloader/ipod-s5l87xx.c`).
+
+## Clavier : mesures de la molette (iPod 6G)
+
+Deux sessions de test (décembre 2026), prototype dans `/tmp/wheeltest_proto.diff` :
+
+- `wheel_status()` : 96 positions, 0 sous MENU, croissant dans le sens horaire.
+  Pouce immobile : la position ne bouge pas (paliers stables jusqu'à 1 s).
+- Lever le pouce vers SELECT : glissement de 2 positions en médiane (max 5)
+  sur les 150 dernières ms ; une case de 28 en fait 3,4.
+- Retenu : anneau circulaire de 28 cases (A–Z, espace, effacer), un clic sur
+  l'anneau saisit la lettre sous le pouce. Les quatre boutons se déclenchent
+  sur tout leur quadrant (toutes les lettres accessibles). Le clic peut
+  déplacer le pouce d'environ 3 positions entre l'appui et le relâchement :
+  la case se fige à l'appui.
+- Session 2 : 15 caractères en 58 s, une erreur, due à la case lue au
+  relâchement.
