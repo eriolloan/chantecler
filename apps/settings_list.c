@@ -2596,6 +2596,8 @@ const struct settings_list settings[] = {
     CHOICE_SETTING(0, shell_ludique_cw, LANG_COLORWAY, 0, "ludique colors",
                    "honey,peach,mint,lagoon,lavender", NULL, 5,
                    "Honey", "Peach", "Mint", "Lagoon", "Lavender"),
+    INT_SETTING(0, shell_eq_custom, LANG_EQUALIZER, 0, "eq custom gains",
+                UNIT_INT, 0, (1 << 25) - 1, 1, NULL, NULL, NULL),
 #endif
 };
 
