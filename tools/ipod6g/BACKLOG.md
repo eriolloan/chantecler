@@ -29,14 +29,6 @@ chaque point ; les questions ouvertes aussi.
   curseur, une seule liste, etc., partagés par tous les écrans, pour que
   chacun se comporte pareil (l'écran de redémarrage avait son propre
   sélecteur, qui ne glissait pas comme celui de Time & Date).
-- **Avance/recul en maintenant PREV/NEXT** : fluide depuis le passage à
-  pleine vitesse d'image pendant la recherche, mais l'accélération est
-  linéaire (×4 en 3 s, vitesse selon la durée de la piste). Rockbox
-  d'origine (`apps/gui/wps.c`, `ffwd_rew`) : pas de départ 1 s (« FF/RW min
-  step »), multiplié par 1 + 1/32 à chaque répétition en « normal »
-  (exponentiel), plafonné à 3 % de ce qui reste, donc ralentit vers la fin.
-  À reprendre : accélération exponentielle et ralentissement en fin de
-  piste ; scan audible comme l'iPod d'Apple, à évaluer.
 - **Menu contextuel** : maquettes d'abord.
 - **Replay gain** : à discuter avant de coder.
 - **Défilement du texte ON/OFF** : dans Display. L'interface coupe les textes
