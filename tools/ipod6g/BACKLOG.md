@@ -40,7 +40,9 @@ chaque point ; les questions ouvertes aussi.
 - **Défilement du texte ON/OFF** : dans Display. L'interface coupe les textes
   longs avec « ... » et ne les fait pas défiler : le défilement est à créer.
 - **Création de playlists**.
-- **Clavier à l'écran** : maquettes d'abord.
+- **Clavier à l'écran** : maquettes d'abord. Accents : é è à ç au moins
+  (les polices des trois thèmes couvrent le Latin-1). Plus tard, les
+  caractères proposés devront suivre la langue choisie par l'utilisateur.
 
 ## Architecture
 
