@@ -9,6 +9,8 @@ DEV=${IPOD_DEV:-/dev/sda}
 RB=$MNT/.rockbox
 
 until [ -d "$RB" ]; do sleep 5; done
+# the boot screen's measure, while the firmware writes it
+[ -f "$RB/boot_times.txt" ] && sed 's/^/BOOT_TIMES /' "$RB/boot_times.txt"
 unzip -o -q build-ipod6g/rockbox.zip -d "$MNT/"
 mkdir -p "$RB/fonts"
 cp tools/ipod6g/fonts/*.fnt "$RB/fonts/"
