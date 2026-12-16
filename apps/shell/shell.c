@@ -69,6 +69,7 @@
 #include "fixedpoint.h"
 #include "bitmaps/usb_dock.h"
 #include "boot_art.h"
+#include "button.h"
 
 const struct plugin_api *rb;    /* plugin.h's, for the core here */
 
@@ -8551,6 +8552,12 @@ static void handle(long b)
         if (rel)
             return;
         int dir = base == BUTTON_SCROLL_FWD ? 1 : -1;
+        /* the wheel's own acceleration: notches this event is worth, more
+           the faster it turns; 1 turned slowly */
+        int fast = 1;
+#ifdef HAVE_WHEEL_ACCELERATION
+        fast = MAX(1, button_apply_acceleration(button_get_data()));
+#endif
         if (qs_open)
         {
             if (qs_sel == 0) light_by(dir);
@@ -8566,11 +8573,13 @@ static void handle(long b)
             np_chip = clampi(np_chip + dir, 0, np_nchips() - 1);
         else if (np && seek_on)
         {
-            /* a hundredth of the track, or of the chapter of a file */
+            /* a hundredth of the track, or of the chapter of a file, a
+               notch; turned fast, up to a tenth an event */
             struct mp3entry *id3 = playing_id3();
             const struct item *fc = file_chapter(id3, seek_ms);
             long span = fc ? fc->len : id3 ? (long)id3->length : 0;
-            seek_by(dir * MAX(1000L, span / 100));
+            long step = MAX(1000L, span / 100);
+            seek_by(dir * MIN(step * fast, MAX(step, span / 10)));
         }
         else if (np)
             np_volume(dir);
@@ -8578,7 +8587,13 @@ static void handle(long b)
             move_sel(&hcol, dir);
         else if (editing)
         {
-            rb->panel_step_setting(prow_set[cols[depth].sel], dir);
+            /* turned fast, a long slider (Battery Capacity) takes several
+               steps a notch, up to a thirtieth of its range */
+            const struct settings_list *s = prow_set[cols[depth].sel];
+            int count = 1, val = 0;
+            rb->get_setting_info_for_bar(s, 0, &count, &val);
+            for (int i = MIN(fast, MAX(1, count / 30)); i > 0; i--)
+                rb->panel_step_setting(s, dir);
             pal_apply();    /* auto's hours */
         }
         else
