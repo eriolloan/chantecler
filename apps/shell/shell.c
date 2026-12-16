@@ -8407,28 +8407,44 @@ static void seek_by(long ms)
 }
 
 /* Seeking follows the wheel's angle itself, read every frame (the wheel's
-   events come four clicks at a time, and drop while a frame draws): a
-   click, 1/96 of a turn, is a 400th of the track or chapter turned slowly,
-   more the faster it turns, up to a twentieth a frame */
+   events come four clicks at a time, and drop while a frame draws). A
+   click, 1/96 of a turn, is worth a 400th of the track or chapter turned
+   slowly (a quarter a turn, a quarter second at least), up to 8 times that
+   turned two turns a second: the speed, smoothed over about 100 ms, sets
+   the gain, which grows with its square so a slow turn stays precise. */
 #ifdef HAVE_WHEEL_POSITION
+#define SEEK_V_FULL 192     /* clicks a second at full gain: 2 turns */
 static int seek_wpos = -1;
+static unsigned long seek_wus;  /* when seek_wpos was read */
+static int seek_v;              /* clicks a second, smoothed */
 static void seek_wheel(void)
 {
+    unsigned long now = NOW_US();
     int w = seek_on ? rb->wheel_status() : -1;
-    if (w >= 0 && seek_wpos >= 0 && w != seek_wpos)
+    if (w < 0 || seek_wpos < 0)
+        seek_v = 0;             /* touched again: from slow */
+    else
     {
         int d = w - seek_wpos;
         if (d < -48) d += 96;
         else if (d > 48) d -= 96;
-        struct mp3entry *id3 = playing_id3();
-        const struct item *fc = file_chapter(id3, seek_ms);
-        long span = fc ? fc->len : id3 ? (long)id3->length : 0;
-        long step = MAX(250L, span / 400), a = d < 0 ? -d : d;
-        long ms = d * step * (8 + a * a) / 8;
-        long cap = MAX(step, span / 20);
-        seek_by(ms > cap ? cap : ms < -cap ? -cap : ms);
+        long dt = (long)MAX(now - seek_wus, 1000ul);
+        int v = (int)MIN((long)(d < 0 ? -d : d) * 1000000L / dt, 2000L);
+        int k = (int)MIN(dt * 256 / (100000L + dt), 256L);
+        seek_v += (v - seek_v) * k / 256;
+        if (d)
+        {
+            struct mp3entry *id3 = playing_id3();
+            const struct item *fc = file_chapter(id3, seek_ms);
+            long span = fc ? fc->len : id3 ? (long)id3->length : 0;
+            long step = MAX(250L, span / 400);
+            long f = MIN((long)seek_v, (long)SEEK_V_FULL) * 256 / SEEK_V_FULL;
+            long gain = 256 + 7 * (f * f / 256);            /* 1 to 8, in 256ths */
+            seek_by(d * (step * gain / 256));
+        }
     }
     seek_wpos = w;
+    seek_wus = now;
 }
 #endif
 
@@ -9235,6 +9251,7 @@ static void run(void)
         if (moving || tk_on)
             ui_move_us = t_up;
         anim = moving || art_fading() || toast_moving(t_up) || clk_moving() || eq_moving()
+               || seek_on       /* the playhead follows the wheel or a held key */
                || (view == V_STORAGE && stor.known
                    && t_up - stor.known_t0 < T_STOR_FADE * 1000ul);
         if (art_arrival != art_seen)
@@ -9702,7 +9719,8 @@ int shell_ask_restart(void)
         {
             tick();
             sel = to;
-            tw_go(&seg, sel * 256, now, T_CLK_STEP);
+            /* now, not the frame's: the wait may have lasted seconds */
+            tw_go(&seg, sel * 256, NOW_US(), T_CLK_STEP);
         }
         if (b == (BUTTON_SELECT | BUTTON_REL))
             break;
