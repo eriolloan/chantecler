@@ -8406,6 +8406,32 @@ static void seek_by(long ms)
     seek_t0 = NOW_US();
 }
 
+/* Seeking follows the wheel's angle itself, read every frame (the wheel's
+   events come four clicks at a time, and drop while a frame draws): a
+   click, 1/96 of a turn, is a 400th of the track or chapter turned slowly,
+   more the faster it turns, up to a twentieth a frame */
+#ifdef HAVE_WHEEL_POSITION
+static int seek_wpos = -1;
+static void seek_wheel(void)
+{
+    int w = seek_on ? rb->wheel_status() : -1;
+    if (w >= 0 && seek_wpos >= 0 && w != seek_wpos)
+    {
+        int d = w - seek_wpos;
+        if (d < -48) d += 96;
+        else if (d > 48) d -= 96;
+        struct mp3entry *id3 = playing_id3();
+        const struct item *fc = file_chapter(id3, seek_ms);
+        long span = fc ? fc->len : id3 ? (long)id3->length : 0;
+        long step = MAX(250L, span / 400), a = d < 0 ? -d : d;
+        long ms = d * step * (8 + a * a) / 8;
+        long cap = MAX(step, span / 20);
+        seek_by(ms > cap ? cap : ms < -cap ? -cap : ms);
+    }
+    seek_wpos = w;
+}
+#endif
+
 static void seek_apply(void)
 {
     if (seek_on && playing_id3())
@@ -8573,6 +8599,10 @@ static void handle(long b)
             np_chip = clampi(np_chip + dir, 0, np_nchips() - 1);
         else if (np && seek_on)
         {
+#ifdef HAVE_WHEEL_POSITION
+            if (rb->wheel_status() >= 0)
+                return;     /* seek_wheel follows the turn itself */
+#endif
             /* a hundredth of the track, or of the chapter of a file, a
                notch; turned fast, up to a tenth an event */
             struct mp3entry *id3 = playing_id3();
@@ -9021,23 +9051,6 @@ static void show(void)
     art_start();
 }
 
-/* TEMPTEST: when the boot screen and the interface came up, in ticks since
-   the firmware started, to /.rockbox/boot_times.txt once */
-static long boot_at = -1, shell_at = -1;
-static void boot_log(void)
-{
-    if (shell_at < 0 || boot_at == -2)
-        return;
-    int fd = rb->open(ROCKBOX_DIR "/boot_times.txt", O_WRONLY | O_CREAT | O_APPEND, 0666);
-    if (fd >= 0)
-    {
-        rb->fdprintf(fd, "boot screen %ld0 ms, interface %ld0 ms, first frame %ld0 ms\n",
-                     boot_at, shell_at, *rb->current_tick);
-        rb->close(fd);
-    }
-    boot_at = -2;
-}
-
 void shell_boot(void)
 {
     rb = plugin_get_api();
@@ -9048,7 +9061,6 @@ void shell_boot(void)
     paint_mask(BOOT_LOGO_X, BOOT_LOGO_Y, BOOT_LOGO_W, BOOT_LOGO_H, boot_logo,
                C_ACCENT, 256);
     rb->lcd_update();
-    boot_at = *rb->current_tick;
 }
 
 static void hide(void)
@@ -9133,7 +9145,7 @@ static void run(void)
     while (!quit)
     {
         bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0) || clk_moving()
-                    || stor_busy() || eq_moving()
+                    || stor_busy() || eq_moving() || seek_on
                     || (q_open && col_moving(&qcol)) || art_fading()
                     || toast_moving(NOW_US());
         for (int i = 0; i <= depth; i++)
@@ -9163,6 +9175,9 @@ static void run(void)
             dirty |= stor.depth < 0;    /* the walk ended */
         }
         eq_boost_step(false);
+#ifdef HAVE_WHEEL_POSITION
+        seek_wheel();
+#endif
         if (!anim && !tk_on)
         {
             if (pod_watch())
@@ -9225,7 +9240,6 @@ static void run(void)
             toast_frame(NOW_US());
             unsigned long t1 = NOW_US();
             rb->lcd_update();
-            boot_log();     /* TEMPTEST */
             unsigned long t2 = NOW_US();
             if (play_pending >= 0)
             {
@@ -10032,7 +10046,6 @@ int shell_screen(bool now_playing)
     if (!ready)
     {
         setup();
-        shell_at = *rb->current_tick;   /* TEMPTEST */
         show();
         open_home();
         ready = true;
