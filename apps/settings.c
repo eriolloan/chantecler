@@ -929,6 +929,14 @@ void settings_apply_videoout(int mode)
 }
 #endif
 
+/* The EQ's precut keeps its boosts from clipping; the analog volume rises
+   as much, so a boost adds and nothing else drops */
+void eq_precut_apply(int precut)
+{
+    dsp_set_eq_precut(precut);
+    sound_set_dsp_boost(global_settings.eq_enabled ? precut : 0);
+}
+
 void settings_apply(bool read_disk)
 {
     logf("%s", __func__);
@@ -1120,7 +1128,7 @@ void settings_apply(bool read_disk)
 
     /* Configure software equalizer, hardware eq is handled in audio_init() */
     dsp_eq_enable(global_settings.eq_enabled);
-    dsp_set_eq_precut(global_settings.eq_precut);
+    eq_precut_apply(global_settings.eq_precut);
     for(int i = 0; i < EQ_NUM_BANDS; i++) {
         dsp_set_eq_coefs(i, &global_settings.eq_band_settings[i]);
     }

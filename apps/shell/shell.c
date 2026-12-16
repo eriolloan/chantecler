@@ -6693,7 +6693,38 @@ static struct {
     int g[EQ_N];                /* Custom's gains */
     struct tween curve[EQ_N];   /* what the curve and knobs show, dB * 256 */
     struct tween scroll, sub;   /* the list's offset, px; Custom's share */
+    int boost;                  /* the analog volume's make-up, tenth dB */
+    int boost_to;               /* and where it goes at boost_at */
+    unsigned long boost_at;     /* 0: nothing pending */
 } eq;
+
+/* The analog volume makes up for the precut: down at once, up once the
+   audio already in the buffer, cut less, has played (1/4 s in the view), so
+   neither change is heard louder for a moment */
+static void eq_boost(int cb)
+{
+    if (cb <= eq.boost)
+    {
+        eq.boost = cb;
+        eq.boost_at = 0;
+        sound_set_dsp_boost(cb);
+    }
+    else
+    {
+        eq.boost_to = cb;
+        eq.boost_at = NOW_US() + 350000;
+    }
+}
+
+static void eq_boost_step(bool now)
+{
+    if (eq.boost_at && (now || TIME_AFTER(NOW_US(), eq.boost_at)))
+    {
+        eq.boost = eq.boost_to;
+        eq.boost_at = 0;
+        sound_set_dsp_boost(eq.boost);
+    }
+}
 
 /* Custom's gains, five bits a band */
 static void eq_custom_get(int g[EQ_N])
@@ -6774,6 +6805,7 @@ static void eq_set(const int g[EQ_N])
     gs->eq_enabled = true;
     dsp_eq_enable(true);
     dsp_set_eq_precut(top);
+    eq_boost(top);
     for (int i = 0; i < EQ_NUM_BANDS; i++)
         dsp_set_eq_coefs(i, &gs->eq_band_settings[i]);
 }
@@ -6810,7 +6842,7 @@ static bool eq_moving(void)
     if (view != V_EQ)
         return false;
     unsigned long now = NOW_US();
-    bool m = tw_moving(&eq.scroll, now) || tw_moving(&eq.sub, now);
+    bool m = tw_moving(&eq.scroll, now) || tw_moving(&eq.sub, now) || eq.boost_at;
     for (int i = 0; i < EQ_N; i++)
         m |= tw_moving(&eq.curve[i], now);
     return m;
@@ -6831,6 +6863,8 @@ static void eq_enter(void)
     /* the PCM buffer holds seconds already through the DSP: kept to 1/4 s
        while the view is open, a preset is heard as it is chosen */
     rb->pcmbuf_set_low_latency(true);
+    eq.boost = rb->global_settings->eq_enabled ? rb->global_settings->eq_precut : 0;
+    eq.boost_at = 0;
     view = V_EQ;
     go(TK_VIEW_OPEN, "eq open");
 }
@@ -6838,6 +6872,7 @@ static void eq_enter(void)
 static void eq_close(void)
 {
     scene_capture();
+    eq_boost_step(true);
     rb->pcmbuf_set_low_latency(false);
     view = V_NONE;
     go(TK_VIEW_CLOSE, "eq close");
@@ -6913,6 +6948,7 @@ static bool eq_handle(long b)
                 {
                     rb->global_settings->eq_enabled = false;
                     dsp_eq_enable(false);
+                    eq_boost(0);
                 }
                 else
                 {
@@ -9043,6 +9079,7 @@ static void run(void)
             stor_step(8000);
             dirty |= stor.depth < 0;    /* the walk ended */
         }
+        eq_boost_step(false);
         if (!anim && !tk_on)
         {
             if (pod_watch())

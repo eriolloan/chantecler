@@ -227,6 +227,7 @@ static struct
 #if defined(AUDIOHW_HAVE_EQ)
     int eq_gain[AUDIOHW_EQ_BAND_NUM]; /* tenth dB */
 #endif
+    int dsp_boost;                    /* tenth dB */
 } sound_prescaler;
 
 #if defined(AUDIOHW_HAVE_BASS) || defined (AUDIOHW_HAVE_TREBLE) \
@@ -278,6 +279,20 @@ static void set_prescaled_volume(void)
 #endif
 #endif /* TONE_PRESCALER */
 
+#ifndef BOOTLOADER
+    /* The DSP's own cut ahead of its boosts (the EQ's precut) is made up for
+       in the analog volume, as far as the top and the volume limit leave
+       room; muted stays muted */
+    if (sound_prescaler.dsp_boost > 0
+        && volume > sound_value_to_cb(SOUND_VOLUME, sound_min(SOUND_VOLUME)))
+    {
+        const int top = sound_value_to_cb(SOUND_VOLUME,
+                            MIN(sound_max(SOUND_VOLUME),
+                                global_settings.volume_limit));
+        volume += MAX(MIN(sound_prescaler.dsp_boost, top - volume), 0);
+    }
+#endif
+
 #if defined(AUDIOHW_HAVE_MONO_VOLUME)
     audiohw_set_volume(volume);
 #else /* Stereo volume */
@@ -325,6 +340,14 @@ void sound_set_volume(int value)
 
     sound_prescaler.volume = sound_value_to_cb(SOUND_VOLUME, value);
     set_prescaled_volume();
+}
+
+/* The DSP's cut, in tenth dB, the analog volume makes up for */
+void sound_set_dsp_boost(int value)
+{
+    sound_prescaler.dsp_boost = value;
+    if (audio_is_initialized)
+        set_prescaled_volume();
 }
 
 void sound_set_balance(int value)

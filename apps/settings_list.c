@@ -1977,7 +1977,7 @@ const struct settings_list settings[] = {
 
     INT_SETTING_NOWRAP(F_EQSETTING, eq_precut, LANG_EQUALIZER_PRECUT, 0,
                        "eq precut", UNIT_DB, 0, 240, 1, eq_precut_format,
-                       get_precut_talkid, dsp_set_eq_precut),
+                       get_precut_talkid, eq_precut_apply),
 
 
 #define EQ_BAND_OLD(id, string, type) \

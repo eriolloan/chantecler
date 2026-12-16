@@ -83,7 +83,7 @@ void eq_enabled_option_callback(bool enabled)
 static void eq_apply(void)
 {
     dsp_eq_enable(global_settings.eq_enabled);
-    dsp_set_eq_precut(global_settings.eq_precut);
+    eq_precut_apply(global_settings.eq_precut);
     /* Update all bands */
     for(int i = 0; i < EQ_NUM_BANDS; i++) {
         dsp_set_eq_coefs(i, &global_settings.eq_band_settings[i]);
