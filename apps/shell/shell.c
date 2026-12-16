@@ -843,6 +843,7 @@ static int section = H_MUSIC;           /* what the browser shows */
 static bool resume_ok, resume_pending;
 static char resume_path[MAX_PATH];
 static uint32_t resume_key, resume_show;
+static struct mp3entry resume_id3;     /* its tags, valid with resume_ok */
 static int lib_albums, lib_artists, lib_tracks, n_playlists;
 static struct {
     bool any, in_prog;
@@ -5636,11 +5637,16 @@ static void draw_np_meta(int x0, int y, int a)
     struct mp3entry *id3 = playing_id3();
     char buf[64], l[2][64];
     int lines;
+    /* resuming: the track is not loaded yet, its tags are known */
+    bool waiting = !id3 && resume_ok;
+    if (waiting)
+        id3 = &resume_id3;
     /* a book's chapter: its name, the book's author and title, where the
        book stands */
-    int ch = id3 ? book_live_at(&bcol, id3) : -1;
+    int ch = id3 && !waiting ? book_live_at(&bcol, id3) : -1;
     const char *title = ch >= 0 ? bcol.items[ch].name
                       : id3 && id3->title ? id3->title
+                      : waiting ? rb->strrchr(resume_path, '/') + 1
                       : id3 ? rb->strrchr(id3->path, '/') + 1 : "Nothing playing";
     wrap2(title, F_HEAD, 164, l, &lines);
     for (int i = 0; i < lines; i++, y += font_h[F_HEAD])
@@ -5663,6 +5669,8 @@ static void draw_np_meta(int x0, int y, int a)
         text(x0 + 140, y, fitted(buf, fit_len(buf, F_CAP, 164)), F_CAP, mix(C_BG, C_MUTED, a));
         return;
     }
+    if (waiting)
+        return;
     rb->snprintf(buf, sizeof(buf), "%d of %d",
                  rb->playlist_get_display_index(), rb->playlist_amount());
     text(x0 + 140, y, buf, F_CAP, mix(C_BG, C_MUTED, a));
@@ -8200,14 +8208,14 @@ static void resume_find(void)
     if ((rb->playlist_amount() > 0 || rb->playlist_resume() != -1)
         && rb->playlist_get_track_info(NULL, gs->resume_index, &info) >= 0)
     {
-        static struct mp3entry id3;
         rb->strlcpy(resume_path, info.filename, sizeof(resume_path));
         resume_key = resume_show = 0;
+        rb->memset(&resume_id3, 0, sizeof(resume_id3));
         int fd = rb->open(resume_path, O_RDONLY);
         if (fd >= 0)
         {
-            if (rb->get_metadata(&id3, fd, resume_path))
-                track_cover(&id3, &resume_key, &resume_show);
+            if (rb->get_metadata(&resume_id3, fd, resume_path))
+                track_cover(&resume_id3, &resume_key, &resume_show);
             rb->close(fd);
         }
         resume_crc = gs->resume_crc32;
@@ -8659,11 +8667,19 @@ static void handle(long b)
                 sel_long = true;    /* the release belongs to this press */
             break;
         case BUTTON_PLAY:
+            /* nothing loaded (after a restart, at a playlist's end): PLAY
+               starts where playback stopped, as Home's Resume does, once
+               the next frame is out */
             if (rep && !play_long)
             {
                 play_long = true;
+                if (!playing_id3() && !resume_pending)
+                {
+                    resume_find();
+                    resume_pending = resume_ok;
+                }
                 if (!np) np_toggle(true);
-                else queue_show(!q_open);
+                else if (playing_id3()) queue_show(!q_open);
             }
             else if (rel)
             {
@@ -8671,6 +8687,11 @@ static void handle(long b)
                 {
                     if (rb->audio_status() & AUDIO_STATUS_PAUSE) rb->audio_resume();
                     else rb->audio_pause();
+                }
+                else if (!play_long && !resume_pending)
+                {
+                    resume_find();
+                    resume_pending = resume_ok;
                 }
                 play_long = false;
             }
@@ -9156,6 +9177,8 @@ static void run(void)
                 rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
                                           gs->resume_elapsed, gs->resume_offset);
                 resume_pending = false;
+                if (home_on && !np_open)
+                    home_refresh();     /* Resume is Now Playing now */
             }
             if (anim)
                 session_frame(t0, t1 - t0);
