@@ -6783,10 +6783,11 @@ static const short eq_cy[3] = { 74, 84, 72 };
 #define EQ_CH           48
 #define EQ_LIST_Y       (eq_cy[clampi(rb->global_settings->shell_theme, 0, 2)] + EQ_CH + 10)
 
-/* the list's offset that keeps a row above the one in focus */
+/* the list's offset that keeps a row above the one in focus; the last row
+   stops 8 px over the bottom */
 static int eq_scroll_for(int sel)
 {
-    int content = EP_N * ROW_H + ROW_SEL_H - ROW_H;
+    int content = EP_N * ROW_H + ROW_SEL_H - ROW_H + 8;
     int room = LCD_HEIGHT - EQ_LIST_Y;
     return clampi((sel - 1) * ROW_H, 0, MAX(content - room, 0));
 }
@@ -6827,6 +6828,9 @@ static void eq_enter(void)
         tw_set(&eq.curve[i], g[i] * 256);
     tw_set(&eq.scroll, eq_scroll_for(eq.sel));
     tw_set(&eq.sub, 0);
+    /* the PCM buffer holds seconds already through the DSP: kept to 1/4 s
+       while the view is open, a preset is heard as it is chosen */
+    rb->pcmbuf_set_low_latency(true);
     view = V_EQ;
     go(TK_VIEW_OPEN, "eq open");
 }
@@ -6834,6 +6838,7 @@ static void eq_enter(void)
 static void eq_close(void)
 {
     scene_capture();
+    rb->pcmbuf_set_low_latency(false);
     view = V_NONE;
     go(TK_VIEW_CLOSE, "eq close");
 }
@@ -6852,7 +6857,6 @@ static void eq_custom_open(bool open)
         eq_custom_put(eq.g);
         rb->settings_save();
     }
-    rb->pcmbuf_set_low_latency(open);
     eq.custom = open;
     tw_go(&eq.sub, open ? 256 : 0, now, T_EQ_SUB);
     eq_aim(now);
