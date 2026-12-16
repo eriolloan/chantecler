@@ -496,7 +496,12 @@ void * pcmbuf_request_buffer(int *count)
         if (realrem < pcmbuf_watermark)
             trigger_cpu_boost();
 
-        boost_codec_thread(realrem*10 / pcmbuf_size);
+        /* in low latency mode the buffer is full at its quarter second:
+           measured against the whole buffer, the codec would stay at its
+           highest priority and take the screen's frames from it */
+        boost_codec_thread(low_latency_mode ?
+                           MIN(realrem*10 / data_level(1), 10u) :
+                           realrem*10 / pcmbuf_size);
     }
     else    /* !playing */
     {

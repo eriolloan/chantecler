@@ -9098,9 +9098,9 @@ static void handle(long b)
         {
             if (qs_open)
             {
-                if (rel)
-                    qs_sel = clampi(qs_sel + (base == BUTTON_RIGHT ? 1 : -1), 0,
-                                    qs_cells() - 1);
+                if (rel)    /* round the cells, the last one next to the first */
+                    qs_sel = (qs_sel + (base == BUTTON_RIGHT ? 1 : qs_cells() - 1))
+                             % qs_cells();
                 break;
             }
             /* tap: previous / next track; hold: wind, jumping on release */
