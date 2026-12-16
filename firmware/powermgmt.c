@@ -361,8 +361,21 @@ static int voltage_to_battery_level(int millivolts)
 
 #if CONFIG_CHARGING >= CHARGING_MONITOR
     if (charging_state()) {
+        /* The charge table is the discharge one raised by what the charge
+           current adds across the battery's resistance, measured with the
+           default battery. A bigger one takes the same current at a lower
+           rate through less resistance: the rise shrinks as its capacity
+           grows. */
+        short table[11];
+        for (int i = 0; i < 11; i++) {
+            int rise = percent_to_volt_charge[i] - percent_to_volt_discharge[i];
+#if BATTERY_CAPACITY_DEFAULT > 0
+            rise = rise * BATTERY_CAPACITY_DEFAULT / battery_capacity;
+#endif
+            table[i] = percent_to_volt_discharge[i] + rise;
+        }
         /* battery level is defined to be < 100% until charging is finished */
-        level = voltage_to_percent(millivolts, percent_to_volt_charge);
+        level = voltage_to_percent(millivolts, table);
         if (level > 99)
             level = 99;
     }
@@ -396,6 +409,14 @@ static void battery_status_update(void)
 #else
     /* This should be a compile time error? */
     int level = -1;
+#endif
+
+#if (CONFIG_BATTERY_MEASURE & VOLTAGE_MEASURE) && CONFIG_CHARGING >= CHARGING_MONITOR
+    /* Charging, the level only goes up from the one it had when the charger
+       came in: the voltage answers the charge current as much as the charge,
+       and its average takes a while to rise */
+    if (charging_state() && level >= 0 && level < percent_now)
+        level = MIN(percent_now, 99);
 #endif
 
 #if CONFIG_BATTERY_MEASURE & TIME_MEASURE
