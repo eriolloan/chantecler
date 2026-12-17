@@ -51,9 +51,6 @@ static struct browse_folder_info lang_folder = { LANG_DIR, SHOW_LNG };
 static int go_langs(void)    { return browse_folder(&lang_folder); }
 static int go_time(void)     { return time_screen(NULL); }
 static int go_about(void)    { return rockbox_info_screen(); }
-/* screens of the root loop: the panel hands them over */
-static int go_files(void)    { return GO_TO_FILEBROWSER; }
-static int go_plugins(void)  { return GO_TO_BROWSEPLUGINS; }
 
 static int go_advanced(void)
 {
@@ -61,9 +58,9 @@ static int go_advanced(void)
 }
 
 /* System: a root list of categories, each one a panel of inline
- * widgets, plus Files and Plugins. Nothing nests deeper, except dedicated
- * screens (equalizer, browsers, clock, info). Headers group rows inside a
- * category. */
+ * widgets. Nothing nests deeper, except dedicated screens (equalizer,
+ * languages, clock, info). Headers group rows inside a category. No file
+ * or plugin browser. */
 
 static const struct panel_row sound_rows[] = {
     PANEL_ROW_GO(ID2P(LANG_EQUALIZER), go_equalizer),
@@ -112,8 +109,6 @@ static const struct panel_row system_rows[] = {
     PANEL_ROW_GO(ID2P(LANG_SOUND), go_sound),
     PANEL_ROW_GO(ID2P(LANG_DISPLAY), go_display),
     PANEL_ROW_GO(ID2P(LANG_GENERAL), go_general),
-    PANEL_ROW_GO(ID2P(LANG_DIR_BROWSER), go_files),
-    PANEL_ROW_GO(ID2P(LANG_PLUGINS), go_plugins),
     PANEL_ROW_GO(ID2P(LANG_ADVANCED), go_advanced),
 };
 
@@ -132,11 +127,9 @@ int system_panel_go(int lang)
             if (row->type != PANEL_GO || row->label != ID2P(lang))
                 continue;
             int ret = row->go();
-            /* Files and Plugins are screens of the root loop; the others
-               return 0 or their menu's result once closed */
-            if ((ret == GO_TO_FILEBROWSER && row->go == go_files)
-                || ret == GO_TO_BROWSEPLUGINS || ret == GO_TO_WPS
-                || ret == GO_TO_PLUGIN || ret == GO_TO_PLAYLIST_VIEWER
+            /* 0 or their menu's result once closed, but a screen of the
+               root loop */
+            if (ret == GO_TO_WPS || ret == GO_TO_PLUGIN || ret == GO_TO_PLAYLIST_VIEWER
                 || ret == GO_TO_PREVIOUS_MUSIC || ret == MENU_ATTACHED_USB)
                 return ret;
             return GO_TO_PREVIOUS;

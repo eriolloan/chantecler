@@ -25,7 +25,9 @@
                       TREBLE_CUTOFF_CAP | PRESCALER_CAP | LINEOUT_CAP | \
                       LIN_GAIN_CAP | MIC_GAIN_CAP)
 
-AUDIOHW_SETTING(VOLUME,       "dB", 0,  1, -60,  12, -25)
+/* down to -40 dB on the headphone amplifier, below in the master volume
+   (digital), the most muted */
+AUDIOHW_SETTING(VOLUME,       "dB", 0,  1, -80,  12, -25)
 AUDIOHW_SETTING(BASS,         "dB", 1, 15,-105, 120,   0)
 AUDIOHW_SETTING(TREBLE,       "dB", 1, 15,-105, 120,   0)
 AUDIOHW_SETTING(BASS_CUTOFF,    "", 0,  1,   1,   4,   2)

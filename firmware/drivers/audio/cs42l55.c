@@ -40,8 +40,6 @@ static int vol_tenthdb2hw(int db)
     /* 0001100 == +12dB (0xc) */
     /* 0000000 == 0dB   (0x0) */
     /* 1000100 == -60dB (0x44, this is actually -58dB) */
-    /* muted at the most attenuation, as the datasheet wants: muted at
-       0 dB, the amplifier still lets the music through, low */
     if (db <= -600) return HPACTL_HPAMUTE | 0x44;
     return (db / 10) & HPACTL_HPAVOL_MASK;
 }
@@ -50,6 +48,45 @@ static void cscodec_setbits(int reg, unsigned char off, unsigned char on)
 {
     unsigned char data = (cscodec_read(reg) & ~off) | on;
     cscodec_write(reg, data);
+}
+
+/* The headphone volume: the amplifier's steps are uneven at the bottom
+   (datasheet, HPxVOL note 1) and a whisper still came through it muted,
+   so below HP_ANALOG_MIN the master volume, digital, in 0.5 dB steps,
+   takes over, down to -102 dB when muted. The master volume also carries
+   the tone prescaler's cut. */
+#define HP_ANALOG_MIN   (-400)  /* tenth dB */
+#define MST_MIN         (-1020) /* tenth dB */
+static int prescale_cut;        /* tenth dB, >= 0 */
+static int digital_cut[2];      /* tenth dB, >= 0, left and right */
+
+/* the master volume register for a cut, tenth dB: 0.5 dB steps, 8 bits
+   wrapping below -64 dB */
+static int mst_hw(int cut)
+{
+    return (-MIN(cut, -MST_MIN) / 5) & MSTAVOL_VOLUME_MASK;
+}
+
+static void mst_write(void)
+{
+    cscodec_setbits(MSTAVOL, MSTAVOL_VOLUME_MASK,
+                    mst_hw(prescale_cut + digital_cut[0]) << MSTAVOL_VOLUME_SHIFT);
+    cscodec_setbits(MSTBVOL, MSTBVOL_VOLUME_MASK,
+                    mst_hw(prescale_cut + digital_cut[1]) << MSTBVOL_VOLUME_SHIFT);
+}
+
+/* a channel's headphone register for db, tenth dB, and its digital cut;
+   the setting's bottom mutes both */
+static int hp_hw(int db, int *cut)
+{
+    if (db <= sound_min(SOUND_VOLUME) * 10)
+    {
+        *cut = -MST_MIN;
+        return HPACTL_HPAMUTE | 0x44;
+    }
+    int analog = MAX(db, HP_ANALOG_MIN);
+    *cut = analog - db;
+    return (analog / 10) & HPACTL_HPAVOL_MASK;
 }
 
 static void audiohw_mute(bool mute)
@@ -118,8 +155,9 @@ void audiohw_postinit(void)
 
 void audiohw_set_volume(int vol_l, int vol_r)
 {
-    vol_l = vol_tenthdb2hw(vol_l);
-    vol_r = vol_tenthdb2hw(vol_r);
+    vol_l = hp_hw(vol_l, &digital_cut[0]);
+    vol_r = hp_hw(vol_r, &digital_cut[1]);
+    mst_write();
     cscodec_setbits(HPACTL, HPACTL_HPAVOL_MASK | HPACTL_HPAMUTE,
                     vol_l << HPACTL_HPAVOL_SHIFT);
     cscodec_setbits(HPBCTL, HPBCTL_HPBVOL_MASK | HPBCTL_HPBMUTE,
@@ -208,10 +246,8 @@ void audiohw_set_treble_cutoff(int value)
 
 void audiohw_set_prescaler(int value)
 {
-    cscodec_setbits(MSTAVOL, MSTAVOL_VOLUME_MASK,
-                    (-value / 5) << MSTAVOL_VOLUME_SHIFT);
-    cscodec_setbits(MSTBVOL, MSTBVOL_VOLUME_MASK,
-                    (-value / 5) << MSTBVOL_VOLUME_SHIFT);
+    prescale_cut = value;
+    mst_write();
 }
 
 /* Nice shutdown of CS42L55 codec */

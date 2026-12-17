@@ -49,7 +49,7 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - **Défilement du texte** : fait. Interrupteur Scrolling Text dans Display,
   activé par défaut. Seuls défilent le libellé coupé de la ligne
   sélectionnée (listes, menus, Up next) et la ligne coupée du titre de Now
-  Playing : 2,5 s de pause, 30 px/s, puis le début revient après un blanc
+  Playing : 1 s avant le premier passage, 2,5 s entre deux, 30 px/s ; le début revient après un blanc
   de 40 px ; bords en fondu au lieu de « ... ». Entre deux images, seul le
   rectangle du texte est redessiné.
 - **Création de playlists** : fait. New Playlist en tête des playlists
@@ -66,7 +66,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 
 ## Architecture
 
-- **Supprimer les extensions ?**
+- **Supprimer les extensions ?** Les entrées Files et Plugins de Settings
+  sont retirées : l'interface se suffit, les fichiers se gèrent sur
+  l'ordinateur. Le code des navigateurs et des plugins reste compilé pour
+  l'instant. Pour essayer un plugin, on ajoutera un menu temporaire
+  « Development » dans Settings.
 - **Garder un mécanisme d'apps (jeux, etc.) ?**
 - **mpegplayer**, fonctions vidéo comprises. Il coupe l'égaliseur sans
   passer par `eq_precut_apply()` : la compensation du precut resterait

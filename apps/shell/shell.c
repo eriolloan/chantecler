@@ -20,9 +20,9 @@
 
 /* The interface: home, the library, Now Playing and Settings, on a scene
    of sliding columns. The root menu loop hands it the screen
-   (shell_screen); it hands it back for the core's own screens (file
-   browser, plugins, the settings it does not draw) and comes back where
-   it was.
+   (shell_screen); it hands it back for the core's own screens (the
+   settings it does not draw) and comes back where it was. No file or
+   plugin browser: the files are the computer's business.
 
    - Music columns from the real database: Artist / Album / Genre, then
      albums, then tracks (a genre goes straight to its tracks). Columns slide
@@ -969,8 +969,6 @@ static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
     { LANG_SOUND,       sound_rows,   ARRAYLEN(sound_rows) },
     { LANG_DISPLAY,     display_rows, ARRAYLEN(display_rows) },
     { LANG_GENERAL,     general_rows, ARRAYLEN(general_rows) },
-    { LANG_DIR_BROWSER, NULL, 0 },
-    { LANG_PLUGINS,     NULL, 0 },
     { LANG_ADVANCED,    NULL, 0 },
 };
 #define NPCATS ((int)ARRAYLEN(pcats))
@@ -5779,11 +5777,12 @@ static inline void blend_at(int x, int y, uint32_t c, uint32_t a)
 
 /* ---------- scrolling text ---------- */
 /* The selected row's cut label, and Now Playing's cut title line, scroll
-   after a pause: left, a gap, and the start comes round to where it was;
-   then the pause again. Its edges fade instead of a "...". The frame
+   after a short pause: left, a gap, and the start comes round to where it
+   was; then a longer pause and again. Its edges fade instead of a "...". The frame
    leaves it out and it goes on last, over what is behind it, kept; between
    frames only its own rectangle is drawn again. */
-#define SCR_PAUSE_MS 2500
+#define SCR_FIRST_MS 1000       /* before the first pass */
+#define SCR_PAUSE_MS 2500       /* between passes */
 #define SCR_PX_S     30         /* speed, px a second */
 #define SCR_GAP      40         /* px from the end to the start coming round */
 #define SCR_FADE     10         /* px */
@@ -5813,15 +5812,25 @@ static bool row_scrolls(const struct column *c)
     return home_on ? c == &hcol : c == &cols[depth];
 }
 
-static unsigned long scr_cycle_ms(const struct scroller *s)
+/* a pass, ms */
+static unsigned long scr_pass_ms(const struct scroller *s)
 {
-    return SCR_PAUSE_MS + (unsigned long)(s->tw + SCR_GAP) * 1000 / SCR_PX_S;
+    return (unsigned long)(s->tw + SCR_GAP) * 1000 / SCR_PX_S;
+}
+
+/* ms into the current pass and its pause, -1 in the first pause */
+static long scr_t(const struct scroller *s, unsigned long now)
+{
+    unsigned long e = (now - s->t0) / 1000;
+    if (e < SCR_FIRST_MS)
+        return -1;
+    return (long)((e - SCR_FIRST_MS) % (scr_pass_ms(s) + SCR_PAUSE_MS));
 }
 
 static int scr_off(const struct scroller *s, unsigned long now)
 {
-    unsigned long t = (now - s->t0) / 1000 % scr_cycle_ms(s);
-    return t < SCR_PAUSE_MS ? 0 : (int)((t - SCR_PAUSE_MS) * SCR_PX_S / 1000);
+    long t = scr_t(s, now);
+    return t < 0 || (unsigned long)t >= scr_pass_ms(s) ? 0 : (int)(t * SCR_PX_S / 1000);
 }
 
 /* s at x, y (the clip's) in w, for this frame to put on last; false when
@@ -5902,10 +5911,11 @@ static long scr_next(unsigned long now)
         const struct scroller *s = &scr[i];
         if (s->frame != scr_frame)
             continue;
-        unsigned long t = (now - s->t0) / 1000 % scr_cycle_ms(s);
+        long t = scr_t(s, now), pass = (long)scr_pass_ms(s);
         long ms = scr_off(s, now) != s->off ? 0
-                : t < SCR_PAUSE_MS ? (long)(SCR_PAUSE_MS - t)
-                : (long)(SCR_PAUSE_MS + (unsigned long)(s->off + 1) * 1000 / SCR_PX_S - t);
+                : t < 0 ? (long)(SCR_FIRST_MS - (now - s->t0) / 1000)
+                : t >= pass ? pass + SCR_PAUSE_MS - t
+                : ((s->off + 1) * 1000 + SCR_PX_S - 1) / SCR_PX_S - t;
         if (due < 0 || ms < due)
             due = ms;
     }
