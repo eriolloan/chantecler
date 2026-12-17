@@ -34,7 +34,9 @@ chaque point ; les questions ouvertes aussi.
   Rockbox), Album Info / Track Info ; épisodes : Mark Played, Play Next,
   Queue ; livres : Chapters, Mark Finished ; Up next : Remove, Move,
   Rating (piste en cours), Reshuffle, Save as Playlist, Pause After ;
-  playlists : Rename, Move, Delete (confirmé). Add to Playlist sur artistes,
+  playlists : Rename, Move, Delete (confirmé) ; pistes d'une playlist :
+  Move, Remove from Playlist (le fichier est réécrit, lignes #EXTINF et fins
+  de ligne gardées), Add to Playlist (vers une autre). Add to Playlist sur artistes,
   albums, genres et pistes. Now Playing n'a pas de menu.
 - **Replay gain** : à discuter avant de coder.
 - **Défilement du texte ON/OFF** : dans Display. L'interface coupe les textes

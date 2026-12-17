@@ -842,7 +842,7 @@ static const char *const root_ctx[] = { "by artist", "by album", "by genre" };
    Playing. A row's action is its item's sort. */
 enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
        MA_REMOVE, MA_MOVE, MA_RESHUFFLE, MA_PAUSE, MA_RATING, MA_ADDPL, MA_RENAME,
-       MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL };
+       MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL, MA_PLREMOVE };
 #define MENU_MAX    8
 #define MENU_SEP_H  9
 static struct item menu_items[MENU_MAX];    /* the browser's menu */
@@ -855,7 +855,7 @@ static unsigned long qm_t0;
 static int qm_k;            /* the Up next row it is for */
 static bool q_moving;       /* a row lifted, the wheel moves it */
 static int q_move_from;
-static bool pl_moving;      /* the same for a playlist, in their list */
+static bool pl_moving;      /* the same for a playlist, or a playlist's track */
 static int pl_move_from;
 static bool rate_edit;      /* the wheel sets the playing track's rating */
 static int rate_v;          /* 0..10, half stars */
@@ -2282,6 +2282,7 @@ static bool load_pltracks(struct column *c)
         }
         it->name = rb->strrchr(it->file, '/') + 1;
         it->key = dir_key(it->file);
+        it->idx = c->count;     /* its place in the file, kept when moved */
         pl_hs[c->count] = (struct plhash){ path_hash(it->file), c->count };
         c->count++;
     }
@@ -5285,7 +5286,16 @@ static void draw_column(struct column *c, const struct slotpos *sa,
                       || (c->kind == K_PLTRACKS && k < 2 && (stack_pair >> k & 1));
         if (th && !flying)
         {
-            if (c->kind == K_PLAYLISTS)
+            if (c->kind == K_PLAYLISTS && it->sort == PL_NEW)
+            {
+                /* New Playlist: a plus on an empty cover */
+                int tx = gx, ty = y + (h - THUMB_S) / 2;
+                unsigned on = mix(C_BG, C_MUTED, rp);
+                fill(tx, ty, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, rp));
+                fill(tx + THUMB_S / 2 - 7, ty + THUMB_S / 2 - 1, 14, 2, on);
+                fill(tx + THUMB_S / 2 - 1, ty + THUMB_S / 2 - 7, 2, 14, on);
+            }
+            else if (c->kind == K_PLAYLISTS)
             {
                 int ty = y + (h - THUMB_S - STACK_DH) / 2;
                 if (it->file2)
@@ -7974,6 +7984,7 @@ static void pick_open(void)
     pick.ta = (struct arena){ a->base, a->size - r, 0, 0 };
     rb->memset(&pick.t, 0, sizeof(pick.t));
     pick.file = track ? c->items[c->sel].file : NULL;
+    bool from_pl = c->kind == K_PLTRACKS;
     if (!track)
     {
         pick.t.kind = K_TRACKS;
@@ -7991,7 +8002,19 @@ static void pick_open(void)
     n->ar = &pick.pa;
     n->kind = K_PLAYLISTS;
     n->pick = true;
-    if (load_column(n) && n->count > 1)
+    load_column(n);
+    /* a playlist's track goes to another one */
+    for (int i = 1; from_pl && i < n->count; i++)
+    {
+        pl_path(&n->items[i], fn_buf, sizeof(fn_buf));
+        if (!rb->strcasecmp(fn_buf, pl_file))
+        {
+            rb->memmove(&n->items[i], &n->items[i + 1], (n->count - i - 1) * sizeof(struct item));
+            n->count--;
+            break;
+        }
+    }
+    if (n->count > 1)
         col_place(n, 1);    /* the first playlist, New Playlist above it */
     header_for(depth + 1);
     start_level(depth + 1, "add to playlist");
@@ -8118,8 +8141,143 @@ static void pl_delete(void)
         pl_sync(NULL, NULL);
 }
 
-/* a playlist lifted: the wheel moves it among the others, under New
-   Playlist; SELECT drops it there, MENU puts it back. Nothing else acts. */
+/* a playlist file's tracks, by their place in it: in pl_hs, free once a
+   list is loaded, where each one's lines start (h) and end (i). A track's
+   are the lines since the one before it, with its line breaks; the first
+   one's, its #EXTINF lines and its own. */
+struct plscan { int n, len; int32_t ls, run; char pfx[7]; bool in, brk; };
+
+/* the line from s->ls ended at at */
+static void pl_scan_end(struct plscan *s, int32_t at)
+{
+    s->in = s->brk = false;
+    if (s->pfx[0] != '#')
+    {
+        if (s->n < PL_TRACKS)
+        {
+            pl_hs[s->n].h = s->n ? pl_hs[s->n - 1].i : s->run >= 0 ? s->run : s->ls;
+            pl_hs[s->n].i = at;
+            s->brk = true;
+        }
+        s->n++;
+        s->run = -1;
+    }
+    else if (s->len == 7 && !rb->strncasecmp(s->pfx, "#EXTINF", 7))
+    {
+        if (s->run < 0)
+            s->run = s->ls;
+    }
+    else
+        s->run = -1;
+}
+
+/* the tracks as load_pltracks counts them, a BOM skipped; how many, at
+   most PL_TRACKS, -1 when unread; the file's length in size */
+static int pl_scan(int fd, int32_t *size)
+{
+    static char buf[512];
+    struct plscan s = { .run = -1 };
+    int32_t pos = 0;
+    int got;
+    if (rb->read(fd, buf, 3) == 3 && !rb->memcmp(buf, "\xef\xbb\xbf", 3))
+        pos = 3;
+    if (rb->lseek(fd, pos, SEEK_SET) != pos)
+        return -1;
+    while ((got = rb->read(fd, buf, sizeof(buf))) > 0)
+        for (int i = 0; i < got; i++, pos++)
+        {
+            char ch = buf[i];
+            if (ch == '\n' || ch == '\r')
+            {
+                if (s.in)
+                    pl_scan_end(&s, pos + 1);
+                else if (s.brk)
+                    pl_hs[s.n - 1].i = pos + 1;
+            }
+            else if (!s.in)
+            {
+                s.in = true;
+                s.ls = pos;
+                s.pfx[0] = ch;
+                s.len = 1;
+            }
+            else if (s.len < 7)
+                s.pfx[s.len++] = ch;
+        }
+    if (got < 0)
+        return -1;
+    if (s.in)
+        pl_scan_end(&s, pos);
+    *size = pos;
+    return MIN(s.n, PL_TRACKS);
+}
+
+/* bytes from to to of in, onto out; a line break after them when nl and
+   they end without one */
+static bool pl_copy(int in, int out, int32_t from, int32_t to, bool nl)
+{
+    static char buf[512];
+    char last = '\n';
+    if (rb->lseek(in, from, SEEK_SET) != from)
+        return false;
+    while (from < to)
+    {
+        int n = rb->read(in, buf, MIN((int32_t)sizeof(buf), to - from));
+        if (n <= 0 || rb->write(out, buf, n) != n)
+            return false;
+        last = buf[n - 1];
+        from += n;
+    }
+    return !nl || last == '\n' || last == '\r' || rb->write(out, "\n", 1) == 1;
+}
+
+/* the open playlist written again, its tracks in list c's order but row
+   drop's, each with its lines; those past the list after them, what is
+   around them where it was. The file is replaced: the core plays on from
+   the one it has open, and finds its track again by name when resumed. */
+static bool pl_rewrite(const struct column *c, int drop)
+{
+    char tmp[MAX_PATH];
+    int32_t size = 0;
+    int in = rb->open(pl_file, O_RDONLY);
+    if (in < 0)
+        return false;
+    int n = pl_scan(in, &size), out = -1;
+    bool ok = n > 0 && n >= c->count;    /* else changed since it was read */
+    if (ok)
+    {
+        rb->snprintf(tmp, sizeof(tmp), "%s.tmp", pl_file);
+        out = rb->open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        ok = out >= 0 && pl_copy(in, out, 0, pl_hs[0].h, false);
+    }
+    for (int j = 0; ok && j < n; j++)
+    {
+        int t = j < c->count ? c->items[j].idx : j;
+        ok = j == drop || pl_copy(in, out, pl_hs[t].h, pl_hs[t].i, true);
+    }
+    ok = ok && pl_copy(in, out, pl_hs[n - 1].i, size, true);
+    if (out >= 0)
+        ok = rb->close(out) >= 0 && ok;
+    rb->close(in);
+    if (ok)
+        ok = rb->remove(pl_file) >= 0 && rb->rename(tmp, pl_file) >= 0;
+    else if (out >= 0)
+        rb->remove(tmp);
+    return ok;
+}
+
+/* the track under the menu out of its playlist, the menu closed on it */
+static void pl_track_remove(void)
+{
+    start_level(depth - 1, "back");
+    if (!pl_rewrite(&cols[depth], cols[depth].sel))
+        toast_show(TK_ERROR, TI_KIND, "Couldn't remove it", NULL);
+    pl_sync(pl_file, NULL);
+}
+
+/* a playlist lifted, or a playlist's track: the wheel moves it among the
+   others, under New Playlist; SELECT drops it there, MENU puts it back.
+   Nothing else acts. */
 static bool pl_move_handle(long b)
 {
     struct column *c = &cols[depth];
@@ -8129,7 +8287,7 @@ static bool pl_move_handle(long b)
     if ((base == BUTTON_SCROLL_FWD || base == BUTTON_SCROLL_BACK) && !rel)
     {
         int nk = k + (base == BUTTON_SCROLL_FWD ? 1 : -1);
-        if (nk < 1 || nk >= c->count)
+        if (nk < (c->kind == K_PLAYLISTS) || nk >= c->count)
             return true;
         struct item t = c->items[k];
         c->items[k] = c->items[nk];
@@ -8140,8 +8298,14 @@ static bool pl_move_handle(long b)
     else if (base == BUTTON_SELECT && !rel && !rep)
     {
         pl_moving = false;
-        if (k != pl_move_from)
+        if (k != pl_move_from && c->kind == K_PLAYLISTS)
             pl_order_write(c, -1, NULL);
+        else if (k != pl_move_from)
+        {
+            if (!pl_rewrite(c, -1))
+                toast_show(TK_ERROR, TI_KIND, "Couldn't move it", NULL);
+            pl_sync(pl_file, NULL);
+        }
         tick();
     }
     else if (base == BUTTON_MENU && rel)
@@ -9849,6 +10013,15 @@ static void menu_open(void)
                 menu_add(m, MA_PLMOVE, "Move");     /* among two at least */
             menu_add(m, MA_DELETE, "Delete");
         }
+        else if (c->kind == K_PLTRACKS)
+        {
+            if (m->count)
+                menu_add(m, MA_SEP, "");
+            if (c->count > 1)
+                menu_add(m, MA_PLMOVE, "Move");
+            menu_add(m, MA_PLREMOVE, "Remove from Playlist");
+            menu_add(m, MA_ADDPL, "Add to Playlist");
+        }
         else if (c->kind != K_EPISODES)
             menu_add(m, MA_ADDPL, "Add to Playlist");
         if (c->kind == K_TRACKS || c->kind == K_PLTRACKS)
@@ -9974,6 +10147,9 @@ static void menu_act(void)
             break;
         case MA_CANCEL:
             start_level(depth - 1, "back");
+            break;
+        case MA_PLREMOVE:
+            pl_track_remove();
             break;
         case MA_DELETE_OK:
             pl_delete();
