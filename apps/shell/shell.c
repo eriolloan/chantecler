@@ -934,6 +934,7 @@ static const struct prow display_rows[] = {
     PR_SET(LANG_BRIGHTNESS, brightness),
 #endif
     PR_SET(LANG_BACKLIGHT, backlight_timeout),
+    { P_SETTING, -1, "Scrolling Text", offsetof(struct user_settings, shell_scroll), false },
     PR_HEAD(LANG_SHELL_THEME),
     PR_SET(LANG_SHELL_STYLE, shell_theme),
     PR_SET(LANG_ACCENT_COLOUR, shell_accent),   /* the theme's own only */
@@ -3643,10 +3644,15 @@ static int hdr_bottom(int d)
     return y + font_h[F_SUB];
 }
 
-/* word wrap on 2 lines, the second one cut with "..." */
-static void wrap2(const char *s, int f, int w, char l[2][64], int *lines)
+/* word wrap on 2 lines, the second one cut with "..."; rest, when given,
+   where in s the cut line starts, -1 when nothing is cut */
+static void wrap2(const char *s, int f, int w, char l[2][64], int *lines, int *rest)
 {
     char tmp[64];
+    int dummy;
+    if (!rest)
+        rest = &dummy;
+    *rest = -1;
     rb->strlcpy(tmp, s, sizeof(tmp));
     *lines = tmp[0] ? 1 : 0;
     l[1][0] = '\0';
@@ -3670,12 +3676,16 @@ static void wrap2(const char *s, int f, int w, char l[2][64], int *lines)
     if (cut < 0)    /* one long word: cut it on line 1 */
     {
         rb->strlcpy(l[0], fitted(tmp, fit_len(tmp, f, w)), 64);
+        *rest = 0;
         return;
     }
     tmp[cut] = '\0';
     rb->strlcpy(l[0], tmp, 64);
-    const char *rest = tmp + cut + 1;
-    rb->strlcpy(l[1], fitted(rest, fit_len(rest, f, w)), 64);
+    const char *r = tmp + cut + 1;
+    int n = fit_len(r, f, w);
+    rb->strlcpy(l[1], fitted(r, n), 64);
+    if (n >= 0)
+        *rest = cut + 1;
     *lines = 2;
 }
 
@@ -3683,7 +3693,7 @@ static void set_header(int d, const char *ctx, const char *sub, const char *coun
 {
     struct header *h = &hdrs[d];
     h->font = titled(d) ? F_LIST : F_HEAD;
-    wrap2(ctx, h->font, hdr_w(d), h->ctx, &h->lines);
+    wrap2(ctx, h->font, hdr_w(d), h->ctx, &h->lines, NULL);
     rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hdr_w(d))), sizeof(h->sub));
     rb->strlcpy(h->count, count, sizeof(h->count));
     h->busy = false;
@@ -5073,6 +5083,11 @@ static int rating_now(void)
     return rate_edit ? rate_v : id3 ? clampi(id3->rating, 0, 10) : 0;
 }
 
+enum { SCR_ROW, SCR_NP, SCR_N };
+static bool row_scrolls(const struct column *c);
+static bool scr_text(int i, uintptr_t key, int x, int y, int w, const char *s, int f,
+                     unsigned fg);
+
 /* a label, cut with "..." to its room; two-line rows carry their value
    or the stars under it; Chapters opens a level */
 static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
@@ -5103,7 +5118,9 @@ static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
         it->fit_w = key;
         it->fit_len = fit_len(it->name, fnt, maxw);
     }
-    text(lx, ly, fitted(it->name, it->fit_len), fnt, fg);
+    if (!(it->fit_len >= 0 && k == c->sel && cover == 256 && a == 256 && row_scrolls(c)
+          && scr_text(SCR_ROW, (uintptr_t)it->name, lx, ly, maxw, it->name, fnt, fg)))
+        text(lx, ly, fitted(it->name, it->fit_len), fnt, fg);
     if (it->sort == MA_PAUSE)
         text(lx, ly + lead(F_LIST), pause_after_name[audio_get_pause_after()], F_ROW2, muted);
     else if (it->sort == MA_RATING)
@@ -5242,7 +5259,10 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int gx = label_x(sa, sb, p, indent, th + (th ? MAX(tw, sw) : tw)) + rx - ox;
         int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_ROW2]) / 2
                         : y + (h - font_h[F_LIST]) / 2;
-        text(gx + th, ly, label, fnt, mix(C_BG, mix(ink, C_ONSEL, cover), rp));
+        unsigned lc = mix(C_BG, mix(ink, C_ONSEL, cover), rp);
+        if (!(it->fit_len >= 0 && k == c->sel && cover == 256 && rp == 256 && row_scrolls(c)
+              && scr_text(SCR_ROW, (uintptr_t)it->name, gx + th, ly, maxw, it->name, fnt, lc)))
+            text(gx + th, ly, label, fnt, lc);
         if (sl)
         {
             /* passive, without a thumbnail, both lines flush right */
@@ -5587,7 +5607,7 @@ static void toast_text(struct toast *t, const char *s)
     {
         char l[2][64];
         int n;
-        wrap2(tmp, F_LIST, TOAST_TEXT_W, l, &n);
+        wrap2(tmp, F_LIST, TOAST_TEXT_W, l, &n, NULL);
         rb->strlcpy(t->title, l[0], sizeof(t->title));
         rb->strlcpy(t->detail, l[1], sizeof(t->detail));
         return;
@@ -5755,6 +5775,156 @@ static inline void blend_at(int x, int y, uint32_t c, uint32_t a)
     uint32_t b = spread(*d);
     uint32_t o = ((((c - b) * a) >> 5) + b) & M_GRB;
     *d = (fb_data)(o | (o >> 16));
+}
+
+/* ---------- scrolling text ---------- */
+/* The selected row's cut label, and Now Playing's cut title line, scroll
+   after a pause: left, a gap, and the start comes round to where it was;
+   then the pause again. Its edges fade instead of a "...". The frame
+   leaves it out and it goes on last, over what is behind it, kept; between
+   frames only its own rectangle is drawn again. */
+#define SCR_PAUSE_MS 2500
+#define SCR_PX_S     30         /* speed, px a second */
+#define SCR_GAP      40         /* px from the end to the start coming round */
+#define SCR_FADE     10         /* px */
+#define SCR_MAX_H    32
+static struct scroller {
+    uintptr_t key;              /* what it shows: a new one waits again */
+    unsigned long t0;           /* us, its pause's start */
+    unsigned frame;             /* the frame it was last in */
+    int x, y, w, h;             /* on the screen */
+    int f, tw, off;
+    unsigned fg;
+    char s[128];
+    fb_data bg[LCD_WIDTH * SCR_MAX_H];
+} scr[SCR_N];
+static unsigned scr_frame;      /* frames drawn */
+
+static bool col_moving(const struct column *c);
+
+/* the focused list at rest, nothing over it */
+static bool row_scrolls(const struct column *c)
+{
+    if (!rb->global_settings->shell_scroll || tk_on || view || vol_shown || qs_open
+        || q_moving || pl_moving || editing || col_moving(c))
+        return false;
+    if (np_open)
+        return qm_open ? c == &qmcol : q_open && c == &qcol;
+    return home_on ? c == &hcol : c == &cols[depth];
+}
+
+static unsigned long scr_cycle_ms(const struct scroller *s)
+{
+    return SCR_PAUSE_MS + (unsigned long)(s->tw + SCR_GAP) * 1000 / SCR_PX_S;
+}
+
+static int scr_off(const struct scroller *s, unsigned long now)
+{
+    unsigned long t = (now - s->t0) / 1000 % scr_cycle_ms(s);
+    return t < SCR_PAUSE_MS ? 0 : (int)((t - SCR_PAUSE_MS) * SCR_PX_S / 1000);
+}
+
+/* s at x, y (the clip's) in w, for this frame to put on last; false when
+   it does not fit there whole */
+static bool scr_text(int i, uintptr_t key, int x, int y, int w, const char *str, int f,
+                     unsigned fg)
+{
+    struct scroller *s = &scr[i];
+    x += clip_x;
+    y += clip_y;
+    int h = font_h[f];
+    if (h > SCR_MAX_H || w <= 2 * SCR_FADE || x < bl_x0 || y < bl_y0 || x + w > bl_x1
+        || y + h > bl_y1)
+        return false;
+    if (s->key != key || s->frame + 1 != scr_frame)
+    {
+        s->key = key;
+        s->t0 = now_us;
+    }
+    s->frame = scr_frame;
+    s->x = x; s->y = y; s->w = w; s->h = h;
+    s->f = f;
+    s->fg = fg;
+    rb->strlcpy(s->s, str, sizeof(s->s));
+    s->tw = text_w(s->s, f);
+    return true;
+}
+
+/* its background as kept, the text over it at its offset, faded at the
+   edges: on the left as it leaves, on the right where it is cut */
+static void scr_paint(const struct scroller *s)
+{
+    for (int r = 0; r < s->h; r++)
+        rb->memcpy(fb + (s->y + r) * fb_stride + s->x, s->bg + r * s->w,
+                   s->w * sizeof(fb_data));
+    use_clip(s->x, s->y, s->w, s->h);
+    text(-s->off, 0, s->s, s->f, s->fg);
+    if (s->tw + SCR_GAP - s->off < s->w)
+        text(s->tw + SCR_GAP - s->off, 0, s->s, s->f, s->fg);
+    use_full();
+    int left = MIN(s->off, SCR_FADE);
+    for (int d = 0; d < SCR_FADE; d++)
+    {
+        uint32_t a = 32 - 32 * (d + 1) / (SCR_FADE + 1);    /* of the background */
+        for (int r = 0; r < s->h; r++)
+        {
+            const fb_data *b = s->bg + r * s->w;
+            blend_at(s->x + s->w - 1 - d, s->y + r, spread(b[s->w - 1 - d]), a);
+            if (left)
+                blend_at(s->x + d, s->y + r, spread(b[d]), a * left / SCR_FADE);
+        }
+    }
+}
+
+/* the frame's end: what is behind each one kept, and it put on */
+static void scr_frame_end(void)
+{
+    use_full();
+    for (int i = 0; i < SCR_N; i++)
+    {
+        struct scroller *s = &scr[i];
+        if (s->frame != scr_frame)
+            continue;
+        for (int r = 0; r < s->h; r++)
+            rb->memcpy(s->bg + r * s->w, fb + (s->y + r) * fb_stride + s->x,
+                       s->w * sizeof(fb_data));
+        s->off = scr_off(s, now_us);
+        scr_paint(s);
+    }
+}
+
+/* ms until one of them moves, 0 when one is due, -1 when none shows */
+static long scr_next(unsigned long now)
+{
+    long due = -1;
+    for (int i = 0; i < SCR_N; i++)
+    {
+        const struct scroller *s = &scr[i];
+        if (s->frame != scr_frame)
+            continue;
+        unsigned long t = (now - s->t0) / 1000 % scr_cycle_ms(s);
+        long ms = scr_off(s, now) != s->off ? 0
+                : t < SCR_PAUSE_MS ? (long)(SCR_PAUSE_MS - t)
+                : (long)(SCR_PAUSE_MS + (unsigned long)(s->off + 1) * 1000 / SCR_PX_S - t);
+        if (due < 0 || ms < due)
+            due = ms;
+    }
+    return due;
+}
+
+/* between frames: each one due takes its next step, on its own */
+static void scr_step(unsigned long now)
+{
+    for (int i = 0; i < SCR_N; i++)
+    {
+        struct scroller *s = &scr[i];
+        int off = scr_off(s, now);
+        if (s->frame != scr_frame || off == s->off)
+            continue;
+        s->off = off;
+        scr_paint(s);
+        rb->lcd_update_rect(s->x, s->y, s->w, s->h);
+    }
 }
 
 /* a volume as the overlay words it, 0..100 */
@@ -5980,9 +6150,16 @@ static void draw_np_meta(int x0, int y, int a)
                       : id3 && id3->title ? id3->title
                       : waiting ? rb->strrchr(resume_path, '/') + 1
                       : id3 ? rb->strrchr(id3->path, '/') + 1 : "Nothing playing";
-    wrap2(title, F_HEAD, 164, l, &lines);
+    int rest;
+    wrap2(title, F_HEAD, 164, l, &lines, &rest);
+    /* the cut line scrolls, on Now Playing at rest */
+    bool scroll = rest >= 0 && a == 256 && np_open && !q_open && !tk_on && !view
+                  && !vol_shown && !qs_open;
     for (int i = 0; i < lines; i++, y += font_h[F_HEAD])
-        text(x0 + 140, y, l[i], F_HEAD, mix(C_BG, C_FG, a));
+        if (!(scroll && i == (rest > 0)
+              && scr_text(SCR_NP, (uintptr_t)title + rest, x0 + 140, y, 164,
+                          title + rest, F_HEAD, mix(C_BG, C_FG, a))))
+            text(x0 + 140, y, l[i], F_HEAD, mix(C_BG, C_FG, a));
     y += 2;
     if (!id3)
         return;
@@ -9016,10 +9193,12 @@ static void draw_frame(void)
                 stack_pair |= 1 << k;
     }
 
+    scr_frame++;
     if (!tk_on)
     {
         for (int i = 0; i < n_b; i++)
             draw_node(&sc_b[i], &sc_b[i], 256, 256, 0, 0);
+        scr_frame_end();
         return;
     }
     int ms = (int)((now_us - tk_t0) / 1000);
@@ -11549,6 +11728,7 @@ static bool upd_dirty;      /* the restart prompt was answered Later */
 static void run(void)
 {
     bool dirty = true;
+    unsigned long np_drawn = 0;     /* Now Playing's last frame */
     unsigned long art_seen = 0;
     long last_min = -1;
     long live_due = *rb->current_tick + 10 * HZ;   /* the podcast rows' minutes */
@@ -11575,6 +11755,9 @@ static void run(void)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
         if (toast_on && !anim)  /* up again when it starts fading out */
             tmo = clampi(toast_due(NOW_US()) * HZ / 1000 + 1, 1, tmo);
+        long scr_ms = scr_next(NOW_US());
+        if (scr_ms >= 0 && !anim)   /* the scrolling text's next step */
+            tmo = clampi(scr_ms * HZ / 1000 + 1, 1, tmo);
         long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(tmo);
         unsigned long t_in = NOW_US();
         while (b != BUTTON_NONE)
@@ -11650,8 +11833,12 @@ static void run(void)
             pal_apply();    /* auto turning */
             dirty = true;
         }
-        if (np_open && !tk_on)
+        if (np_open && !tk_on && t_up - np_drawn >= 250000)
             dirty = true;       /* elapsed time moves */
+        /* the scrolling text steps on its own, but not under a toast */
+        scr_ms = scr_next(t_up);
+        if (scr_ms == 0 && toast_on)
+            dirty = true;
 
         unsigned long t0 = NOW_US();
         seg_cur.outside = t_in - t_end;
@@ -11690,8 +11877,11 @@ static void run(void)
             art_prev = us_art;
             dec_prev = art_decoding;
             dirty = false;
+            if (np_open && !tk_on)
+                np_drawn = t0;
+            scr_ms = scr_next(NOW_US());
             if (np_open && !tk_on && !anim)
-                rb->sleep(HZ / 4);
+                rb->sleep(scr_ms >= 0 && scr_ms < 250 ? scr_ms * HZ / 1000 + 1 : HZ / 4);
             else
                 rb->yield();    /* threads are cooperative: let playback run */
         }
@@ -11699,6 +11889,8 @@ static void run(void)
         {
             session_end();
             seg_prev.draw = seg_prev.lcd = 0;
+            if (scr_ms == 0)
+                scr_step(t0);
         }
         t_end = NOW_US();
     }
