@@ -204,6 +204,10 @@ void paint_mask(int x, int y, int w, int h, const unsigned char *m,
                 unsigned c, int vis);
 /* c over a rectangle at vis 0..256 */
 void veil(int x, int y, int w, int h, unsigned c, int vis);
+/* what is drawn between the two shows at alpha over what was under rows
+   y..y+h; group_begin returns the alpha to draw with (256 while grouped) */
+int group_begin(int y, int h, int alpha);
+void group_end(void);
 int isqrt(unsigned v);
 /* a segment with round ends, anti-aliased; ends and half width in 1/64 px */
 void capsule(int ax, int ay, int bx, int by, int hw, unsigned c, int alpha);

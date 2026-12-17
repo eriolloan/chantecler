@@ -765,6 +765,52 @@ bool tw_moving(const struct tween *t, unsigned long now)
     return (int)((now - t->t0) / 1000) < t->dur;
 }
 
+/* group opacity: rows y..y+h of the full width are kept before a part is
+   drawn opaque, then given back at 256 - alpha, so the part shows at
+   alpha over whatever was under it, a cover as well as the background */
+#define GROUP_ROWS 128
+static fb_data group_under[GROUP_ROWS * LCD_WIDTH];
+static int group_y, group_h, group_a = 256;
+
+int group_begin(int y, int h, int alpha)
+{
+    group_a = 256;
+    if (alpha <= 0 || alpha >= 256)
+        return alpha;
+    int y1 = MIN(y + h, LCD_HEIGHT);
+    y = MAX(y, 0);
+    if (y1 <= y || y1 - y > GROUP_ROWS)
+        return alpha;
+    group_y = y;
+    group_h = y1 - y;
+    group_a = alpha;
+    for (int j = 0; j < group_h; j++)
+        rb->memcpy(&group_under[j * LCD_WIDTH], fb + (y + j) * fb_stride,
+                   LCD_WIDTH * sizeof(fb_data));
+    return 256;
+}
+
+void group_end(void)
+{
+    if (group_a >= 256)
+        return;
+    uint32_t a = (uint32_t)group_a >> 3;
+    for (int j = 0; j < group_h; j++)
+    {
+        const fb_data *u = &group_under[j * LCD_WIDTH];
+        fb_data *d = fb + (group_y + j) * fb_stride;
+        for (int i = 0; i < LCD_WIDTH; i++)
+        {
+            if (d[i] == u[i])
+                continue;
+            uint32_t o = spread(u[i]);
+            uint32_t n = ((((spread(d[i]) - o) * a) >> 5) + o) & M_GRB;
+            d[i] = (fb_data)(n | (n >> 16));
+        }
+    }
+    group_a = 256;
+}
+
 /* ---------- strokes ---------- */
 int isqrt(unsigned v)
 {

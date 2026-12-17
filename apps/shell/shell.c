@@ -4745,12 +4745,13 @@ static void toast_draw(const struct toast *t, int dy, int vis)
     int x = TOAST_M, y = LCD_HEIGHT - TOAST_M - h + dy;
     int w = LCD_WIDTH - 2 * TOAST_M;
     use_full();
+    vis = group_begin(y, h, vis);
     if (met->radius)
         fill_r(x, y, w, h, met->radius, C_TOAST, vis);
     else
         veil(x, y, w, h, C_TOAST, vis);
-    /* what is opaque (the text, the glyphs' cut-outs) fades against the
-       toast as it shows over the theme's background */
+    /* drawn whole, then shown at vis over what is under it; the glyphs'
+       cut-outs are the toast's own colour */
     unsigned under = mix(C_BG, C_TOAST, vis);
     int iy = y + (h - ART_INFO_SHAPE_H) / 2;
     int ix = x + TOAST_ICON_X;
@@ -4781,6 +4782,7 @@ static void toast_draw(const struct toast *t, int dy, int vis)
     if (t->bar != -1)
         draw_bar(x, y + h - TOAST_BAR, w, t->bar, mix(under, C_TOAST_TRACK, vis),
                  mix(under, C_TOAST_DONE, vis));
+    group_end();
 }
 
 /* where the toast is ms after it came: false once gone */
@@ -5348,11 +5350,13 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     if (!vv)
         return;
     int pct = vol_pct(rb->global_status->volume);
-    int va = vv * a / 256, cx = x + w / 2, cy = y + 50;
+    int cx = x + w / 2, cy = y + 50;
+    int va = group_begin(cy - RING_RO - 1, 2 * RING_RO + 2 + font_h[F_SUB], vv * a / 256);
     draw_gauge(cx, cy, pct, vol_pct(rb->global_settings->volume_limit), va);
     draw_speaker(cx, cy, pct == 0 ? 0 : pct <= 33 ? 1 : pct <= 66 ? 2 : 3, bg, va);
     rb->snprintf(buf, sizeof(buf), "%d%%", pct);
     text(cx - text_w(buf, F_SUB) / 2, cy + RING_RO + 1, buf, F_SUB, mix(bg, C_FG, va));
+    group_end();
 }
 
 static void draw_np_meta(int x0, int y, int a)
@@ -8282,8 +8286,13 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
             break;
         }
         case ND_QS:
-            draw_qs(lerp(a->band.rely, b->band.rely, p), alpha);
+        {
+            int y = lerp(a->band.rely, b->band.rely, p);
+            int qa = group_begin(y, LCD_HEIGHT - y, alpha);
+            draw_qs(y, qa);
+            group_end();
             break;
+        }
         case ND_VIEW:
             if (b->band.view == V_STORAGE)
                 draw_storage(lerp(a->band.relx, b->band.relx, p), alpha);
