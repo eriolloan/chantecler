@@ -1,0 +1,812 @@
+/***************************************************************************
+ *             __________               __   ___.
+ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+ *                     \/            \/     \/    \/            \/
+ *
+ * Copyright (C) 2026
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+ * KIND, either express or implied.
+ *
+ ****************************************************************************/
+
+/* The interface's drawing kit: themes, fonts, the framebuffer and the
+   primitives every screen draws with. */
+
+#include "plugin.h"
+#include "shell/widgets.h"
+
+/* ---------- themes ---------- */
+struct pal pal;
+
+/* the accents, the light variant's and the dark's: white text on either
+   reads at 4.5:1 or more; the dark ones share one luminance */
+static const struct { unsigned light, dark; } accents[] = {
+    { LCD_RGBPACK(0x04, 0x4c, 0xc7), LCD_RGBPACK(0x27, 0x6b, 0xe5) },  /* blue */
+    { LCD_RGBPACK(0x6a, 0x3f, 0xc8), LCD_RGBPACK(0x7c, 0x53, 0xed) },  /* purple */
+    { LCD_RGBPACK(0xc2, 0x18, 0x5b), LCD_RGBPACK(0xd5, 0x24, 0x66) },  /* pink */
+    { LCD_RGBPACK(0xc6, 0x28, 0x28), LCD_RGBPACK(0xda, 0x29, 0x1f) },  /* red */
+    { LCD_RGBPACK(0xb8, 0x50, 0x00), LCD_RGBPACK(0xac, 0x5c, 0x16) },  /* orange */
+    { LCD_RGBPACK(0x1b, 0x7a, 0x3d), LCD_RGBPACK(0x25, 0x81, 0x46) },  /* green */
+    { LCD_RGBPACK(0x00, 0x73, 0x7a), LCD_RGBPACK(0x10, 0x7e, 0x82) },  /* teal */
+    { LCD_RGBPACK(0x4a, 0x4a, 0x4a), LCD_RGBPACK(0x71, 0x71, 0x71) },  /* graphite */
+};
+
+/* a colorway: every role at once, light and dark, from the Penpot boards
+   (OKLCH, Affiche's in contrast, Ludique's analogous); done is the toast's
+   tick, the accent where it reads on the toast, else the screen's ground */
+enum { CW_BG, CW_SURFACE, CW_SEP, CW_PASSIVE, CW_FG, CW_MUTED, CW_ACCENT,
+       CW_ONSEL, CW_DONE, CW_ROLES };
+struct colorway {
+    unsigned c[2][CW_ROLES];
+};
+#define RGB LCD_RGBPACK
+static const struct colorway cw_affiche[] = {
+    { {  /* Blue & Pink */
+        { RGB(0x1e, 0x3f, 0xbf), RGB(0x26, 0x4c, 0xd0), RGB(0x42, 0x69, 0xd6), RGB(0x42, 0x69, 0xd6), RGB(0xff, 0xf1, 0xd0), RGB(0xb2, 0xc6, 0xf2), RGB(0xff, 0x6b, 0x9a), RGB(0x10, 0x1d, 0x41), RGB(0x1e, 0x3f, 0xbf) },  /* light */
+        { RGB(0x10, 0x1d, 0x41), RGB(0x18, 0x28, 0x53), RGB(0x24, 0x39, 0x71), RGB(0x26, 0x3e, 0x7c), RGB(0xff, 0xf1, 0xd0), RGB(0xa8, 0xb7, 0xd8), RGB(0xff, 0x6b, 0x9a), RGB(0x10, 0x1d, 0x41), RGB(0x10, 0x1d, 0x41) },  /* dark */
+    } },
+    { {  /* Red & Yellow */
+        { RGB(0x9d, 0x00, 0x0d), RGB(0xb2, 0x00, 0x11), RGB(0xc3, 0x3b, 0x35), RGB(0xc3, 0x3b, 0x35), RGB(0xff, 0xf1, 0xd0), RGB(0xee, 0xb7, 0xaf), RGB(0xf5, 0xce, 0x00), RGB(0x3b, 0x0f, 0x0c), RGB(0x9d, 0x00, 0x0d) },
+        { RGB(0x3b, 0x0f, 0x0c), RGB(0x4c, 0x18, 0x14), RGB(0x68, 0x23, 0x1e), RGB(0x72, 0x24, 0x20), RGB(0xff, 0xf1, 0xd0), RGB(0xd6, 0xac, 0xa6), RGB(0xf5, 0xce, 0x00), RGB(0x3b, 0x0f, 0x0c), RGB(0x3b, 0x0f, 0x0c) },
+    } },
+    { {  /* Green & Orange */
+        { RGB(0x00, 0x63, 0x36), RGB(0x00, 0x70, 0x3e), RGB(0x00, 0x89, 0x4d), RGB(0x00, 0x89, 0x4d), RGB(0xff, 0xf1, 0xd0), RGB(0xa5, 0xd4, 0xb4), RGB(0xff, 0x8b, 0x26), RGB(0x00, 0x28, 0x12), RGB(0x00, 0x63, 0x36) },
+        { RGB(0x00, 0x28, 0x12), RGB(0x00, 0x35, 0x1b), RGB(0x00, 0x4a, 0x27), RGB(0x00, 0x50, 0x2b), RGB(0xff, 0xf1, 0xd0), RGB(0x9f, 0xc1, 0xaa), RGB(0xff, 0x8b, 0x26), RGB(0x00, 0x28, 0x12), RGB(0x00, 0x28, 0x12) },
+    } },
+    { {  /* Violet & Lime */
+        { RGB(0x66, 0x22, 0xad), RGB(0x73, 0x2f, 0xbe), RGB(0x83, 0x53, 0xc7), RGB(0x83, 0x53, 0xc7), RGB(0xff, 0xf1, 0xd0), RGB(0xcd, 0xbd, 0xec), RGB(0xb2, 0xe2, 0x47), RGB(0x25, 0x16, 0x3b), RGB(0x66, 0x22, 0xad) },
+        { RGB(0x25, 0x16, 0x3b), RGB(0x32, 0x20, 0x4d), RGB(0x46, 0x2e, 0x69), RGB(0x4c, 0x31, 0x73), RGB(0xff, 0xf1, 0xd0), RGB(0xbc, 0xb1, 0xd3), RGB(0xb2, 0xe2, 0x47), RGB(0x25, 0x16, 0x3b), RGB(0x25, 0x16, 0x3b) },
+    } },
+    { {  /* Teal & Coral */
+        { RGB(0x00, 0x5d, 0x69), RGB(0x00, 0x6a, 0x77), RGB(0x00, 0x81, 0x91), RGB(0x00, 0x81, 0x91), RGB(0xff, 0xf1, 0xd0), RGB(0x93, 0xd3, 0xde), RGB(0xff, 0x7f, 0x6d), RGB(0x00, 0x25, 0x2b), RGB(0x00, 0x5d, 0x69) },
+        { RGB(0x00, 0x25, 0x2b), RGB(0x00, 0x32, 0x39), RGB(0x00, 0x46, 0x4f), RGB(0x00, 0x4c, 0x56), RGB(0xff, 0xf1, 0xd0), RGB(0x93, 0xc1, 0xc9), RGB(0xff, 0x7f, 0x6d), RGB(0x00, 0x25, 0x2b), RGB(0x00, 0x25, 0x2b) },
+    } },
+};
+static const struct colorway cw_ludique[] = {
+    { {  /* Honey */
+        { RGB(0xff, 0xf3, 0xc5), RGB(0xf3, 0xd9, 0x74), RGB(0xea, 0xd6, 0x8a), RGB(0xea, 0xd6, 0x8a), RGB(0x2b, 0x21, 0x11), RGB(0x78, 0x6b, 0x3b), RGB(0xf1, 0xb3, 0x29), RGB(0x2a, 0x21, 0x11), RGB(0xf1, 0xb3, 0x29) },  /* light */
+        { RGB(0x1f, 0x1a, 0x09), RGB(0x2d, 0x26, 0x0e), RGB(0x3d, 0x35, 0x15), RGB(0x4e, 0x42, 0x0d), RGB(0xfb, 0xf3, 0xd5), RGB(0xbb, 0xb1, 0x8e), RGB(0xf1, 0xb3, 0x29), RGB(0x2a, 0x21, 0x11), RGB(0x1f, 0x1a, 0x09) },  /* dark */
+    } },
+    { {  /* Peach */
+        { RGB(0xff, 0xef, 0xe6), RGB(0xff, 0xcd, 0xb2), RGB(0xff, 0xc8, 0xab), RGB(0xff, 0xc8, 0xab), RGB(0x30, 0x1d, 0x19), RGB(0x8c, 0x5f, 0x46), RGB(0xff, 0xa4, 0x8a), RGB(0x30, 0x1e, 0x18), RGB(0xff, 0xa4, 0x8a) },
+        { RGB(0x26, 0x16, 0x0e), RGB(0x36, 0x20, 0x14), RGB(0x4a, 0x2d, 0x1d), RGB(0x60, 0x36, 0x1e), RGB(0xff, 0xef, 0xe6), RGB(0xcc, 0xa9, 0x95), RGB(0xff, 0xa4, 0x8a), RGB(0x30, 0x1e, 0x18), RGB(0x26, 0x16, 0x0e) },
+    } },
+    { {  /* Mint */
+        { RGB(0xdb, 0xfc, 0xec), RGB(0xa7, 0xeb, 0xcc), RGB(0xaf, 0xe4, 0xcb), RGB(0xaf, 0xe4, 0xcb), RGB(0x18, 0x27, 0x1a), RGB(0x42, 0x78, 0x61), RGB(0x71, 0xd7, 0x90), RGB(0x17, 0x27, 0x1b), RGB(0x71, 0xd7, 0x90) },
+        { RGB(0x0c, 0x1f, 0x17), RGB(0x11, 0x2d, 0x21), RGB(0x19, 0x3d, 0x2f), RGB(0x13, 0x4e, 0x39), RGB(0xdb, 0xfc, 0xec), RGB(0x94, 0xbc, 0xa9), RGB(0x71, 0xd7, 0x90), RGB(0x17, 0x27, 0x1b), RGB(0x0c, 0x1f, 0x17) },
+    } },
+    { {  /* Lagoon */
+        { RGB(0xe2, 0xf6, 0xff), RGB(0xa7, 0xe4, 0xfd), RGB(0xaf, 0xde, 0xf2), RGB(0xaf, 0xde, 0xf2), RGB(0x0f, 0x27, 0x2b), RGB(0x3a, 0x74, 0x89), RGB(0x49, 0xd2, 0xea), RGB(0x0f, 0x27, 0x2b), RGB(0x49, 0xd2, 0xea) },
+        { RGB(0x09, 0x1d, 0x25), RGB(0x0d, 0x2a, 0x35), RGB(0x13, 0x3b, 0x49), RGB(0x05, 0x4a, 0x5e), RGB(0xe2, 0xf6, 0xff), RGB(0x8f, 0xb8, 0xc9), RGB(0x49, 0xd2, 0xea), RGB(0x0f, 0x27, 0x2b), RGB(0x09, 0x1d, 0x25) },
+    } },
+    { {  /* Lavender */
+        { RGB(0xf4, 0xf0, 0xff), RGB(0xe0, 0xd0, 0xff), RGB(0xdc, 0xcd, 0xfb), RGB(0xdc, 0xcd, 0xfb), RGB(0x21, 0x21, 0x31), RGB(0x71, 0x62, 0x8e), RGB(0xa5, 0x9c, 0xfe), RGB(0x22, 0x21, 0x31), RGB(0xa5, 0x9c, 0xfe) },
+        { RGB(0x1d, 0x17, 0x27), RGB(0x29, 0x22, 0x37), RGB(0x39, 0x2f, 0x4b), RGB(0x48, 0x39, 0x62), RGB(0xf4, 0xf0, 0xff), RGB(0xb6, 0xaa, 0xcd), RGB(0xa5, 0x9c, 0xfe), RGB(0x22, 0x21, 0x31), RGB(0x1d, 0x17, 0x27) },
+    } },
+};
+#undef RGB
+
+static const struct metrics theme_metrics[3] = {
+    { 26, 32, 40, 46, 4, 56, false, 0, 4 },     /* Plat */
+    { 26, 34, 40, 48, 0, 60, true, 0, 6 },      /* Affiche */
+    { 28, 36, 42, 50, 1, 54, false, 14, 8 },    /* Ludique */
+};
+const struct metrics *met = &theme_metrics[0];
+
+/* ---------- fonts ---------- */
+static const char *const font_files[3][F_COUNT] = {
+    {   /* Plat: Red Hat Display */
+        FONT_DIR "/34-RedHatDisplay-Black.fnt",
+        FONT_DIR "/20-RedHatDisplay-Bold.fnt",
+        FONT_DIR "/16-RedHatDisplay-SemiBold.fnt",
+        FONT_DIR "/16-RedHatDisplay-Bold.fnt",
+        FONT_DIR "/14-RedHatDisplay-SemiBold.fnt",
+        FONT_DIR "/12-RedHatDisplay-SemiBold.fnt",
+        FONT_DIR "/18-RedHatDisplay-ExtraBold.fnt",     /* home: the selected entry */
+        FONT_DIR "/13-RedHatDisplay-Medium.fnt",        /* lists: the second line */
+    },
+    {   /* Affiche: Archivo */
+        FONT_DIR "/40-Archivo-Black.fnt",
+        FONT_DIR "/20-Archivo-Black.fnt",
+        FONT_DIR "/16-Archivo-Medium.fnt",
+        FONT_DIR "/16-Archivo-Bold.fnt",
+        FONT_DIR "/14-Archivo-Medium.fnt",
+        FONT_DIR "/12-Archivo-Medium.fnt",
+        FONT_DIR "/18-Archivo-Black.fnt",
+        FONT_DIR "/13-Archivo-Medium.fnt",
+    },
+    {   /* Ludique: Fredoka */
+        FONT_DIR "/28-Fredoka-SemiBold.fnt",
+        FONT_DIR "/20-Fredoka-Bold.fnt",
+        FONT_DIR "/16-Fredoka-SemiBold.fnt",
+        FONT_DIR "/16-Fredoka-Bold.fnt",
+        FONT_DIR "/14-Fredoka-Medium.fnt",
+        FONT_DIR "/12-Fredoka-Medium.fnt",
+        FONT_DIR "/18-Fredoka-Bold.fnt",
+        FONT_DIR "/13-Fredoka-Medium.fnt",
+    },
+};
+/* the full screens' titles: USB, charging, battery empty */
+const char *const big_font_files[3] = {
+    FONT_DIR "/28-RedHatDisplay-Black.fnt",
+    FONT_DIR "/28-Archivo-Black.fnt",
+    FONT_DIR "/28-Fredoka-SemiBold.fnt",
+};
+int fonts[F_COUNT];
+int font_h[F_COUNT];
+int font_theme = -1;     /* whose fonts are loaded */
+int font_gen;            /* rows' measures are of this load's */
+bool fonts_missing;
+
+/* the theme's fonts, those of another one let go */
+void load_fonts(void)
+{
+    int t = clampi(rb->global_settings->shell_theme, 0, 2);
+    if (t == font_theme)
+        return;
+    for (int i = 0; font_theme >= 0 && i < F_COUNT; i++)
+        if (fonts[i] != FONT_UI)
+            rb->font_unload(fonts[i]);
+    font_theme = t;
+    font_gen++;
+    met = &theme_metrics[t];
+    fonts_missing = false;
+    for (int i = 0; i < F_COUNT; i++)
+    {
+        fonts[i] = rb->font_load(font_files[t][i]);
+        if (fonts[i] < 0)
+        {
+            fonts[i] = FONT_UI;
+            fonts_missing = true;
+        }
+        font_h[i] = rb->font_get(fonts[i])->height;
+    }
+}
+
+/* ---------- screen ---------- */
+struct viewport vp_full, vp_clip;
+fb_data *fb;
+int fb_stride;
+/* text drawn in the current frame: the longest single call, and all of it */
+unsigned long text_max_us, text_sum_us;
+
+/* the variant the settings ask for, auto's by the clock: true when the
+   colours changed */
+bool pal_apply(void)
+{
+    const struct user_settings *gs = rb->global_settings;
+    bool dark = gs->shell_appearance == 1;
+    if (gs->shell_appearance == 2)
+    {
+        struct tm *tm = rb->get_time();
+        int now = tm ? tm->tm_hour * 60 + tm->tm_min : 12 * 60;
+        int d = gs->shell_dark_from, l = gs->shell_light_from;
+        dark = d < l ? now >= d && now < l : d > l && (now >= d || now < l);
+    }
+    int a = clampi(gs->shell_accent, 0, (int)ARRAYLEN(accents) - 1);
+    struct pal p;
+    rb->memset(&p, 0, sizeof(p));    /* the padding too: memcmp below */
+    p.dark = dark;
+    p.onsel = LCD_RGBPACK(0xff, 0xff, 0xff);
+    const struct colorway *cw =
+          gs->shell_theme == TH_AFFICHE
+        ? &cw_affiche[clampi(gs->shell_affiche_cw, 0, (int)ARRAYLEN(cw_affiche) - 1)]
+        : gs->shell_theme == TH_LUDIQUE
+        ? &cw_ludique[clampi(gs->shell_ludique_cw, 0, (int)ARRAYLEN(cw_ludique) - 1)]
+        : NULL;
+    if (cw)
+    {
+        const unsigned *c = cw->c[dark];
+        p.bg = c[CW_BG];
+        p.surface = c[CW_SURFACE];
+        p.sep = c[CW_SEP];
+        p.passive = c[CW_PASSIVE];
+        p.fg = c[CW_FG];
+        p.muted = c[CW_MUTED];
+        p.accent = c[CW_ACCENT];
+        p.onsel = c[CW_ONSEL];
+        /* Ludique's light accents are pastel on pastel: 2:1 at best */
+        p.line = gs->shell_theme == TH_LUDIQUE && !dark ? p.muted : p.accent;
+        p.track = p.sep;
+        /* the toast the screen's text, its text the screen's ground */
+        p.toast = p.fg;
+        p.toast_fg = p.bg;
+        p.toast_dim = mix(p.toast, p.toast_fg, 158);
+        p.toast_track = mix(p.toast, p.toast_fg, 64);
+        p.toast_done = c[CW_DONE];
+        p.toast_tick = p.toast;     /* cut out of the disc */
+        p.toast_info = p.toast_dim;
+        bool light_toast = RGB_UNPACK_GREEN(p.toast) > 128;
+        p.toast_warn = light_toast ? LCD_RGBPACK(0xb8, 0x6e, 0x00) : LCD_RGBPACK(0xff, 0xb0, 0x20);
+        p.toast_error = light_toast ? LCD_RGBPACK(0xd3, 0x2f, 0x2f) : LCD_RGBPACK(0xff, 0x5c, 0x5c);
+    }
+    else if (dark)
+    {
+        p.bg = LCD_RGBPACK(0x12, 0x12, 0x12);
+        p.fg = LCD_RGBPACK(0xff, 0xff, 0xff);
+        p.muted = LCD_RGBPACK(0xa3, 0xa3, 0xa3);
+        p.surface = LCD_RGBPACK(0x1f, 0x1f, 0x1f);
+        p.sep = LCD_RGBPACK(0x33, 0x33, 0x33);
+        p.track = LCD_RGBPACK(0x4d, 0x4d, 0x4d);
+        p.accent = accents[a].dark;
+        p.passive = mix(p.bg, p.accent, 77);
+        p.toast = LCD_RGBPACK(0xf2, 0xf2, 0xf2);
+        p.toast_fg = LCD_RGBPACK(0x12, 0x12, 0x12);
+        p.toast_tick = p.toast_fg;
+        p.toast_dim = LCD_RGBPACK(0x5c, 0x5c, 0x5c);
+        p.toast_track = LCD_RGBPACK(0xc4, 0xc4, 0xc4);
+        p.toast_done = accents[a].light;
+        p.toast_info = LCD_RGBPACK(0x6b, 0x6b, 0x6b);
+        p.toast_warn = LCD_RGBPACK(0xb8, 0x6e, 0x00);
+        p.toast_error = LCD_RGBPACK(0xd3, 0x2f, 0x2f);
+    }
+    else
+    {
+        p.bg = LCD_RGBPACK(0xff, 0xff, 0xff);
+        p.fg = LCD_RGBPACK(0x00, 0x00, 0x00);
+        p.muted = LCD_RGBPACK(0x5c, 0x5c, 0x5c);
+        p.surface = LCD_RGBPACK(0xf2, 0xf2, 0xf2);
+        p.sep = LCD_RGBPACK(0xd6, 0xd6, 0xd6);
+        p.track = LCD_RGBPACK(0xc4, 0xc4, 0xc4);
+        p.accent = accents[a].light;
+        p.passive = mix(p.bg, p.accent, 72);
+        p.toast = LCD_RGBPACK(0x1a, 0x1a, 0x1a);
+        p.toast_fg = LCD_RGBPACK(0xff, 0xff, 0xff);
+        p.toast_tick = p.toast_fg;
+        p.toast_dim = LCD_RGBPACK(0xa3, 0xa3, 0xa3);
+        p.toast_track = LCD_RGBPACK(0x4d, 0x4d, 0x4d);
+        p.toast_done = accents[a].dark;
+        p.toast_info = LCD_RGBPACK(0x8f, 0x8f, 0x8f);
+        p.toast_warn = LCD_RGBPACK(0xff, 0xb0, 0x20);
+        p.toast_error = LCD_RGBPACK(0xff, 0x5c, 0x5c);
+    }
+    if (!cw)
+        p.line = p.accent;
+    if (!rb->memcmp(&p, &pal, sizeof(p)))
+        return false;
+    pal = p;
+    return true;
+}
+
+void fill(int x, int y, int w, int h, unsigned c)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    rb->lcd_set_foreground(c);
+    rb->lcd_fillrect(x, y, w, h);
+}
+
+/* captions in capitals where the theme wants them: ASCII and Latin-1's
+   letters, each the same length in UTF-8 */
+static const char *capped(const char *s, int f, char *buf, size_t size)
+{
+    if (f != F_CAP || !met->caps)
+        return s;
+    size_t i = 0;
+    for (; s[i] && i < size - 1; i++)
+    {
+        unsigned char ch = s[i];
+        if (ch >= 'a' && ch <= 'z')
+            ch -= 'a' - 'A';
+        else if (i > 0 && (unsigned char)s[i - 1] == 0xc3 && ch >= 0xa0 && ch <= 0xbe
+                 && ch != 0xb7)
+            ch -= 0x20;     /* à..þ but ÷ */
+        buf[i] = ch;
+    }
+    buf[i] = '\0';
+    return buf;
+}
+
+int text_w(const char *s, int f)
+{
+    char buf[128];
+    int w, h;
+    s = capped(s, f, buf, sizeof(buf));
+    rb->font_getstringsize((const unsigned char *)s, &w, &h, fonts[f]);
+    return w;
+}
+
+void text(int x, int y, const char *s, int f, unsigned c)
+{
+    char buf[128];
+    unsigned long t0 = NOW_US();
+    s = capped(s, f, buf, sizeof(buf));
+    rb->lcd_setfont(fonts[f]);
+    rb->lcd_set_foreground(c);
+    rb->lcd_putsxy(x, y, (const unsigned char *)s);
+    unsigned long dt = NOW_US() - t0;
+    text_sum_us += dt;
+    if (dt > text_max_us)
+        text_max_us = dt;
+}
+
+void text_right(int xr, int y, const char *s, int f, unsigned c)
+{
+    text(xr - text_w(s, f), y, s, f, c);
+}
+
+/* a row's cached measure, of the fonts loaded now */
+#define FIT_KEY(k) ((k) + (font_gen & 31) * 1024)
+
+/* the longest prefix of s that fits maxw, "..." appended when cut;
+   returns the prefix length (-1: the whole string fits) */
+int fit_len(const char *s, int f, int maxw)
+{
+    static char tmp[256];
+    if (text_w(s, f) <= maxw)
+        return -1;
+    int lo = 0, hi = MIN((int)rb->strlen(s), (int)sizeof(tmp) - 4);
+    while (lo < hi)     /* largest n with width(s[0..n] + "...") <= maxw */
+    {
+        int n = (lo + hi + 1) / 2;
+        rb->memcpy(tmp, s, n);
+        rb->strlcpy(tmp + n, "...", 4);
+        if (text_w(tmp, f) <= maxw)
+            lo = n;
+        else
+            hi = n - 1;
+    }
+    while (lo > 0 && s[lo - 1] == ' ')
+        lo--;
+    return lo;
+}
+
+const char *fitted(const char *s, int len)
+{
+    static char out[256];
+    if (len < 0)
+        return s;
+    len = MIN(len, (int)sizeof(out) - 4);
+    rb->memcpy(out, s, len);
+    rb->strlcpy(out + len, "...", 4);
+    return out;
+}
+
+/* the clip in screen coordinates, for what is drawn straight into the
+   framebuffer */
+int bl_x0, bl_y0, bl_x1 = LCD_WIDTH, bl_y1 = LCD_HEIGHT;
+int clip_x, clip_y;      /* the viewport's origin on the screen */
+
+void use_full(void)
+{
+    rb->lcd_set_viewport(&vp_full);
+    rb->lcd_set_drawmode(DRMODE_FG);
+    clip_x = clip_y = 0;
+    bl_x0 = bl_y0 = 0;
+    bl_x1 = LCD_WIDTH;
+    bl_y1 = LCD_HEIGHT;
+}
+
+/* clip to a rectangle: drawing coordinates become relative to it */
+void use_clip(int x, int y, int w, int h)
+{
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    vp_clip.x = x; vp_clip.y = y;
+    vp_clip.width = clampi(w, 1, LCD_WIDTH - x);
+    vp_clip.height = clampi(h, 1, LCD_HEIGHT - y);
+    clip_x = x; clip_y = y;
+    bl_x0 = x;
+    bl_y0 = y;
+    bl_x1 = x + vp_clip.width;
+    bl_y1 = y + vp_clip.height;
+    rb->lcd_set_viewport(&vp_clip);
+    rb->lcd_set_drawmode(DRMODE_FG);
+}
+
+/* darken rows [y0, y1) towards black, k 0..32 = kept fraction / 32 */
+void darken(int y0, int y1, unsigned k)
+{
+    y0 = clampi(y0, 0, LCD_HEIGHT);
+    y1 = clampi(y1, 0, LCD_HEIGHT);
+    for (int y = y0; y < y1; y++)
+    {
+        uint32_t *d = (uint32_t *)(void *)(fb + y * fb_stride);
+        for (int x = 0; x < LCD_WIDTH / 2; x++)
+        {
+            uint32_t w = d[x];
+            uint32_t lo = ((w & M_LO) * k >> 5) & M_LO;
+            uint32_t hi = (((w >> 5) & M_HI) * k >> 5) & M_HI;
+            d[x] = lo | (hi << 5);
+        }
+    }
+}
+
+/* background -> transparent band: row y0 is fully bg, y0+h untouched */
+void fade_band(int x0, int x1, int y0, int h)
+{
+    uint32_t b = spread(C_BG);
+    x0 = clampi(x0, 0, LCD_WIDTH);
+    x1 = clampi(x1, 0, LCD_WIDTH);
+    for (int r = 0; r < h; r++)
+    {
+        int y = y0 + r;
+        if (y < 0 || y >= LCD_HEIGHT)
+            continue;
+        uint32_t a = 32 * r / h;    /* kept fraction of the content */
+        fb_data *d = fb + y * fb_stride;
+        for (int x = x0; x < x1; x++)
+        {
+            uint32_t p = spread(d[x]);
+            uint32_t o = ((((p - b) * a) >> 5) + b) & M_GRB;
+            d[x] = (fb_data)(o | (o >> 16));
+        }
+    }
+}
+
+/* ---------- blits ---------- */
+/* straight into the framebuffer, clipped to the current viewport */
+void blit(const fb_data *src, int sstride, int x, int y, int w, int h, int alpha)
+{
+    int sx = 0, sy = 0;
+    if (x < bl_x0) { sx = bl_x0 - x; w -= sx; x = bl_x0; }
+    if (y < bl_y0) { sy = bl_y0 - y; h -= sy; y = bl_y0; }
+    w = MIN(w, bl_x1 - x);
+    h = MIN(h, bl_y1 - y);
+    unsigned a = alpha * 32 / 256;
+    if (w <= 0 || h <= 0 || !a)
+        return;
+    for (int r = 0; r < h; r++)
+    {
+        fb_data *d = fb + (y + r) * fb_stride + x;
+        const fb_data *s = src + (sy + r) * sstride + sx;
+        if (a >= 32)
+            rb->memcpy(d, s, w * sizeof(fb_data));
+        else
+            for (int i = 0; i < w; i++)
+                put_px(d + i, spread(s[i]), a);
+    }
+}
+
+/* fill() at an opacity, 0..256 */
+void fill_a(int x, int y, int w, int h, unsigned c, int alpha)
+{
+    unsigned a = alpha * 32 / 256;
+    if (a >= 32)
+    {
+        fill(x, y, w, h, c);
+        return;
+    }
+    x += clip_x;
+    y += clip_y;
+    int x1 = MIN(x + w, bl_x1), y1 = MIN(y + h, bl_y1);
+    x = MAX(x, bl_x0);
+    y = MAX(y, bl_y0);
+    if (!a || x >= x1 || y >= y1)
+        return;
+    uint32_t sp = spread(c);
+    for (int r = y; r < y1; r++)
+    {
+        fb_data *d = fb + r * fb_stride;
+        for (int i = x; i < x1; i++)
+            put_px(d + i, sp, a);
+    }
+}
+
+/* ---------- text at any size ---------- */
+/* Text on the move between two sizes: the string's glyphs, from a 4-bit
+   anti-aliased font, laid into an 8-bit coverage mask, then sampled
+   bilinearly at 1/256 px and drawn in one ink. A label grows into a title
+   by shrinking the title's own glyphs, not by blowing up the label's; text
+   at rest is always drawn by the font itself. */
+#define MASK_W      320
+#define MASK_H      40
+#define MASK_S      (MASK_W + 2)        /* a blank pixel all around */
+static unsigned char tmask[MASK_S * (MASK_H + 2)];
+static int tmask_w, tmask_h, tmask_f = -1;
+char tmask_s[64];
+
+static void text_mask(const char *s, int f)
+{
+    if (f == tmask_f && !rb->strcmp(s, tmask_s))
+        return;
+    struct font *pf = rb->font_get(fonts[f]);
+    int h = MIN(pf->height, MASK_H), x = 0;
+    rb->memset(tmask, 0, sizeof(tmask));
+    for (const unsigned char *p = (const unsigned char *)s; *p; )
+    {
+        ucschar_t ch;
+        p = rb->utf8decode(p, &ch);
+        int w = rb->font_get_width(pf, ch);
+        if (x + w > MASK_W)
+            break;
+        const unsigned char *bits = rb->font_get_bits(pf, ch);
+        unsigned char *d = tmask + MASK_S + 1 + x;
+        for (int r = 0; r < h; r++, d += MASK_S)
+            for (int c = 0; c < w; c++)
+            {
+                /* 4 bits a pixel, rows run on, low nibble first; the value
+                   is how much of the background shows through */
+                if (pf->depth)
+                {
+                    int i = r * w + c;
+                    d[c] = (15 - ((bits[i >> 1] >> ((i & 1) << 2)) & 15)) * 17;
+                }
+                else            /* 1 bit: a byte holds 8 rows of a column */
+                    d[c] = (bits[(r >> 3) * w + c] >> (r & 7) & 1) ? 255 : 0;
+            }
+        x += w;
+    }
+    tmask_w = x;
+    tmask_h = h;
+    tmask_f = f;
+    rb->strlcpy(tmask_s, s, sizeof(tmask_s));
+}
+
+/* s in font f, its top left at (x8, y8) in 1/256 px, kx / 256 and ky / 256
+   screen pixels per font pixel across and down, in ink c, alpha 0..256 */
+void text_scaled(const char *s, int f, int x8, int y8, int kx, int ky,
+                        unsigned c, int alpha)
+{
+    if (alpha <= 0 || kx <= 0 || ky <= 0)
+        return;
+    unsigned long t0 = NOW_US();
+    text_mask(s, f);
+    int x0 = MAX(x8 >> 8, bl_x0), x1 = MIN((x8 + tmask_w * kx + 255) >> 8, bl_x1);
+    int y0 = MAX(y8 >> 8, bl_y0), y1 = MIN((y8 + tmask_h * ky + 255) >> 8, bl_y1);
+    /* font px per screen px, 16.16 */
+    int32_t inv = (int32_t)((1L << 24) / kx), invy = (int32_t)((1L << 24) / ky);
+    uint32_t sp = spread(c);
+    for (int y = y0; y < y1; y++)
+    {
+        /* pixel centres to sample positions, half a pixel back for the taps */
+        int32_t v = (int32_t)(((int64_t)(y * 256 + 128 - y8) * invy) >> 8) - 32768;
+        int sy = clampi(v >> 16, -1, tmask_h - 1), fy = (v >> 8) & 255;
+        const unsigned char *r0 = tmask + (sy + 1) * MASK_S + 1, *r1 = r0 + MASK_S;
+        fb_data *d = fb + y * fb_stride;
+        int32_t u = (int32_t)(((int64_t)(x0 * 256 + 128 - x8) * inv) >> 8) - 32768;
+        for (int x = x0; x < x1; x++, u += inv)
+        {
+            int sx = clampi(u >> 16, -1, tmask_w - 1), fx = (u >> 8) & 255;
+            int t = r0[sx] * (256 - fx) + r0[sx + 1] * fx;
+            int b = r1[sx] * (256 - fx) + r1[sx + 1] * fx;
+            int m = (t * (256 - fy) + b * fy) >> 16;        /* 0..255 */
+            if (m)
+                put_px(d + x, sp, (unsigned)((m + (m >> 7)) * alpha) >> 11);
+        }
+    }
+    text_sum_us += NOW_US() - t0;
+}
+
+/* s on its way from font fa (q 0) to font fb (q 256): both drawn in the
+   same box, its width and height those of either end blended, so the two
+   words lie on each other; xf 0..256 is how much of fb shows */
+void text_morph(const char *s, int fa, int fb, int x8, int y8, int q, int xf,
+                       unsigned c, int alpha)
+{
+    int wa = MAX(1, text_w(s, fa)), wb = MAX(1, text_w(s, fb));
+    int ha = font_h[fa], hb = font_h[fb];
+    int w8 = wa * 256 + (wb - wa) * q, h8 = ha * 256 + (hb - ha) * q;
+    text_scaled(s, fa, x8, y8, w8 / wa, h8 / ha, c, alpha * (256 - xf) / 256);
+    text_scaled(s, fb, x8, y8, w8 / wb, h8 / hb, c, alpha * xf / 256);
+}
+
+/* ---------- drawing: rounded shapes ---------- */
+/* a corner's pixels, (0, 0) the outermost: how much of each the arc
+   covers, 0..32, sampled 4 x 4 */
+static unsigned char corner_cov[CORNER_MAX][CORNER_MAX];
+static int corner_r = -1;
+static void corner_prep(int r)
+{
+    if (r == corner_r)
+        return;
+    corner_r = r;
+    int c = 8 * r, rr = c * c;
+    for (int j = 0; j < r; j++)
+        for (int i = 0; i < r; i++)
+        {
+            int n = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++)
+                {
+                    int dx = 8 * i + 1 + 2 * sx - c, dy = 8 * j + 1 + 2 * sy - c;
+                    n += dx * dx + dy * dy <= rr;
+                }
+            corner_cov[j][i] = n * 2;
+        }
+}
+
+/* the four corners' pixels, each painted c at its share of alpha: in
+   (the arc's coverage) or out (what the arc leaves) */
+static void corners(int x, int y, int w, int h, int r, unsigned c, int alpha, bool in)
+{
+    corner_prep(r);
+    for (int j = 0; j < r; j++)
+        for (int i = 0; i < r; i++)
+        {
+            int k = in ? corner_cov[j][i] : 32 - corner_cov[j][i];
+            if (!k)
+                continue;
+            int a = alpha * k / 32;
+            fill_a(x + i, y + j, 1, 1, c, a);
+            fill_a(x + w - 1 - i, y + j, 1, 1, c, a);
+            fill_a(x + i, y + h - 1 - j, 1, 1, c, a);
+            fill_a(x + w - 1 - i, y + h - 1 - j, 1, 1, c, a);
+        }
+}
+
+/* fill_a() with its corners rounded r px */
+void fill_r(int x, int y, int w, int h, int r, unsigned c, int alpha)
+{
+    r = MIN(MIN(r, w / 2), MIN(h / 2, CORNER_MAX));
+    if (r <= 0)
+    {
+        fill_a(x, y, w, h, c, alpha);
+        return;
+    }
+    fill_a(x, y + r, w, h - 2 * r, c, alpha);
+    fill_a(x + r, y, w - 2 * r, r, c, alpha);
+    fill_a(x + r, y + h - r, w - 2 * r, r, c, alpha);
+    corners(x, y, w, h, r, c, alpha, true);
+}
+
+/* what is drawn in the rectangle, its corners rounded r px against bg */
+void round_out(int x, int y, int w, int h, int r, unsigned bg)
+{
+    r = MIN(MIN(r, w / 2), MIN(h / 2, CORNER_MAX));
+    if (r > 0)
+        corners(x, y, w, h, r, bg, 256, false);
+}
+
+/* ---------- drawing: widgets ---------- */
+void draw_slider(int x, int y, int w, int frac, bool on, bool ed, int al)
+{
+    int th = ed ? 6 : 4, h = ed ? 18 : 14;
+    int ty = y + (h - th) / 2, fw = w * frac / 256, tw = ed ? 6 : 4;
+    int r = met->radius ? th / 2 : 0;
+    fill_r(x, ty, w, th, r, mix(C_BG, on ? mix(C_SEL, C_ONSEL, 90) : C_SURFACE, al), 256);
+    fill_r(x, ty, fw, th, r, mix(C_BG, on ? C_ONSEL : C_ACCENT, al), 256);
+    fill_r(x + MIN(fw, w - tw), y, tw, h, met->radius ? tw / 2 : 0,
+           mix(C_BG, on ? C_ONSEL : C_FG, al), 256);
+}
+
+void draw_switch(int x, int y, bool val, bool on, int al)
+{
+    unsigned ink = mix(C_BG, on ? C_ONSEL : C_FG, al);
+    if (val)
+    {
+        fill(x, y, 28, 14, mix(C_BG, on ? C_ONSEL : C_ACCENT, al));
+        fill(x + 16, y + 2, 10, 10, mix(C_BG, on ? C_SEL : C_BG, al));
+    }
+    else
+    {
+        rb->lcd_set_foreground(ink);
+        rb->lcd_drawrect(x, y, 28, 14);
+        fill(x + 2, y + 2, 10, 10, ink);
+    }
+}
+
+/* ---------- drawing: ratings ---------- */
+/* a star, 11 px wide, row by row; the left half lit up to lit_w px */
+static const unsigned short star_rows[10] = {
+    0x020, 0x070, 0x070, 0x7ff, 0x3fe, 0x1fc, 0x1fc, 0x3de, 0x38e, 0x603,
+};
+
+void draw_star(int x, int y, int lit_w, unsigned on, unsigned off)
+{
+    for (int r = 0; r < 10; r++)
+        for (int i = 0; i < STAR_W; i++)
+            if (star_rows[r] >> (STAR_W - 1 - i) & 1)
+                fill(x + i, y + r, 1, 1, i < lit_w ? on : off);
+}
+
+/* five stars for a rating 0..10, a half star a step */
+void draw_stars(int x, int y, int v, unsigned on, unsigned off)
+{
+    for (int s = 0; s < 5; s++)
+    {
+        int lit = v >= 2 * s + 2 ? STAR_W : v == 2 * s + 1 ? STAR_W / 2 + 1 : 0;
+        draw_star(x + s * STAR_STEP, y, lit, on, off);
+    }
+}
+
+/* ---------- drawing: masks and veils ---------- */
+/* a coverage mask painted in c, vis 0..256 */
+void paint_mask(int x, int y, int w, int h, const unsigned char *m,
+                       unsigned c, int vis)
+{
+    for (int j = 0; j < h; j++, m += w)
+    {
+        if ((unsigned)(y + j) >= LCD_HEIGHT)
+            continue;
+        fb_data *d = fb + (y + j) * fb_stride + x;
+        for (int i = 0; i < w; i++)
+            if (m[i])
+                d[i] = mix(d[i], c, (m[i] + (m[i] >> 7)) * vis >> 8);
+    }
+}
+
+/* c over a rectangle at vis 0..256 */
+void veil(int x, int y, int w, int h, unsigned c, int vis)
+{
+    if (vis >= 256)
+    {
+        fill(x, y, w, h, c);
+        return;
+    }
+    uint32_t s = spread(c), a = vis >> 3;
+    for (int j = clampi(y, 0, LCD_HEIGHT); j < clampi(y + h, 0, LCD_HEIGHT); j++)
+    {
+        fb_data *d = fb + j * fb_stride;
+        for (int i = x; i < x + w; i++)
+        {
+            uint32_t p = spread(d[i]);
+            uint32_t o = ((((s - p) * a) >> 5) + p) & M_GRB;
+            d[i] = (fb_data)(o | (o >> 16));
+        }
+    }
+}
+
+/* ---------- tweens: ease-out from where it is to where it goes ---------- */
+int tw_at(const struct tween *t, unsigned long now)
+{
+    int ms = (int)((now - t->t0) / 1000);
+    return ms >= t->dur ? t->to : lerp(t->from, t->to, ease(ms * 256 / t->dur));
+}
+void tw_go(struct tween *t, int to, unsigned long now, int dur)
+{
+    t->from = tw_at(t, now);
+    t->to = to;
+    t->t0 = now;
+    t->dur = dur;
+}
+void tw_set(struct tween *t, int v) { t->from = t->to = v; t->dur = 1; t->t0 = 0; }
+bool tw_moving(const struct tween *t, unsigned long now)
+{
+    return (int)((now - t->t0) / 1000) < t->dur;
+}
+
+/* ---------- strokes ---------- */
+int isqrt(unsigned v)
+{
+    unsigned r = 0, b = 1u << 30;
+    while (b > v)
+        b >>= 2;
+    while (b)
+    {
+        if (v >= r + b)
+        {
+            v -= r + b;
+            r = (r >> 1) + b;
+        }
+        else
+            r >>= 1;
+        b >>= 2;
+    }
+    return r;
+}
+
+/* a segment with round ends, anti-aliased; ends and half width in 1/64 px */
+void capsule(int ax, int ay, int bx, int by, int hw, unsigned c, int alpha)
+{
+    int dx = bx - ax, dy = by - ay;
+    int len = MAX(isqrt(dx * dx + dy * dy), 1);
+    uint32_t cs = spread(c);
+    for (int y = (MIN(ay, by) - hw) >> 6; y <= (MAX(ay, by) + hw) >> 6; y++)
+        for (int x = (MIN(ax, bx) - hw) >> 6; x <= (MAX(ax, bx) + hw) >> 6; x++)
+        {
+            int px = (x << 6) + 32 - ax, py = (y << 6) + 32 - ay;
+            int t = (px * dx + py * dy) / len, d;
+            if (t <= 0)
+                d = isqrt(px * px + py * py);
+            else if (t >= len)
+                d = isqrt((px - dx) * (px - dx) + (py - dy) * (py - dy));
+            else
+            {
+                d = (px * dy - py * dx) / len;
+                d = d < 0 ? -d : d;
+            }
+            int cv = cov64(hw - d);
+            if (cv)
+                blend_at(x, y, cs, (uint32_t)(cv * alpha) >> 9);
+        }
+}
