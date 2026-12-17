@@ -1,7 +1,8 @@
 # Backlog du fork (iPod 6G)
 
 Ce qui reste à faire, par thème. Les décisions prises sont notées sous
-chaque point ; les questions ouvertes aussi.
+chaque point ; les questions ouvertes aussi. Les règles communes à tous les
+écrans sont dans `DESIGN.md`.
 
 ## Démarrage
 
@@ -35,7 +36,7 @@ chaque point ; les questions ouvertes aussi.
   Queue ; livres : Chapters, Mark Finished ; Up next : Remove, Move,
   Rating (piste en cours), Reshuffle, Save as Playlist, Pause After ;
   playlists : Rename, Move, Delete (confirmé) ; pistes d'une playlist :
-  Move, Remove from Playlist (le fichier est réécrit, lignes #EXTINF et fins
+  Move, Remove from Playlist (confirmé ; le fichier est réécrit, lignes #EXTINF et fins
   de ligne gardées), Add to Playlist (vers une autre). Add to Playlist sur artistes,
   albums, genres et pistes. Now Playing n'a pas de menu.
 - **Replay gain** : à discuter avant de coder.

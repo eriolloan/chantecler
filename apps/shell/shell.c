@@ -842,7 +842,8 @@ static const char *const root_ctx[] = { "by artist", "by album", "by genre" };
    Playing. A row's action is its item's sort. */
 enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
        MA_REMOVE, MA_MOVE, MA_RESHUFFLE, MA_PAUSE, MA_RATING, MA_ADDPL, MA_RENAME,
-       MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL, MA_PLREMOVE };
+       MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL, MA_PLREMOVE,
+       MA_PLREMOVE_OK };
 #define MENU_MAX    8
 #define MENU_SEP_H  9
 static struct item menu_items[MENU_MAX];    /* the browser's menu */
@@ -10138,17 +10139,22 @@ static void menu_act(void)
             tick();
             break;
         case MA_DELETE:
-            /* asked first: the menu turns into the question, on Cancel */
+        case MA_PLREMOVE:
+            /* what can't be undone is asked first: the menu turns into the
+               question, on Cancel */
             menu_reset(m, menu_items);
             m->ar = &arenas[depth];
             menu_add(m, MA_CANCEL, "Cancel");
-            menu_add(m, MA_DELETE_OK, "Delete Playlist");
+            if (c->kind == K_PLAYLISTS)
+                menu_add(m, MA_DELETE_OK, "Delete Playlist");
+            else
+                menu_add(m, MA_PLREMOVE_OK, "Remove from Playlist");
             tick();
             break;
         case MA_CANCEL:
             start_level(depth - 1, "back");
             break;
-        case MA_PLREMOVE:
+        case MA_PLREMOVE_OK:
             pl_track_remove();
             break;
         case MA_DELETE_OK:
