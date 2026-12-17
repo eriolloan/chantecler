@@ -3243,6 +3243,7 @@ static int title_x(int d) { return d == 0 ? HOME_X : titled(d) ? HOME_X - TITLE_
    Storage, Equalizer, Track Info */
 enum { V_NONE, V_CLOCK, V_STORAGE, V_EQ, V_INFO, V_KB };
 static int view;
+/* the order of the kinds is the order they are drawn in, bottom to top */
 enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_STACK, ND_BART, ND_VIEW,
              ND_SHEET, ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_ART, ND_QUEUE, ND_QS, ND_SB,
              ND_KINDS };
@@ -8367,22 +8368,27 @@ static void draw_frame(void)
     }
 
     scr_frame++;
-    if (!tk_on)
-    {
-        for (int i = 0; i < n_b; i++)
-            draw_node(&sc_b[i], &sc_b[i], 256, 256, 0, 0);
-        scr_frame_end();
-        return;
-    }
     int ms = (int)((now_us - tk_t0) / 1000);
-    /* kind by kind, so the drawing order holds across the two scenes:
-       what leaves first, then what stays or arrives */
+    /* the layers are the kinds, in enum nkind's order, during a transition
+       as after it. What leaves sits no higher than the lowest node that
+       arrives, so it slips under it instead of fading over it */
+    int low = ND_KINDS;
+    for (int i = 0; tk_on && i < n_b; i++)
+        if (scene_find(sc_a, n_a, sc_b[i].id) < 0)
+            low = MIN(low, NKIND(sc_b[i].id));
     for (int kind = 0; kind < ND_KINDS; kind++)
     {
+        if (!tk_on)
+        {
+            for (int i = 0; i < n_b; i++)
+                if (NKIND(sc_b[i].id) == kind)
+                    draw_node(&sc_b[i], &sc_b[i], 256, 256, 0, 0);
+            continue;
+        }
         for (int i = 0; i < n_a; i++)
         {
             const struct node *a = &sc_a[i];
-            if (NKIND(a->id) != kind || scene_find(sc_b, n_b, a->id) >= 0)
+            if (MIN(NKIND(a->id), low) != kind || scene_find(sc_b, n_b, a->id) >= 0)
                 continue;
             struct fx f = fx_for(a->id, FX_OUT, tkind);
             struct node out = *a;
@@ -8406,6 +8412,8 @@ static void draw_frame(void)
                       ms - f.delay, j < 0 ? f.stagger : 0);
         }
     }
+    if (!tk_on)
+        scr_frame_end();
 }
 
 /* ---------- navigation ---------- */
