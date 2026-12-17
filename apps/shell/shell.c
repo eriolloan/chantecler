@@ -969,7 +969,6 @@ static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
     { LANG_SOUND,       sound_rows,   ARRAYLEN(sound_rows) },
     { LANG_DISPLAY,     display_rows, ARRAYLEN(display_rows) },
     { LANG_GENERAL,     general_rows, ARRAYLEN(general_rows) },
-    { LANG_ADVANCED,    NULL, 0 },
 };
 #define NPCATS ((int)ARRAYLEN(pcats))
 #define PROWS_MAX 12

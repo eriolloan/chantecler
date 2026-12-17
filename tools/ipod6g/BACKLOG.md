@@ -30,6 +30,17 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   curseur, une seule liste, etc., partagés par tous les écrans, pour que
   chacun se comporte pareil (l'écran de redémarrage avait son propre
   sélecteur, qui ne glissait pas comme celui de Time & Date).
+- **Bug : ordre d'affichage pendant les transitions** (toutes les vues).
+  Un texte qui sort en fondu reste visible par-dessus le contenu qui
+  arrive (une pochette arrive, le texte qui part passe au gris par-dessus
+  elle, puis disparaît). Sûr pour le texte, peut-être d'autres éléments.
+  Pistes : `draw_frame` dessine type par type (`enum nkind`), les sortants
+  puis les entrants de chaque type ; c'est l'ordre des types qui fait la
+  superposition, pas la place de chaque élément à l'écran. Et le fondu
+  d'un sortant est un passage de sa couleur vers `C_BG` (`mix(C_BG, …)`),
+  juste seulement sur un fond uni : sur une pochette, c'est un gris
+  opaque. À traiter avec les widgets (ordre de dessin explicite, et
+  fondus en vraie transparence ou masqués par ce qui arrive).
 - **Menu contextuel** : fait (maquettes MC1-MC7). SELECT maintenu l'ouvre
   comme un niveau de plus. Bibliothèque : Play Next, Queue (le « Add » de
   Rockbox), Album Info / Track Info ; épisodes : Mark Played, Play Next,

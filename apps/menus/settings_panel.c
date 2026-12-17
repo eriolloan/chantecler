@@ -29,7 +29,6 @@
 #include "root_menu.h"
 #include "screens.h"
 
-extern const struct menu_item_ex main_menu_; /* legacy settings tree */
 int time_screen(void *ignored);              /* time_menu.c */
 int rockbox_info_screen(void);               /* main_menu.c */
 int show_legal(void);                        /* main_menu.c */
@@ -51,11 +50,6 @@ static struct browse_folder_info lang_folder = { LANG_DIR, SHOW_LNG };
 static int go_langs(void)    { return browse_folder(&lang_folder); }
 static int go_time(void)     { return time_screen(NULL); }
 static int go_about(void)    { return rockbox_info_screen(); }
-
-static int go_advanced(void)
-{
-    return do_menu(&main_menu_, NULL, NULL, false);
-}
 
 /* System: a root list of categories, each one a panel of inline
  * widgets. Nothing nests deeper, except dedicated screens (equalizer,
@@ -109,7 +103,6 @@ static const struct panel_row system_rows[] = {
     PANEL_ROW_GO(ID2P(LANG_SOUND), go_sound),
     PANEL_ROW_GO(ID2P(LANG_DISPLAY), go_display),
     PANEL_ROW_GO(ID2P(LANG_GENERAL), go_general),
-    PANEL_ROW_GO(ID2P(LANG_ADVANCED), go_advanced),
 };
 
 int system_panel_go(int lang)
