@@ -46,8 +46,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   dossier = un album, fichiers déjà marqués sautés) avant chaque copie vers
   l'iPod. Sound Check d'iTunes (`iTunNORM`) n'est pas lu : inutile une fois
   la bibliothèque marquée.
-- **Défilement du texte ON/OFF** : dans Display. L'interface coupe les textes
-  longs avec « ... » et ne les fait pas défiler : le défilement est à créer.
+- **Défilement du texte** : fait. Interrupteur Scrolling Text dans Display,
+  activé par défaut. Seuls défilent le libellé coupé de la ligne
+  sélectionnée (listes, menus, Up next) et la ligne coupée du titre de Now
+  Playing : 2,5 s de pause, 30 px/s, puis le début revient après un blanc
+  de 40 px ; bords en fondu au lieu de « ... ». Entre deux images, seul le
+  rectangle du texte est redessiné.
 - **Création de playlists** : fait. New Playlist en tête des playlists
   (« Playlist N » proposé) ; Add to Playlist remplace le menu par la liste
   des playlists, New Playlist y propose le nom de l'album, de l'artiste ou

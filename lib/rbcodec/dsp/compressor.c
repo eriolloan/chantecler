@@ -39,6 +39,8 @@
                                                for rockbox?
                                             */
 #define DLY_TIME 3                          /* milliseconds */
+#define COMP_MAKEUP_REF (-13)               /* dB, where auto make-up gain
+                                               leaves the level as it was */
 
 static struct compressor_settings curr_set; /* Cached settings */
 
@@ -359,11 +361,20 @@ static bool compressor_update(struct dsp_config *dsp,
      */
     comp_curve[65] = fp_factor(db_curve[4].offset, 16) << 8;
 
-    /** if using auto peak, then makeup gain is max offset -
-     * 3dB headroom
+    /** auto make-up gain gives back the cut at the level the detector
+     * mostly sees in ReplayGain-normalised music and speech (-13 dB, from
+     * measuring a library), so that the loudness stays where it was and
+     * quieter passages rise: making up the cut at 0 dB instead raised the
+     * whole by up to 11 dB
      */
-    comp_makeup_gain = auto_gain ?
-        fp_factor(-(db_curve[3].offset) - 0x4AC4, 16) << 8 : UNITY;
+    int32_t makeup = 0;
+    if (threshold < COMP_MAKEUP_REF)
+    {
+        makeup = (COMP_MAKEUP_REF - threshold) << 16;
+        if (ratio)
+            makeup = (int32_t)((long long)makeup * (ratio - 1) / ratio);
+    }
+    comp_makeup_gain = auto_gain && makeup ? fp_factor(makeup, 16) << 8 : UNITY;
 
 #if defined(ROCKBOX_HAS_LOGF) && defined(LOGF_ENABLE)
     logf("\n   *** Compression Offsets ***");

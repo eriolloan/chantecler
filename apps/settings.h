@@ -960,6 +960,7 @@ struct user_settings
     int shell_affiche_cw;   /* the themes' colorways */
     int shell_ludique_cw;
     int shell_eq_custom;    /* the Equalizer's Custom, five bits a band */
+    bool shell_scroll;      /* the selected row's cut text scrolls */
 #endif
 };
 

@@ -40,7 +40,9 @@ static int vol_tenthdb2hw(int db)
     /* 0001100 == +12dB (0xc) */
     /* 0000000 == 0dB   (0x0) */
     /* 1000100 == -60dB (0x44, this is actually -58dB) */
-    if (db <= -600) return HPACTL_HPAMUTE;
+    /* muted at the most attenuation, as the datasheet wants: muted at
+       0 dB, the amplifier still lets the music through, low */
+    if (db <= -600) return HPACTL_HPAMUTE | 0x44;
     return (db / 10) & HPACTL_HPAVOL_MASK;
 }
 
