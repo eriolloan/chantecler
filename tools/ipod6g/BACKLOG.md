@@ -33,14 +33,18 @@ chaque point ; les questions ouvertes aussi.
   comme un niveau de plus. Bibliothèque : Play Next, Queue (le « Add » de
   Rockbox), Album Info / Track Info ; épisodes : Mark Played, Play Next,
   Queue ; livres : Chapters, Mark Finished ; Up next : Remove, Move,
-  Rating (piste en cours), Reshuffle, Pause After. Now Playing n'a pas de
-  menu. Reste : Add to Playlist et Save as Playlist.
+  Rating (piste en cours), Reshuffle, Save as Playlist, Pause After ;
+  playlists : Rename, Move, Delete (confirmé). Add to Playlist sur artistes,
+  albums, genres et pistes. Now Playing n'a pas de menu.
 - **Replay gain** : à discuter avant de coder.
 - **Défilement du texte ON/OFF** : dans Display. L'interface coupe les textes
   longs avec « ... » et ne les fait pas défiler : le défilement est à créer.
-- **Création de playlists** : New Playlist en tête des playlists (une
-  playlist vide, nommée au clavier, « Playlist N » proposé). Reste : Add to
-  Playlist, Save as Playlist.
+- **Création de playlists** : fait. New Playlist en tête des playlists
+  (« Playlist N » proposé) ; Add to Playlist remplace le menu par la liste
+  des playlists, New Playlist y propose le nom de l'album, de l'artiste ou
+  du genre ; Save as Playlist enregistre Up next. L'ordre choisi par Move
+  est gardé dans `.rockbox/playlist_order.txt` ; sans lui, ordre
+  alphabétique ; les playlists absentes du fichier viennent à la fin.
 - **Clavier à l'écran** : fait (maquettes KB1-KB5). Anneau de 29 touches
   calqué sur la molette ; un clic sur l'anneau ou SELECT tape la touche
   allumée ; MENU / PLAY / PREV / NEXT maintenus : annuler, valider,
