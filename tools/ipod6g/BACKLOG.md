@@ -34,15 +34,18 @@ chaque point ; les questions ouvertes aussi.
   Rockbox), Album Info / Track Info ; épisodes : Mark Played, Play Next,
   Queue ; livres : Chapters, Mark Finished ; Up next : Remove, Move,
   Rating (piste en cours), Reshuffle, Pause After. Now Playing n'a pas de
-  menu. Reste : Add to Playlist et Save as Playlist, qui attendent la
-  création de playlists et le clavier.
+  menu. Reste : Add to Playlist et Save as Playlist.
 - **Replay gain** : à discuter avant de coder.
 - **Défilement du texte ON/OFF** : dans Display. L'interface coupe les textes
   longs avec « ... » et ne les fait pas défiler : le défilement est à créer.
-- **Création de playlists**.
-- **Clavier à l'écran** : maquettes d'abord. Accents : é è à ç au moins
-  (les polices des trois thèmes couvrent le Latin-1). Plus tard, les
-  caractères proposés devront suivre la langue choisie par l'utilisateur.
+- **Création de playlists** : New Playlist en tête des playlists (une
+  playlist vide, nommée au clavier, « Playlist N » proposé). Reste : Add to
+  Playlist, Save as Playlist.
+- **Clavier à l'écran** : fait (maquettes KB1-KB5). Anneau de 29 touches
+  calqué sur la molette ; un clic sur l'anneau ou SELECT tape la touche
+  allumée ; MENU / PLAY / PREV / NEXT maintenus : annuler, valider,
+  curseur. Plus tard, les caractères proposés devront suivre la langue
+  choisie par l'utilisateur.
 
 ## Architecture
 

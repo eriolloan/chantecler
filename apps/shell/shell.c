@@ -1869,6 +1869,7 @@ static const char *row_sub(const struct column *c, const struct item *it, char *
    are its lines as the core counts them, so that row n plays track n of
    the file the core loads; the database names those it has. */
 #define PL_TRACKS 2048
+#define PL_NEW      (-1)    /* the playlists' first row's sort: New Playlist */
 static char pl_file[MAX_PATH];      /* the playlist whose tracks are listed */
 
 static const char *pl_dir(void)
@@ -2055,10 +2056,28 @@ static void pl_head_hit(struct tagcache_search *tcs, int i)
         *(i & 1 ? &it->key2 : &it->key) = name_key(sub_buf);
 }
 
+static bool pl_rows(struct column *c);
+
+/* New Playlist, then the catalog's playlists */
+static bool load_playlists(struct column *c)
+{
+    bool ok = pl_rows(c);
+    struct item *it = arena_items(c->ar, 1);
+    if (it)
+    {
+        rb->memmove(c->items + 1, c->items, c->count * sizeof(struct item));
+        rb->memset(c->items, 0, sizeof(struct item));
+        c->items[0].name = "New Playlist";
+        c->items[0].sort = PL_NEW;
+        c->count++;
+    }
+    return ok || c->count;
+}
+
 /* the catalog's playlists, each with its count and the covers of its
    first two tracks. The name is stored "Name\0ext": the file is name +
    '.' + ext. */
-static bool load_playlists(struct column *c)
+static bool pl_rows(struct column *c)
 {
     static struct plreader r;
     struct arena *a = c->ar;
@@ -3754,7 +3773,7 @@ static int title_x(int d) { return d == 0 ? HOME_X : titled(d) ? HOME_X - TITLE_
    playlist's row and the rows of its first two tracks */
 /* ND_VIEW is a screen of its own in place of the browser: Time & Date,
    Storage, Equalizer, Track Info */
-enum { V_NONE, V_CLOCK, V_STORAGE, V_EQ, V_INFO };
+enum { V_NONE, V_CLOCK, V_STORAGE, V_EQ, V_INFO, V_KB };
 static int view;
 enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_STACK, ND_BART, ND_VIEW,
              ND_SHEET, ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_ART, ND_QUEUE, ND_QS, ND_SB,
@@ -7167,6 +7186,596 @@ static void draw_info(int dx, int alpha)
     }
 }
 
+/* ---------- keyboard ---------- */
+/* A ring of 29 keys around the text, laid out as the click wheel is: the
+   thumb on the wheel lights the key under it, and a click anywhere on the
+   wheel or SELECT types it. At 12 o'clock the next ring (ABC, abc, 123),
+   space at 1, delete at 11, the 26 characters round the rest. Held, the
+   wheel's buttons act on what their marks inside the ring show: MENU
+   cancels, PLAY finishes, PREV / NEXT move the cursor. */
+#define KB_CX       160
+#define KB_CY       130
+#define KB_RO       107     /* the ring's outer and inner radii */
+#define KB_RI       81
+#define KB_RM       ((KB_RO + KB_RI) / 2)
+#define KB_N        29
+#define KB_TOGGLE   0
+#define KB_SPACE    1
+#define KB_DEL      (KB_N - 1)
+#define KB_SPW      160     /* a special key's width, tenths of a degree */
+#define KB_CW       120     /* a character's */
+#define KB_MAX      48      /* bytes of text */
+#define KB_TEXT_W   124     /* the text's room, between the cursor's marks */
+#define KB_MARK_D   58      /* the marks' distance from the centre */
+#define T_KB_HOLD   600     /* ms a held button takes to act */
+#define T_KB_STEP   120     /* ms between two cursor steps, held on */
+#define T_KB_LIFT   150     /* ms: a key lit this late before the thumb
+                               lifted was slid onto on the way */
+enum { KR_UPPER, KR_LOWER, KR_OTHER, KR_N };
+/* 123's: digits, what a file's name may hold, é è à ç */
+static const char *const kb_other[KB_N - 3] = {
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    ".", ",", "-", "'", "!", "&", "(", ")", "+", "_", "#", "@",
+    "\xc3\xa9", "\xc3\xa8", "\xc3\xa0", "\xc3\xa7",
+};
+static const char *const kb_next_ring[KR_N] = { "abc", "123", "ABC" };
+
+static struct {
+    char s[KB_MAX + 1];
+    int len, cur;           /* bytes */
+    bool presel;            /* the proposed text, which typing replaces */
+    int ring, hl;           /* the ring shown, the key lit */
+    int hl_prev;            /* the key lit before, since hl_t */
+    unsigned long hl_t;
+    bool touched;           /* the thumb on the wheel */
+    bool typed;             /* a key typed since it came down */
+    long down;              /* a wheel button pressed, not yet let go */
+    int down_key;           /* the key lit as it went down */
+    unsigned long down_t, step_t;
+    bool fired;             /* held long enough: it acted */
+    long swallow;           /* the button that closed the keyboard, until let go */
+    const char *title;
+    bool (*done)(const char *s);    /* false: the keyboard stays */
+} kb;
+
+/* a key's middle and half its width, tenths of a degree clockwise from
+   12 o'clock */
+static int kb_mid(int k)
+{
+    if (k == KB_TOGGLE)
+        return 0;
+    if (k == KB_SPACE)
+        return KB_SPW;
+    if (k == KB_DEL)
+        return 3600 - KB_SPW;
+    return 3 * KB_SPW / 2 + KB_CW / 2 + (k - 2) * KB_CW;
+}
+
+static int kb_half(int k)
+{
+    return (k == KB_TOGGLE || k == KB_SPACE || k == KB_DEL ? KB_SPW : KB_CW) / 2;
+}
+
+#ifdef HAVE_WHEEL_POSITION
+static int kb_key_at(int a)
+{
+    if (a < KB_SPW / 2 || a >= 3600 - KB_SPW / 2)
+        return KB_TOGGLE;
+    if (a < 3 * KB_SPW / 2)
+        return KB_SPACE;
+    if (a >= 3600 - 3 * KB_SPW / 2)
+        return KB_DEL;
+    return clampi(2 + (a - 3 * KB_SPW / 2) / KB_CW, 2, KB_DEL - 1);
+}
+
+static int kb_adist(int a, int b)
+{
+    int d = ((a - b) % 3600 + 3600) % 3600;
+    return d > 1800 ? 3600 - d : d;
+}
+#endif
+
+/* key k's text on the ring shown; buf holds a letter */
+static const char *kb_key_text(int k, char *buf)
+{
+    if (kb.ring == KR_OTHER)
+        return kb_other[k - 2];
+    buf[0] = (kb.ring == KR_UPPER ? 'A' : 'a') + k - 2;
+    buf[1] = '\0';
+    return buf;
+}
+
+/* the angle of (x, y), y down, tenths of a degree clockwise from 12
+   o'clock; atan by a quadratic, 0.1 degree off at most */
+static int kb_angle(int x, int y)
+{
+    int ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+    bool flat = ax > ay;
+    int t = flat ? (ay << 12) / ax : (ax << 12) / ay;   /* 0..4096 */
+    int u = t * (4096 - t) >> 12, v = 1402 + (380 * t >> 12);
+    int a = ((4500 * t + u * v) >> 12) / 10;           /* from the nearer axis */
+    if (flat)
+        a = 900 - a;                                   /* from the vertical */
+    if (x >= 0)
+        return y < 0 ? a : 1800 - a;
+    return y < 0 ? (3600 - a) % 3600 : 1800 + a;
+}
+
+/* a ring's arc: angles a0 to a1 clockwise (equal: all round), radii in px */
+struct kb_arc { int a0, a1, ro, ri; unsigned c; };
+
+/* arcs over each other, each pixel covered as much as it is: across the
+   ring by its distance from the centre, along it by its angle */
+static void kb_arcs(int cx, int cy, const struct kb_arc *l, int n)
+{
+    int ro = 0, ri = 1 << 14;
+    for (int i = 0; i < n; i++)
+    {
+        ro = MAX(ro, l[i].ro);
+        ri = MIN(ri, l[i].ri);
+    }
+    uint32_t sp[4];
+    for (int i = 0; i < n && i < 4; i++)
+        sp[i] = spread(l[i].c);
+    for (int y = MAX(cy - ro - 1, 0); y <= MIN(cy + ro, LCD_HEIGHT - 1); y++)
+    {
+        /* half pixels from the centre, which sits on a pixel corner */
+        int dy = 2 * (y - cy) + 1;
+        int out = (2 * ro + 2) * (2 * ro + 2) - dy * dy;
+        if (out <= 0)
+            continue;
+        int xo = (isqrt(out) + 1) / 2;
+        int in = (2 * ri - 2) * (2 * ri - 2) - dy * dy;
+        int xi = in > 0 ? isqrt(in) / 2 - 1 : -1;
+        fb_data *row = fb + y * fb_stride;
+        for (int x = MAX(cx - xo - 1, 0); x <= MIN(cx + xo, LCD_WIDTH - 1); x++)
+        {
+            int dx = 2 * (x - cx) + 1;
+            if (xi > 0 && (dx < 0 ? -dx : dx) < 2 * xi)
+                continue;
+            int d2 = dx * dx + dy * dy, a = -1;
+            for (int i = 0; i < n && i < 4; i++)
+            {
+                const struct kb_arc *k = &l[i];
+                /* 32nds covered: 16 on the edge, a pixel's 32 across it */
+                int co = 16 - 4 * (d2 - 4 * k->ro * k->ro) / k->ro;
+                int ci = 16 + 4 * (d2 - 4 * k->ri * k->ri) / k->ri;
+                int cov = clampi(MIN(co, ci), 0, 32);
+                if (!cov)
+                    continue;
+                if (k->a0 != k->a1)
+                {
+                    if (a < 0)
+                        a = kb_angle(dx, dy);
+                    int span = (k->a1 - k->a0 + 3600) % 3600;
+                    int u = (a - k->a0 + 3600) % 3600;
+                    /* tenths of a degree inside the nearer end, out < 0 */
+                    int e = u <= span ? MIN(u, span - u) : -MIN(u - span, 3600 - u);
+                    /* to 32nds of a pixel at the ring's middle */
+                    int ca = clampi(16 + e * (k->ro + k->ri) * 28 / 1000, 0, 32);
+                    cov = cov * ca / 32;
+                    if (!cov)
+                        continue;
+                }
+                put_px(row + x, sp[i], cov);
+            }
+        }
+    }
+}
+
+static void kb_glyph(int x, int y, const char *s, int f, unsigned c)
+{
+    int w, h;
+    rb->font_getstringsize((const unsigned char *)s, &w, &h, fonts[f]);
+    rb->lcd_setfont(fonts[f]);
+    rb->lcd_set_foreground(c);
+    rb->lcd_putsxy(x - w / 2, y - h / 2, (const unsigned char *)s);
+}
+
+static void kb_mask(int x, int y, int w, int h, const unsigned char *m, unsigned c, int vis)
+{
+    paint_mask(x - w / 2, y - h / 2, w, h, m, c, vis);
+}
+
+static bool kb_has_text(void)
+{
+    for (int i = 0; i < kb.len; i++)
+        if (kb.s[i] != ' ')
+            return true;
+    return false;
+}
+
+static void draw_kb(int dx, int alpha)
+{
+    int cx = KB_CX + dx;
+    unsigned pas = mix(C_BG, C_PASSIVE, alpha);
+    unsigned spec = mix(C_BG, mix(C_BG, C_PASSIVE, 128), alpha);
+    unsigned sel = mix(C_BG, C_SEL, alpha), fg = mix(C_BG, C_FG, alpha);
+    unsigned onsel = mix(C_BG, C_ONSEL, alpha);
+    text(10 + dx, SB_H + 4, kb.title, F_CAP, mix(C_BG, C_MUTED, alpha));
+
+    int m = kb_mid(kb.hl), h = kb_half(kb.hl);
+    struct kb_arc ring[3] = {
+        { 0, 0, KB_RO, KB_RI, pas },
+        { 3600 - 3 * KB_SPW / 2, 3 * KB_SPW / 2, KB_RO, KB_RI, spec },
+        { (m - h + 3600) % 3600, (m + h) % 3600, KB_RO - 1, KB_RI + 1, sel },
+    };
+    kb_arcs(cx, KB_CY, ring, 3);
+
+    bool chars = kb.hl != KB_TOGGLE && kb.hl != KB_SPACE && kb.hl != KB_DEL;
+    for (int k = 0; k < KB_N; k++)
+    {
+        int deg = kb_mid(k) / 10;
+        int x = cx + (int)(KB_RM * fp14_sin(deg) >> 14);
+        int y = KB_CY - (int)(KB_RM * fp14_cos(deg) >> 14);
+        bool on = k == kb.hl;
+        if (k == KB_TOGGLE)
+        {
+            /* small, an icon more than a word: the selected font at half */
+            const char *s = kb_next_ring[kb.ring];
+            int w = text_w(s, F_HOME) / 2;
+            text_scaled(s, F_HOME, (x - w / 2) << 8, (y - font_h[F_HOME] / 4) << 8,
+                        128, 128, on ? C_ONSEL : C_SEL, alpha);
+        }
+        else if (k == KB_SPACE)
+            kb_mask(x, y + 1, ART_KB_SPACE_W, ART_KB_SPACE_H, art_kb_space,
+                    on ? C_ONSEL : C_SEL, alpha);
+        else if (k == KB_DEL)
+            kb_mask(x, y, ART_KB_DELETE_W, ART_KB_DELETE_H, art_kb_delete,
+                    on ? C_ONSEL : C_SEL, alpha);
+        else
+        {
+            /* the lit key and its neighbours larger */
+            int d = chars ? (k > kb.hl ? k - kb.hl : kb.hl - k) : 2;
+            char buf[2];
+            kb_glyph(x, y, kb_key_text(k, buf), d == 0 ? F_HOME : d == 1 ? F_LISTB : F_CAP,
+                     on ? onsel : fg);
+        }
+    }
+
+    /* the marks, each where its button is; the one held fills its ring */
+    static const struct { int x, y; long b; } mk[4] = {
+        { 0, -KB_MARK_D, BUTTON_MENU }, { 0, KB_MARK_D, BUTTON_PLAY },
+        { -71, 0, BUTTON_LEFT }, { 71, 0, BUTTON_RIGHT },
+    };
+    static const unsigned char *const art[4] = {
+        art_kb_cancel, art_kb_done, art_kb_left, art_kb_right,
+    };
+    static const unsigned char aw[4] = {
+        ART_KB_CANCEL_W, ART_KB_DONE_W, ART_KB_LEFT_W, ART_KB_RIGHT_W,
+    };
+    static const unsigned char ah[4] = {
+        ART_KB_CANCEL_H, ART_KB_DONE_H, ART_KB_LEFT_H, ART_KB_RIGHT_H,
+    };
+    unsigned dim = mix(C_BG, C_MUTED, 160);
+    for (int i = 0; i < 4; i++)
+    {
+        int x = cx + mk[i].x, y = KB_CY + mk[i].y;
+        bool held = kb.down == mk[i].b && !kb.fired;
+        int vis = alpha;
+        if (mk[i].b == BUTTON_PLAY && !kb_has_text())
+            vis = alpha * 3 / 8;
+        if (held)
+        {
+            int p = (int)MIN((NOW_US() - kb.down_t) / 1000 * 3600 / T_KB_HOLD, 3599ul);
+            struct kb_arc a[2] = {
+                { 0, 0, 11, 9, pas },
+                { 0, MAX(p, 1), 11, 9, sel },
+            };
+            kb_arcs(x, y, a, 2);
+        }
+        kb_mask(x, y, aw[i], ah[i], art[i], held ? C_SEL : dim, vis);
+    }
+
+    /* the text, scrolled to keep the cursor in its room */
+    int fh = font_h[F_HEAD], ty = KB_CY - fh / 2;
+    int tw = text_w(kb.s, F_HEAD);
+    char pre[KB_MAX + 1];
+    rb->strlcpy(pre, kb.s, (size_t)kb.cur + 1);
+    int cw = text_w(pre, F_HEAD);
+    int x0 = cx - KB_TEXT_W / 2, tx;
+    if (tw <= KB_TEXT_W)
+        tx = cx - tw / 2;
+    else
+        tx = x0 - clampi(cw - KB_TEXT_W / 2, 0, tw - KB_TEXT_W);
+    if (kb.presel)
+        fill(MAX(tx - 3, x0 - 3), ty, MIN(tw, KB_TEXT_W) + 6, fh, pas);
+    use_clip(x0 - 3, ty, KB_TEXT_W + 6, fh);
+    text(tx - (x0 - 3), 0, kb.s, F_HEAD, fg);
+    if (!kb.presel)
+        fill(tx + cw - (x0 - 3), 1, 2, fh - 2, sel);
+    use_full();
+}
+
+static bool kb_word_start(void)
+{
+    return kb.cur == 0 || kb.s[kb.cur - 1] == ' ';
+}
+
+static void kb_clear(void)
+{
+    kb.s[0] = '\0';
+    kb.len = kb.cur = 0;
+    kb.presel = false;
+}
+
+static void kb_type(int k)
+{
+    if (k == KB_TOGGLE)
+        kb.ring = (kb.ring + 1) % KR_N;
+    else if (k == KB_DEL)
+    {
+        if (kb.presel)
+            kb_clear();
+        else if (kb.cur > 0)
+        {
+            int p = kb.cur - 1;
+            while (p > 0 && ((unsigned char)kb.s[p] & 0xc0) == 0x80)
+                p--;
+            rb->memmove(kb.s + p, kb.s + kb.cur, kb.len - kb.cur + 1);
+            kb.len -= kb.cur - p;
+            kb.cur = p;
+        }
+        if (kb.ring == KR_LOWER && kb_word_start())
+            kb.ring = KR_UPPER;
+    }
+    else
+    {
+        char buf[2];
+        const char *t = k == KB_SPACE ? " " : kb_key_text(k, buf);
+        int n = rb->strlen(t);
+        if (kb.presel)
+            kb_clear();
+        if (kb.len + n > KB_MAX)
+            return;
+        rb->memmove(kb.s + kb.cur + n, kb.s + kb.cur, kb.len - kb.cur + 1);
+        rb->memcpy(kb.s + kb.cur, t, n);
+        kb.len += n;
+        kb.cur += n;
+        /* a word starts in capitals and goes on in small letters */
+        if (k == KB_SPACE && kb.ring == KR_LOWER)
+            kb.ring = KR_UPPER;
+        else if (k != KB_SPACE && kb.ring == KR_UPPER)
+            kb.ring = KR_LOWER;
+    }
+    tick();
+    kb.typed = true;
+#ifdef HAVE_WHEEL_POSITION
+    /* typed with the thumb off the wheel: the next ring is one SELECT away */
+    if (!kb.touched)
+        kb.hl = KB_TOGGLE;
+#endif
+}
+
+static void kb_move(int dir)
+{
+    int c = kb.cur;
+    kb.presel = false;
+    if (dir < 0 && c > 0)
+        while (--c > 0 && ((unsigned char)kb.s[c] & 0xc0) == 0x80)
+            ;
+    else if (dir > 0 && c < kb.len)
+        while (++c < kb.len && ((unsigned char)kb.s[c] & 0xc0) == 0x80)
+            ;
+    if (c != kb.cur)
+        tick();
+    kb.cur = c;
+}
+
+static void kb_close(void)
+{
+    kb.swallow = kb.down;   /* its release is not the list's */
+    kb.down = 0;
+    scene_capture();
+    view = V_NONE;
+    go(TK_VIEW_CLOSE, "keyboard close");
+}
+
+/* the keyboard over the screen, text in it, selected (typing replaces
+   it) or not; done gets what was typed, and keeps the keyboard up
+   returning false */
+static void kb_open(const char *title, const char *text, bool presel,
+                    bool (*done)(const char *s))
+{
+    rb->memset(&kb, 0, sizeof(kb));
+    rb->strlcpy(kb.s, text, sizeof(kb.s));
+    kb.len = kb.cur = rb->strlen(kb.s);
+    kb.presel = presel && kb.len;
+    kb.ring = kb.presel || kb_word_start() ? KR_UPPER : KR_LOWER;
+    kb.hl = KB_TOGGLE;
+    kb.title = title;
+    kb.done = done;
+    scene_capture();
+    view = V_KB;
+    go(TK_VIEW_OPEN, "keyboard open");
+}
+
+static bool kb_handle(long b)
+{
+    long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
+    bool rel = b & BUTTON_REL, rep = b & BUTTON_REPEAT;
+    switch (base)
+    {
+        case BUTTON_SCROLL_FWD:
+        case BUTTON_SCROLL_BACK:
+#ifndef HAVE_WHEEL_POSITION
+            /* no thumb to follow: the turn walks round the ring */
+            if (!rel && !kb.down)
+            {
+                kb.hl = (kb.hl + (base == BUTTON_SCROLL_FWD ? 1 : KB_N - 1)) % KB_N;
+                tick();
+            }
+#endif
+            break;
+        case BUTTON_SELECT:
+            if (!rel && !rep)
+                kb_type(kb.hl);
+            break;
+        case BUTTON_MENU:
+        case BUTTON_PLAY:
+        case BUTTON_LEFT:
+        case BUTTON_RIGHT:
+            /* the key lit as the button went down is the one typed when it
+               comes up: pressing the wheel moves the thumb on it */
+            if (!rel && !rep && !kb.down)
+            {
+                kb.down = base;
+                kb.down_key = kb.hl;
+                kb.down_t = NOW_US();
+                kb.fired = false;
+            }
+            else if (rel && base == kb.down)
+            {
+                if (!kb.fired)
+                    kb_type(kb.down_key);
+                kb.down = 0;
+            }
+            break;
+    }
+    return true;
+}
+
+/* a button held long enough acts, PREV / NEXT again while held; true
+   while one is down */
+static bool kb_step(void)
+{
+    if (view != V_KB || !kb.down)
+        return false;
+    unsigned long now = NOW_US();
+    int dir = kb.down == BUTTON_LEFT ? -1 : kb.down == BUTTON_RIGHT ? 1 : 0;
+    if (!kb.fired && now - kb.down_t >= T_KB_HOLD * 1000ul)
+    {
+        kb.fired = true;
+        kb.step_t = now;
+        if (kb.down == BUTTON_MENU)
+            kb_close();
+        else if (kb.down == BUTTON_PLAY)
+        {
+            if (kb_has_text() && kb.done(kb.s))
+                kb_close();
+        }
+        else
+            kb_move(dir);
+    }
+    else if (kb.fired && dir && now - kb.step_t >= T_KB_STEP * 1000ul)
+    {
+        kb.step_t = now;
+        kb_move(dir);
+    }
+    return true;
+}
+
+#ifdef HAVE_WHEEL_POSITION
+/* the key under the thumb, kept until it is a step past its edge; a key
+   lit just before the thumb lifted was slid onto, the one before stays.
+   true when the lit key changed */
+static bool kb_wheel(void)
+{
+    if (view != V_KB)
+        return false;
+    int p = rb->wheel_status(), was = kb.hl;
+    unsigned long now = NOW_US();
+    if (p >= 0)
+    {
+        int a = (2 * p + 1) * 1800 / 96;    /* the step's middle */
+        if (kb.down)
+            ;                               /* typed as it went down */
+        else if (!kb.touched || kb_adist(a, kb_mid(kb.hl)) > kb_half(kb.hl) + 40)
+        {
+            int k = kb_key_at(a);
+            if (k != kb.hl)
+            {
+                kb.hl_prev = kb.hl;
+                kb.hl = k;
+                kb.hl_t = now;
+            }
+        }
+        kb.touched = true;
+    }
+    else if (kb.touched)
+    {
+        kb.touched = false;
+        if (kb.typed)
+            kb.hl = KB_TOGGLE;
+        else if (now - kb.hl_t < T_KB_LIFT * 1000ul)
+            kb.hl = kb.hl_prev;
+        kb.typed = false;
+    }
+    return kb.hl != was;
+}
+#endif
+
+/* ---------- new playlist ---------- */
+static void col_place(struct column *c, int s);
+static void header_for(int d);
+
+static void pl_name_path(const char *name, const char *ext, char *buf, size_t n)
+{
+    const char *pd = pl_dir();
+    rb->snprintf(buf, n, "%s%s%s.%s", pd, pd[rb->strlen(pd) - 1] == '/' ? "" : "/",
+                 name, ext);
+}
+
+static bool pl_exists(const char *name)
+{
+    char path[MAX_PATH];
+    pl_name_path(name, "m3u8", path, sizeof(path));
+    if (rb->file_exists(path))
+        return true;
+    pl_name_path(name, "m3u", path, sizeof(path));
+    return rb->file_exists(path);
+}
+
+/* the typed name, its spaces trimmed: an empty playlist of that name,
+   selected in the list */
+static bool pl_new_done(const char *s)
+{
+    char name[KB_MAX + 1], path[MAX_PATH];
+    while (*s == ' ')
+        s++;
+    rb->strlcpy(name, s, sizeof(name));
+    for (int n = rb->strlen(name); n > 0 && name[n - 1] == ' '; n--)
+        name[n - 1] = '\0';
+    if (name[0] == '.')
+    {
+        toast_show(TK_ERROR, TI_KIND, "Can't start with a dot", NULL);
+        return false;
+    }
+    if (pl_exists(name))
+    {
+        toast_show(TK_ERROR, TI_KIND, "Already exists", name);
+        return false;
+    }
+    rb->mkdir(pl_dir());
+    pl_name_path(name, "m3u8", path, sizeof(path));
+    int fd = rb->open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+    {
+        toast_show(TK_ERROR, TI_KIND, "Couldn't create it", NULL);
+        return false;
+    }
+    rb->close(fd);
+    struct column *c = &cols[depth];
+    load_column(c);
+    int k = 0;
+    for (int i = 0; i < c->count; i++)
+        if (c->items[i].sort != PL_NEW && !rb->strcmp(c->items[i].name, name))
+            k = i;
+    col_place(c, k);
+    header_for(depth);
+    return true;
+}
+
+static void pl_new_open(void)
+{
+    static char name[32];
+    int n = 1;
+    do
+        rb->snprintf(name, sizeof(name), "Playlist %d", n++);
+    while (pl_exists(name) && n < 1000);
+    kb_open("New Playlist", name, true, pl_new_done);
+}
+
 /* ---------- Equalizer ---------- */
 /* five bands on the core's first five, a preset or Custom's own gains; the
    precut follows the highest gain so nothing clips. The core's bands and
@@ -7759,6 +8368,8 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                 draw_storage(lerp(a->band.relx, b->band.relx, p), alpha);
             else if (b->band.view == V_INFO)
                 draw_info(lerp(a->band.relx, b->band.relx, p), alpha);
+            else if (b->band.view == V_KB)
+                draw_kb(lerp(a->band.relx, b->band.relx, p), alpha);
             else if (b->band.view == V_EQ)
                 draw_eq(lerp(a->band.relx, b->band.relx, p), alpha);
             else
@@ -7972,7 +8583,9 @@ static void header_for(int d)
     if (c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS)
     {
         const char *what = c->kind == K_PLAYLISTS ? "playlist" : "track";
-        rb->snprintf(count, sizeof(count), "%d %s%s", c->count, what, c->count == 1 ? "" : "s");
+        /* New Playlist is not one */
+        int n = c->count - (c->kind == K_PLAYLISTS && c->count && c->items[0].sort == PL_NEW);
+        rb->snprintf(count, sizeof(count), "%d %s%s", n, what, n == 1 ? "" : "s");
         set_header(d, c->kind == K_PLAYLISTS ? "All playlists"
                       : cols[d - 1].items[cols[d - 1].sel].name, "", count);
         return;
@@ -8660,6 +9273,11 @@ static void enter(void)
             play_failed(c->kind == K_PLTRACKS);
         return;
     }
+    if (c->kind == K_PLAYLISTS && c->items[c->sel].sort == PL_NEW)
+    {
+        pl_new_open();
+        return;
+    }
     if (depth >= MAX_LEVELS - 1)
         return;
     struct item *it = &c->items[c->sel];
@@ -8785,6 +9403,8 @@ static void menu_open(void)
     if (!c->count || depth >= MAX_LEVELS - 1)
         return;
     const struct item *it = &c->items[c->sel];
+    if (c->kind == K_PLAYLISTS && it->sort == PL_NEW)
+        return;
     struct column *m = &cols[depth + 1];
     menu_reset(m, menu_items);
     m->ar = &arenas[depth + 1];
@@ -9316,7 +9936,9 @@ static void home_select(void)
     else if (e == H_PLAYLISTS)
     {
         c->kind = K_PLAYLISTS;
-        if (!load_column(c))
+        if (load_column(c) && c->count > 1)
+            col_place(c, 1);    /* the first playlist, New Playlist above it */
+        else if (!c->count)
         {
             static char where[MAX_PATH + 16];
             rb->snprintf(where, sizeof(where), "Playlists go in %s", pl_dir());
@@ -9622,6 +10244,19 @@ static void handle(long b)
     bool rep = b & BUTTON_REPEAT, rel = b & BUTTON_REL;
     bool np = np_open;
 
+    if (kb.swallow)
+    {
+        /* the rest of the hold that closed the keyboard */
+        if (base == kb.swallow)
+        {
+            if (rel)
+                kb.swallow = 0;
+            return;
+        }
+        kb.swallow = 0;
+    }
+    if (view == V_KB && kb_handle(b))
+        return;
     if (view == V_CLOCK && !np && !qs_open && clk_handle(b))
         return;
     if (view == V_STORAGE && !np && !qs_open && stor_handle(b))
@@ -10274,6 +10909,8 @@ static void run(void)
             session_end();      /* idle: the next movement is a new animation */
         /* while the art loader works, look for what it brings in often */
         long tmo = art_idle ? HZ / 2 : HZ / 25;
+        if (view == V_KB && kb.touched)
+            tmo = 1;            /* the thumb on the wheel: follow it closely */
         if (toast_on && !anim)  /* up again when it starts fading out */
             tmo = clampi(toast_due(NOW_US()) * HZ / 1000 + 1, 1, tmo);
         long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(tmo);
@@ -10297,8 +10934,10 @@ static void run(void)
         low_latency(effects_shown());
 #ifdef HAVE_WHEEL_POSITION
         seek_wheel();
+        dirty |= kb_wheel();
 #endif
         seek_wind();
+        bool kb_held = kb_step();
         if (!anim && !tk_on)
         {
             if (pod_watch())
@@ -10326,6 +10965,7 @@ static void run(void)
             ui_move_us = t_up;
         anim = moving || art_fading() || toast_moving(t_up) || clk_moving() || eq_moving()
                || seek_on       /* the playhead follows the wheel or a held key */
+               || kb_held       /* a held button fills its mark */
                || (view == V_STORAGE && stor.known
                    && t_up - stor.known_t0 < T_STOR_FADE * 1000ul);
         if (art_arrival != art_seen)

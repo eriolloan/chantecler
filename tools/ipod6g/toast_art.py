@@ -57,6 +57,25 @@ MASKS = [
      'stroke="#fff" stroke-width="2"/>'
      '<rect x="17.2" y="8" width="1.8" height="4" rx="0.6"/>'
      '<path d="M9.6 6 L6.5 10.9 L8.5 10.9 L7.9 14 L11 9.1 L9 9.1 Z"/>'),
+    # the keyboard's keys: space and delete; its marks inside the ring:
+    # cancel (MENU), done (PLAY), cursor left and right (PREV, NEXT)
+    ("kb_space", 11, 6,
+     '<path d="M1.5 0.5 V4.7 H9.5 V0.5" fill="none" stroke="#fff" '
+     'stroke-width="1.6"/>'),
+    ("kb_delete", 14, 10,
+     '<path d="M1 5 L4 1 H12.5 V9 H4 Z M6.5 3.4 L10 6.6 M10 3.4 L6.5 6.6" '
+     'fill="none" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/>'),
+    ("kb_cancel", 10, 10,
+     '<path d="M1 1 L9 9 M9 1 L1 9" stroke="#fff" stroke-width="2"/>'),
+    ("kb_done", 12, 10,
+     '<path d="M1 5 L4.5 8.5 L11 2" fill="none" stroke="#fff" '
+     'stroke-width="2"/>'),
+    ("kb_left", 7, 12,
+     '<path d="M5.5 1 L1 6 L5.5 11" fill="none" stroke="#fff" '
+     'stroke-width="2"/>'),
+    ("kb_right", 7, 12,
+     '<path d="M1.5 1 L6 6 L1.5 11" fill="none" stroke="#fff" '
+     'stroke-width="2"/>'),
 ]
 
 # the charging bolt, its 1.5 px edge outside it (the accent) and its face
