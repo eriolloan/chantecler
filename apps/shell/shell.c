@@ -913,6 +913,8 @@ struct prow { enum pkind kind; int lang; const char *text; size_t off; bool step
 static const struct prow sound_rows[] = {
     PR_LINK(LANG_EQUALIZER),
     { P_PANEL, -1, "Audio Effects", 0, false },
+    /* ReplayGain in one switch: replaygain_type's row */
+    { P_SETTING, -1, "Sound Check", offsetof(struct user_settings, replaygain_settings.type), false },
     PR_HEAD(LANG_HEADPHONES),
     PR_SET(LANG_HEADPHONE_PLUG_RESUME, unplug_resume),
     PR_SET(LANG_VOLUME_LIMIT, volume_limit),
@@ -9383,6 +9385,18 @@ static void lv_set(int v)
     dsp_set_compressor(c);
 }
 
+/* Sound Check: ReplayGain, by album, by track when shuffled, kept from
+   clipping; or off */
+static bool sc;
+
+static void sc_set(bool on)
+{
+    struct replaygain_settings *r = &rb->global_settings->replaygain_settings;
+    r->type = on ? REPLAYGAIN_SHUFFLE : REPLAYGAIN_OFF;
+    r->noclip = true;
+    replaygain_update();
+}
+
 /* a row's setting: the core's, or one of those above */
 static const struct settings_list *prow_setting(const struct prow *p)
 {
@@ -9399,6 +9413,16 @@ static const struct settings_list *prow_setting(const struct prow *p)
     {
         lv = lv_current();
         return own_int(&ss[2], &si[2], &lv, LV_OFF, LV_STRONG, 1, lv_format, lv_set);
+    }
+    if (p->off == offsetof(struct user_settings, replaygain_settings.type))
+    {
+        static struct settings_list s;
+        static struct bool_setting b = { sc_set, LANG_ON, LANG_OFF, NULL };
+        sc = gs->replaygain_settings.type != REPLAYGAIN_OFF;
+        s.flags = F_BOOL_SETTING | F_T_BOOL;
+        s.bool_setting = &b;
+        s.setting = &sc;
+        return &s;
     }
     return rb->find_setting((char *)gs + p->off);
 }
@@ -11392,6 +11416,10 @@ static void setup(void)
         pcat_items[i].name = (const char *)rb->str(pcats[i].lang);
     chip_set[0] = rb->find_setting(&rb->global_settings->playlist_shuffle);
     chip_set[1] = rb->find_setting(&rb->global_settings->repeat_mode);
+    /* Sound Check keeps from clipping, settings saved before it too */
+    if (rb->global_settings->replaygain_settings.type != REPLAYGAIN_OFF
+        && !rb->global_settings->replaygain_settings.noclip)
+        sc_set(true);
 }
 
 /* home, from an empty scene: its rows walk in the way they come back from

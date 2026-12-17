@@ -39,7 +39,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   Move, Remove from Playlist (confirmé ; le fichier est réécrit, lignes #EXTINF et fins
   de ligne gardées), Add to Playlist (vers une autre). Add to Playlist sur artistes,
   albums, genres et pistes. Now Playing n'a pas de menu.
-- **Replay gain** : à discuter avant de coder.
+- **Replay gain** : fait. Un interrupteur **Sound Check** dans Sound, activé
+  par défaut : par album, par piste en lecture aléatoire, sans saturation
+  (« replaygain noclip » activé par défaut). Les tags sont écrits sur
+  l'ordinateur par `tools/ipod6g/replaygain.sh` (rsgain, EBU R128, un
+  dossier = un album, fichiers déjà marqués sautés) avant chaque copie vers
+  l'iPod. Sound Check d'iTunes (`iTunNORM`) n'est pas lu : inutile une fois
+  la bibliothèque marquée.
 - **Défilement du texte ON/OFF** : dans Display. L'interface coupe les textes
   longs avec « ... » et ne les fait pas défiler : le défilement est à créer.
 - **Création de playlists** : fait. New Playlist en tête des playlists
