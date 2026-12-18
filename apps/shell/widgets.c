@@ -900,18 +900,20 @@ void wrap2(const char *s, int f, int w, char l[2][64], int *lines, int *rest)
 /* ---------- bars ---------- */
 #define T_SLIDE      1400   /* ms, an unknown wait's segment across its bar */
 
-void w_bar(int x, int y, int w, int frac, unsigned track, unsigned on)
+void w_bar(int x, int y, int w, int h, int r, long done, long all,
+           unsigned track, unsigned on)
 {
-    fill(x, y, w, BAR_H, track);
-    if (frac != BAR_UNKNOWN)
+    fill_r(x, y, w, h, r, track, 256);
+    if (done != BAR_UNKNOWN)
     {
-        fill(x, y, w * clampi(frac, 0, 256) / 256, BAR_H, on);
+        int f = all > 0 ? (int)((int64_t)w * done / all) : 0;
+        fill_r(x, y, clampi(f, 0, w), h, r, on, 256);
         return;
     }
     int seg = w / 4, ms = (int)((NOW_US() / 1000) % T_SLIDE);
     int a = -seg + (w + seg) * ms / T_SLIDE;
-    int l = MAX(a, 0), r = MIN(a + seg, w);
-    fill(x + l, y, r - l, BAR_H, on);
+    int sl = MAX(a, 0), sr = MIN(a + seg, w);
+    fill_r(x + sl, y, sr - sl, h, r, on, 256);
 }
 
 /* ---------- toasts ---------- */
@@ -977,8 +979,8 @@ void toast_draw(const struct toast *t, int dy, int vis)
         text(tx, y + (h - font_h[F_LIST]) / 2, t->title, F_LIST,
              mix(under, C_TOAST_FG, vis));
     if (t->bar != -1)
-        w_bar(x, y + h - BAR_H, w, t->bar, mix(under, C_TOAST_TRACK, vis),
-              mix(under, C_TOAST_DONE, vis));
+        w_bar(x, y + h - BAR_H, w, BAR_H, 0, t->bar, 256,
+              mix(under, C_TOAST_TRACK, vis), mix(under, C_TOAST_DONE, vis));
     group_end();
 }
 

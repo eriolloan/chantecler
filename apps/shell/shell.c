@@ -4538,10 +4538,9 @@ static void list_state(const struct row *r, const struct row_part *p, int x, int
         /* a book: heard of its length, which is in at */
         int32_t done = c->kind == K_BOOKS ? it->at - it->len : it->at;
         int32_t all = c->kind == K_BOOKS ? it->at : it->len;
-        int f = all > 0 ? (int)((int64_t)(ew - 4) * done / all) : 0;
-        fill(x + 4, ey - 2, ew - 4, 4,
-             mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), r->cover), rp));
-        fill(x + 4, ey - 2, clampi(f, 0, ew - 4), 4, mix(C_BG, on, rp));
+        w_bar(x + 4, ey - 2, ew - 4, 4, 0, done, all,
+              mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), r->cover), rp),
+              mix(C_BG, on, rp));
     }
 }
 
@@ -4873,7 +4872,7 @@ static void draw_header(int d, int x, int y, int alpha)
         text_a(x, y, h->count, F_SUB, C_MUTED, alpha);
     if (h->busy)        /* the work under way, after its name */
         w_bar(x + text_w(h->count, F_SUB) + 8,
-              y + (font_h[F_SUB] - BAR_H) / 2 + 1, HDR_BAR_W, h->wait,
+              y + (font_h[F_SUB] - BAR_H) / 2 + 1, HDR_BAR_W, BAR_H, 0, h->wait, 256,
               mix(C_BG, C_TRACK, alpha), mix(C_BG, C_ACCENT, alpha));
 }
 
@@ -5125,13 +5124,15 @@ static void draw_np_prog(int x0, int y, int a)
         el = el > (unsigned long)fc->seek ? MIN(el - fc->seek, (unsigned long)fc->len) : 0;
         len = fc->len;
     }
-    int fw = len ? (int)(288ull * el / len) : 0;
     int th = met->prog_h + (seek_on ? 2 : 0), ty = y + 2 - th / 2;
     int r = met->radius ? th / 2 : 0;
-    fill_r(x0 + 16, ty, 288, th, r, mix(C_BG, C_SURFACE, a), 256);
-    fill_r(x0 + 16, ty, fw, th, r, mix(C_BG, C_ACCENT, a), 256);
+    w_bar(x0 + 16, ty, 288, th, r, el, len,
+          mix(C_BG, C_SURFACE, a), mix(C_BG, C_ACCENT, a));
     if (seek_on)
+    {
+        int fw = len ? (int)(288ull * el / len) : 0;
         fill_r(x0 + 16 + MIN(fw, 284), y - 5, 4, 14, r ? 2 : 0, mix(C_BG, C_FG, a), 256);
+    }
     rb->snprintf(buf, sizeof(buf), "%lu:%02lu", el / 60000, el / 1000 % 60);
     text(x0 + 16, y + 10, buf, seek_on ? F_LISTB : F_CAP,
          mix(C_BG, seek_on ? C_FG : C_MUTED, a));
@@ -11172,9 +11173,8 @@ static void UNUSED_ATTR upd_progress(int step)
 {
     if (step == 0)
         upd_screen("Restarting", "Back in a few seconds", UPD_BAR_Y - 18);
-    fill_r(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, 4, met->radius ? 2 : 0, C_SURFACE, 256);
-    int w = UPD_BAR_W * (step + 1) / 4;
-    fill_r(UPD_BAR_X, UPD_BAR_Y, w, 4, met->radius ? 2 : 0, C_ACCENT, 256);
+    w_bar(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, 4, met->radius ? 2 : 0, step + 1, 4,
+          C_SURFACE, C_ACCENT);
     rb->lcd_update();
 }
 

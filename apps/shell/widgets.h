@@ -251,8 +251,10 @@ void wrap2(const char *s, int f, int w, char l[2][64], int *lines, int *rest);
 /* ---------- bars ---------- */
 #define BAR_H        3
 #define BAR_UNKNOWN  (-2)
-/* a bar: done 0..256, or BAR_UNKNOWN, a segment sliding by the clock */
-void w_bar(int x, int y, int w, int frac, unsigned track, unsigned on);
+/* a bar w by h, done of all along it over its track, both rounded by r as
+   fill_r rounds; done BAR_UNKNOWN: a segment sliding by the clock */
+void w_bar(int x, int y, int w, int h, int r, long done, long all,
+           unsigned track, unsigned on);
 
 /* ---------- toasts ---------- */
 /* a dark block at the bottom, an icon (the kind's colour; the kind's
