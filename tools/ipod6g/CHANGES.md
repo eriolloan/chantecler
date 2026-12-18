@@ -82,6 +82,36 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : l'ouverture est fluide, et le son arrive environ 0,3 s
   plus tard (choix validé sur l'iPod).
 
+### L'image suivante se prépare pendant l'envoi de la précédente
+- **Portée** : 6G. `firmware/export/config/ipod6g.h`, `8fd4118c2b`.
+- **Constat** : un plein écran met 23,4 ms à partir vers l'écran. Sans
+  double tampon, le dessin de l'image suivante attendait la fin de cet
+  envoi (environ 13 ms par image pendant la lecture).
+- **Correction** : `LCD_DMA_OVERLAP`, que le pilote ne prévoyait que pour le
+  Nano 4G, est activé sur le 6G (150 Ko de RAM). Au passage, la sortie
+  vidéo composite recopiait le premier tampon au lieu de celui qu'on venait
+  de remplir.
+- **Résultat** (relevé du 18/12, mêmes animations) : 43,0 images/s sans
+  lecture, soit la limite de l'écran (1000 / 23,4 = 42,7) ; 33,8 images/s
+  pendant la lecture avec effets, au lieu de 28 environ ; pire trou moyen
+  49,5 ms au lieu de 55 à 66.
+
+### Lignes à retard de Bass Depth et Surround sans appels de fonction
+- **Portée** : générique. `lib/rbcodec/dsp/pbe.c`, `surround.c`,
+  `dsp_filter.[ch]`, `bdc81097dd`.
+- **Mesure** (iPod, cycles par échantillon stéréo, 216 MHz) : Bass Depth
+  705, Surround 438, Volume Leveling 251, Ear Fatigue Reduction 224, le
+  reste 57 ; soit 74 MHz pour les effets du réglage de l'utilisateur.
+  Ear Fatigue Reduction, quatre filtres, situe un filtre à 28 cycles : les
+  cinq filtres de Bass Depth en font ~280, ses lignes à retard ~425.
+- **Cause** : chaque lecture ou écriture d'une ligne à retard était un
+  appel de fonction qui relisait et réécrivait sa position en mémoire :
+  six par échantillon et par canal pour Bass Depth, dix pour Surround.
+- **Correction** : fonctions en ligne, positions et échantillon d'entrée
+  gardés dans des variables locales.
+- **Résultat** : son identique au bit près (somme de contrôle avec effets
+  `239370e6` avant et après, au simulateur). Gain sur l'iPod : à mesurer.
+
 ### Défilement de lecture à la cadence d'affichage
 - **Portée** : interface. `ceb9533`.
 - **Cause** : Now Playing dormait un quart de seconde par image pendant une

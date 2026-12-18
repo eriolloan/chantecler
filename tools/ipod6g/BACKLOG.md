@@ -49,16 +49,19 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
       la main : 30 ms et plus, effets activés. Corrigé : tranches de 128
       échantillons ; le codec prend 2,7 ms par image au lieu de ~28.
       Sur l'iPod, saccades « pas flagrantes ».
-    - Reste : 31 à 35 images/s pendant la lecture, 38 à 41 sans. Les images
-      de 43 à 57 ms passent dans `lcd_update` : ~13 ms à attendre la fin de
-      l'envoi précédent (un plein écran prend 23,4 ms), puis 5 à 31 ms après
-      la copie (`displaylcd_dma` ou le déverrouillage), non expliqués. Le
-      double tampon `LCD_DMA_OVERLAP` (activé seulement sur le Nano 4G)
-      supprimerait l'attente, contre 150 Ko de RAM.
-    - Coût des effets (126 s de musique) : Ear Fatigue Reduction 29 %,
-      Stereo Width 18 %, conversion de sortie 11 %, Surround 9 % du temps
-      de lecture. Stereo Width, 4 µs par échantillon pour une matrice 2×2,
-      paraît anormalement lent.
+    - Double tampon d'écran activé (`8fd4118c2b`) : 43 images/s sans
+      lecture, la limite de l'écran (23,4 ms par plein écran) ; 33,8
+      pendant la lecture avec effets.
+    - Reste : pendant la lecture, une image sur deux manque l'envoi
+      suivant. `lcd_update` dure ~34 ms dans ces images alors que ses
+      étapes chronométrées n'en font que ~12 ; les ~22 ms restantes ne
+      sont pas expliquées (hypothèse : le codec garde le processeur quand
+      l'interface attend l'écran).
+    - Coût des effets, mesuré par étape (l'ancien tableau attribuait
+      chaque temps à l'étape voisine) : Bass Depth 705 cycles par
+      échantillon, Surround 438, Volume Leveling 251, Ear Fatigue
+      Reduction 224. Lignes à retard de Bass Depth et Surround optimisées
+      (`bdc81097dd`), gain à mesurer.
 - **Bug : panic « abandon ship! dircache »** au branchement USB, vu
   plusieurs fois (build du 15/12). Le dircache se termine alors qu'une
   tâche attend encore une ressource qu'il tient. Cause non trouvée à la
