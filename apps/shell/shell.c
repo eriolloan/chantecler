@@ -183,6 +183,10 @@ struct hitch {
     unsigned long thief_us;
     int codec_prio;         /* 16 as the interface; lower is ahead of it */
     struct lcd_timing lt;   /* the frame's lcd_update, broken down */
+    unsigned long irq_total_us;         /* all interrupt handlers in the gap */
+    unsigned long irq_top_us, irq_top_n;
+    int irq_top;                        /* the source that took most of it */
+    long cpu_hz;
 #endif
     bool disk;              /* the drive was powered: on until its idle timeout, not a transfer */
 };
@@ -208,6 +212,23 @@ static void session_mark(const char *what) { pending_what = what; }
 static unsigned long cpu_snap[MAXTHREADS + 1];
 /* and when the last frame began */
 static unsigned long frame_cpu[MAXTHREADS + 1];
+static unsigned long frame_irq_us[IRQ_SOURCES], frame_irq_n[IRQ_SOURCES];
+
+static const char *irq_name(int n)
+{
+    switch (n)
+    {
+        case 7:  return "timer32";
+        case 8:  return "timer";
+        case 16: return "dma0";
+        case 17: return "dma1";
+        case 19: return "usb";
+        case 23: return "wheel";
+        case 29: return "ata";
+        case 44: return "mmc";
+        default: return "irq";
+    }
+}
 
 static void cpu_take(unsigned long *out)
 {
@@ -233,6 +254,20 @@ static void cpu_thief(struct hitch *h)
         }
     }
     h->codec_prio = codec_thread_get_priority();
+    h->irq_total_us = h->irq_top_us = h->irq_top_n = 0;
+    h->irq_top = -1;
+    for (int i = 0; i < IRQ_SOURCES; i++)
+    {
+        unsigned long us = irq_us[i] - frame_irq_us[i];
+        h->irq_total_us += us;
+        if (us > h->irq_top_us)
+        {
+            h->irq_top = i;
+            h->irq_top_us = us;
+            h->irq_top_n = irq_count[i] - frame_irq_n[i];
+        }
+    }
+    h->cpu_hz = cpu_frequency;
 }
 
 /* the session's three biggest CPU users, in percent of its time */
@@ -307,6 +342,8 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
     }
 #ifdef HAVE_THREAD_CPU_TIME
     cpu_take(frame_cpu);
+    rb->memcpy(frame_irq_us, irq_us, sizeof frame_irq_us);
+    rb->memcpy(frame_irq_n, irq_count, sizeof frame_irq_n);
 #endif
     cur_sess->frames++;
     cur_sess->draw_us += draw_us;
@@ -386,11 +423,18 @@ static void write_log(void)
         if (h->thief)
             rb->fdprintf(fd, ", %s ran %lu.%lu, codec priority %d",
                          h->thief, MS(h->thief_us), h->codec_prio);
-        rb->fdprintf(fd, "\n    lcd: lock %lu.%lu, copy %lu.%lu, wait %lu.%lu"
-                         " (transfer %lu.%lu old, ended %s%lu.%lu after queuing, irq %lu.%lu later)",
-                     MS(h->lt.lock_us), MS(h->lt.copy_us), MS(h->lt.wait_us),
-                     MS(h->lt.age_us), h->lt.hw_us ? "" : "before the wait, < ",
-                     MS(h->lt.hw_us ? h->lt.hw_us : h->lt.age_us), MS(h->lt.lag_us));
+        rb->fdprintf(fd, "\n    lcd: lock %lu.%lu, copy %lu.%lu, wait %lu.%lu (transfer %lu.%lu old",
+                     MS(h->lt.lock_us), MS(h->lt.copy_us), MS(h->lt.wait_us), MS(h->lt.age_us));
+        if (h->lt.hw_us)
+            rb->fdprintf(fd, ", ended %lu.%lu after queuing, irq %lu.%lu later)",
+                         MS(h->lt.hw_us), MS(h->lt.lag_us));
+        else
+            rb->fdprintf(fd, ", not seen ending, irq lag %lu.%lu)", MS(h->lt.lag_us));
+        rb->fdprintf(fd, "\n    interrupts %lu.%lu", MS(h->irq_total_us));
+        if (h->irq_top >= 0)
+            rb->fdprintf(fd, " (%s %d: %lu.%lu in %lu)", irq_name(h->irq_top), h->irq_top,
+                         MS(h->irq_top_us), h->irq_top_n);
+        rb->fdprintf(fd, ", cpu %ld MHz", h->cpu_hz / 1000000);
 #endif
         rb->fdprintf(fd, "\n");
     }

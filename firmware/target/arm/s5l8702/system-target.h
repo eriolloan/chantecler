@@ -62,6 +62,13 @@ static inline void udelay(unsigned usecs)
 void usb_insert_int(void);
 void usb_remove_int(void);
 
+#ifdef HAVE_THREAD_CPU_TIME
+/* microseconds spent in each interrupt source's handler since boot, and
+   how many times it ran, for the interface's frame log */
+#define IRQ_SOURCES 64
+extern unsigned long irq_us[IRQ_SOURCES], irq_count[IRQ_SOURCES];
+#endif
+
 #ifdef BOOTLOADER
 void system_preinit(void);
 #if CONFIG_CPU == S5L8720

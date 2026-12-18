@@ -176,6 +176,20 @@ void irq_handler(void) __attribute__((interrupt ("IRQ"), naked));
 #else
 void irq_handler(void) __attribute__((interrupt ("IRQ")));
 #endif
+#ifdef HAVE_THREAD_CPU_TIME
+unsigned long irq_us[IRQ_SOURCES], irq_count[IRQ_SOURCES];
+
+static inline void irq_call(int n)
+{
+    unsigned long t = USEC_TIMER;
+    irqvector[n]();
+    irq_us[n] += USEC_TIMER - t;
+    irq_count[n]++;
+}
+#else
+#define irq_call(n) irqvector[n]()
+#endif
+
 void irq_handler(void)
 {
     /*
@@ -191,10 +205,10 @@ void irq_handler(void)
     uint32_t irqs1 = VIC1IRQSTATUS;
     for (current_irq = 0; irqs0; current_irq++, irqs0 >>= 1)
         if (irqs0 & 1)
-            irqvector[current_irq]();
+            irq_call(current_irq);
     for (current_irq = 32; irqs1; current_irq++, irqs1 >>= 1)
         if (irqs1 & 1)
-            irqvector[current_irq]();
+            irq_call(current_irq);
     VIC0ADDRESS = NULL;
     VIC1ADDRESS = NULL;
 #ifdef NAKED
