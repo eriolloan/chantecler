@@ -42,16 +42,23 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     à convertir au cas par cas, si un fondu se voit en gris sur une image ;
   - texte dessiné une fois puis déplacé (`w_text_cached`) : pas fait,
     seul le texte qui défile garde son fond ;
-  - saccades : premier relevé le 18/12 (`frames.txt`, écrit au
-    branchement USB). Lancer la lecture (Resume) gèle Now Playing 660 ms
-    après sa première image, et l'animation est perdue (`play_pending`,
-    `resume_pending` : le démarrage du cœur est synchrone ; le lancer à
-    la fin de la transition ? choix en attente). Grande pochette : 22 ms
-    dans une image. Une fois, `lcd_update` a pris 34,6 ms (1,9 d'habitude).
-    Écarts de 52 à 57 ms dans chaque animation, alors que le dessin prend
-    8 ms : le temps part après l'image (le `yield` aux autres tâches).
-    Le relevé mesure désormais ce temps (`after`) et détaille les images
-    de plus de 40 ms ; second relevé à faire.
+  - saccades : relevés du 18/12 (`frames.txt`, écrit au branchement USB).
+    - La lecture démarre à la fin de la transition (le démarrage du cœur
+      est synchrone et gelait Now Playing 660 ms).
+    - Le DSP traitait un bloc FLAC entier (4096 échantillons) sans rendre
+      la main : 30 ms et plus, effets activés. Corrigé : tranches de 128
+      échantillons ; le codec prend 2,7 ms par image au lieu de ~28.
+      Sur l'iPod, saccades « pas flagrantes ».
+    - Reste : 31 à 35 images/s pendant la lecture, 38 à 41 sans. Les images
+      de 43 à 57 ms passent dans `lcd_update` : ~13 ms à attendre la fin de
+      l'envoi précédent (un plein écran prend 23,4 ms), puis 5 à 31 ms après
+      la copie (`displaylcd_dma` ou le déverrouillage), non expliqués. Le
+      double tampon `LCD_DMA_OVERLAP` (activé seulement sur le Nano 4G)
+      supprimerait l'attente, contre 150 Ko de RAM.
+    - Coût des effets (126 s de musique) : Ear Fatigue Reduction 29 %,
+      Stereo Width 18 %, conversion de sortie 11 %, Surround 9 % du temps
+      de lecture. Stereo Width, 4 µs par échantillon pour une matrice 2×2,
+      paraît anormalement lent.
 - **Bug : panic « abandon ship! dircache »** au branchement USB, vu
   plusieurs fois (build du 15/12). Le dircache se termine alors qu'une
   tâche attend encore une ressource qu'il tient. Cause non trouvée à la
