@@ -72,7 +72,7 @@
 #include "boot_art.h"
 #include "button.h"
 #include "storage.h"
-#include "codec_thread.h"
+#include "codec_thread.h"   /* the codec thread's priority, in the frame log */
 #include "rolo.h"
 #include "language.h"
 
@@ -163,7 +163,6 @@ struct session {
 #ifdef HAVE_THREAD_CPU_TIME
     const char *cpu_name[3];            /* the threads that had the CPU most */
     unsigned char cpu_pct[3];
-    unsigned char dsp_pct;              /* the codec thread's DSP part */
 #endif
 };
 /* where the time went between two frames: the previous frame's draw and
@@ -179,6 +178,11 @@ struct hitch {
     int audio, pl_index;
     unsigned long elapsed;
     unsigned long buf_kb;   /* the audio buffer's fill: playback reads ahead */
+#ifdef HAVE_THREAD_CPU_TIME
+    const char *thief;      /* the thread other than ours that ran most in the gap */
+    unsigned long thief_us;
+    int codec_prio;         /* 16 as the interface; lower is ahead of it */
+#endif
     bool disk;              /* the drive was powered: on until its idle timeout, not a transfer */
 };
 static struct session sessions[MAX_SESSIONS];
@@ -200,14 +204,34 @@ static void session_mark(const char *what) { pending_what = what; }
 
 #ifdef HAVE_THREAD_CPU_TIME
 /* each thread's CPU time when the session began; [0] is the idle time */
-static unsigned long cpu_snap[MAXTHREADS + 1], dsp_snap;
+static unsigned long cpu_snap[MAXTHREADS + 1];
+/* and when the last frame began */
+static unsigned long frame_cpu[MAXTHREADS + 1];
 
 static void cpu_take(unsigned long *out)
 {
     const char *name;
     for (int i = -1; i < MAXTHREADS; i++)
         out[i + 1] = thread_cpu_us(i, &name);
-    dsp_snap = codec_dsp_us;
+}
+
+/* the thread, ours and the idle time aside, that ran most since the last
+   frame began */
+static void cpu_thief(struct hitch *h)
+{
+    h->thief = NULL;
+    h->thief_us = 0;
+    for (int i = 0; i < MAXTHREADS; i++)
+    {
+        const char *name;
+        unsigned long us = thread_cpu_us(i, &name) - frame_cpu[i + 1];
+        if (name && us > h->thief_us && rb->strcmp(name, "main"))
+        {
+            h->thief = name;
+            h->thief_us = us;
+        }
+    }
+    h->codec_prio = codec_thread_get_priority();
 }
 
 /* the session's three biggest CPU users, in percent of its time */
@@ -231,7 +255,6 @@ static void cpu_rank(struct session *s)
         if (best >= 0)
             now[best] = 0;
     }
-    s->dsp_pct = !total ? 0 : (unsigned char)(100ull * (codec_dsp_us - dsp_snap) / total);
 }
 #endif
 
@@ -275,8 +298,14 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
             h->elapsed = id3 ? id3->elapsed : 0;
             h->buf_kb = buf_used() / 1024;
             h->disk = storage_disk_is_active();
+#ifdef HAVE_THREAD_CPU_TIME
+            cpu_thief(h);
+#endif
         }
     }
+#ifdef HAVE_THREAD_CPU_TIME
+    cpu_take(frame_cpu);
+#endif
     cur_sess->frames++;
     cur_sess->draw_us += draw_us;
     if (draw_us > cur_sess->max_draw_us)
@@ -335,7 +364,6 @@ static void write_log(void)
 #ifdef HAVE_THREAD_CPU_TIME
         for (int k = 0; k < 3 && s->cpu_name[k]; k++)
             rb->fdprintf(fd, "  %s %d%%", s->cpu_name[k], s->cpu_pct[k]);
-        rb->fdprintf(fd, "  (dsp %d%%)", s->dsp_pct);
 #endif
         rb->fdprintf(fd, "\n");
     }
@@ -345,13 +373,19 @@ static void write_log(void)
     {
         struct hitch *h = &hitches[i];
         rb->fdprintf(fd, "#%d frame %d: %lu.%lu = %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu"
-                         "  audio %x, track %d at %lu.%lus, covers %lu.%lu%s, buffer %lu/%lu MB%s\n",
+                         "  audio %x, track %d at %lu.%lus, covers %lu.%lu%s, buffer %lu/%lu MB%s",
                      h->session, h->frame, MS(h->gap), MS(h->s.draw), MS(h->s.lcd), MS(h->s.after),
                      MS(h->s.outside), MS(h->s.input), MS(h->s.update), MS(h->s.clock),
                      h->audio, h->pl_index, h->elapsed / 1000, h->elapsed / 100 % 10,
                      MS(h->art), h->dec ? ", decoding" : "",
                      h->buf_kb / 1024, (unsigned long)(buf_length() / (1024 * 1024)),
                      h->disk ? ", drive on" : "");
+#ifdef HAVE_THREAD_CPU_TIME
+        if (h->thief)
+            rb->fdprintf(fd, ", %s ran %lu.%lu, codec priority %d",
+                         h->thief, MS(h->thief_us), h->codec_prio);
+#endif
+        rb->fdprintf(fd, "\n");
     }
     if (!nhitches)
         rb->fdprintf(fd, "none\n");
