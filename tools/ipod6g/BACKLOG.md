@@ -71,8 +71,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     - Reste : chaque animation pendant la lecture a encore un trou de plus
       de 30 ms. Quand l'envoi à l'écran se termine, l'interface attend que
       le codec arrive à son prochain point de passage, jusqu'à 10 ms
-      (`DSP_PROCESS_LOOP`, `apps/rbcodecconfig.h`). Un intervalle plus
-      court le réduirait, au prix de changements de tâche plus fréquents.
+      (`DSP_PROCESS_LOOP`, `apps/rbcodecconfig.h`). Essai : un point
+      d'arrêt toutes les 3 ms là où un compteur en microsecondes existe ;
+      gain à mesurer.
     - Coût des effets, mesuré par étape (l'ancien tableau attribuait
       chaque temps à l'étape voisine) : Bass Depth 705 cycles par
       échantillon, Surround 438, Volume Leveling 251, Ear Fatigue

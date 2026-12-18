@@ -33,10 +33,22 @@ struct dsp_loop_context
 #endif
 };
 
+/* With a microsecond timer, the DSP yields every DSP_YIELD_US: a thread
+   woken meanwhile, such as the UI once the LCD transfer ends, waits that
+   long at most. Without one, once each tick. */
+#ifdef USEC_TIMER
+#define DSP_YIELD_US 3000
+#define DSP_YIELD_NOW() ((long)USEC_TIMER)
+#define DSP_YIELD_DUE(now, last) ((unsigned long)((now) - (last)) >= DSP_YIELD_US)
+#else
+#define DSP_YIELD_NOW() current_tick
+#define DSP_YIELD_DUE(now, last) TIME_AFTER(now, last)
+#endif
+
 static inline void dsp_process_start(struct dsp_loop_context *ctx, bool thread_yield)
 {
     /* At least perform one yield before starting */
-    ctx->last_yield = current_tick;
+    ctx->last_yield = DSP_YIELD_NOW();
     if (thread_yield)
     {
         yield();
@@ -51,11 +63,10 @@ static inline void dsp_process_start(struct dsp_loop_context *ctx, bool thread_y
 
 static inline void dsp_process_loop(struct dsp_loop_context *ctx, bool thread_yield)
 {
-    /* Yield at least once each tick */
-    long tick = current_tick;
-    if (TIME_AFTER(tick, ctx->last_yield))
+    long now = DSP_YIELD_NOW();
+    if (DSP_YIELD_DUE(now, ctx->last_yield))
     {
-        ctx->last_yield = tick;
+        ctx->last_yield = now;
         if (thread_yield)
         {
             yield();
