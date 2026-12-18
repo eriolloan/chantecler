@@ -171,8 +171,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 
 ### Interface
 - Écran « Initialize database » au démarrage : pas au style du shell.
-- Up next : ajouter la ligne de métadonnées et la pochette à gauche ;
-  demander confirmation avant Remove (décision revue le 19/12).
+- Up next : ajouter la ligne de métadonnées et la pochette à gauche.
+  ~~Demander confirmation avant Remove.~~ Fait le 19/12.
 - Le panneau droit de l'accueil est souvent vide pour Podcasts et
   Audiobooks : montrer le dernier élément lu ou en cours même sans
   lecture lancée depuis la section, sinon un contenu de remplacement
@@ -190,9 +190,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - Le processeur ne dort jamais : en attendant l'image suivante,
   l'interface rend la main en boucle au lieu de le mettre en veille. Pas
   de saccade, mais de la batterie perdue.
-- La pochette 240×240 de la piste lue devrait entrer au cache dès le
-  changement de piste, sans attendre que l'accueil la demande (image
-  floue en attendant).
+- ~~La pochette 240×240 de la piste lue devrait entrer au cache dès le
+  changement de piste, sans attendre que l'accueil la demande.~~ Fait le
+  19/12 (`hero_prefetch()`).
 - Playlist de 3000+ pistes : ouverture de la liste très longue ;
   afficher les premiers éléments tout de suite et charger la suite en
   fond.

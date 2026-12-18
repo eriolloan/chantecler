@@ -252,6 +252,33 @@ Le champ **Portée** dit à qui la modification profite :
 - **Correction** : l'écran qui reçoit l'appui garde la touche ; son
   relâchement ne déclenche plus l'action de lecture.
 
+### Confirmation avant de retirer une piste de Up next
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : Remove sortait la piste de la file d'attente tout de
+  suite, sans retour en arrière possible, alors que toutes les autres
+  actions destructives demandent confirmation.
+- **Correction** : le menu se change en question, Cancel d'abord et
+  sélectionné, Remove dessous, comme Delete Playlist et Remove from
+  Playlist.
+- **Résultat** (simulateur) : Cancel ramène à la file, qui garde ses 3
+  pistes ; Remove la ramène à 2.
+
+### Pochette de la piste en cours chargée dès le changement de piste
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : le panneau de l'accueil montre la pochette en 240 px.
+  Elle n'était demandée qu'au moment où l'accueil la dessinait : en
+  attendant, c'est la version 140 px agrandie qui s'affichait, donc
+  floue.
+- **Correction** : `hero_prefetch()`, à la fin de chaque image, demande
+  la pochette de la piste en cours (ou de celle à reprendre). Seulement
+  si l'image dessinée n'en a demandé aucune autre, pour que la navigation
+  garde la place qu'elle utilise — il n'y en a qu'une.
+- **Résultat** (simulateur, mesure temporaire du chargeur) : même suite
+  de touches des deux côtés, piste suivante demandée depuis Now Playing.
+  Sans le préchargement, rien n'est chargé en 12 s ; avec, la pochette est
+  décodée pendant que Now Playing est à l'écran, donc avant que l'accueil
+  ne la demande.
+
 ### SELECT sur la piste en cours, et retour à Now Playing après un redémarrage
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** (sur l'iPod) :

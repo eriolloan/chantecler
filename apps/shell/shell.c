@@ -600,7 +600,7 @@ static const char *const root_ctx[] = { "by artist", "by album", "by genre" };
 enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
        MA_REMOVE, MA_MOVE, MA_RESHUFFLE, MA_PAUSE, MA_RATING, MA_ADDPL, MA_RENAME,
        MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL, MA_PLREMOVE,
-       MA_PLREMOVE_OK };
+       MA_PLREMOVE_OK, MA_REMOVE_OK };
 #define MENU_MAX    8
 #define MENU_SEP_H  9
 static struct item menu_items[MENU_MAX];    /* the browser's menu */
@@ -3020,6 +3020,41 @@ static const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int
     hero_wanted = true;
     art_poke();
     return NULL;
+}
+
+/* the cover of what plays at home's size, asked for as soon as the track
+   changes instead of when home first draws it: without this the panel
+   shows the 140 px cover scaled up until the big one is decoded.
+   Only when the frame drawn wanted no other hero, so browsing keeps the
+   slot it is using. */
+static void hero_prefetch(void)
+{
+    if (hero_wanted)
+        return;
+    struct mp3entry *id3 = playing_id3();
+    uint32_t key, ukey;
+    const char *path;
+    if (id3)
+    {
+        track_cover(id3, &key, &ukey);
+        path = id3->path;
+    }
+    else if (resume_ok)
+    {
+        key = resume_key;
+        ukey = resume_show;
+        path = resume_path;
+    }
+    else
+        return;
+    int how = ukey ? AH_EPISODE : path && is_book_file(path) ? AH_SHOW : AH_SETTING;
+    if (ukey && art_known_none(key))
+    {
+        key = ukey;
+        how = AH_SHOW;
+    }
+    int fade;
+    hero_get(key, id3 ? -1 : -2, path, how, &fade);
 }
 
 /* the loader's memory, taken from the start of the interface's */
@@ -8644,6 +8679,7 @@ static void draw_frame(void)
     }
     if (!tk_on)
         scr_frame_end();
+    hero_prefetch();
 }
 
 /* ---------- navigation ---------- */
@@ -9960,6 +9996,18 @@ static void qm_act(void)
     switch (qm_items[qmcol.sel].sort)
     {
         case MA_REMOVE:
+            /* the queue is what plays: dropping a track from it is asked
+               first, as everything that can't be undone is */
+            menu_reset(&qmcol, qm_items);
+            menu_add(&qmcol, MA_CANCEL, "Cancel");
+            menu_add(&qmcol, MA_REMOVE_OK, "Remove");
+            tick();
+            break;
+        case MA_CANCEL:
+            qm_show(false);
+            tick();
+            break;
+        case MA_REMOVE_OK:
             playlist_delete(NULL, idx);
             tick();
             qm_after(MIN(qm_k, rb->playlist_amount() - 1));
