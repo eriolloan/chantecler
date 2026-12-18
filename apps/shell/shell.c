@@ -141,7 +141,7 @@ static void boost(bool *up, bool on)
 #define T_VOL_FADE  300
 #define T_SEEK_IDLE 3000    /* a lookup left alone jumps there */
 #define SCROLL_TAU  75      /* ms, time constant of the list chasing its target */
-#define HITCH_US    60000   /* a frame later than this gets its breakdown logged */
+#define HITCH_US    40000   /* a frame later than this gets its breakdown logged */
 
 /* ---------- screen ---------- */
 /* what home reads at start: library counts, podcasts, the resume track */
@@ -160,8 +160,9 @@ struct session {
     unsigned long text_max, text_sum;   /* one text call, all of a frame's */
 };
 /* where the time went between two frames: the previous frame's draw and
-   lcd_update, then outside our code, input, per-frame update, get_time */
-struct seg { unsigned long draw, lcd, outside, input, update, clock; };
+   lcd_update, after it (a playback start, the yield to the other
+   threads), then outside our code, input, per-frame update, get_time */
+struct seg { unsigned long draw, lcd, after, outside, input, update, clock; };
 struct hitch {
     int session, frame;
     unsigned long gap;
@@ -216,6 +217,7 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
             h->s = seg_cur;
             h->s.draw = seg_prev.draw;
             h->s.lcd = seg_prev.lcd;
+            h->s.after = seg_prev.after;
             h->audio = rb->audio_status();
             h->pl_index = rb->playlist_get_display_index();
             h->art = art_prev;
@@ -277,14 +279,14 @@ static void write_log(void)
                      s->dec_frames, kind_name(s->node_kind), MS(s->node_max),
                      MS(s->text_max), MS(s->text_sum));
     }
-    rb->fdprintf(fd, "\nlate frames (gap > %d ms), ms: gap = draw + lcd_update + outside + input + update + get_time\n",
+    rb->fdprintf(fd, "\nlate frames (gap > %d ms), ms: gap = draw + lcd_update + after + outside + input + update + get_time\n",
                  HITCH_US / 1000);
     for (int i = 0; i < nhitches; i++)
     {
         struct hitch *h = &hitches[i];
-        rb->fdprintf(fd, "#%d frame %d: %lu.%lu = %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu"
+        rb->fdprintf(fd, "#%d frame %d: %lu.%lu = %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu"
                          "  audio %x, track %d at %lu.%lus, covers %lu.%lu%s\n",
-                     h->session, h->frame, MS(h->gap), MS(h->s.draw), MS(h->s.lcd),
+                     h->session, h->frame, MS(h->gap), MS(h->s.draw), MS(h->s.lcd), MS(h->s.after),
                      MS(h->s.outside), MS(h->s.input), MS(h->s.update), MS(h->s.clock),
                      h->audio, h->pl_index, h->elapsed / 1000, h->elapsed / 100 % 10,
                      MS(h->art), h->dec ? ", decoding" : "");
@@ -11085,13 +11087,14 @@ static void run(void)
         seg_cur.input = t_up - t_in;
         seg_cur.update = t_clk - t_up;
         seg_cur.clock = t0 - t_clk;
+        unsigned long t2 = 0;
         if (anim || dirty)
         {
             draw_frame();
             toast_frame(NOW_US());
             unsigned long t1 = NOW_US();
             rb->lcd_update();
-            unsigned long t2 = NOW_US();
+            t2 = NOW_US();
             if (play_pending >= 0)
             {
                 /* the browser is off screen before the disk and the audio
@@ -11133,6 +11136,7 @@ static void run(void)
                 scr_step(t0);
         }
         t_end = NOW_US();
+        seg_prev.after = t2 ? t_end - t2 : 0;
     }
     session_end();
     boost(&ui_up, false);
