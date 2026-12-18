@@ -765,6 +765,29 @@ bool tw_moving(const struct tween *t, unsigned long now)
     return (int)((now - t->t0) / 1000) < t->dur;
 }
 
+bool env_at(const struct envelope *e, unsigned long now, int *in, int *vis)
+{
+    long ms = (long)((now - e->t0) / 1000);
+    if (ms < e->in)
+    {
+        *in = *vis = ease((int)(ms * 256 / e->in));
+        return true;
+    }
+    *in = 256;
+    ms -= e->in + e->hold;
+    *vis = ms <= 0 ? 256 : clampi(256 - (int)(ms * 256 / e->out), 0, 256);
+    return *vis > 0;
+}
+bool env_moving(const struct envelope *e, unsigned long now)
+{
+    long ms = (long)((now - e->t0) / 1000);
+    return ms < e->in || ms >= e->in + e->hold;
+}
+long env_due(const struct envelope *e, unsigned long now)
+{
+    return e->in + e->hold - (long)((now - e->t0) / 1000);
+}
+
 /* group opacity: rows y..y+h of the full width are kept before a part is
    drawn opaque, then given back at 256 - alpha, so the part shows at
    alpha over whatever was under it, a cover as well as the background */

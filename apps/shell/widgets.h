@@ -219,4 +219,13 @@ void tw_go(struct tween *t, int to, unsigned long now, int dur);
 void tw_set(struct tween *t, int v);
 bool tw_moving(const struct tween *t, unsigned long now);
 
+/* ---------- envelopes: in (ease-out), held, out (linear), from t0 ---------- */
+struct envelope { unsigned long t0; short in, hold, out; };
+/* how far in it came and how visible it is, 0..256 each: false once gone */
+bool env_at(const struct envelope *e, unsigned long now, int *in, int *vis);
+/* coming in or fading out: frames to draw */
+bool env_moving(const struct envelope *e, unsigned long now);
+/* ms until it starts fading out */
+long env_due(const struct envelope *e, unsigned long now);
+
 #endif /* _SHELL_WIDGETS_H_ */

@@ -521,8 +521,7 @@ struct pstate {
 static struct pstate pst[2];
 static bool editing;
 static int edit_p;          /* 0..256, row opening while the slider has the wheel */
-static unsigned long edit_t0;
-static int edit_from;
+static struct tween tw_edit;    /* edit_p, sampled once a frame */
 
 static void *arena_items(struct arena *a, size_t n)
 {
@@ -3319,7 +3318,7 @@ static int qs_sel;          /* the cell in focus, in reading order */
 static int qs_h(void) { return qs_page ? QS_FX_H : QS_H; }
 static int sleep_idx;
 static const short sleep_min[] = { 0, 15, 30, 45, 60, 90, 120 };
-static unsigned long vol_t0;
+static struct envelope vol_env = { 0, 0, T_VOL_SHOW, T_VOL_FADE };
 static bool vol_shown;
 
 /* lookup: the wheel, or a held PREV / NEXT, moves a target position */
@@ -3907,12 +3906,11 @@ static void scene_capture(void)
 
 static int vol_vis(void)
 {
+    int in, vis;
     if (!vol_shown)
         return 0;
-    unsigned long ms = (now_us - vol_t0) / 1000;
-    if (ms < T_VOL_SHOW)
-        return 256;
-    return clampi(256 - (int)(ms - T_VOL_SHOW) * 256 / T_VOL_FADE, 0, 256);
+    env_at(&vol_env, now_us, &in, &vis);
+    return vis;
 }
 
 /* ---------- the queue ---------- */
@@ -4704,7 +4702,7 @@ struct toast {
     char kind, icon;
     char title[64], detail[64];
     int bar;                /* -1 none, 0..256 done, BAR_UNKNOWN */
-    unsigned long t0;       /* us, when it came */
+    struct envelope env;    /* the interface's own: from when it came */
 };
 static struct toast toast;
 static bool toast_on;
@@ -4785,21 +4783,19 @@ static void toast_draw(const struct toast *t, int dy, int vis)
     group_end();
 }
 
-/* where the toast is ms after it came: false once gone */
-static bool toast_at(const struct toast *t, long ms, int *dy, int *vis)
+/* a toast of this kind's timeline, from t0 */
+static struct envelope toast_env(int kind, unsigned long t0)
 {
-    long hold = toast_hold[(int)t->kind];
-    if (ms < T_TOAST_IN)
-    {
-        int p = ease((int)(ms * 256 / T_TOAST_IN));
-        *dy = TOAST_RISE * (256 - p) / 256;
-        *vis = p;
-        return true;
-    }
-    *dy = 0;
-    ms -= T_TOAST_IN + hold;
-    *vis = ms <= 0 ? 256 : 256 - (int)(ms * 256 / T_TOAST_OUT);
-    return *vis > 0;
+    return (struct envelope){ t0, T_TOAST_IN, toast_hold[kind], T_TOAST_OUT };
+}
+
+/* where the toast is: false once gone */
+static bool toast_at(const struct envelope *e, unsigned long now, int *dy, int *vis)
+{
+    int in;
+    bool on = env_at(e, now, &in, vis);
+    *dy = TOAST_RISE * (256 - in) / 256;
+    return on;
 }
 
 /* the text: the first '\n' starts the detail line, else a line too long
@@ -4846,24 +4842,14 @@ static void toast_show(int kind, int icon, const char *title, const char *detail
     toast.bar = -1;
     rb->strlcpy(toast.title, title, sizeof(toast.title));
     rb->strlcpy(toast.detail, detail ? detail : "", sizeof(toast.detail));
-    toast.t0 = NOW_US();
+    toast.env = toast_env(kind, NOW_US());
     toast_on = true;
 }
 
 /* coming in or fading out: frames to draw */
 static bool toast_moving(unsigned long now)
 {
-    if (!toast_on)
-        return false;
-    long ms = (long)((now - toast.t0) / 1000);
-    return ms < T_TOAST_IN || ms >= T_TOAST_IN + toast_hold[(int)toast.kind];
-}
-
-/* ms until it starts fading out, while it holds */
-static long toast_due(unsigned long now)
-{
-    long ms = (long)((now - toast.t0) / 1000);
-    return T_TOAST_IN + toast_hold[(int)toast.kind] - ms;
+    return toast_on && env_moving(&toast.env, now);
 }
 
 /* over the frame just drawn */
@@ -4872,7 +4858,7 @@ static void toast_frame(unsigned long now)
     int dy, vis;
     if (!toast_on)
         return;
-    if (!toast_at(&toast, (long)((now - toast.t0) / 1000), &dy, &vis))
+    if (!toast_at(&toast.env, now, &dy, &vis))
         toast_on = false;
     else
         toast_draw(&toast, dy, vis);
@@ -9735,8 +9721,7 @@ static void panel_select(void)
     if (row_slides(p, s))
     {
         editing = !editing;
-        edit_from = edit_p;
-        edit_t0 = NOW_US();
+        tw_go(&tw_edit, editing ? 256 : 0, NOW_US(), T_EDIT);
         if (!editing)
             rb->settings_save();
         session_end();
@@ -10027,7 +10012,7 @@ static void np_volume(int dir)
     if (!vol_shown || vol_vis() == 0)
         session_mark("volume");
     vol_shown = true;
-    vol_t0 = NOW_US();
+    vol_env.t0 = NOW_US();
 }
 
 static void light_by(int dir)
@@ -10230,15 +10215,10 @@ static bool update(unsigned long now)
             tk_on = false;
         anim = true;
     }
+    if (edit_p != tw_edit.to)
     {
-        int ms = (now - edit_t0) / 1000;
-        int target = editing ? 256 : 0;
-        if (edit_p != target)
-        {
-            edit_p = lerp(edit_from, target, ease(ms * 256 / T_EDIT));
-            if (ms >= T_EDIT) edit_p = target;
-            anim = true;
-        }
+        edit_p = tw_at(&tw_edit, now);
+        anim = true;
     }
     if (vol_shown)
     {
@@ -10775,6 +10755,7 @@ static void open_home(void)
     np_open = q_open = qs_open = editing = pl_moving = false;
     qm_reset();
     edit_p = 0;
+    tw_set(&tw_edit, 0);
     reset_column(&cols[0], 0);
     reset_column(&hcol, 0);
     home_scan();
@@ -10920,7 +10901,7 @@ static void run(void)
         if (view == V_KB && kb.touched)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
         if (toast_on && !anim)  /* up again when it starts fading out */
-            tmo = clampi(toast_due(NOW_US()) * HZ / 1000 + 1, 1, tmo);
+            tmo = clampi(env_due(&toast.env, NOW_US()) * HZ / 1000 + 1, 1, tmo);
         long scr_ms = scr_next(NOW_US());
         if (scr_ms >= 0 && !anim)   /* the scrolling text's next step */
             tmo = clampi(scr_ms * HZ / 1000 + 1, 1, tmo);
@@ -11829,12 +11810,12 @@ static void toast_block(const struct toast *t)
         rb->memcpy(&under[j * LCD_WIDTH], fb + (y0 + j) * fb_stride,
                    LCD_WIDTH * sizeof(fb_data));
     bool up = false;
-    unsigned long t0 = NOW_US();
+    struct envelope e = toast_env(t->kind, NOW_US());
     for (;;)
     {
-        long ms = (long)((NOW_US() - t0) / 1000);
+        unsigned long now = NOW_US();
         int dy, vis;
-        bool on = toast_at(t, ms, &dy, &vis);
+        bool on = toast_at(&e, now, &dy, &vis);
         for (int j = 0; j < TOAST_SPAN; j++)
             rb->memcpy(fb + (y0 + j) * fb_stride, &under[j * LCD_WIDTH],
                        LCD_WIDTH * sizeof(fb_data));
@@ -11843,12 +11824,12 @@ static void toast_block(const struct toast *t)
         rb->lcd_update_rect(0, y0, LCD_WIDTH, TOAST_SPAN);
         if (!on)
             break;
-        bool moving = ms < T_TOAST_IN || ms >= T_TOAST_IN + toast_hold[(int)t->kind];
+        bool moving = env_moving(&e, now);
         boost(&up, moving);
         if (moving)
             rb->yield();
         else
-            rb->sleep(MAX(1, (T_TOAST_IN + toast_hold[(int)t->kind] - ms) * HZ / 1000));
+            rb->sleep(MAX(1, env_due(&e, now) * HZ / 1000));
     }
     boost(&up, false);
     rb->lcd_set_viewport(last);
