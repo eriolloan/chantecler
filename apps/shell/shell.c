@@ -72,6 +72,7 @@
 #include "boot_art.h"
 #include "button.h"
 #include "storage.h"
+#include "codec_thread.h"
 #include "rolo.h"
 #include "language.h"
 
@@ -162,6 +163,7 @@ struct session {
 #ifdef HAVE_THREAD_CPU_TIME
     const char *cpu_name[3];            /* the threads that had the CPU most */
     unsigned char cpu_pct[3];
+    unsigned char dsp_pct;              /* the codec thread's DSP part */
 #endif
 };
 /* where the time went between two frames: the previous frame's draw and
@@ -198,13 +200,14 @@ static void session_mark(const char *what) { pending_what = what; }
 
 #ifdef HAVE_THREAD_CPU_TIME
 /* each thread's CPU time when the session began; [0] is the idle time */
-static unsigned long cpu_snap[MAXTHREADS + 1];
+static unsigned long cpu_snap[MAXTHREADS + 1], dsp_snap;
 
 static void cpu_take(unsigned long *out)
 {
     const char *name;
     for (int i = -1; i < MAXTHREADS; i++)
         out[i + 1] = thread_cpu_us(i, &name);
+    dsp_snap = codec_dsp_us;
 }
 
 /* the session's three biggest CPU users, in percent of its time */
@@ -228,6 +231,7 @@ static void cpu_rank(struct session *s)
         if (best >= 0)
             now[best] = 0;
     }
+    s->dsp_pct = !total ? 0 : (unsigned char)(100ull * (codec_dsp_us - dsp_snap) / total);
 }
 #endif
 
@@ -331,6 +335,7 @@ static void write_log(void)
 #ifdef HAVE_THREAD_CPU_TIME
         for (int k = 0; k < 3 && s->cpu_name[k]; k++)
             rb->fdprintf(fd, "  %s %d%%", s->cpu_name[k], s->cpu_pct[k]);
+        rb->fdprintf(fd, "  (dsp %d%%)", s->dsp_pct);
 #endif
         rb->fdprintf(fd, "\n");
     }

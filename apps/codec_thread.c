@@ -223,6 +223,16 @@ void codec_thread_do_callback(void (*fn)(void), unsigned int *id)
 
 /** --- codec API callbacks --- **/
 
+#ifdef HAVE_THREAD_CPU_TIME
+unsigned long codec_dsp_us;
+#endif
+
+/* the DSP runs a decoded block in pieces of this many frames, yielding
+   between them: the codec thread does not otherwise give the CPU up
+   within a block (4096 frames for FLAC), and on the iPod 6G the interface
+   missed every other frame during playback */
+#define DSP_PIECE 1024
+
 static void codec_pcmbuf_insert_callback(
         const void *ch1, const void *ch2, int count)
 {
@@ -237,7 +247,7 @@ static void codec_pcmbuf_insert_callback(
     {
         struct dsp_buffer dst;
         dst.remcount = 0;
-        dst.bufcount = MAX(src.remcount, 1024); /* Arbitrary min request */
+        dst.bufcount = DSP_PIECE;
 
         if ((dst.p16out = pcmbuf_request_buffer(&dst.bufcount)) == NULL)
         {
@@ -249,6 +259,9 @@ static void codec_pcmbuf_insert_callback(
         }
         else
         {
+#ifdef HAVE_THREAD_CPU_TIME
+            unsigned long t0 = USEC_TIMER;
+#endif
             dsp_process(ci.dsp, &src, &dst, true);
 
             if (dst.remcount > 0)
@@ -256,10 +269,13 @@ static void codec_pcmbuf_insert_callback(
                 pcmbuf_write_complete(dst.remcount, ci.id3->elapsed,
                                       ci.id3->offset);
             }
-            else if (src.remcount <= 0)
-            {
+#ifdef HAVE_THREAD_CPU_TIME
+            codec_dsp_us += USEC_TIMER - t0;
+#endif
+            if (dst.remcount <= 0 && src.remcount <= 0)
                 return; /* No input remains and DSP purged */
-            }
+
+            yield();
         }
     }
 }

@@ -37,6 +37,12 @@ void codec_thread_do_callback(void (*fn)(void),
 #ifdef HAVE_PRIORITY_SCHEDULING
 int codec_thread_get_priority(void);
 int codec_thread_set_priority(int priority);
+
+#ifdef HAVE_THREAD_CPU_TIME
+/* microseconds the codec thread spent in the DSP and the PCM buffer, the
+   rest of its time being the decoder's */
+extern unsigned long codec_dsp_us;
+#endif
 #endif
 
 /* codec commands - on audio thread only! */
