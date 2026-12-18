@@ -153,10 +153,16 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   ouvrir Now Playing dès que l'état permet Resume.
 - Le curseur de luminosité du quickscreen est très lent quand le
   quickscreen est ouvert par-dessus Now Playing ; normal ailleurs.
+  Pistes : le rythme des images (la pochette est redessinée sous le
+  panneau), ou l'accélération de la molette liée au temps entre
+  événements. À mesurer au simulateur et dans `frames.txt`.
 - Mélange des pochettes : les deux albums « Ethnosphere » (Agricantus)
   montrent la bonne pochette en liste mais celle de « Habibi » en haut à
   droite de l'accueil ; deux playlists partagent parfois la même
-  pochette, pas toujours la même.
+  pochette, pas toujours la même. Piste : clé de cache bâtie sur le nom
+  d'album seul, sans artiste ni chemin ; « bonne en liste, mauvaise en
+  haut à droite » suggère deux chemins de recherche selon la taille
+  demandée.
 - Transition Settings › General → Language : défauts visuels ; au
   retour, les lignes de langue ne partent qu'après l'arrivée des lignes
   de la vue qui revient.
@@ -173,7 +179,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   (statistiques ou icône).
 - Settings : renommer « General » en « System » ; revoir l'ordre des
   entrées ; la capacité batterie sous General › Battery, comme Storage
-  (indication sur l'item, détail et réglage dans une vue dédiée).
+  (indication sur l'item, détail et réglage dans une vue dédiée). À
+  décider dans la même passe : la place de Sound Check, de Scrolling
+  Text et de Haas dans le nouvel ordre.
 - Music : entrée « Recent » : dernière file de lecture (confirmation si
   une file est en cours) et éléments écoutés récemment, hors podcasts et
   livres.
@@ -191,8 +199,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 
 ### Gros chantiers et questions
 - Sélections multiples pour supprimer ou déplacer dans les playlists.
-- Continuer la lecture pendant le branchement ? (l'OS d'origine continue
+- Continuer la lecture pendant le branchement ? L'OS d'origine continue
   sur un simple chargeur et ne s'arrête que pour une connexion de
-  données ; à trancher pour le fork.)
+  données (écran de synchronisation). Proposition : pareil ; en données,
+  arrêt propre (le disque passe à l'ordinateur) et reprise au
+  débranchement ; « maintenir MENU au branchement » force la charge
+  seule sur un ordinateur.
 
 Le bootloader à nous et l'écran « Low battery » sont dans `NOTES.md`.
