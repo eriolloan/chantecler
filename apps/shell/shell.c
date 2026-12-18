@@ -71,6 +71,7 @@
 #include "bitmaps/usb_dock.h"
 #include "boot_art.h"
 #include "button.h"
+#include "storage.h"
 #include "rolo.h"
 #include "language.h"
 
@@ -171,6 +172,8 @@ struct hitch {
     bool dec;               /* a cover was being decoded */
     int audio, pl_index;
     unsigned long elapsed;
+    unsigned long buf_kb;   /* the audio buffer's fill: playback reads ahead */
+    bool disk;              /* the drive was busy */
 };
 static struct session sessions[MAX_SESSIONS];
 static struct hitch hitches[MAX_HITCHES];
@@ -224,6 +227,8 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
             h->dec = dec_prev;
             struct mp3entry *id3 = (h->audio & AUDIO_STATUS_PLAY) ? rb->audio_current_track() : NULL;
             h->elapsed = id3 ? id3->elapsed : 0;
+            h->buf_kb = buf_used() / 1024;
+            h->disk = storage_disk_is_active();
         }
     }
     cur_sess->frames++;
@@ -285,11 +290,13 @@ static void write_log(void)
     {
         struct hitch *h = &hitches[i];
         rb->fdprintf(fd, "#%d frame %d: %lu.%lu = %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu"
-                         "  audio %x, track %d at %lu.%lus, covers %lu.%lu%s\n",
+                         "  audio %x, track %d at %lu.%lus, covers %lu.%lu%s, buffer %lu/%lu MB%s\n",
                      h->session, h->frame, MS(h->gap), MS(h->s.draw), MS(h->s.lcd), MS(h->s.after),
                      MS(h->s.outside), MS(h->s.input), MS(h->s.update), MS(h->s.clock),
                      h->audio, h->pl_index, h->elapsed / 1000, h->elapsed / 100 % 10,
-                     MS(h->art), h->dec ? ", decoding" : "");
+                     MS(h->art), h->dec ? ", decoding" : "",
+                     h->buf_kb / 1024, (unsigned long)(buf_length() / (1024 * 1024)),
+                     h->disk ? ", disk busy" : "");
     }
     if (!nhitches)
         rb->fdprintf(fd, "none\n");
