@@ -39,7 +39,7 @@
 static int pbe_strength = 0;
 static int pbe_precut = 0;
 static int32_t tcoef1, tcoef2, tcoef3;
-static int b0_r[2],b2_r[2],b3_r[2],b0_w[2],b2_w[2],b3_w[2];
+static int b0_pos[2], b2_pos[2], b3_pos[2];
 static struct dsp_filter pbe_filter[5];
 static int handle = -1;
 
@@ -67,12 +67,8 @@ static void dsp_pbe_flush(void)
 
     memset(core_get_data(handle), 0, PBE_BUFSIZE);
 
-    b0_r[0] = 0; b0_w[0] = 0;
-    b0_r[1] = 0; b0_w[1] = 0;
-    b2_r[0] = 0; b2_w[0] = 0;
-    b2_r[1] = 0; b2_w[1] = 0;
-    b3_r[0] = 0; b3_w[0] = 0;
-    b3_r[1] = 0; b3_w[1] = 0;
+    for (int ch = 0; ch < 2; ch++)
+        b0_pos[ch] = b2_pos[ch] = b3_pos[ch] = 0;
 
     for (int i = 0; i < 5; i++)
         filter_flush(&pbe_filter[i]);
@@ -155,12 +151,10 @@ static void pbe_process(struct dsp_proc_entry *this,
     for(int ch = 0; ch < num_channels; ch++)
     {
         /* The positions live in locals for the loop: in memory, each
-           sample would read and write them six times. */
+           sample would read and write them three times. */
         int32_t *p = buf->p32[ch];
         int32_t *d0 = b0[ch], *d2 = b2[ch], *d3 = b3[ch];
-        int r0 = b0_r[ch], w0 = b0_w[ch];
-        int r2 = b2_r[ch], w2 = b2_w[ch];
-        int r3 = b3_r[ch], w3 = b3_w[ch];
+        int i0 = b0_pos[ch], i2 = b2_pos[ch], i3 = b3_pos[ch];
 
         for (int i = 0; i < count; i++)
         {
@@ -173,23 +167,18 @@ static void pbe_process(struct dsp_proc_entry *this,
             int32_t out = fracmul1 - fracmul2;
 
             /* delay below 160hz*/
-            out += dequeue(d0, &r0, b0_level);
-            enqueue(in - fracmul1, d0, &w0, b0_level);
+            out += delay_tap(d0, &i0, b0_level, in - fracmul1);
 
             /* delay 500-1150hz */
-            out += dequeue(d2, &r2, b2_level);
-            enqueue(fracmul2 - fracmul3, d2, &w2, b2_level);
+            out += delay_tap(d2, &i2, b2_level, fracmul2 - fracmul3);
 
             /* delay anything beyond 1150hz */
-            out += dequeue(d3, &r3, B3_DLY);
-            enqueue(fracmul3, d3, &w3, B3_DLY);
+            out += delay_tap(d3, &i3, B3_DLY, fracmul3);
 
             p[i] = out;
         }
 
-        b0_r[ch] = r0; b0_w[ch] = w0;
-        b2_r[ch] = r2; b2_w[ch] = w2;
-        b3_r[ch] = r3; b3_w[ch] = w3;
+        b0_pos[ch] = i0; b2_pos[ch] = i2; b3_pos[ch] = i3;
     }
 
     /* apply Biophonic EQ   */

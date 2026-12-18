@@ -54,11 +54,7 @@ static int dly_size = MAX_DLY;
 static int cutoff_l = 320;
 static int cutoff_h = 3400;
 
-static int b0_r=0,b0_w=0,
-           b2_r=0,b2_w=0,
-           bb_r=0,bb_w=0,
-           hh_r=0,hh_w=0,
-           cl_r=0,cl_w=0;
+static int b0_pos, b2_pos, bb_pos, hh_pos, cl_pos;
 static int handle = -1;
 
 #define SURROUND_BUFSIZE ((B0_DLY + B2_DLY + BB_DLY + HH_DLY + CL_DLY)*sizeof (int32_t))
@@ -182,10 +178,9 @@ static void surround_process(struct dsp_proc_entry *this,
     cl = hh + HH_DLY;
 
     /* The positions live in locals for the loop: in memory, each sample
-       would read and write them ten times. */
-    int r_b0 = b0_r, w_b0 = b0_w, r_b2 = b2_r, w_b2 = b2_w;
-    int r_bb = bb_r, w_bb = bb_w, r_hh = hh_r, w_hh = hh_w;
-    int r_cl = cl_r, w_cl = cl_w;
+       would read and write them five times. */
+    int i_b0 = b0_pos, i_b2 = b2_pos, i_bb = bb_pos, i_hh = hh_pos;
+    int i_cl = cl_pos;
     int32_t *left = buf->p32[0], *right = buf->p32[1];
 
     for (i = 0; i < count; i++)
@@ -212,13 +207,11 @@ static void surround_process(struct dsp_proc_entry *this,
 
         /* inverted crossfeed delay (left channel) to make sound wider*/
         x = temp1/100 * 35;
-        temp0 += dequeue(cl, &r_cl, dly);
-        enqueue(-x, cl, &w_cl, dly);
+        temp0 += delay_tap(cl, &i_cl, dly, -x);
 
         /* apply 1/8 delay to frequency below fx2 */
         x = in_r - FRACMUL(in_r, tcoef1);
-        temp1 += dequeue(b0, &r_b0, dly_shift3);
-        enqueue(x, b0, &w_b0, dly_shift3 );
+        temp1 += delay_tap(b0, &i_b0, dly_shift3, x);
 
         /* cut frequency below half fx2*/
         temp1 = FRACMUL(temp1, bcoef);
@@ -226,20 +219,17 @@ static void surround_process(struct dsp_proc_entry *this,
         /* apply 1/4 delay to frequency below half fx2 */
         /* use different delay to fake the sound direction*/
         x = in_r - FRACMUL(in_r, bcoef);
-        temp1 += dequeue(bb, &r_bb, dly_shift2);
-        enqueue(x, bb, &w_bb, dly_shift2 );
+        temp1 += delay_tap(bb, &i_bb, dly_shift2, x);
 
         /* apply full delay to higher band */
         x = FRACMUL(in_r, tcoef2);
-        temp1 += dequeue(b2, &r_b2, dly);
-        enqueue(x, b2, &w_b2, dly );
+        temp1 += delay_tap(b2, &i_b2, dly, x);
 
         /* do the same direction trick again */
         temp1 -= FRACMUL(temp1, hcoef);
 
         x = FRACMUL(in_r, hcoef);
-        temp1 += dequeue(hh, &r_hh, dly_shift1);
-        enqueue(x, hh, &w_hh, dly_shift1 );
+        temp1 += delay_tap(hh, &i_hh, dly_shift1, x);
         /*balance*/
         if (surround_balance > 0  && !surround_side_only)
         {
@@ -273,9 +263,8 @@ static void surround_process(struct dsp_proc_entry *this,
         }
     }
 
-    b0_r = r_b0; b0_w = w_b0; b2_r = r_b2; b2_w = w_b2;
-    bb_r = r_bb; bb_w = w_bb; hh_r = r_hh; hh_w = w_hh;
-    cl_r = r_cl; cl_w = w_cl;
+    b0_pos = i_b0; b2_pos = i_b2; bb_pos = i_bb; hh_pos = i_hh;
+    cl_pos = i_cl;
     (void)this;
 }
 

@@ -53,22 +53,16 @@ void filter_copy(struct dsp_filter *dst, const struct dsp_filter *src);
 void filter_flush(struct dsp_filter *f);
 void filter_process(struct dsp_filter *f, int32_t * const buf[], int count,
                     unsigned int channels);
-/* Ring buffer, for the delay lines of the bass enhancement and surround.
-   Inline, and with the position in a local of the caller, so that a sample
-   costs a load, a store and a compare rather than a call that reads and
-   writes the position in memory. */
-static inline int32_t dequeue(const int32_t *buffer, int *head, int boundary)
+/* Delay line of len samples, for the bass enhancement and surround: puts
+   in at *pos and returns what was there, len samples ago. Reading and
+   writing share one position, so a sample costs a load, a store and one
+   wrap test. Inline, with the position in a local of the caller. */
+static inline int32_t delay_tap(int32_t *buffer, int *pos, int len, int32_t in)
 {
-    int32_t var = buffer[*head];
-    if (++*head >= boundary)
-        *head = 0;
-    return var;
-}
-
-static inline void enqueue(int32_t var, int32_t *buffer, int *head, int boundary)
-{
-    buffer[*head] = var;
-    if (++*head >= boundary)
-        *head = 0;
+    int32_t out = buffer[*pos];
+    buffer[*pos] = in;
+    if (++*pos >= len)
+        *pos = 0;
+    return out;
 }
 #endif /* DSP_FILTER_H */
