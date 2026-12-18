@@ -32,8 +32,11 @@
 #endif
 
 /* The internal format is 32-bit samples, non-interleaved, stereo. This
- * format is similar to the raw output from several codecs, so no copying is
- * needed for that case.
+ * format is similar to the raw output from several codecs; it is copied all
+ * the same, SAMPLE_BUF_COUNT samples at a time: in place, the stages ran
+ * over a codec's whole block (4096 samples for FLAC) in one go, holding the
+ * CPU for 30 ms and more with effects on, as dsp_process() yields only
+ * between rounds.
  *
  * Note that for mono, dst[0] equals dst[1], as there is no point in
  * processing the same data twice nor should it be done when modifying
@@ -153,21 +156,26 @@ static void sample_input_ni_stereo16(struct sample_io_data *this,
     while (--count > 0);
 }
 
-/* convert count 32-bit mono to 32-bit mono */
+/* copy count 32-bit mono */
 static void sample_input_mono32(struct sample_io_data *this,
                                 struct dsp_buffer **buf_p)
 {
-    struct dsp_buffer *dst = &this->sample_buf;
+    struct dsp_buffer *src, *dst;
+    int count = sample_input_setup(this, buf_p, 1, &src, &dst);
 
-    if (dst->remcount > 0)
+    if (count <= 0)
+        return;
+
+    const int32_t *s = src->pin[0];
+    int32_t *d = dst->p32[0];
+
+    dsp_advance_buffer_input(src, count, sizeof (int32_t));
+
+    do
     {
-        *buf_p = dst;
-        return; /* data still remains */
+        *d++ = *s++;
     }
-    /* else no buffer switch */
-
-    struct dsp_buffer *src = *buf_p;
-    src->p32[1] = src->p32[0];
+    while (--count > 0);
 }
 
 
@@ -195,15 +203,29 @@ static void sample_input_i_stereo32(struct sample_io_data *this,
     while (--count > 0);
 }
 
-/* convert 32 bit-noninterleaved stereo to 32-bit noninterleaved stereo */
+/* copy count 32-bit noninterleaved stereo */
 static void sample_input_ni_stereo32(struct sample_io_data *this,
                                      struct dsp_buffer **buf_p)
 {
-    struct dsp_buffer *dst = &this->sample_buf;
+    struct dsp_buffer *src, *dst;
+    int count = sample_input_setup(this, buf_p, 2, &src, &dst);
 
-    if (dst->remcount > 0)
-        *buf_p = dst; /* data still remains */
-    /* else no buffer switch */
+    if (count <= 0)
+        return;
+
+    const int32_t *sl = src->pin[0];
+    const int32_t *sr = src->pin[1];
+    int32_t *dl = dst->p32[0];
+    int32_t *dr = dst->p32[1];
+
+    dsp_advance_buffer_input(src, count, sizeof (int32_t));
+
+    do
+    {
+        *dl++ = *sl++;
+        *dr++ = *sr++;
+    }
+    while (--count > 0);
 }
 
 /* set the to-native sample conversion function based on dsp sample
