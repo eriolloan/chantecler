@@ -236,4 +236,74 @@ bool env_moving(const struct envelope *e, unsigned long now);
 /* ms until it starts fading out */
 long env_due(const struct envelope *e, unsigned long now);
 
+/* ---------- the frame's clock ---------- */
+extern unsigned long now_us;    /* us, the frame's: set once a frame */
+
+/* ---------- text over two lines ---------- */
+/* word wrap on 2 lines, the second one cut with "..."; rest, when given,
+   where in s the cut line starts, -1 when nothing is cut */
+void wrap2(const char *s, int f, int w, char l[2][64], int *lines, int *rest);
+
+/* ---------- bars ---------- */
+#define BAR_H        3
+#define BAR_UNKNOWN  (-2)
+/* a bar: done 0..256, or BAR_UNKNOWN, a segment sliding by the clock */
+void w_bar(int x, int y, int w, int frac, unsigned track, unsigned on);
+
+/* ---------- toasts ---------- */
+/* a dark block at the bottom, an icon (the kind's colour; the kind's
+   glyph, or the message's own) and one or two lines. It rises in, holds
+   its kind's time, fades out */
+enum { TK_DONE, TK_INFO, TK_WARN, TK_ERROR, TK_WAIT, TK_CANCEL, TK_EMPTY };
+enum { TI_KIND, TI_PHONES, TI_BATTERY, TI_CHARGING };
+#define TOAST_M      8      /* px from the screen's edges */
+#define TOAST_H2     54     /* two lines */
+#define TOAST_RISE   8
+#define TOAST_SPAN   (TOAST_H2 + TOAST_M + TOAST_RISE)  /* rows it may cover */
+struct toast {
+    char kind, icon;
+    char title[64], detail[64];
+    int bar;                /* -1 none, 0..256 done, BAR_UNKNOWN */
+    struct envelope env;    /* the interface's own: from when it came */
+};
+int toast_h(const struct toast *t);
+/* the toast with its bottom edge rising dy px to its place, vis 0..256 */
+void toast_draw(const struct toast *t, int dy, int vis);
+/* a toast of this kind's timeline, from t0 */
+struct envelope toast_env(int kind, unsigned long t0);
+/* where the toast is: false once gone */
+bool toast_at(const struct envelope *e, unsigned long now, int *dy, int *vis);
+/* the text: the first '\n' starts the detail line, else a line too long
+   for the toast goes on in it; the core's other splash escapes are
+   spaces */
+void toast_text(struct toast *t, const char *s);
+
+/* ---------- the volume ring ---------- */
+/* clockwise from 12 o'clock, 1024 a turn */
+int angle_cw(int dx, int dy);
+/* the ring's pixels, once at start */
+void ring_init(void);
+/* a full ring around cx, cy filled clockwise to pct (0..100), its track
+   faded past cap, a speaker in it and pct under it; bg what it is on */
+void w_volume(int cx, int cy, int pct, int cap, unsigned bg, int alpha);
+
+/* ---------- scrolling text ---------- */
+/* A cut label scrolls after a short pause: left, a gap, and the start
+   comes round to where it was; then a longer pause and again. Its edges
+   fade instead of a "...". The frame leaves it out and it goes on last,
+   over what is behind it, kept; between frames only its own rectangle is
+   drawn again. A slot each: a row's label, Now Playing's title line */
+enum { SCR_ROW, SCR_NP, SCR_N };
+/* s at x, y (the clip's) in w, for this frame to put on last; false when
+   it does not fit there whole */
+bool scr_text(int i, uintptr_t key, int x, int y, int w, const char *s, int f,
+              unsigned fg);
+void scr_frame_begin(void);
+/* the frame's end: what is behind each one kept, and it put on */
+void scr_frame_end(void);
+/* ms until one of them moves, 0 when one is due, -1 when none shows */
+long scr_next(unsigned long now);
+/* between frames: each one due takes its next step, on its own */
+void scr_step(unsigned long now);
+
 #endif /* _SHELL_WIDGETS_H_ */

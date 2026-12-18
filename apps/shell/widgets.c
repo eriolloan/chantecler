@@ -801,6 +801,438 @@ long env_due(const struct envelope *e, unsigned long now)
     return e->in + e->hold - (long)((now - e->t0) / 1000);
 }
 
+/* ---------- the frame's clock ---------- */
+unsigned long now_us;
+
+/* ---------- text over two lines ---------- */
+void wrap2(const char *s, int f, int w, char l[2][64], int *lines, int *rest)
+{
+    char tmp[64];
+    int dummy;
+    if (!rest)
+        rest = &dummy;
+    *rest = -1;
+    rb->strlcpy(tmp, s, sizeof(tmp));
+    *lines = tmp[0] ? 1 : 0;
+    l[1][0] = '\0';
+    if (text_w(tmp, f) <= w)
+    {
+        rb->strlcpy(l[0], tmp, 64);
+        return;
+    }
+    int cut = -1;
+    for (int i = 0; tmp[i]; i++)
+    {
+        if (tmp[i] != ' ')
+            continue;
+        tmp[i] = '\0';
+        bool fits = text_w(tmp, f) <= w;
+        tmp[i] = ' ';
+        if (!fits)
+            break;
+        cut = i;
+    }
+    if (cut < 0)    /* one long word: cut it on line 1 */
+    {
+        rb->strlcpy(l[0], fitted(tmp, fit_len(tmp, f, w)), 64);
+        *rest = 0;
+        return;
+    }
+    tmp[cut] = '\0';
+    rb->strlcpy(l[0], tmp, 64);
+    const char *r = tmp + cut + 1;
+    int n = fit_len(r, f, w);
+    rb->strlcpy(l[1], fitted(r, n), 64);
+    if (n >= 0)
+        *rest = cut + 1;
+    *lines = 2;
+}
+
+/* ---------- bars ---------- */
+#define T_SLIDE      1400   /* ms, an unknown wait's segment across its bar */
+
+void w_bar(int x, int y, int w, int frac, unsigned track, unsigned on)
+{
+    fill(x, y, w, BAR_H, track);
+    if (frac != BAR_UNKNOWN)
+    {
+        fill(x, y, w * clampi(frac, 0, 256) / 256, BAR_H, on);
+        return;
+    }
+    int seg = w / 4, ms = (int)((NOW_US() / 1000) % T_SLIDE);
+    int a = -seg + (w + seg) * ms / T_SLIDE;
+    int l = MAX(a, 0), r = MIN(a + seg, w);
+    fill(x + l, y, r - l, BAR_H, on);
+}
+
+/* ---------- toasts ---------- */
+#define TOAST_H1     40     /* one line */
+#define TOAST_ICON_X 12     /* in the toast */
+#define TOAST_TEXT_X 42
+#define TOAST_TEXT_W (LCD_WIDTH - 2 * TOAST_M - TOAST_TEXT_X - 12)
+#define T_TOAST_IN   180
+#define T_TOAST_OUT  150
+static const short toast_hold[] = { 1500, 2000, 3000, 3000, 2000 };  /* by kind */
+
+#include "shell/toast_art.h"
+
+int toast_h(const struct toast *t)
+{
+    return t->detail[0] ? TOAST_H2 : TOAST_H1;
+}
+
+void toast_draw(const struct toast *t, int dy, int vis)
+{
+    static const unsigned char *const shape[4] = {
+        art_done_shape, art_info_shape, art_warn_shape, art_error_shape };
+    static const unsigned char *const glyph[4] = {
+        art_done_glyph, art_info_glyph, art_warn_glyph, art_error_glyph };
+    const unsigned tint[4] = {
+        C_TOAST_DONE, C_TOAST_INFO, C_TOAST_WARN, C_TOAST_ERROR };
+    int h = toast_h(t);
+    int x = TOAST_M, y = LCD_HEIGHT - TOAST_M - h + dy;
+    int w = LCD_WIDTH - 2 * TOAST_M;
+    use_full();
+    vis = group_begin(y, h, vis);
+    if (met->radius)
+        fill_r(x, y, w, h, met->radius, C_TOAST, vis);
+    else
+        veil(x, y, w, h, C_TOAST, vis);
+    /* drawn whole, then shown at vis over what is under it; the glyphs'
+       cut-outs are the toast's own colour */
+    unsigned under = mix(C_BG, C_TOAST, vis);
+    int iy = y + (h - ART_INFO_SHAPE_H) / 2;
+    int ix = x + TOAST_ICON_X;
+    int k = t->kind == TK_WAIT ? TK_INFO : t->kind;
+    if (t->icon == TI_PHONES)
+        paint_mask(ix, iy, ART_PHONES_W, ART_PHONES_H, art_phones, C_TOAST_FG, vis);
+    else if (t->icon == TI_BATTERY)
+        paint_mask(ix, iy, ART_BATTERY_W, ART_BATTERY_H, art_battery, tint[k], vis);
+    else if (t->icon == TI_CHARGING)
+        paint_mask(ix, iy, ART_CHARGING_W, ART_CHARGING_H, art_charging, C_TOAST_FG, vis);
+    else
+    {
+        paint_mask(ix, iy, ART_INFO_SHAPE_W, ART_INFO_SHAPE_H, shape[k], tint[k], vis);
+        paint_mask(ix, iy, ART_INFO_GLYPH_W, ART_INFO_GLYPH_H, glyph[k],
+                   k == TK_DONE ? C_TOAST_TICK : under, vis);
+    }
+    int tx = x + TOAST_TEXT_X;
+    if (t->detail[0])
+    {
+        int ty = y + (h - font_h[F_LIST] - font_h[F_SUB] + 2) / 2;
+        text(tx, ty, t->title, F_LIST, mix(under, C_TOAST_FG, vis));
+        text(tx, ty + font_h[F_LIST] - 2, t->detail, F_SUB,
+             mix(under, C_TOAST_DIM, vis));
+    }
+    else
+        text(tx, y + (h - font_h[F_LIST]) / 2, t->title, F_LIST,
+             mix(under, C_TOAST_FG, vis));
+    if (t->bar != -1)
+        w_bar(x, y + h - BAR_H, w, t->bar, mix(under, C_TOAST_TRACK, vis),
+              mix(under, C_TOAST_DONE, vis));
+    group_end();
+}
+
+struct envelope toast_env(int kind, unsigned long t0)
+{
+    return (struct envelope){ t0, T_TOAST_IN, toast_hold[kind], T_TOAST_OUT };
+}
+
+bool toast_at(const struct envelope *e, unsigned long now, int *dy, int *vis)
+{
+    int in;
+    bool on = env_at(e, now, &in, vis);
+    *dy = TOAST_RISE * (256 - in) / 256;
+    return on;
+}
+
+void toast_text(struct toast *t, const char *s)
+{
+    char tmp[128], *d = tmp;
+    if (*s == '\f')
+        s++;
+    for (; *s && d < tmp + sizeof(tmp) - 1; s++)
+        *d++ = (*s == '\t' || *s == '\r' || *s == '\v' || *s == '\b' || *s == '\f')
+               ? ' ' : *s;
+    *d = '\0';
+    char *nl = rb->strchr(tmp, '\n');
+    t->detail[0] = '\0';
+    if (nl)
+    {
+        *nl = '\0';
+        for (char *p = nl + 1; *p; p++)
+            if (*p == '\n')
+                *p = ' ';
+        rb->strlcpy(t->detail, fitted(nl + 1, fit_len(nl + 1, F_SUB, TOAST_TEXT_W)),
+                    sizeof(t->detail));
+    }
+    else if (text_w(tmp, F_LIST) > TOAST_TEXT_W)
+    {
+        char l[2][64];
+        int n;
+        wrap2(tmp, F_LIST, TOAST_TEXT_W, l, &n, NULL);
+        rb->strlcpy(t->title, l[0], sizeof(t->title));
+        rb->strlcpy(t->detail, l[1], sizeof(t->detail));
+        return;
+    }
+    rb->strlcpy(t->title, fitted(tmp, fit_len(tmp, F_LIST, TOAST_TEXT_W)),
+                sizeof(t->title));
+}
+
+/* ---------- the volume ring ---------- */
+/* integer atan2: angle clockwise from 12 o'clock, 1024 per turn */
+static const unsigned char atan_tab[65] = {
+    0, 3, 5, 8, 10, 13, 15, 18, 20, 23, 25, 28, 30, 33, 35, 38, 40, 42, 45, 47,
+    49, 52, 54, 56, 58, 61, 63, 65, 67, 69, 71, 74, 76, 78, 80, 82, 84, 85, 87,
+    89, 91, 93, 95, 96, 98, 100, 102, 103, 105, 106, 108, 110, 111, 113, 114,
+    116, 117, 119, 120, 121, 123, 124, 125, 127, 128,
+};
+int angle_cw(int dx, int dy)
+{
+    int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    int a;      /* angle from the vertical axis in the first quadrant, 0..256 */
+    if (ay >= ax)
+        a = ay ? atan_tab[ax * 64 / ay] : 0;
+    else
+        a = 256 - atan_tab[ay * 64 / ax];
+    if (dx >= 0 && dy < 0) return a;            /* upper right */
+    if (dx >= 0) return 512 - a;                /* lower right */
+    if (dy >= 0) return 512 + a;                /* lower left */
+    return 1024 - a;                            /* upper left */
+}
+
+/* antialiased ring pixels, computed once: offset, edge coverage and a tag
+   (the angle for the gauge, the wave number for the speaker) */
+#define RING_RO 44
+#define RING_RI 36
+struct ringpx { signed char x, y; unsigned char cov; short u; };
+static struct ringpx ring[3000], waves[400];
+static int nring, nwaves;
+
+static int annulus(struct ringpx *t, int n, int max, int ro, int ri, int lo, int hi, int tag)
+{
+    for (int y = -ro - 1; y <= ro; y++)
+        for (int x = -ro - 1; x <= ro; x++)
+        {
+            /* pixel centre at (x + .5, y + .5), in half pixels */
+            int px = 2 * x + 1, py = 2 * y + 1;
+            int d2 = px * px + py * py;                 /* 4 r^2 */
+            int co = (4 * ro * ro - d2) * 64 / (4 * ro) + 128;  /* outer edge coverage */
+            int ci = (d2 - 4 * ri * ri) * 64 / (4 * ri) + 128;  /* inner edge */
+            int cov = clampi(MIN(co, ci), 0, 255);
+            int a = angle_cw(px, py);
+            if (!cov || a < lo || a > hi || n >= max)
+                continue;
+            t[n++] = (struct ringpx){ x, y, cov, tag < 0 ? a : tag };
+        }
+    return n;
+}
+
+void ring_init(void)
+{
+    nring = annulus(ring, 0, ARRAYLEN(ring), RING_RO, RING_RI, 0, 1023, -1);
+    for (int i = 0; i < 3; i++)     /* the speaker's waves: 70 degree arcs */
+        nwaves = annulus(waves, nwaves, ARRAYLEN(waves), 7 + 5 * i, 5 + 5 * i,
+                         256 - 100, 256 + 100, i);
+}
+
+/* a full ring from 12 o'clock, filled clockwise up to pct; past cap, out of
+   reach, the track fades; vis 0..256 */
+static void draw_gauge(int cx, int cy, int pct, int cap, int vis)
+{
+    int lim = 1024 * pct / 100, top = 1024 * cap / 100;
+    uint32_t on = spread(C_ACCENT), off = spread(C_TRACK);
+    for (int i = 0; i < nring; i++)
+    {
+        const struct ringpx *r = &ring[i];
+        int a = r->u >= top ? vis / 3 : vis;
+        blend_at(cx + r->x, cy + r->y, r->u < lim ? on : off, (uint32_t)(r->cov * a) >> 11);
+    }
+}
+
+/* a speaker, 28 px wide around cx: level 0 crossed out, else 1-3 waves lit */
+static void draw_speaker(int cx, int cy, int level, unsigned bg, int vis)
+{
+    unsigned ink = mix(bg, C_FG, vis);
+    int x = cx - 13;
+    fill(x, cy - 4, 5, 9, ink);                 /* magnet */
+    rb->lcd_set_foreground(ink);
+    for (int i = 0; i < 7; i++)                 /* cone */
+        rb->lcd_vline(x + 5 + i, cy - 4 - i, cy + 4 + i);
+    int wx = x + 9;                             /* the waves' centre */
+    if (level == 0)
+    {
+        for (int i = 0; i < 9; i++)
+        {
+            fill(wx + 6 + i, cy - 5 + i, 2, 2, ink);
+            fill(wx + 6 + i, cy + 3 - i, 2, 2, ink);
+        }
+        return;
+    }
+    uint32_t c = spread(C_FG);
+    for (int i = 0; i < nwaves; i++)
+    {
+        const struct ringpx *r = &waves[i];
+        int k = r->u < level ? 256 : 56;        /* unlit waves stay faint */
+        blend_at(wx + r->x, cy + r->y, c, (uint32_t)(r->cov * vis / 256 * k) >> 11);
+    }
+}
+
+void w_volume(int cx, int cy, int pct, int cap, unsigned bg, int alpha)
+{
+    char buf[8];
+    int va = group_begin(cy - RING_RO - 1, 2 * RING_RO + 2 + font_h[F_SUB], alpha);
+    draw_gauge(cx, cy, pct, cap, va);
+    draw_speaker(cx, cy, pct == 0 ? 0 : pct <= 33 ? 1 : pct <= 66 ? 2 : 3, bg, va);
+    rb->snprintf(buf, sizeof(buf), "%d%%", pct);
+    text(cx - text_w(buf, F_SUB) / 2, cy + RING_RO + 1, buf, F_SUB, mix(bg, C_FG, va));
+    group_end();
+}
+
+/* ---------- scrolling text ---------- */
+#define SCR_FIRST_MS 1000       /* before the first pass */
+#define SCR_PAUSE_MS 2500       /* between passes */
+#define SCR_PX_S     30         /* speed, px a second */
+#define SCR_GAP      40         /* px from the end to the start coming round */
+#define SCR_FADE     10         /* px */
+#define SCR_MAX_H    32
+static struct scroller {
+    uintptr_t key;              /* what it shows: a new one waits again */
+    unsigned long t0;           /* us, its pause's start */
+    unsigned frame;             /* the frame it was last in */
+    int x, y, w, h;             /* on the screen */
+    int f, tw, off;
+    unsigned fg;
+    char s[128];
+    fb_data bg[LCD_WIDTH * SCR_MAX_H];
+} scr[SCR_N];
+static unsigned scr_frame;      /* frames drawn */
+
+/* a pass, ms */
+static unsigned long scr_pass_ms(const struct scroller *s)
+{
+    return (unsigned long)(s->tw + SCR_GAP) * 1000 / SCR_PX_S;
+}
+
+/* ms into the current pass and its pause, -1 in the first pause */
+static long scr_t(const struct scroller *s, unsigned long now)
+{
+    unsigned long e = (now - s->t0) / 1000;
+    if (e < SCR_FIRST_MS)
+        return -1;
+    return (long)((e - SCR_FIRST_MS) % (scr_pass_ms(s) + SCR_PAUSE_MS));
+}
+
+static int scr_off(const struct scroller *s, unsigned long now)
+{
+    long t = scr_t(s, now);
+    return t < 0 || (unsigned long)t >= scr_pass_ms(s) ? 0 : (int)(t * SCR_PX_S / 1000);
+}
+
+bool scr_text(int i, uintptr_t key, int x, int y, int w, const char *str, int f,
+              unsigned fg)
+{
+    struct scroller *s = &scr[i];
+    x += clip_x;
+    y += clip_y;
+    int h = font_h[f];
+    if (h > SCR_MAX_H || w <= 2 * SCR_FADE || x < bl_x0 || y < bl_y0 || x + w > bl_x1
+        || y + h > bl_y1)
+        return false;
+    if (s->key != key || s->frame + 1 != scr_frame)
+    {
+        s->key = key;
+        s->t0 = now_us;
+    }
+    s->frame = scr_frame;
+    s->x = x; s->y = y; s->w = w; s->h = h;
+    s->f = f;
+    s->fg = fg;
+    rb->strlcpy(s->s, str, sizeof(s->s));
+    s->tw = text_w(s->s, f);
+    return true;
+}
+
+/* its background as kept, the text over it at its offset, faded at the
+   edges: on the left as it leaves, on the right where it is cut */
+static void scr_paint(const struct scroller *s)
+{
+    for (int r = 0; r < s->h; r++)
+        rb->memcpy(fb + (s->y + r) * fb_stride + s->x, s->bg + r * s->w,
+                   s->w * sizeof(fb_data));
+    use_clip(s->x, s->y, s->w, s->h);
+    text(-s->off, 0, s->s, s->f, s->fg);
+    if (s->tw + SCR_GAP - s->off < s->w)
+        text(s->tw + SCR_GAP - s->off, 0, s->s, s->f, s->fg);
+    use_full();
+    int left = MIN(s->off, SCR_FADE);
+    for (int d = 0; d < SCR_FADE; d++)
+    {
+        uint32_t a = 32 - 32 * (d + 1) / (SCR_FADE + 1);    /* of the background */
+        for (int r = 0; r < s->h; r++)
+        {
+            const fb_data *b = s->bg + r * s->w;
+            blend_at(s->x + s->w - 1 - d, s->y + r, spread(b[s->w - 1 - d]), a);
+            if (left)
+                blend_at(s->x + d, s->y + r, spread(b[d]), a * left / SCR_FADE);
+        }
+    }
+}
+
+void scr_frame_begin(void)
+{
+    scr_frame++;
+}
+
+void scr_frame_end(void)
+{
+    use_full();
+    for (int i = 0; i < SCR_N; i++)
+    {
+        struct scroller *s = &scr[i];
+        if (s->frame != scr_frame)
+            continue;
+        for (int r = 0; r < s->h; r++)
+            rb->memcpy(s->bg + r * s->w, fb + (s->y + r) * fb_stride + s->x,
+                       s->w * sizeof(fb_data));
+        s->off = scr_off(s, now_us);
+        scr_paint(s);
+    }
+}
+
+long scr_next(unsigned long now)
+{
+    long due = -1;
+    for (int i = 0; i < SCR_N; i++)
+    {
+        const struct scroller *s = &scr[i];
+        if (s->frame != scr_frame)
+            continue;
+        long t = scr_t(s, now), pass = (long)scr_pass_ms(s);
+        long ms = scr_off(s, now) != s->off ? 0
+                : t < 0 ? (long)(SCR_FIRST_MS - (now - s->t0) / 1000)
+                : t >= pass ? pass + SCR_PAUSE_MS - t
+                : ((s->off + 1) * 1000 + SCR_PX_S - 1) / SCR_PX_S - t;
+        if (due < 0 || ms < due)
+            due = ms;
+    }
+    return due;
+}
+
+void scr_step(unsigned long now)
+{
+    for (int i = 0; i < SCR_N; i++)
+    {
+        struct scroller *s = &scr[i];
+        int off = scr_off(s, now);
+        if (s->frame != scr_frame || off == s->off)
+            continue;
+        s->off = off;
+        scr_paint(s);
+        rb->lcd_update_rect(s->x, s->y, s->w, s->h);
+    }
+}
+
 /* group opacity: rows y..y+h of the full width are kept before a part is
    drawn opaque, then given back at 256 - alpha, so the part shows at
    alpha over whatever was under it, a cover as well as the background */
