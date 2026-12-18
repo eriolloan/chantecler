@@ -42,9 +42,22 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     à convertir au cas par cas, si un fondu se voit en gris sur une image ;
   - texte dessiné une fois puis déplacé (`w_text_cached`) : pas fait,
     seul le texte qui défile garde son fond ;
-  - coût par image jamais mesuré sur l'iPod : saccades remarquées ;
-    relever `/.rockbox/frames.txt` (écrit au branchement USB) sur
-    quickscreen et toast au-dessus d'une pochette.
+  - saccades : premier relevé le 18/12 (`frames.txt`, écrit au
+    branchement USB). Lancer la lecture (Resume) gèle Now Playing 660 ms
+    après sa première image, et l'animation est perdue (`play_pending`,
+    `resume_pending` : le démarrage du cœur est synchrone ; le lancer à
+    la fin de la transition ? choix en attente). Grande pochette : 22 ms
+    dans une image. Une fois, `lcd_update` a pris 34,6 ms (1,9 d'habitude).
+    Écarts de 52 à 57 ms dans chaque animation, alors que le dessin prend
+    8 ms : le temps part après l'image (le `yield` aux autres tâches).
+    Le relevé mesure désormais ce temps (`after`) et détaille les images
+    de plus de 40 ms ; second relevé à faire.
+- **Bug : panic « abandon ship! dircache »** au branchement USB, vu
+  plusieurs fois (build du 15/12). Le dircache se termine alors qu'une
+  tâche attend encore une ressource qu'il tient. Cause non trouvée à la
+  lecture du code. Le message nomme désormais les tâches en attente et
+  l'adresse de la ressource ; le firmware de chaque build installé est
+  gardé dans `~/.cache/rockbox-ipod6g-elf/` pour décoder l'adresse.
 - **Menu contextuel** : fait (maquettes MC1-MC7). SELECT maintenu l'ouvre
   comme un niveau de plus. Bibliothèque : Play Next, Queue (le « Add » de
   Rockbox), Album Info / Track Info ; épisodes : Mark Played, Play Next,
