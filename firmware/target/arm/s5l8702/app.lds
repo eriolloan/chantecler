@@ -114,6 +114,14 @@ SECTIONS
        _end = .;
     } > DRAM
 
+    /* kept through a reset: neither loaded nor cleared */
+    .noinit (NOLOAD) :
+    {
+        . = ALIGN(32);
+        *(.noinit*)
+        . = ALIGN(32);
+    } > DRAM
+
     .audiobuf (NOLOAD) :
     {
         . = ALIGN(4);

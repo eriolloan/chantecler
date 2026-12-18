@@ -466,6 +466,11 @@ void dmac_ch_stop(struct dmac_ch* ch)
     restore_irq(flags);
 }
 
+void dmac_ch_wait_hw(struct dmac_ch *ch)
+{
+    while (DMACCxCONFIG(ch->baddr) & DMACCxCONFIG_E_BIT);
+}
+
 bool dmac_ch_running(struct dmac_ch *ch)
 {
     PANIC_DEBUG_CHANNEL(ch);

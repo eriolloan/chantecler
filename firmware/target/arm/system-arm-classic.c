@@ -23,6 +23,7 @@
 #include "lcd.h"
 #include "font.h"
 #include "gcc_extensions.h"
+#include "panic.h"
 
 #include <get_sp.h>
 #include <backtrace.h>
@@ -102,10 +103,11 @@ void NORETURN_ATTR UIE(unsigned int pc, unsigned int num)
 #endif
     unsigned line = 0;
 
+    panic_record_begin();
     lcd_setfont(FONT_SYSFIXED);
     lcd_set_viewport(NULL);
     lcd_clear_display();
-    lcd_putsf(0, line++, "%s at %08x" IF_COP(" (%d)"), uiename[num], pc IF_COP(, CURRENT_CORE));
+    panic_putsf(0, &line, "%s at %08x" IF_COP(" (%d)"), uiename[num], pc IF_COP(, CURRENT_CORE));
 
 #if !defined(CPU_ARM7TDMI) && (CONFIG_CPU != RK27XX) /* arm7tdmi has no MPU/MMU */
     if(num == 1 || num == 2) /* prefetch / data abort */
@@ -120,23 +122,23 @@ void NORETURN_ATTR UIE(unsigned int pc, unsigned int num)
 #endif
             asm volatile( "mrc p15, 0, %0, c5, c0, 0\n" : "=r"(status));
 
-        lcd_putsf(0, line++, "FSR 0x%x", status);
+        panic_putsf(0, &line, "FSR 0x%x", status);
 
         unsigned int domain = (status >> 4) & 0xf;
         unsigned int fault = status & 0xf;
 #if ARM_ARCH >= 6
         fault |= (status & (1<<10)) >> 6; /* fault is 5 bits on armv6 */
 #endif
-        lcd_putsf(0, line++, "(domain %d, fault %d)", domain, fault);
+        panic_putsf(0, &line, "(domain %d, fault %d)", domain, fault);
 
         if(num == 2) /* data abort */
         {
             register unsigned address;
             /* read FAR (fault address register) */
             asm volatile( "mrc p15, 0, %0, c6, c0\n" : "=r"(address));
-            lcd_putsf(0, line++, "address 0x%8x", address);
+            panic_putsf(0, &line, "address 0x%8x", address);
 #if ARM_ARCH >= 6
-            lcd_putsf(0, line++, (status & (1<<11)) ? "(write)" : "(read)");
+            panic_putsf(0, &line, "%s", (status & (1<<11)) ? "(write)" : "(read)");
 #endif
         }
     }   /* num == 1 || num == 2 // prefetch/data abort */

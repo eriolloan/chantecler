@@ -442,6 +442,16 @@ static void displaylcd_wait_dma(void)
         yield();
 }
 
+/* the channel free for the next frame; irqs_off: the transfer in flight
+   is dropped, no completion would ever be seen */
+static void displaylcd_idle(bool irqs_off)
+{
+    if (irqs_off)
+        dmac_ch_stop(&lcd_dma_ch);
+    else
+        displaylcd_wait_dma();
+}
+
 #ifdef HAVE_HW_VIDEO_DISPLAY
 void lcd_video_delay(void)
 {
@@ -568,8 +578,12 @@ void lcd_update_rect(int x, int y, int width, int height)
     fb_data* p = FBADDR(x,y);
     uint16_t* out;
 
-    /* FIXME: ISR()->panicf()->lcd_update() blocks forever */
-    mutex_lock(&lcd_mutex);
+    /* Interrupts off (a panic, an exception): no thread may run nor a DMA
+       completion arrive. The lock is not waited for, and the frame is sent
+       and waited for on the hardware, so that no thread draws over it. */
+    bool irqs_off = !irq_enabled();
+    if (!irqs_off)
+        mutex_lock(&lcd_mutex);
     lcd_video_complete();
     if (lcd_ispowered)
     {
@@ -581,7 +595,7 @@ void lcd_update_rect(int x, int y, int width, int height)
         //      since it does not check the same status bit as when writing command/data
 
 #ifndef LCD_DMA_OVERLAP
-        displaylcd_wait_dma();
+        displaylcd_idle(irqs_off);
         displaylcd_setup(x, y, width, height);
 #endif
 
@@ -602,7 +616,7 @@ void lcd_update_rect(int x, int y, int width, int height)
 #ifdef LCD_DMA_OVERLAP
         /* Only command writes and buffer submission wait for the previous
          * transfer. The copy above uses the other, idle buffer. */
-        displaylcd_wait_dma();
+        displaylcd_idle(irqs_off);
         displaylcd_setup(x, y, width, height);
 #endif
 #if defined(HAVE_COMPOSITE_VIDEO_OUT) && !defined(BOOTLOADER)
@@ -610,8 +624,11 @@ void lcd_update_rect(int x, int y, int width, int height)
                                       original_height, width);
 #endif
         displaylcd_dma(pixels);
+        if (irqs_off)
+            dmac_ch_wait_hw(&lcd_dma_ch);
     }
-    mutex_unlock(&lcd_mutex);
+    if (!irqs_off)
+        mutex_unlock(&lcd_mutex);
 }
 
 /* Line write helper function for lcd_yuv_blit. Writes two lines of yuv420. */

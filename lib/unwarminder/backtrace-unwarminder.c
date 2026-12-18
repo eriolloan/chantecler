@@ -24,6 +24,7 @@
 
 #include "backtrace.h"
 #include "safe_read.h"
+#include "panic.h"
 
 /***************************************************************************
  * Prototypes
@@ -77,9 +78,9 @@ static Boolean CliReport(void *data, Int32 address)
     unsigned *line = (unsigned *)data;
 
 
-    lcd_putsf(0, (*line)++, "    %c: %08x",
-              (address & 0x1) ? 'T' : 'A',
-              address & (~0x1));
+    panic_putsf(0, line, "    %c: %08x",
+                (address & 0x1) ? 'T' : 'A',
+                address & (~0x1));
     lcd_update();
 
     return TRUE;
@@ -108,13 +109,13 @@ Boolean CliInvalidateW(const Int32 a)
 
 void rb_backtrace(int pcAddr, int spAddr, unsigned *line)
 {
-    lcd_putsf(0, (*line)++, "pc:%08x", pcAddr); 
-    lcd_putsf(0, (*line)++, "sp:%08x", spAddr);
+    panic_putsf(0, line, "pc:%08x", pcAddr);
+    panic_putsf(0, line, "sp:%08x", spAddr);
     lcd_update();
 
     UnwindStart(pcAddr, spAddr, &cliCallbacks, (void *)line);
 
-    lcd_puts(0, (*line)++, "bt end");
+    panic_putsf(0, line, "bt end");
     lcd_update();
 }
 

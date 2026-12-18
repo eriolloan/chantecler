@@ -260,6 +260,9 @@ void dmac_ch_queue_2d(struct dmac_ch *ch, void *srcaddr, void *dstaddr,
                 dmac_ch_queue_2d(ch, srcaddr, dstaddr, size, 0, 0, cb_data)
 
 void dmac_ch_stop(struct dmac_ch* ch);
+/* for a caller with interrupts off, which no completion reaches: spins
+   until the hardware is done with the channel's transfer */
+void dmac_ch_wait_hw(struct dmac_ch *ch);
 
 bool dmac_ch_running(struct dmac_ch *ch);
 

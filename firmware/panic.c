@@ -44,6 +44,75 @@ char panic_buf[128];
 static char panic_buf[128];
 #endif
 
+#ifdef HAVE_PANIC_RECORD
+/* What the screen said, kept through the reset that follows: the section
+   is neither loaded nor cleared at start, and the bootloader does not
+   reach it. The cache is written back at each line, the screen may never
+   finish. */
+#define PANIC_RECORD_MAGIC 0x50524543       /* "PREC" */
+static struct
+{
+    uint32_t magic, len, sum;
+    char text[2048];
+} precord __attribute__((section(".noinit")));
+
+/* the first failure of a start is the one to read: a later one, met while
+   drawing it, adds its lines after */
+static bool record_open;
+
+static uint32_t record_sum(void)
+{
+    uint32_t s = 0x811c9dc5 ^ precord.len;  /* FNV-1a */
+    for (uint32_t i = 0; i < precord.len; i++)
+        s = (s ^ (unsigned char)precord.text[i]) * 0x01000193;
+    return s;
+}
+
+void panic_record_begin(void)
+{
+    if (record_open)
+        return;
+    record_open = true;
+    precord.magic = 0;
+    precord.len = 0;
+}
+
+static void record_line(const char *s)
+{
+    size_t room = sizeof(precord.text) - precord.len;
+    size_t n = MIN(strlen(s), room);
+    memcpy(precord.text + precord.len, s, n);
+    precord.len += n;
+    if (precord.len < sizeof(precord.text))
+        precord.text[precord.len++] = '\n';
+    precord.sum = record_sum();
+    precord.magic = PANIC_RECORD_MAGIC;
+    commit_dcache_range(&precord, sizeof(precord));
+}
+
+size_t panic_record_take(const char **text)
+{
+    bool ok = precord.magic == PANIC_RECORD_MAGIC
+              && precord.len <= sizeof(precord.text) && precord.sum == record_sum();
+    precord.magic = 0;
+    *text = precord.text;
+    return ok ? precord.len : 0;
+}
+#else
+static inline void record_line(const char *s) { (void)s; }
+#endif
+
+void panic_putsf(int x, unsigned *line, const char *fmt, ...)
+{
+    static char buf[64];    /* a stack may be what failed */
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    lcd_puts(x, (*line)++, buf);
+    record_line(buf);
+}
+
 #define LINECHARS (LCD_WIDTH/SYSFONT_WIDTH) - 2
 
 #if defined(CPU_ARM) && defined(HAVE_RB_BACKTRACE)
@@ -92,6 +161,24 @@ void panicf( const char *fmt, ...)
 #endif
 #endif /* SIMULATOR */
 
+    /* a panic met while drawing one: the first stays on screen, this one
+       takes the last line, and nothing more is tried */
+    static bool panicking;
+    if (panicking)
+    {
+        unsigned last = LCD_HEIGHT / SYSFONT_HEIGHT - 1;
+        va_start( ap, fmt );
+        vsnprintf( panic_buf, sizeof(panic_buf), fmt, ap );
+        va_end( ap );
+        panic_putsf(0, &last, "again: %s", panic_buf);
+        lcd_update();
+        system_exception_wait();
+        system_reboot();
+        while (1);
+    }
+    panicking = true;
+
+    panic_record_begin();
     va_start( ap, fmt );
     vsnprintf( panic_buf, sizeof(panic_buf), fmt, ap );
     va_end( ap );
@@ -108,6 +195,8 @@ void panicf( const char *fmt, ...)
     lcd_clear_display();
     lcd_setfont(FONT_SYSFIXED);
     lcd_puts(1, y++, (unsigned char *) "*PANIC* (" RBVERSION ")");
+    record_line("*PANIC* (" RBVERSION ")");
+    record_line(panic_buf);
     {
         /* wrap panic line */
         int i, len = strlen(panic_buf);
@@ -129,17 +218,24 @@ void panicf( const char *fmt, ...)
     lcd_update();
     DEBUGF("%s", panic_buf);
 
-#ifdef HAVE_ADJUSTABLE_CPU_FREQ
-    if (cpu_boost_lock())
+#ifdef is_thread_context
+    /* both may take a lock, which an interrupt handler may not: from one,
+       each was a panic of its own, and so on until the stack ran out */
+    if (is_thread_context())
+#endif
     {
-        set_cpu_frequency(0);
-        cpu_boost_unlock();
-    }
+#ifdef HAVE_ADJUSTABLE_CPU_FREQ
+        if (cpu_boost_lock())
+        {
+            set_cpu_frequency(0);
+            cpu_boost_unlock();
+        }
 #endif /* HAVE_ADJUSTABLE_CPU_FREQ */
 
 #ifdef HAVE_ATA_POWER_OFF
-    ide_power_enable(false);
+        ide_power_enable(false);
 #endif
+    }
 
     system_exception_wait(); /* if this returns, try to reboot */
     system_reboot();

@@ -146,6 +146,12 @@
 /* Define this if you have a software controlled poweroff */
 #define HAVE_SW_POWEROFF
 
+#if !defined(BOOTLOADER) && !defined(SIMULATOR)
+/* what a panic's screen said is written to /.rockbox/panic.txt at the
+   next start */
+#define HAVE_PANIC_RECORD
+#endif
+
 /* Buffer for plugins and codecs. */
 #define PLUGIN_BUFFER_SIZE  0x200000 /* 2 MiB */
 #define CODEC_SIZE          0x80000 /* 512 KiB */

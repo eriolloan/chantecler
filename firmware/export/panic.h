@@ -21,9 +21,24 @@
 #ifndef __PANIC_H__
 #define __PANIC_H__
 
+#include <stddef.h>
 #include "config.h"
 #include "gcc_extensions.h"
 
 void panicf( const char *fmt, ... ) ATTRIBUTE_PRINTF(1, 2) NORETURN_ATTR;
+
+/* a line of the panic or exception screen: drawn at line *line, which
+   moves on, and kept where the target keeps a record */
+void panic_putsf(int x, unsigned *line, const char *fmt, ...) ATTRIBUTE_PRINTF(3, 4);
+
+#ifdef HAVE_PANIC_RECORD
+/* an exception's screen starts a record of its own */
+void panic_record_begin(void);
+/* the record a panic or an exception left before this start, once:
+   its length, 0 if none */
+size_t panic_record_take(const char **text);
+#else
+static inline void panic_record_begin(void) {}
+#endif
 
 #endif /* __PANIC_H__ */

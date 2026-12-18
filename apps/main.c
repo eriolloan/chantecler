@@ -218,6 +218,24 @@ int main(void)
         }
     }
 #endif
+#ifdef HAVE_PANIC_RECORD
+    {
+        /* the screen of a panic before this start, kept for reading over
+           USB */
+        const char *text;
+        size_t len = panic_record_take(&text);
+        int fd = len ? open(ROCKBOX_DIR "/panic.txt", O_CREAT|O_WRONLY|O_APPEND, 0666) : -1;
+        if (fd >= 0)
+        {
+            struct tm *tm = get_time();
+            fdprintf(fd, "--- found at the start of %04d-%02d-%02d %02d:%02d\n",
+                     tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
+                     tm->tm_hour, tm->tm_min);
+            write(fd, text, len);
+            close(fd);
+        }
+    }
+#endif
 
 #ifdef AUTOROCK
     {
