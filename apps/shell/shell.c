@@ -9095,7 +9095,8 @@ static bool pod_live(void)
 static void np_toggle(bool open);
 
 /* the playlist made, its track idx plays from el ms (0: where the core
-   resumes it) once the first frame of Now Playing opening is out */
+   resumes it) once Now Playing has opened: the core's start is
+   synchronous (660 ms seen) and would freeze the opening */
 static long play_el;
 static void np_play(int idx, long el)
 {
@@ -10017,8 +10018,8 @@ static void home_refresh(void)
     }
 }
 
-/* SELECT on home: Now Playing opens over it (a resume starts once the
-   first frame is out); a section takes the screen, its title growing
+/* SELECT on home: Now Playing opens over it (a resume starts once it has
+   opened); a section takes the screen, its title growing
    out of the entry */
 static void home_select(void)
 {
@@ -11095,22 +11096,6 @@ static void run(void)
             unsigned long t1 = NOW_US();
             rb->lcd_update();
             t2 = NOW_US();
-            if (play_pending >= 0)
-            {
-                /* the browser is off screen before the disk and the audio
-                   DMA start competing with lcd_update for the bus */
-                rb->playlist_start(play_pending, play_el, 0);
-                play_pending = -1;
-            }
-            if (resume_pending)
-            {
-                struct system_status *gs = rb->global_status;
-                rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
-                                          gs->resume_elapsed, gs->resume_offset);
-                resume_pending = false;
-                if (home_on && !np_open)
-                    home_refresh();     /* Resume is Now Playing now */
-            }
             if (anim)
                 session_frame(t0, t1 - t0);
             else
@@ -11134,6 +11119,22 @@ static void run(void)
             seg_prev.draw = seg_prev.lcd = 0;
             if (scr_ms == 0)
                 scr_step(t0);
+        }
+        /* a playback asked for starts once the transition is over: the
+           core's start is synchronous and would freeze it */
+        if (!tk_on && play_pending >= 0)
+        {
+            rb->playlist_start(play_pending, play_el, 0);
+            play_pending = -1;
+        }
+        if (!tk_on && resume_pending)
+        {
+            struct system_status *gs = rb->global_status;
+            rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
+                                      gs->resume_elapsed, gs->resume_offset);
+            resume_pending = false;
+            if (home_on && !np_open)
+                home_refresh();     /* Resume is Now Playing now */
         }
         t_end = NOW_US();
         seg_prev.after = t2 ? t_end - t2 : 0;
