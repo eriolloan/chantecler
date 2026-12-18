@@ -38,8 +38,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   toast, anneau de volume et titres fondent en vraie transparence
   (`group_begin`/`group_end`, `text_a`).
 - **Restes du chantier des widgets** :
-  - 84 fondus encore opaques (`mix(C_BG, …)`), justes sur un fond uni :
-    à convertir au cas par cas, si un fondu se voit en gris sur une image ;
+  - 70 `mix(C_BG, …)` dans `shell.c` au 18/12, dont des fondus encore
+    opaques, justes sur un fond uni : ne convertir que ceux qui passent sur
+    une image, au cas par cas, en vérifiant la colonne `text` de
+    `frames.txt` ; un aplat plein écran transparent est à mesurer ;
   - texte dessiné une fois puis déplacé (`w_text_cached`) : pas fait,
     seul le texte qui défile garde son fond ;
   - saccades : relevés du 18/12 (`frames.txt`, écrit au branchement USB).
@@ -77,7 +79,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
       échantillon, Surround 438, Volume Leveling 251, Ear Fatigue
       Reduction 224. Lignes à retard optimisées (`bdc81097dd`) : Bass
       Depth 437, Surround 317, soit 57 MHz au lieu de 74 ; 36,1 images/s
-      pendant la lecture.
+      pendant la lecture. Une seule position par ligne à retard
+      (`d6884ced63`) : Bass Depth 414, Surround 272. Chaîne complète
+      (avec Volume Leveling 252 et Ear Fatigue Reduction 225) : 1 219
+      cycles par échantillon, environ 54 MHz.
 - **Bug : panic « abandon ship! dircache »** au branchement USB, vu
   plusieurs fois (build du 15/12). Le dircache se termine alors qu'une
   tâche attend encore une ressource qu'il tient. Cause non trouvée à la

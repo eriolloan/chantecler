@@ -153,6 +153,26 @@ Le champ **Portée** dit à qui la modification profite :
   - animations pendant la lecture : 33,8 → 36,1 images/s, pire trou moyen
     49,5 → 45,1 ms.
 
+### Une seule position par ligne à retard
+- **Portée** : générique. `lib/rbcodec/dsp/pbe.c`, `surround.c`,
+  `dsp_filter.h`, `d6884ced63`.
+- **Constat** : chaque ligne à retard avait une position de lecture et une
+  d'écriture, qui avançaient et repartaient à zéro ensemble : on lisait
+  puis réécrivait toujours la même case, avec deux tests de retour au
+  début.
+- **Correction** : `delay_tap` lit l'ancien échantillon et écrit le nouveau
+  à une seule position, un seul test. Bass Depth passe de 6 positions à 3
+  par canal, Surround de 10 à 5.
+- **Écarté** : enchaîner les cinq filtres de Bass Depth en une passe.
+  L'ARM926 n'a que 14 registres utilisables et chaque filtre en demande 9 :
+  il faudrait recharger coefficients et historique à chaque échantillon
+  (~15 cycles par filtre) pour économiser ~6 cycles par filtre.
+- **Résultat** :
+  - son identique au bit près (somme de contrôle avec Bass Depth 75 %,
+    Surround 10 ms, 50 % : `441d0e63` avant et après, au simulateur) ;
+  - sur l'iPod : Bass Depth 437 → 414 cycles par échantillon stéréo,
+    Surround 317 → 272 ; 68 cycles de moins, environ 3 MHz.
+
 ### Défilement de lecture à la cadence d'affichage
 - **Portée** : interface. `ceb9533`.
 - **Cause** : Now Playing dormait un quart de seconde par image pendant une
