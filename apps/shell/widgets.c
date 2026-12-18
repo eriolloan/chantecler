@@ -813,6 +813,18 @@ bool tw_moving(const struct tween *t, unsigned long now)
 {
     return (int)((now - t->t0) / 1000) < t->dur;
 }
+int tw_lin(const struct tween *t, unsigned long now)
+{
+    int ms = (int)((now - t->t0) / 1000);
+    return ms >= t->dur ? t->to : lerp(t->from, t->to, ms * 256 / t->dur);
+}
+void tw_run(struct tween *t, int from, int to, unsigned long now, int dur_full)
+{
+    t->from = from;
+    t->to = to;
+    t->t0 = now;
+    t->dur = MAX(1, (to > from ? to - from : from - to) * dur_full / 256);
+}
 
 void w_seg(int x, int y, int w, const char *const *lab, int n, int at, int sel,
            int act, int alpha)

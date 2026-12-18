@@ -230,6 +230,10 @@ int tw_at(const struct tween *t, unsigned long now);
 void tw_go(struct tween *t, int to, unsigned long now, int dur);
 void tw_set(struct tween *t, int v);
 bool tw_moving(const struct tween *t, unsigned long now);
+/* a progress: linear, at a constant speed (a full run takes dur_full ms),
+   eased where it is read; turned back midway, it runs back from there */
+int tw_lin(const struct tween *t, unsigned long now);
+void tw_run(struct tween *t, int from, int to, unsigned long now, int dur_full);
 
 /* ---------- envelopes: in (ease-out), held, out (linear), from t0 ---------- */
 struct envelope { unsigned long t0; short in, hold, out; };

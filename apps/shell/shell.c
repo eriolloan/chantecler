@@ -333,7 +333,8 @@ struct column {
     int pos;                /* animated row position, 1/256 */
     /* the selected row opens its margins over time, the previous one
        closes: both run on the clock, not on the list's position */
-    int open_row, open_p, close_row, close_p;
+    int open_row, close_row;
+    struct tween open_tw, close_tw;     /* 0..256, linear: see row_open */
     bool two;               /* rows carry a second line */
     int filt_tag[2];
     int32_t filt_seek[2];
@@ -1900,11 +1901,12 @@ static int row_cover(const struct column *c, int k)
     return row_is_header(c, k) ? 0 : clampi(256 - d, 0, 256);
 }
 
-/* how open row k's margins are, 0..256, eased */
+/* how open row k's margins are, 0..256, eased: the closing row runs the
+   opening's curve backwards */
 static int row_open(const struct column *c, int k)
 {
-    if (k == c->open_row) return ease(c->open_p);
-    if (k == c->close_row) return ease(c->close_p);
+    if (k == c->open_row) return ease(tw_lin(&c->open_tw, now_us));
+    if (k == c->close_row) return ease(tw_lin(&c->close_tw, now_us));
     return 0;
 }
 
@@ -1942,10 +1944,11 @@ static void select_row(struct column *c, int s)
 {
     if (s == c->open_row)
         return;
-    int prev = c->open_row, prev_p = c->open_p;
-    c->open_p = s == c->close_row ? c->close_p : 0;
-    c->close_row = prev;
-    c->close_p = prev_p;
+    int prev_p = tw_lin(&c->open_tw, now_us);
+    int from = s == c->close_row ? tw_lin(&c->close_tw, now_us) : 0;
+    tw_run(&c->close_tw, prev_p, 0, now_us, T_OPEN);
+    tw_run(&c->open_tw, from, 256, now_us, T_OPEN);
+    c->close_row = c->open_row;
     c->open_row = s;
     c->sel = s;
 }
@@ -3949,7 +3952,7 @@ static bool queue_load(int sel)
     }
     c->pos = c->sel * 256;
     c->open_row = c->sel;
-    c->open_p = 256;
+    tw_set(&c->open_tw, 256);
     c->close_row = -1;
     return true;
 }
@@ -8566,7 +8569,7 @@ static void reset_column(struct column *n, int level)
     rb->memset(n, 0, sizeof(*n));
     n->ar = &arenas[level];
     n->open_row = 0;
-    n->open_p = 256;
+    tw_set(&n->open_tw, 256);
     n->close_row = -1;
 }
 
@@ -8877,7 +8880,7 @@ static void col_place(struct column *c, int s)
 {
     c->sel = c->open_row = s;
     c->pos = s * 256;
-    c->open_p = 256;
+    tw_set(&c->open_tw, 256);
     c->close_row = -1;
 }
 
@@ -9440,7 +9443,7 @@ static void menu_reset(struct column *m, struct item *buf)
     m->kind = K_MENU;
     m->items = buf;
     m->close_row = -1;
-    m->open_p = 256;
+    tw_set(&m->open_tw, 256);
 }
 
 static void menu_add(struct column *m, int act, const char *name)
@@ -9850,9 +9853,9 @@ static void panel_select(void)
         c->sel = keep.sel;
         c->pos = keep.pos;
         c->open_row = keep.open_row;
-        c->open_p = keep.open_p;
+        c->open_tw = keep.open_tw;
         c->close_row = keep.close_row;
-        c->close_p = keep.close_p;
+        c->close_tw = keep.close_tw;
     }
     session_mark("setting");
 }
@@ -10007,7 +10010,7 @@ static void home_refresh(void)
     {
         hcol.sel = hcol.open_row = s;
         hcol.pos = s * 256;
-        hcol.open_p = 256;
+        tw_set(&hcol.open_tw, 256);
         hcol.close_row = -1;
     }
 }
@@ -10276,12 +10279,12 @@ static void np_select(void)
 /* ---------- per-frame update ---------- */
 static bool col_moving(const struct column *c)
 {
-    return c->pos != c->sel * 256 || c->open_p < 256 || c->close_row >= 0;
+    return c->pos != c->sel * 256 || tw_moving(&c->open_tw, now_us) || c->close_row >= 0;
 }
 
-/* a column chases its target (exponential approach), and its selected row
-   opens on its own clock */
-static bool col_step(struct column *c, int k, int step)
+/* a column chases its target (exponential approach); its rows open and
+   close on their tweens, the closed one let go once shut */
+static bool col_step(struct column *c, int k)
 {
     bool anim = col_moving(c);
     int target = c->sel * 256;
@@ -10293,13 +10296,8 @@ static bool col_step(struct column *c, int k, int step)
         if (diff > -4 && diff < 4) s = diff;
         c->pos += s;
     }
-    if (c->open_p < 256)
-        c->open_p = MIN(256, c->open_p + step);
-    if (c->close_row >= 0)
-    {
-        c->close_p = MAX(0, c->close_p - step);
-        if (c->close_p == 0) c->close_row = -1;
-    }
+    if (c->close_row >= 0 && !tw_moving(&c->close_tw, now_us))
+        c->close_row = -1;
     return anim;
 }
 
@@ -10330,13 +10328,12 @@ static bool update(unsigned long now)
         seek_apply();
 
     int k = clampi(dt * 256 / (SCROLL_TAU + dt), 1, 256);
-    int step = clampi(dt * 256 / T_OPEN, 1, 256);
     for (int i = 0; i <= depth; i++)
-        anim |= col_step(&cols[i], k, step);
+        anim |= col_step(&cols[i], k);
     if (home_on)
-        anim |= col_step(&hcol, k, step);
+        anim |= col_step(&hcol, k);
     if (q_open)
-        anim |= col_step(&qcol, k, step);
+        anim |= col_step(&qcol, k);
     if (qm_p != (qm_open ? 256 : 0))
     {
         int t = clampi((int)((now - qm_t0) / 1000) * 256 / T_LEVEL, 0, 256);
@@ -10344,7 +10341,7 @@ static bool update(unsigned long now)
         anim = true;
     }
     if (qm_p)
-        anim |= col_step(&qmcol, k, step);
+        anim |= col_step(&qmcol, k);
     return anim;
 }
 
