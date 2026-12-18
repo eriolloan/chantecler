@@ -169,6 +169,15 @@ struct session {
    lcd_update, after it (a playback start, the yield to the other
    threads), then outside our code, input, per-frame update, get_time */
 struct seg { unsigned long draw, lcd, after, outside, input, update, clock; };
+#ifdef HAVE_THREAD_CPU_TIME
+/* one lcd_update: its steps, and who had the CPU while it ran */
+struct lcd_cpu {
+    struct lcd_timing lt;
+    const char *name[3];    /* the threads, ours and idle included, that ran most */
+    unsigned long us[3];
+    unsigned long irq_us;   /* all interrupt handlers */
+};
+#endif
 struct hitch {
     int session, frame;
     unsigned long gap;
@@ -182,7 +191,7 @@ struct hitch {
     const char *thief;      /* the thread other than ours that ran most in the gap */
     unsigned long thief_us;
     int codec_prio;         /* 16 as the interface; lower is ahead of it */
-    struct lcd_timing lt;   /* the frame's lcd_update, broken down */
+    struct lcd_cpu lc;      /* the lcd_update of the gap, broken down */
     unsigned long irq_total_us;         /* all interrupt handlers in the gap */
     unsigned long irq_top_us, irq_top_n;
     int irq_top;                        /* the source that took most of it */
@@ -210,9 +219,14 @@ static void session_mark(const char *what) { pending_what = what; }
 #ifdef HAVE_THREAD_CPU_TIME
 /* each thread's CPU time when the session began; [0] is the idle time */
 static unsigned long cpu_snap[MAXTHREADS + 1];
-/* and when the last frame began */
-static unsigned long frame_cpu[MAXTHREADS + 1];
+/* and when the last frame began, and this one */
+static unsigned long frame_cpu[MAXTHREADS + 1], now_cpu[MAXTHREADS + 1];
 static unsigned long frame_irq_us[IRQ_SOURCES], frame_irq_n[IRQ_SOURCES];
+static unsigned long now_irq_us[IRQ_SOURCES], now_irq_n[IRQ_SOURCES];
+/* the CPU times when lcd_update began; the last frame's lcd_update, and
+   this one's */
+static unsigned long lcd_cpu0[MAXTHREADS + 1], lcd_irq0[IRQ_SOURCES];
+static struct lcd_cpu lcd_prev, lcd_cur;
 
 static const char *irq_name(int n)
 {
@@ -237,8 +251,56 @@ static void cpu_take(unsigned long *out)
         out[i + 1] = thread_cpu_us(i, &name);
 }
 
-/* the thread, ours and the idle time aside, that ran most since the last
-   frame began */
+/* a frame begins: the end of the last frame's gap */
+static void cpu_frame_start(void)
+{
+    cpu_take(now_cpu);
+    rb->memcpy(now_irq_us, irq_us, sizeof now_irq_us);
+    rb->memcpy(now_irq_n, irq_count, sizeof now_irq_n);
+}
+
+static void lcd_cpu_begin(void)
+{
+    cpu_take(lcd_cpu0);
+    rb->memcpy(lcd_irq0, irq_us, sizeof lcd_irq0);
+}
+
+/* lcd_update is over, after us microseconds. Our own thread's time is
+   only counted when it gives the CPU away: it is what the others left. */
+static void lcd_cpu_end(unsigned long us)
+{
+    unsigned long d[MAXTHREADS + 1], others = 0;
+    const char *names[MAXTHREADS + 1];
+    int self = -1;
+    for (int i = -1; i < MAXTHREADS; i++)
+    {
+        d[i + 1] = thread_cpu_us(i, &names[i + 1]) - lcd_cpu0[i + 1];
+        if (names[i + 1] && !rb->strcmp(names[i + 1], "main"))
+            self = i + 1;
+        else
+            others += d[i + 1];
+    }
+    if (self >= 0)
+        d[self] = us > others ? us - others : 0;
+    for (int k = 0; k < 3; k++)
+    {
+        int best = -1;
+        for (int i = 0; i <= MAXTHREADS; i++)
+            if (names[i] && d[i] && (best < 0 || d[i] > d[best]))
+                best = i;
+        lcd_cur.name[k] = best < 0 ? NULL : names[best];
+        lcd_cur.us[k] = best < 0 ? 0 : d[best];
+        if (best >= 0)
+            d[best] = 0;
+    }
+    lcd_cur.irq_us = 0;
+    for (int i = 0; i < IRQ_SOURCES; i++)
+        lcd_cur.irq_us += irq_us[i] - lcd_irq0[i];
+    lcd_cur.lt = lcd_timing;
+}
+
+/* the thread, ours and the idle time aside, that ran most between the
+   last frame's start and this one's */
 static void cpu_thief(struct hitch *h)
 {
     h->thief = NULL;
@@ -246,7 +308,8 @@ static void cpu_thief(struct hitch *h)
     for (int i = 0; i < MAXTHREADS; i++)
     {
         const char *name;
-        unsigned long us = thread_cpu_us(i, &name) - frame_cpu[i + 1];
+        thread_cpu_us(i, &name);
+        unsigned long us = now_cpu[i + 1] - frame_cpu[i + 1];
         if (name && us > h->thief_us && rb->strcmp(name, "main"))
         {
             h->thief = name;
@@ -258,13 +321,13 @@ static void cpu_thief(struct hitch *h)
     h->irq_top = -1;
     for (int i = 0; i < IRQ_SOURCES; i++)
     {
-        unsigned long us = irq_us[i] - frame_irq_us[i];
+        unsigned long us = now_irq_us[i] - frame_irq_us[i];
         h->irq_total_us += us;
         if (us > h->irq_top_us)
         {
             h->irq_top = i;
             h->irq_top_us = us;
-            h->irq_top_n = irq_count[i] - frame_irq_n[i];
+            h->irq_top_n = now_irq_n[i] - frame_irq_n[i];
         }
     }
     h->cpu_hz = cpu_frequency;
@@ -336,14 +399,14 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
             h->disk = storage_disk_is_active();
 #ifdef HAVE_THREAD_CPU_TIME
             cpu_thief(h);
-            h->lt = lcd_timing;
+            h->lc = lcd_prev;
 #endif
         }
     }
 #ifdef HAVE_THREAD_CPU_TIME
-    cpu_take(frame_cpu);
-    rb->memcpy(frame_irq_us, irq_us, sizeof frame_irq_us);
-    rb->memcpy(frame_irq_n, irq_count, sizeof frame_irq_n);
+    rb->memcpy(frame_cpu, now_cpu, sizeof frame_cpu);
+    rb->memcpy(frame_irq_us, now_irq_us, sizeof frame_irq_us);
+    rb->memcpy(frame_irq_n, now_irq_n, sizeof frame_irq_n);
 #endif
     cur_sess->frames++;
     cur_sess->draw_us += draw_us;
@@ -423,17 +486,22 @@ static void write_log(void)
         if (h->thief)
             rb->fdprintf(fd, ", %s ran %lu.%lu, codec priority %d",
                          h->thief, MS(h->thief_us), h->codec_prio);
+        const struct lcd_timing *lt = &h->lc.lt;
         rb->fdprintf(fd, "\n    lcd: lock %lu.%lu, copy %lu.%lu, wait %lu.%lu (transfer %lu.%lu old",
-                     MS(h->lt.lock_us), MS(h->lt.copy_us), MS(h->lt.wait_us), MS(h->lt.age_us));
-        if (h->lt.hw_us)
+                     MS(lt->lock_us), MS(lt->copy_us), MS(lt->wait_us), MS(lt->age_us));
+        if (lt->hw_us)
             rb->fdprintf(fd, ", ended %lu.%lu after queuing, irq %lu.%lu later)",
-                         MS(h->lt.hw_us), MS(h->lt.lag_us));
+                         MS(lt->hw_us), MS(lt->lag_us));
         else
-            rb->fdprintf(fd, ", not seen ending, irq lag %lu.%lu)", MS(h->lt.lag_us));
+            rb->fdprintf(fd, ", not seen ending, irq lag %lu.%lu)", MS(lt->lag_us));
         rb->fdprintf(fd, ", setup %lu.%lu, mode %lu.%lu, queue %lu.%lu, unlock %lu.%lu",
-                     MS(h->lt.setup_us), MS(h->lt.mode_us), MS(h->lt.queue_us),
-                     MS(h->lt.unlock_us));
-        rb->fdprintf(fd, "\n    interrupts %lu.%lu", MS(h->irq_total_us));
+                     MS(lt->setup_us), MS(lt->mode_us), MS(lt->queue_us),
+                     MS(lt->unlock_us));
+        rb->fdprintf(fd, "\n    during lcd_update:");
+        for (int k = 0; k < 3 && h->lc.name[k]; k++)
+            rb->fdprintf(fd, "%s %s %lu.%lu", k ? "," : "", h->lc.name[k], MS(h->lc.us[k]));
+        rb->fdprintf(fd, "; interrupts %lu.%lu", MS(h->lc.irq_us));
+        rb->fdprintf(fd, "\n    gap interrupts %lu.%lu", MS(h->irq_total_us));
         if (h->irq_top >= 0)
             rb->fdprintf(fd, " (%s %d: %lu.%lu in %lu)", irq_name(h->irq_top), h->irq_top,
                          MS(h->irq_top_us), h->irq_top_n);
@@ -11272,15 +11340,27 @@ static void run(void)
         unsigned long t2 = 0;
         if (anim || dirty)
         {
+#ifdef HAVE_THREAD_CPU_TIME
+            cpu_frame_start();
+#endif
             draw_frame();
             toast_frame(NOW_US());
+#ifdef HAVE_THREAD_CPU_TIME
+            lcd_cpu_begin();
+#endif
             unsigned long t1 = NOW_US();
             rb->lcd_update();
             t2 = NOW_US();
+#ifdef HAVE_THREAD_CPU_TIME
+            lcd_cpu_end(t2 - t1);
+#endif
             if (anim)
                 session_frame(t0, t1 - t0);
             else
                 session_end();
+#ifdef HAVE_THREAD_CPU_TIME
+            lcd_prev = lcd_cur;
+#endif
             seg_prev.draw = t1 - t0;
             seg_prev.lcd = t2 - t1;
             art_prev = us_art;
