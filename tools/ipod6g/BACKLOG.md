@@ -68,12 +68,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
       priorité du thread appelant sur PRIORITY_SYSTEM. Corrigé
       (`f146b362d2`) : 41,4 images/s pendant la lecture, pire trou moyen
       39,4 ms.
-    - Reste : chaque animation pendant la lecture a encore un trou de plus
-      de 30 ms. Quand l'envoi à l'écran se termine, l'interface attend que
-      le codec arrive à son prochain point de passage, jusqu'à 10 ms
-      (`DSP_PROCESS_LOOP`, `apps/rbcodecconfig.h`). Essai : un point
-      d'arrêt toutes les 3 ms là où un compteur en microsecondes existe ;
-      gain à mesurer.
+    - Point d'arrêt du codec toutes les 3 ms au lieu de 10 (`e443874ff5`) :
+      42,9 images/s pendant la lecture, la limite de l'écran ; pire trou
+      moyen 29,1 ms (contre 23,5 sans lecture). Saccades considérées
+      comme réglées.
     - Coût des effets, mesuré par étape (l'ancien tableau attribuait
       chaque temps à l'étape voisine) : Bass Depth 705 cycles par
       échantillon, Surround 438, Volume Leveling 251, Ear Fatigue

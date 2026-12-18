@@ -57,6 +57,21 @@ Le champ **Portée** dit à qui la modification profite :
   processeur que 10 ms d'un tenant, sans personne en attente. Montage USB
   vérifié sur l'iPod.
 
+### Le traitement audio rend la main toutes les 3 ms
+- **Portée** : générique, pour les appareils à compteur en microsecondes.
+  `apps/rbcodecconfig.h`, `e443874ff5`.
+- **Constat** : quand l'envoi à l'écran se termine, l'interface attend que
+  le codec atteigne son prochain point de passage, une fois par tick
+  système, soit jusqu'à 10 ms.
+- **Correction** : `DSP_PROCESS_LOOP` se base sur le compteur en
+  microsecondes et rend la main toutes les 3 ms. Le DSP avance par blocs de
+  128 échantillons (environ 0,8 ms avec les effets), donc l'intervalle est
+  tenu. Sans ce compteur, rien ne change.
+- **Résultat** (relevé du 19/12, mêmes animations pendant la lecture) :
+  41,4 → 42,9 images/s, la limite de l'écran étant 42,7 ; pire trou moyen
+  39,4 → 29,1 ms, pire trou absolu 47,4 → 32,0 ms. Pas de coupure ni de
+  craquement à l'écoute.
+
 ### Le mode faible latence ne prive plus l'interface du processeur
 - **Portée** : générique. `apps/pcmbuf.c`, `7e19d48`.
 - **Cause** : en faible latence, la priorité du codec suivait le remplissage
