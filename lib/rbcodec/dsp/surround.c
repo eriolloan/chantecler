@@ -173,7 +173,7 @@ static void surround_process(struct dsp_proc_entry *this,
     int32_t x;
 
     /*only need to buffer right channel */
-    static int32_t *b0, *b2, *bb, *hh, *cl;
+    int32_t *b0, *b2, *bb, *hh, *cl;
 
     b0 = core_get_data(handle);
     b2 = b0 + B0_DLY;
@@ -181,19 +181,27 @@ static void surround_process(struct dsp_proc_entry *this,
     hh = bb + BB_DLY;
     cl = hh + HH_DLY;
 
+    /* The positions live in locals for the loop: in memory, each sample
+       would read and write them ten times. */
+    int r_b0 = b0_r, w_b0 = b0_w, r_b2 = b2_r, w_b2 = b2_w;
+    int r_bb = bb_r, w_bb = bb_w, r_hh = hh_r, w_hh = hh_w;
+    int r_cl = cl_r, w_cl = cl_w;
+    int32_t *left = buf->p32[0], *right = buf->p32[1];
+
     for (i = 0; i < count; i++)
     {
-        int32_t mid = buf->p32[0][i] / 2 + buf->p32[1][i] / 2;
-        int32_t side = buf->p32[0][i] - buf->p32[1][i];
+        const int32_t in_l = left[i], in_r = right[i];
+        int32_t mid = in_l / 2 + in_r / 2;
+        int32_t side = in_l - in_r;
         int32_t temp0, temp1;
 
         if (!surround_side_only)
         {
             /*clone the left channal*/
-            temp0 = buf->p32[0][i];
+            temp0 = in_l;
             /*keep the middle band of right channel*/
-            temp1 = FRACMUL(buf->p32[1][i], tcoef1) -
-                    FRACMUL(buf->p32[1][i], tcoef2);
+            temp1 = FRACMUL(in_r, tcoef1) -
+                    FRACMUL(in_r, tcoef2);
         }
         else /* apply haas to side only*/
         {
@@ -204,34 +212,34 @@ static void surround_process(struct dsp_proc_entry *this,
 
         /* inverted crossfeed delay (left channel) to make sound wider*/
         x = temp1/100 * 35;
-        temp0 += dequeue(cl, &cl_r, dly);
-        enqueue(-x, cl, &cl_w, dly);
+        temp0 += dequeue(cl, &r_cl, dly);
+        enqueue(-x, cl, &w_cl, dly);
 
         /* apply 1/8 delay to frequency below fx2 */
-        x = buf->p32[1][i] - FRACMUL(buf->p32[1][i], tcoef1);
-        temp1 += dequeue(b0, &b0_r, dly_shift3);
-        enqueue(x, b0, &b0_w, dly_shift3 );
+        x = in_r - FRACMUL(in_r, tcoef1);
+        temp1 += dequeue(b0, &r_b0, dly_shift3);
+        enqueue(x, b0, &w_b0, dly_shift3 );
 
         /* cut frequency below half fx2*/
         temp1 = FRACMUL(temp1, bcoef);
 
         /* apply 1/4 delay to frequency below half fx2 */
         /* use different delay to fake the sound direction*/
-        x = buf->p32[1][i] - FRACMUL(buf->p32[1][i], bcoef);
-        temp1 += dequeue(bb, &bb_r, dly_shift2);
-        enqueue(x, bb, &bb_w, dly_shift2 );
+        x = in_r - FRACMUL(in_r, bcoef);
+        temp1 += dequeue(bb, &r_bb, dly_shift2);
+        enqueue(x, bb, &w_bb, dly_shift2 );
 
         /* apply full delay to higher band */
-        x = FRACMUL(buf->p32[1][i], tcoef2);
-        temp1 += dequeue(b2, &b2_r, dly);
-        enqueue(x, b2, &b2_w, dly );
+        x = FRACMUL(in_r, tcoef2);
+        temp1 += dequeue(b2, &r_b2, dly);
+        enqueue(x, b2, &w_b2, dly );
 
         /* do the same direction trick again */
         temp1 -= FRACMUL(temp1, hcoef);
 
-        x = FRACMUL(buf->p32[1][i], hcoef);
-        temp1 += dequeue(hh, &hh_r, dly_shift1);
-        enqueue(x, hh, &hh_w, dly_shift1 );
+        x = FRACMUL(in_r, hcoef);
+        temp1 += dequeue(hh, &r_hh, dly_shift1);
+        enqueue(x, hh, &w_hh, dly_shift1 );
         /*balance*/
         if (surround_balance > 0  && !surround_side_only)
         {
@@ -252,18 +260,22 @@ static void surround_process(struct dsp_proc_entry *this,
 
         if (surround_mix == 100)
         {
-            buf->p32[0][i] = temp0;
-            buf->p32[1][i] = temp1;
+            left[i] = temp0;
+            right[i] = temp1;
         }
         else
         {
             /*dry wet mix*/
-            buf->p32[0][i] = buf->p32[0][i]/100 * (100-surround_mix) +
-                             temp0/100 * surround_mix;
-            buf->p32[1][i] = buf->p32[1][i]/100 * (100-surround_mix) +
-                             temp1/100 * surround_mix;
+            left[i] = in_l/100 * (100-surround_mix) +
+                      temp0/100 * surround_mix;
+            right[i] = in_r/100 * (100-surround_mix) +
+                       temp1/100 * surround_mix;
         }
     }
+
+    b0_r = r_b0; b0_w = w_b0; b2_r = r_b2; b2_w = w_b2;
+    bb_r = r_bb; bb_w = w_bb; hh_r = r_hh; hh_w = w_hh;
+    cl_r = r_cl; cl_w = w_cl;
     (void)this;
 }
 

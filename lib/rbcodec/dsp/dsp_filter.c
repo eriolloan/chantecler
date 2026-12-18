@@ -320,23 +320,3 @@ void filter_process(struct dsp_filter *f, int32_t * const buf[], int count,
     }
 }
 #endif /* CPU */
-
-/* ring buffer */
-int32_t dequeue(int32_t* buffer, int *head, int boundary)
-{
-    int32_t var = buffer[*head];
-    if (*head +1 >= boundary)
-        *head = 0;
-    else
-        *head += 1;
-    return var;
-}
-
-void enqueue(int32_t var, int32_t* buffer, int *head, int boundary)
-{
-    buffer[*head] = var;
-    if (*head +1 >= boundary)
-        *head = 0;
-    else
-        *head += 1;
-}

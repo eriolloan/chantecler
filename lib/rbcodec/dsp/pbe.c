@@ -40,7 +40,6 @@ static int pbe_strength = 0;
 static int pbe_precut = 0;
 static int32_t tcoef1, tcoef2, tcoef3;
 static int b0_r[2],b2_r[2],b3_r[2],b0_w[2],b2_w[2],b3_w[2];
-int32_t temp_buffer;
 static struct dsp_filter pbe_filter[5];
 static int handle = -1;
 
@@ -140,7 +139,6 @@ static void pbe_process(struct dsp_proc_entry *this,
     int num_channels = buf->format.num_channels;
     int b2_level = (B2_DLY * pbe_strength) / 100;
     int b0_level = (B0_DLY * pbe_strength) / 100;
-    int32_t x;
 
     int32_t *b0[2], *b2[2], *b3[2];
 
@@ -156,34 +154,42 @@ static void pbe_process(struct dsp_proc_entry *this,
 
     for(int ch = 0; ch < num_channels; ch++)
     {
+        /* The positions live in locals for the loop: in memory, each
+           sample would read and write them six times. */
+        int32_t *p = buf->p32[ch];
+        int32_t *d0 = b0[ch], *d2 = b2[ch], *d3 = b3[ch];
+        int r0 = b0_r[ch], w0 = b0_w[ch];
+        int r2 = b2_r[ch], w2 = b2_w[ch];
+        int r3 = b3_r[ch], w3 = b3_w[ch];
+
         for (int i = 0; i < count; i++)
         {
-            int32_t fracmul1 = FRACMUL(buf->p32[ch][i], tcoef1);
-            int32_t fracmul2 = FRACMUL(buf->p32[ch][i], tcoef2);
+            int32_t in = p[i];
+            int32_t fracmul1 = FRACMUL(in, tcoef1);
+            int32_t fracmul2 = FRACMUL(in, tcoef2);
+            int32_t fracmul3 = FRACMUL(in, tcoef3);
+
             /* 160hz - 500hz no delay */
-            temp_buffer = fracmul1 -
-                          fracmul2;
+            int32_t out = fracmul1 - fracmul2;
 
             /* delay below 160hz*/
-            x = buf->p32[ch][i] -
-                fracmul1;
-            temp_buffer += dequeue(b0[ch], &b0_r[ch], b0_level);
-            enqueue(x, b0[ch], &b0_w[ch], b0_level );
+            out += dequeue(d0, &r0, b0_level);
+            enqueue(in - fracmul1, d0, &w0, b0_level);
 
-            int32_t fracmul3 = FRACMUL(buf->p32[ch][i], tcoef3);
             /* delay 500-1150hz */
-            x = fracmul2 -
-                fracmul3;
-            temp_buffer += dequeue(b2[ch], &b2_r[ch], b2_level);
-            enqueue(x, b2[ch], &b2_w[ch], b2_level );
+            out += dequeue(d2, &r2, b2_level);
+            enqueue(fracmul2 - fracmul3, d2, &w2, b2_level);
 
             /* delay anything beyond 1150hz */
-            x = fracmul3;
-            temp_buffer += dequeue(b3[ch], &b3_r[ch], B3_DLY);
-            enqueue(x, b3[ch], &b3_w[ch], B3_DLY );
+            out += dequeue(d3, &r3, B3_DLY);
+            enqueue(fracmul3, d3, &w3, B3_DLY);
 
-            buf->p32[ch][i] = temp_buffer;
+            p[i] = out;
         }
+
+        b0_r[ch] = r0; b0_w[ch] = w0;
+        b2_r[ch] = r2; b2_w[ch] = w2;
+        b3_r[ch] = r3; b3_w[ch] = w3;
     }
 
     /* apply Biophonic EQ   */
