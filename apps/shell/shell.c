@@ -4492,15 +4492,9 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int ew = c->kind == K_EPISODES || c->kind == K_BOOKS || c->kind == K_CHAPTERS
                  ? EP_W : 0;
         int maxw = w - 2 * TEXT_INSET - indent - th - ew;
-        int key = FIT_KEY(maxw * 2 + (fnt == F_LISTB));
-        if (it->fit_w != key)
-        {
-            it->fit_w = key;
-            it->fit_len = fit_len(it->name, fnt, maxw);
-        }
         /* fitted() has one buffer, which the second line's takes next */
         char lbuf[128];
-        const char *label = fitted(it->name, it->fit_len);
+        const char *label = row_fit(it, fnt, maxw);
         if (label != it->name)
         {
             rb->strlcpy(lbuf, label, sizeof(lbuf));
@@ -4527,22 +4521,19 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int gx = label_x(sa, sb, p, indent, th + (th ? MAX(tw, sw) : tw)) + rx - ox;
         int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_ROW2]) / 2
                         : y + (h - font_h[F_LIST]) / 2;
-        unsigned lc = mix(C_BG, mix(ink, C_ONSEL, cover), rp);
-        if (!(it->fit_len >= 0 && k == c->sel && cover == 256 && rp == 256 && row_scrolls(c)
-              && scr_text(SCR_ROW, (uintptr_t)it->name, gx + th, ly, maxw, it->name, fnt, lc)))
-            text(gx + th, ly, label, fnt, lc);
+        row_text(c, k, it, label, gx + th, ly, maxw, fnt, row_ink(ink, cover, rp),
+                 cover == 256 && rp == 256);
         if (sl)
         {
             /* passive, without a thumbnail, both lines flush right */
             int bx = th ? gx + th : label_x(sa, sb, p, indent, sw) + rx - ox;
-            text(bx, ly + lead(F_LIST), sl, F_ROW2,
-                 mix(C_BG, mix(C_MUTED, C_ONSEL, cover), rp));
+            text(bx, ly + lead(F_LIST), sl, F_ROW2, row_ink(C_MUTED, cover, rp));
         }
         /* the row being moved, in Up next or the playlists: up and down
            marks on its end */
         if (k == c->sel && ((c == &qcol && q_moving) || (c == &cols[depth] && pl_moving)))
         {
-            unsigned m = mix(C_BG, mix(C_FG, C_ONSEL, cover), rp);
+            unsigned m = row_ink(C_FG, cover, rp);
             int mx = rx + w - TEXT_INSET - 8, cy = y + h / 2;
             for (int i = 0; i < 5; i++)
             {
