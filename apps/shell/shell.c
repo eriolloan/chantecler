@@ -390,10 +390,13 @@ static int qm_p;            /* 0..256, how far it is open, linear */
 static int qm_from;
 static unsigned long qm_t0;
 static int qm_k;            /* the Up next row it is for */
-static bool q_moving;       /* a row lifted, the wheel moves it */
-static int q_move_from;
-static bool pl_moving;      /* the same for a playlist, or a playlist's track */
-static int pl_move_from;
+/* a row lifted, in Up next, the playlists or a playlist's tracks: the wheel
+   moves it among its list's rows from floor on, until dropped */
+static struct {
+    struct column *c;       /* its list; NULL: none lifted */
+    int from, floor;
+    void (*fill)(struct column *c, int k);  /* a row read before it moves */
+} lift;
 static bool rate_edit;      /* the wheel sets the playing track's rating */
 static int rate_v;          /* 0..10, half stars */
 
@@ -3954,7 +3957,9 @@ static bool queue_load(int sel)
 /* Up next's menu, a row lifted, a rating being set: all let go */
 static void qm_reset(void)
 {
-    qm_open = q_moving = rate_edit = false;
+    qm_open = rate_edit = false;
+    if (lift.c == &qcol)
+        lift.c = NULL;
     qm_p = 0;
 }
 
@@ -4680,7 +4685,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         w_row(&r);
         /* the row being moved, in Up next or the playlists: up and down
            marks on its end */
-        if (k == c->sel && ((c == &qcol && q_moving) || (c == &cols[depth] && pl_moving)))
+        if (k == c->sel && c == lift.c)
         {
             unsigned m = row_ink(C_FG, cover, rp);
             int mx = rx + w - TEXT_INSET - 8, cy = y + h / 2;
@@ -4879,7 +4884,7 @@ static bool col_moving(const struct column *c);
 static bool row_scrolls(const struct column *c)
 {
     if (!rb->global_settings->shell_scroll || tk_on || view || vol_shown || qs_open
-        || q_moving || pl_moving || editing || col_moving(c))
+        || lift.c || editing || col_moving(c))
         return false;
     if (np_open)
         return qm_open ? c == &qmcol : q_open && c == &qcol;
@@ -7312,32 +7317,68 @@ static void pl_track_remove(void)
     pl_sync(pl_file, NULL);
 }
 
+/* the selected row of c lifted, none above floor; fill, if any, reads a
+   row the list has not read yet */
+static void lift_start(struct column *c, int floor, void (*fill)(struct column *, int))
+{
+    lift.c = c;
+    lift.from = c->sel;
+    lift.floor = floor;
+    lift.fill = fill;
+}
+
+/* the lifted row a place down or up; the list keeps it only once dropped */
+static void lift_step(int dir)
+{
+    struct column *c = lift.c;
+    int k = c->sel, nk = k + dir;
+    if (nk < lift.floor || nk >= c->count)
+        return;
+    if (lift.fill && !c->items[k].name)
+        lift.fill(c, k);
+    if (lift.fill && !c->items[nk].name)
+        lift.fill(c, nk);
+    struct item t = c->items[k];
+    c->items[k] = c->items[nk];
+    c->items[nk] = t;
+    tick();
+    select_row(c, nk);
+}
+
+/* the lifted row let go: where it is, or back where it was */
+static void lift_drop(bool keep)
+{
+    struct column *c = lift.c;
+    int k = c->sel, f = lift.from;
+    lift.c = NULL;
+    if (keep)
+        return;
+    struct item t = c->items[k];
+    if (k > f)
+        rb->memmove(&c->items[f + 1], &c->items[f], (k - f) * sizeof(t));
+    else
+        rb->memmove(&c->items[k], &c->items[k + 1], (f - k) * sizeof(t));
+    c->items[f] = t;
+    select_row(c, f);
+}
+
 /* a playlist lifted, or a playlist's track: the wheel moves it among the
    others, under New Playlist; SELECT drops it there, MENU puts it back.
    Nothing else acts. */
 static bool pl_move_handle(long b)
 {
-    struct column *c = &cols[depth];
+    struct column *c = lift.c;
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
     bool rel = b & BUTTON_REL, rep = b & BUTTON_REPEAT;
-    int k = c->sel;
     if ((base == BUTTON_SCROLL_FWD || base == BUTTON_SCROLL_BACK) && !rel)
-    {
-        int nk = k + (base == BUTTON_SCROLL_FWD ? 1 : -1);
-        if (nk < (c->kind == K_PLAYLISTS) || nk >= c->count)
-            return true;
-        struct item t = c->items[k];
-        c->items[k] = c->items[nk];
-        c->items[nk] = t;
-        tick();
-        select_row(c, nk);
-    }
+        lift_step(base == BUTTON_SCROLL_FWD ? 1 : -1);
     else if (base == BUTTON_SELECT && !rel && !rep)
     {
-        pl_moving = false;
-        if (k != pl_move_from && c->kind == K_PLAYLISTS)
+        bool moved = c->sel != lift.from;
+        lift_drop(true);
+        if (moved && c->kind == K_PLAYLISTS)
             pl_order_write(c, -1, NULL);
-        else if (k != pl_move_from)
+        else if (moved)
         {
             if (!pl_rewrite(c, -1))
                 toast_show(TK_ERROR, TI_KIND, "Couldn't move it", NULL);
@@ -7347,16 +7388,8 @@ static bool pl_move_handle(long b)
     }
     else if (base == BUTTON_MENU && rel)
     {
-        int f = pl_move_from;
-        struct item t = c->items[k];
-        if (k > f)
-            rb->memmove(&c->items[f + 1], &c->items[f], (k - f) * sizeof(t));
-        else
-            rb->memmove(&c->items[k], &c->items[k + 1], (f - k) * sizeof(t));
-        c->items[f] = t;
-        pl_moving = false;
+        lift_drop(false);
         tick();
-        select_row(c, f);
     }
     return true;
 }
@@ -9316,8 +9349,7 @@ static void menu_act(void)
             break;
         case MA_PLMOVE:
             start_level(depth - 1, "back");
-            pl_moving = true;
-            pl_move_from = cols[depth].sel;
+            lift_start(&cols[depth], cols[depth].kind == K_PLAYLISTS, NULL);
             tick();
             break;
         case MA_DELETE:
@@ -9416,9 +9448,8 @@ static void qm_act(void)
             break;
         case MA_MOVE:
             qm_show(false);
-            q_moving = true;
-            q_move_from = qm_k;
             select_row(&qcol, qm_k);
+            lift_start(&qcol, 0, queue_fill);
             tick();
             break;
         case MA_SAVEPL:
@@ -9452,32 +9483,16 @@ static void qm_act(void)
     }
 }
 
-/* the lifted row goes down or up a place; the playlist only moves it
-   where it is dropped */
-static void q_move_by(int dir)
-{
-    int k = qcol.sel, nk = k + dir;
-    if (nk < 0 || nk >= qcol.count)
-        return;
-    if (!qcol.items[k].name)
-        queue_fill(&qcol, k);
-    if (!qcol.items[nk].name)
-        queue_fill(&qcol, nk);
-    struct item t = qcol.items[k];
-    qcol.items[k] = qcol.items[nk];
-    qcol.items[nk] = t;
-    tick();
-    select_row(&qcol, nk);
-}
-
+/* Up next's lifted row dropped: the playlist moves it there, or nothing
+   moves; the list read again either way */
 static void q_drop(bool keep)
 {
-    int to = qcol.sel;
-    q_moving = false;
-    if (keep && to != q_move_from)
-        playlist_move(NULL, (q_first + q_move_from) % q_amount, (q_first + to) % q_amount);
+    int to = qcol.sel, from = lift.from;
+    lift_drop(keep);
+    if (keep && to != from)
+        playlist_move(NULL, (q_first + from) % q_amount, (q_first + to) % q_amount);
     tick();
-    qm_after(keep ? to : q_move_from);
+    qm_after(keep ? to : from);
 }
 
 /* a switch flips, a value steps to the next, both applied and saved at
@@ -10077,7 +10092,7 @@ static void handle(long b)
     }
     if (view == V_KB && kb_handle(b))
         return;
-    if (pl_moving && pl_move_handle(b))
+    if (lift.c && lift.c != &qcol && pl_move_handle(b))
         return;
     if (view == V_CLOCK && !np && !qs_open && clk_handle(b))
         return;
@@ -10115,8 +10130,8 @@ static void handle(long b)
                 rb->set_sleeptimer_duration(sleep_min[sleep_idx]);
             }
         }
-        else if (np && q_open && q_moving)
-            q_move_by(dir);
+        else if (np && q_open && lift.c == &qcol)
+            lift_step(dir);
         else if (np && q_open && rate_edit)
         {
             int v = clampi(rate_v + dir, 0, 10);
@@ -10176,7 +10191,7 @@ static void handle(long b)
             else if (qs_open) qs_toggle(false);
             else if (np)
             {
-                if (q_open && q_moving) q_drop(false);
+                if (q_open && lift.c == &qcol) q_drop(false);
                 else if (q_open && rate_edit) rate_edit = false;
                 else if (q_open && qm_open) qm_show(false);
                 else if (q_open) queue_show(false);
@@ -10207,14 +10222,14 @@ static void handle(long b)
                 }
                 break;
             }
-            if (np && q_open && (qm_open || q_moving))
+            if (np && q_open && (qm_open || lift.c == &qcol))
             {
                 /* the menu's row acts, the lifted row drops, at once */
                 if (rel)
                     sel_long = false;
                 else if (!rep && !sel_long)
                 {
-                    if (q_moving) q_drop(true);
+                    if (lift.c == &qcol) q_drop(true);
                     else qm_act();
                     sel_long = true;    /* the release belongs to this press */
                 }
@@ -10553,7 +10568,8 @@ static void setup(void)
 static void open_home(void)
 {
     depth = 0;
-    np_open = q_open = qs_open = editing = pl_moving = false;
+    np_open = q_open = qs_open = editing = false;
+    lift.c = NULL;
     qm_reset();
     edit_p = 0;
     tw_set(&tw_edit, 0);
