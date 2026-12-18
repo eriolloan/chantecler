@@ -252,6 +252,29 @@ Le champ **Portée** dit à qui la modification profite :
 - **Correction** : l'écran qui reçoit l'appui garde la touche ; son
   relâchement ne déclenche plus l'action de lecture.
 
+### SELECT sur la piste en cours, et retour à Now Playing après un redémarrage
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** (sur l'iPod) :
+  - dans une liste de Music, Podcasts ou Audiobooks, SELECT sur la piste
+    déjà en cours créait une file neuve et relançait la piste depuis le
+    début ;
+  - depuis l'accueil, MENU ramenait à Now Playing quand une file
+    tournait, mais ne faisait rien après un redémarrage, alors que
+    l'entrée « Resume » était là.
+- **Cause** : `enter()` créait la file sans regarder ce qui jouait ; le
+  retour à Now Playing ne testait que `playing_id3()`, pas l'état de
+  reprise.
+- **Correction** : dans les listes de pistes, d'épisodes et de pistes de
+  playlist, le chemin de la ligne est comparé à celui de la piste en
+  lecture ; s'ils sont les mêmes, Now Playing s'ouvre et la file n'est pas
+  touchée (ce que faisaient déjà les livres). `np_resume_open()` ouvre
+  Now Playing dès qu'une reprise est possible et l'arme ; l'entrée de
+  l'accueil et le retour par MENU passent tous deux par elle.
+- **Résultat** (simulateur) : SELECT sur la piste en cours ouvre Now
+  Playing à 0:17 d'une lecture commencée à 0:05, sans coupure ; SELECT sur
+  une autre piste la lance comme avant ; MENU depuis l'accueil après un
+  redémarrage ouvre Now Playing et reprend la lecture.
+
 ### Fondus sur une pochette ou une sélection
 - **Portée** : interface. `apps/shell/shell.c`, `5472880038`, `893368bbd3`.
 - **Constat** (simulateur, animations ralenties 40 fois) : en fermant Now

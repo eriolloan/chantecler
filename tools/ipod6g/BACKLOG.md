@@ -145,12 +145,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 ## Relevé du 19/12 (sur l'iPod)
 
 ### Bugs
-- SELECT sur la piste en cours de lecture, depuis une liste de Music,
+- ~~SELECT sur la piste en cours de lecture, depuis une liste de Music,
   Podcasts ou Audiobooks, crée une nouvelle file et relance la piste du
-  début au lieu d'ouvrir Now Playing.
-- Sur l'accueil, SELECT bascule vers Now Playing quand une file existe,
-  mais pas après un redémarrage quand « Resume » est possible. Il doit
-  ouvrir Now Playing dès que l'état permet Resume.
+  début au lieu d'ouvrir Now Playing.~~ Corrigé le 19/12.
+- ~~Sur l'accueil, SELECT bascule vers Now Playing quand une file existe,
+  mais pas après un redémarrage quand « Resume » est possible.~~ Corrigé
+  le 19/12 (`np_resume_open()`).
 - Le curseur de luminosité du quickscreen est très lent quand le
   quickscreen est ouvert par-dessus Now Playing ; normal ailleurs.
   Pistes : le rythme des images (la pochette est redessinée sous le

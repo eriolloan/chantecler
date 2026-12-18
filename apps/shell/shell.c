@@ -9549,6 +9549,14 @@ static void enter(void)
     }
     if (c->kind == K_TRACKS || c->kind == K_EPISODES || c->kind == K_PLTRACKS)
     {
+        /* the track playing: Now Playing, the queue left alone */
+        struct mp3entry *cur = playing_id3();
+        const char *file = c->items[c->sel].file;
+        if (cur && file && !rb->strcasecmp(db_rel(cur->path), db_rel(file)))
+        {
+            np_toggle(true);
+            return;
+        }
         /* play the list from here; a playlist is the file itself, loaded
            as the core loads it: its rows are its tracks */
         bool ok;
@@ -10212,6 +10220,21 @@ static void resume_find(void)
     home_us[2] = NOW_US() - t0;
 }
 
+/* Now Playing opens over whatever shows it: while something plays, and
+   also when a playlist can be resumed, the resume starting once the
+   screen is open */
+static void np_resume_open(void)
+{
+    if (!playing_id3())
+    {
+        resume_find();
+        if (!resume_ok)
+            return;
+        resume_pending = true;
+    }
+    np_toggle(true);
+}
+
 /* the menu's rows: Now Playing while something plays, Resume when a
    playlist can be resumed, neither otherwise. The selection stays on its
    entry. */
@@ -10252,9 +10275,7 @@ static void home_select(void)
     int e = home_ent[hcol.sel];
     if (e == H_NP)
     {
-        if (!playing_id3())
-            resume_pending = resume_ok;
-        np_toggle(true);
+        np_resume_open();
         return;
     }
     struct column *c = &cols[0];
@@ -10701,7 +10722,7 @@ static void handle(long b)
                 else np_toggle(false);
             }
             else if (editing) panel_select();
-            else if (home_on) { if (playing_id3()) np_toggle(true); }
+            else if (home_on) np_resume_open();
             else if (depth > 0) start_level(depth - 1, "back");
             else home_back();
             break;
