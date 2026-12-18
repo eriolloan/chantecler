@@ -1315,10 +1315,7 @@ void tree_flush(void)
 #ifdef HAVE_TAGCACHE
     tagcache_shutdown();
 #endif
-
-#ifdef HAVE_TC_RAMCACHE
-    tagcache_unload_ramcache();
-#endif
+    /* the tagcache thread frees its ramcache itself, on USB */
 
 #ifdef HAVE_DIRCACHE
     int old_val = global_status.dircache_size;

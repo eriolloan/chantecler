@@ -26,21 +26,25 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 
 ## Interface
 
-- **Widgets réutilisables** (gros chantier) : un seul sélecteur, un seul
-  curseur, une seule liste, etc., partagés par tous les écrans, pour que
-  chacun se comporte pareil (l'écran de redémarrage avait son propre
-  sélecteur, qui ne glissait pas comme celui de Time & Date).
-- **Bug : ordre d'affichage pendant les transitions** (toutes les vues).
-  Un texte qui sort en fondu reste visible par-dessus le contenu qui
-  arrive (une pochette arrive, le texte qui part passe au gris par-dessus
-  elle, puis disparaît). Sûr pour le texte, peut-être d'autres éléments.
-  Pistes : `draw_frame` dessine type par type (`enum nkind`), les sortants
-  puis les entrants de chaque type ; c'est l'ordre des types qui fait la
-  superposition, pas la place de chaque élément à l'écran. Et le fondu
-  d'un sortant est un passage de sa couleur vers `C_BG` (`mix(C_BG, …)`),
-  juste seulement sur un fond uni : sur une pochette, c'est un gris
-  opaque. À traiter avec les widgets (ordre de dessin explicite, et
-  fondus en vraie transparence ou masqués par ce qui arrive).
+- **Widgets réutilisables** : fait (`92543ef` à `a9c8df1`). Primitives et
+  widgets dans `apps/shell/widgets.c` ; un seul sélecteur (`w_seg`), un
+  seul curseur (`w_slide`, sauf les curseurs verticaux de l'égaliseur),
+  une rangée composable (`w_row`), une barre (`w_bar`), un Move (`lift_*`),
+  une confirmation (`menu_confirm`), un moteur d'animation (`struct
+  tween`, `struct envelope`). Language et Legal Notices sont des écrans
+  du shell ; plus aucun écran du cœur derrière l'interface.
+- **Ordre d'affichage pendant les transitions** : corrigé. Les calques
+  suivent `enum nkind` ; ce qui part passe sous ce qui arrive. Quickscreen,
+  toast, anneau de volume et titres fondent en vraie transparence
+  (`group_begin`/`group_end`, `text_a`).
+- **Restes du chantier des widgets** :
+  - 84 fondus encore opaques (`mix(C_BG, …)`), justes sur un fond uni :
+    à convertir au cas par cas, si un fondu se voit en gris sur une image ;
+  - texte dessiné une fois puis déplacé (`w_text_cached`) : pas fait,
+    seul le texte qui défile garde son fond ;
+  - coût par image jamais mesuré sur l'iPod : saccades remarquées ;
+    relever `/.rockbox/frames.txt` (écrit au branchement USB) sur
+    quickscreen et toast au-dessus d'une pochette.
 - **Menu contextuel** : fait (maquettes MC1-MC7). SELECT maintenu l'ouvre
   comme un niveau de plus. Bibliothèque : Play Next, Queue (le « Add » de
   Rockbox), Album Info / Track Info ; épisodes : Mark Played, Play Next,

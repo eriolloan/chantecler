@@ -372,6 +372,12 @@ static inline void tcrc_buffer_unlock(void)
     core_unpin(tcramcache.handle);
 }
 
+/* Only the tagcache thread frees the ramcache: loading it holds the
+ * handle pinned across disk reads, and another thread freeing it then
+ * left the loader unpinning handle 0 (a panic, plugging USB in soon
+ * after a start). */
+static void free_ramcache(void);
+
 #else /* ndef HAVE_TC_RAMCACHE */
 
 #define IF_TCRCDC(...)
@@ -3453,7 +3459,7 @@ static bool commit(void)
 
     /* At first be sure to unload the ramcache! */
 #ifdef HAVE_TC_RAMCACHE
-    tagcache_unload_ramcache();
+    free_ramcache();
 #endif
 
     /* Beyond here, jump to commit_error to undo locks and restore dircache */
@@ -5253,12 +5259,6 @@ static void load_ramcache(void)
     cpu_boost(false);
 }
 
-void tagcache_unload_ramcache(void)
-{
-    free_ramcache();
-    /* Just to make sure there is no statefile present. */
-    // remove_db_file(TAGCACHE_STATEFILE);
-}
 #endif /* HAVE_TC_RAMCACHE */
 
 #ifndef __PCTOOL__
@@ -5405,6 +5405,10 @@ static void tagcache_thread(void)
 
             case SYS_USB_CONNECTED:
                 logf("USB: TagCache");
+#ifdef HAVE_TC_RAMCACHE
+                /* the files may change while plugged in */
+                free_ramcache();
+#endif
                 usb_acknowledge(SYS_USB_CONNECTED_ACK, ev.data);
                 usb_wait_for_disconnect(&tagcache_queue);
                 break ;

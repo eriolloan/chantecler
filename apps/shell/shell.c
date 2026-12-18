@@ -6359,7 +6359,7 @@ static struct {
     struct { uint16_t off; uint8_t len; } l[LEGAL_LINES];
     int first[NLEGAL];              /* each document's first line, -1: absent */
     int n, top, gen;
-} legal = { .gen = -1 };
+} legal;                            /* in .bss: n 0 makes the first open read */
 
 static bool legal_item(const char *s)
 {
