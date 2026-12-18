@@ -60,6 +60,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
       (4096 × 1290 cycles à 216 MHz). Le découpage du DSP (`261eefe4ad`)
       n'a donc pas rendu la main à l'interface comme son relevé le
       laissait croire : ce relevé avait la même erreur de fenêtre.
+    - Cause trouvée : l'interface tournait en priorité 18 au lieu de 16
+      (relevé du 19/12 : le codec cède la main 1 à 4 fois par bloc,
+      l'interface attend, priorité 18, et ne passe qu'après 4 refus, la
+      règle de vieillissement 2² du noyau). `usb_init()` appelle, depuis
+      le thread principal, `usb_core_do_set_config(0)`, qui règle la
+      priorité du thread appelant sur PRIORITY_SYSTEM. Corrigé, gain à
+      mesurer.
     - Coût des effets, mesuré par étape (l'ancien tableau attribuait
       chaque temps à l'étape voisine) : Bass Depth 705 cycles par
       échantillon, Surround 438, Volume Leveling 251, Ear Fatigue

@@ -901,6 +901,11 @@ static int usb_core_do_set_config(uint8_t new_config)
         return -1;
     }
 
+    /* The priority and boost below belong to the USB thread. usb_init()
+     * also lands here, from the main thread, with nothing configured: it
+     * must not leave the main thread at PRIORITY_SYSTEM, below the codec. */
+    const bool was_configured = usb_config != 0;
+
     /* deactivate old config */
     if(usb_config != 0) {
         for(int i = 0; i < USB_NUM_DRIVERS; i++) {
@@ -955,7 +960,7 @@ static int usb_core_do_set_config(uint8_t new_config)
     if(require_cpu_boost) {
         trigger_cpu_boost();
         thread_set_priority(thread_self(), PRIORITY_REALTIME);
-    } else {
+    } else if(was_configured || usb_config != 0) {
         thread_set_priority(thread_self(), PRIORITY_SYSTEM);
         cancel_cpu_boost();
     }
