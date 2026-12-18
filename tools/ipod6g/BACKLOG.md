@@ -128,8 +128,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - **Supprimer les extensions ?** Les entrées Files et Plugins de Settings
   sont retirées : l'interface se suffit, les fichiers se gèrent sur
   l'ordinateur. Le code des navigateurs et des plugins reste compilé pour
-  l'instant. Pour essayer un plugin, on ajoutera un menu temporaire
-  « Development » dans Settings.
+  l'instant. La section temporaire « Development » (Test Codec) est
+  retirée, mesures finies ; `53e3a65` la montre si un plugin doit être
+  essayé sur l'iPod.
 - **Garder un mécanisme d'apps (jeux, etc.) ?**
 - **mpegplayer**, fonctions vidéo comprises. Il coupe l'égaliseur sans
   passer par `eq_precut_apply()` : la compensation du precut resterait

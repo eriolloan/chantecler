@@ -15,6 +15,8 @@ cp tools/ipod6g/fonts/*.fnt "$RB/fonts/"
 # what the interface left as a plugin; its cover cache carries over
 rm -f "$RB/metro_proto.txt" "$RB/rocks/apps/metro_proto.rock"
 [ -d "$RB/metro" ] && [ ! -e "$RB/covers" ] && mv "$RB/metro" "$RB/covers"
+# the test plugins, built for the measuring only (53e3a65)
+rm -f "$RB"/rocks/apps/test_*.rock "$RB"/rocks/viewers/test_*.rock
 [ "$1" = "--cold" ] && rm -rf "$RB/covers"
 sync
 cmp build-ipod6g/rockbox.ipod "$RB/rockbox.ipod"

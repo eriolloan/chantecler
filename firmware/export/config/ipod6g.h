@@ -153,8 +153,6 @@
 /* the scheduler counts the time each thread has the CPU, for the
    interface's frame log */
 #define HAVE_THREAD_CPU_TIME
-/* temporary: the test plugins, for Settings › General › Development */
-#define HAVE_TEST_PLUGINS
 #endif
 
 /* Buffer for plugins and codecs. */

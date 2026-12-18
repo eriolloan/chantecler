@@ -355,6 +355,8 @@ Le champ **Portée** dit à qui la modification profite :
   - détail de `lcd_update` : verrou, copie, attente, transfert
     (`ba8f61e`).
 - **render_bench** : coût du dessin et de l'écran (`4e6126a`).
-- **Temporaire** : Settings › General › Development › Test Codec
-  (`53e3a65`), et les plugins de test compilés pour l'iPod 6G
-  (`HAVE_TEST_PLUGINS`). À retirer quand les mesures seront finies.
+- **Retiré** : Settings › General › Development › Test Codec (`53e3a65`)
+  et les plugins de test compilés pour l'iPod 6G (`HAVE_TEST_PLUGINS`),
+  une fois les mesures finies. Le simulateur compile toujours test_codec ;
+  pour une somme de contrôle du DSP, rétablir la section le temps du test
+  (`git revert` de ce retrait, non commité).
