@@ -4351,6 +4351,17 @@ static bool row_scrolls(const struct column *c);
 static bool scr_text(int i, uintptr_t key, int x, int y, int w, const char *s, int f,
                      unsigned fg);
 
+/* a row's label as cut; the selected row's, cut and still (under the box
+   whole, faded in whole), scrolls through instead */
+static void row_text(const struct column *c, int k, const struct item *it,
+                     const char *label, int x, int y, int maxw, int fnt, unsigned col,
+                     bool still)
+{
+    if (!(still && it->fit_len >= 0 && k == c->sel && row_scrolls(c)
+          && scr_text(SCR_ROW, (uintptr_t)it->name, x, y, maxw, it->name, fnt, col)))
+        text(x, y, label, fnt, col);
+}
+
 /* a label, cut with "..." to its room; two-line rows carry their value
    or the stars under it; Chapters opens a level */
 static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
@@ -4362,8 +4373,8 @@ static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
         fill(x, y + h / 2, w, 1, mix(C_BG, C_SEP, a));
         return;
     }
-    unsigned fg = mix(C_BG, mix(C_FG, C_ONSEL, cover), a);
-    unsigned muted = mix(C_BG, mix(C_MUTED, C_ONSEL, cover), a);
+    unsigned fg = row_ink(C_FG, cover, a);
+    unsigned muted = row_ink(C_MUTED, cover, a);
     bool on = cover > 128;
     int fnt = on ? F_LISTB : F_LIST;
     int lx = x + TEXT_INSET + SEL_INDENT * open / 256;
@@ -4375,15 +4386,9 @@ static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
         text_right(xr, ly, ">", F_LIST, fg);
         xr -= text_w(">", F_LIST) + 8;
     }
-    int maxw = xr - lx, key = FIT_KEY(maxw * 2 + on);
-    if (it->fit_w != key)
-    {
-        it->fit_w = key;
-        it->fit_len = fit_len(it->name, fnt, maxw);
-    }
-    if (!(it->fit_len >= 0 && k == c->sel && cover == 256 && a == 256 && row_scrolls(c)
-          && scr_text(SCR_ROW, (uintptr_t)it->name, lx, ly, maxw, it->name, fnt, fg)))
-        text(lx, ly, fitted(it->name, it->fit_len), fnt, fg);
+    int maxw = xr - lx;
+    row_text(c, k, it, row_fit(it, fnt, maxw), lx, ly, maxw, fnt, fg,
+             cover == 256 && a == 256);
     if (it->sort == MA_PAUSE)
         text(lx, ly + lead(F_LIST), pause_after_name[audio_get_pause_after()], F_ROW2, muted);
     else if (it->sort == MA_RATING)
