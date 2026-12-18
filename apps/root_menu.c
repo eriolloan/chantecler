@@ -520,8 +520,10 @@ static const struct root_items items[] = {
 #else
     [GO_TO_WPS] =           { wpsscrn, NULL, &playback_settings },
 #endif
+#ifndef HAVE_SHELL  /* the shell replaces the main menu; it never comes back */
     [GO_TO_MAINMENU] =      { system_panel_screen, NULL,
                                                             &manage_settings },
+#endif
 
 #ifdef HAVE_RECORDING
     [GO_TO_RECSCREEN] =     {  recscrn, NULL, &recording_settings_menu },

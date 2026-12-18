@@ -51,9 +51,4 @@ struct panel_row {
 int panel_screen(const unsigned char *title, const struct panel_row *rows,
                  int count);
 
-/* step an int/sound setting without wrapping: pinned at the ends;
- * applies through the setting's callback */
-struct settings_list;
-void panel_step_setting(const struct settings_list *setting, int dir);
-
 #endif /* _GUI_PANEL_H_ */

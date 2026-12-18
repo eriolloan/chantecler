@@ -49,7 +49,9 @@ struct browse_folder_info {
     int show_options;
 };
 int browse_folder(void *param); /* in theme_menu.c as it is mostly used there */
+#ifndef HAVE_SHELL
 int system_panel_screen(void *param); /* menus/settings_panel.c */
+#endif
 
 #endif /* ! PLUGIN */
 #endif /*_EXPORTED_MENUS_H */

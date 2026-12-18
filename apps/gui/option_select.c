@@ -324,6 +324,29 @@ void option_select_next_val(const struct settings_list *setting,
 }
 #endif
 
+/* step an int/sound setting without the wrap option_select_next_val does:
+ * a slider pinned at an end stays there */
+void panel_step_setting(const struct settings_list *setting, int dir)
+{
+    int *value = setting->setting;
+    if ((setting->flags & F_INT_SETTING) == F_INT_SETTING)
+    {
+        const struct int_setting *info = setting->int_setting;
+        int step = info->step * (info->step < 0 ? -dir : dir);
+        int lo = MIN(info->min, info->max), hi = MAX(info->min, info->max);
+        *value = MIN(MAX(*value + step, lo), hi);
+        if (info->option_callback)
+            info->option_callback(*value);
+    }
+    else /* F_T_SOUND */
+    {
+        int id = setting->sound_setting->setting;
+        *value = MIN(MAX(*value + dir * sound_steps(id), sound_min(id)),
+                     sound_max(id));
+        sound_set(id, *value);
+    }
+}
+
 static int selection_to_val(const struct settings_list *setting, int selection)
 {
     /* rockbox: comment 'set but unused' variables

@@ -36,7 +36,6 @@
 #include "splash.h"
 #include "logf.h"
 #include "option_select.h"
-#include "panel.h"
 #include "talk.h"
 #include "version.h"
 #include "storage.h"

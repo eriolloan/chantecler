@@ -28,7 +28,6 @@
 #include "misc.h"
 #include "talk.h"
 #include "option_select.h"
-#include "panel.h"
 #include "powermgmt.h"
 #include "quickscreen.h"
 #include "settings.h"
