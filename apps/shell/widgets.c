@@ -765,6 +765,19 @@ bool tw_moving(const struct tween *t, unsigned long now)
     return (int)((now - t->t0) / 1000) < t->dur;
 }
 
+void w_seg(int x, int y, int w, const char *const *lab, int n, int at, int sel,
+           int act, int alpha)
+{
+    int cw = w / n;
+    fill_r(x, y, cw * n, SEG_H, met->radius, C_SURFACE, alpha);
+    fill_r(x + cw * at / 256, y, cw, SEG_H, met->radius, mix(C_MUTED, C_ACCENT, act),
+           alpha);
+    for (int k = 0; k < n; k++)
+        text(x + k * cw + (cw - text_w(lab[k], F_LIST)) / 2,
+             y + (SEG_H - font_h[F_LIST]) / 2, lab[k], F_LIST,
+             mix(C_BG, k == sel ? mix(C_FG, C_ONSEL, act) : C_FG, alpha));
+}
+
 bool env_at(const struct envelope *e, unsigned long now, int *in, int *vis)
 {
     long ms = (long)((now - e->t0) / 1000);

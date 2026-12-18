@@ -6083,18 +6083,9 @@ static void draw_clock(int dx, int alpha)
             /* 24h | AM/PM: the choice's box slides between the halves */
             int y = clk_y(r, 135, 215, &a);
             a = a * alpha / 256;
-            int x0 = HOME_X + dx, w = (LCD_WIDTH - 2 * HOME_X) / 2;
-            int sx = x0 + w * tw_at(&tw_seg, now) / 256;
-            fill_r(x0, y, 2 * w, 30, met->radius, C_SURFACE, a);
-            fill_r(sx, y, w, 30, met->radius, ink, a);
             static const char *const lab[2] = { "24h", "AM/PM" };
-            for (int k = 0; k < 2; k++)
-            {
-                bool on = k == clk_v[CI_FMT];
-                text(x0 + k * w + (w - text_w(lab[k], F_LIST)) / 2,
-                     y + (30 - font_h[F_LIST]) / 2, lab[k], F_LIST,
-                     mix(C_BG, on ? mix(C_FG, C_ONSEL, act) : C_FG, a));
-            }
+            w_seg(HOME_X + dx, y, LCD_WIDTH - 2 * HOME_X, lab, 2, tw_at(&tw_seg, now),
+                  clk_v[CI_FMT], act, a);
         }
         else if (i < 3)
         {
@@ -11341,21 +11332,12 @@ static void upd_screen(const char *title, const char *sub, int bottom)
     text((LCD_WIDTH - text_w(sub, F_SUB)) / 2, sy, sub, F_SUB, C_MUTED);
 }
 
-static void upd_draw(struct tween *seg, unsigned long now)
+static void upd_draw(struct tween *seg, int sel, unsigned long now)
 {
     upd_screen("Update installed", "Restart your iPod to use it", UPD_SEG_Y - 18);
-    int x0 = HOME_X, w = (LCD_WIDTH - 2 * HOME_X) / 2, y = UPD_SEG_Y;
-    int at = tw_at(seg, now);
-    fill_r(x0, y, 2 * w, 30, met->radius, C_SURFACE, 256);
-    fill_r(x0 + w * at / 256, y, w, 30, met->radius, C_ACCENT, 256);
     static const char *const lab[2] = { "Restart", "Later" };
-    for (int k = 0; k < 2; k++)
-    {
-        /* the label under the box turns as the box comes over it */
-        int on = 256 - clampi(at - k * 256 < 0 ? k * 256 - at : at - k * 256, 0, 256);
-        text(x0 + k * w + (w - text_w(lab[k], F_LIST)) / 2,
-             y + (30 - font_h[F_LIST]) / 2, lab[k], F_LIST, mix(C_FG, C_ONSEL, on));
-    }
+    w_seg(HOME_X, UPD_SEG_Y, LCD_WIDTH - 2 * HOME_X, lab, 2, tw_at(seg, now), sel,
+          256, 256);
     rb->lcd_update();
 }
 
@@ -11384,7 +11366,7 @@ int shell_ask_restart(void)
     for (;;)
     {
         unsigned long now = NOW_US();
-        upd_draw(&seg, now);
+        upd_draw(&seg, sel, now);
         long b = rb->button_get_w_tmo(tw_moving(&seg, now) ? 1 : HZ);
         if (b == BUTTON_NONE)
             continue;

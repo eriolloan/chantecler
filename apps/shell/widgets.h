@@ -212,6 +212,14 @@ int isqrt(unsigned v);
 /* a segment with round ends, anti-aliased; ends and half width in 1/64 px */
 void capsule(int ax, int ay, int bx, int by, int hw, unsigned c, int alpha);
 
+/* ---------- selector: a box sliding between n equal choices ---------- */
+#define SEG_H 30
+/* the bar from x, w wide; the box at at/256 choices from the left, choice
+   sel labelled as chosen; act 0..256 how much the row has the wheel,
+   alpha the whole */
+void w_seg(int x, int y, int w, const char *const *lab, int n, int at, int sel,
+           int act, int alpha);
+
 /* ---------- tweens: ease-out from where it is to where it goes ---------- */
 struct tween { int from, to; unsigned long t0; short dur; };
 int tw_at(const struct tween *t, unsigned long now);
