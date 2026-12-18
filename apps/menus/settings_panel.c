@@ -105,31 +105,6 @@ static const struct panel_row system_rows[] = {
     PANEL_ROW_GO(ID2P(LANG_GENERAL), go_general),
 };
 
-int system_panel_go(int lang)
-{
-    static const struct { const struct panel_row *rows; int n; } panels[] = {
-        { system_rows, ARRAYLEN(system_rows) },
-        { sound_rows, ARRAYLEN(sound_rows) },
-        { display_rows, ARRAYLEN(display_rows) },
-        { general_rows, ARRAYLEN(general_rows) },
-    };
-    for (unsigned p = 0; p < ARRAYLEN(panels); p++)
-        for (int i = 0; i < panels[p].n; i++)
-        {
-            const struct panel_row *row = &panels[p].rows[i];
-            if (row->type != PANEL_GO || row->label != ID2P(lang))
-                continue;
-            int ret = row->go();
-            /* 0 or their menu's result once closed, but a screen of the
-               root loop */
-            if (ret == GO_TO_WPS || ret == GO_TO_PLUGIN || ret == GO_TO_PLAYLIST_VIEWER
-                || ret == GO_TO_PREVIOUS_MUSIC || ret == MENU_ATTACHED_USB)
-                return ret;
-            return GO_TO_PREVIOUS;
-        }
-    return GO_TO_PREVIOUS;
-}
-
 int system_panel_screen(void *param)
 {
     (void)param;

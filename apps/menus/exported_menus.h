@@ -50,9 +50,6 @@ struct browse_folder_info {
 };
 int browse_folder(void *param); /* in theme_menu.c as it is mostly used there */
 int system_panel_screen(void *param); /* menus/settings_panel.c */
-/* the screen a System panel row opens, by its label: GO_TO_PREVIOUS once
-   closed, MENU_ATTACHED_USB after USB, or the GO_TO_* it hands over */
-int system_panel_go(int lang);
 
 #endif /* ! PLUGIN */
 #endif /*_EXPORTED_MENUS_H */

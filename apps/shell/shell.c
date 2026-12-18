@@ -8570,17 +8570,11 @@ static void reset_column(struct column *n, int level)
     n->close_row = -1;
 }
 
-/* the loop ends, for a core screen (leave_lang, the System panel row it
-   opens) or after USB (usb_back) */
+/* the loop ends, for the charging screen (charge_go) or after USB
+   (usb_back) */
 static bool quit, usb_back;
 static bool charge_go;          /* turned off with power in: the charging screen */
 static long charge_toast_at;    /* tick: power came in, the toast if no host takes it */
-static int leave_lang;
-static void core_open(int lang)
-{
-    leave_lang = lang;
-    quit = true;
-}
 
 /* the volume limit, a custom setting in the core: an int one here, so it
    slides, worded in the volume overlay's percent; none at the top */
@@ -9364,11 +9358,6 @@ static void enter(void)
 
     if (c->kind == K_SETS)
     {
-        if (!pcats[c->sel].rows)
-        {
-            core_open(pcats[c->sel].lang);
-            return;
-        }
         panel_open(n, pcats[c->sel].rows, pcats[c->sel].n, &pst[0]);
         header_for(depth + 1);
         start_level(depth + 1, "enter");
@@ -9826,11 +9815,6 @@ static void panel_select(void)
     if (p->kind == P_LINK && p->lang == LANG_LEGAL_NOTICES)
     {
         legal_open();
-        return;
-    }
-    if (p->kind == P_LINK)
-    {
-        core_open(p->lang);
         return;
     }
     if (!s)
@@ -10685,6 +10669,10 @@ static void handle(long b)
                 && rb->audio_status() == AUDIO_STATUS_PLAY)
                 toast_show(TK_INFO, TI_PHONES, "Headphones unplugged", "Playback paused");
 #endif
+            /* the frame log, while the disk is still ours: read once
+               plugged in */
+            if (b == SYS_USB_CONNECTED)
+                write_log();
             if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
                 usb_back = quit = true;
             break;
@@ -12034,19 +12022,6 @@ int shell_screen(bool now_playing)
             hide();
             show();
             open_home();
-            continue;
         }
-        hide();
-        write_log();
-        int lang = leave_lang;
-        leave_lang = 0;
-        int ret = system_panel_go(lang);
-        if (ret != GO_TO_PREVIOUS && ret != MENU_ATTACHED_USB)
-            return ret;
-        /* the screen closed: back where the interface was, or home after
-           USB */
-        show();
-        if (ret == MENU_ATTACHED_USB)
-            open_home();
     }
 }
