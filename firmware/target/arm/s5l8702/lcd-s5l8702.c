@@ -422,6 +422,11 @@ static uint16_t *displaylcd_buffer(void)
     return lcd_dblbuf[0];
 }
 
+#ifdef HAVE_THREAD_CPU_TIME
+struct lcd_timing lcd_timing;
+static unsigned long lcd_queued_us;
+#endif
+
 static void displaylcd_dma(int pixels) ICODE_ATTR;
 static void displaylcd_dma(int pixels)
 {
@@ -429,6 +434,9 @@ static void displaylcd_dma(int pixels)
     commit_dcache();
     dmac_ch_queue(&lcd_dma_ch, displaylcd_buffer(),
             (void*)S5L8702_DADDR_PERI_LCD_WR, pixels*2, NULL);
+#ifdef HAVE_THREAD_CPU_TIME
+    lcd_queued_us = USEC_TIMER;
+#endif
 #ifdef LCD_DMA_OVERLAP
     lcd_use_nextbuf = !lcd_use_nextbuf;
 #endif
@@ -438,8 +446,30 @@ static void displaylcd_dma(int pixels)
 static void displaylcd_wait_dma(void) ICODE_ATTR;
 static void displaylcd_wait_dma(void)
 {
+#ifdef HAVE_THREAD_CPU_TIME
+    unsigned long t0 = USEC_TIMER, hw_end = 0;
+    bool hw_busy = dmac_ch_hw_busy(&lcd_dma_ch);
+    bool was_busy = hw_busy;
+    lcd_timing.age_us = t0 - lcd_queued_us;
+    while (dmac_ch_running(&lcd_dma_ch))
+    {
+        if (hw_busy && !dmac_ch_hw_busy(&lcd_dma_ch))
+        {
+            hw_busy = false;
+            hw_end = USEC_TIMER;
+        }
+        yield();
+    }
+    unsigned long t1 = USEC_TIMER;
+    lcd_timing.wait_us = t1 - t0;
+    lcd_timing.hw_us = hw_end ? hw_end - lcd_queued_us : 0;
+    /* the transfer over before the wait: all of the wait was the
+       interrupt's lag */
+    lcd_timing.lag_us = hw_end ? t1 - hw_end : was_busy ? 0 : t1 - t0;
+#else
     while (dmac_ch_running(&lcd_dma_ch))
         yield();
+#endif
 }
 
 /* the channel free for the next frame; irqs_off: the transfer in flight
@@ -582,8 +612,15 @@ void lcd_update_rect(int x, int y, int width, int height)
        completion arrive. The lock is not waited for, and the frame is sent
        and waited for on the hardware, so that no thread draws over it. */
     bool irqs_off = !irq_enabled();
+#ifdef HAVE_THREAD_CPU_TIME
+    unsigned long t_lock = USEC_TIMER;
+#endif
     if (!irqs_off)
         mutex_lock(&lcd_mutex);
+#ifdef HAVE_THREAD_CPU_TIME
+    unsigned long t_copy = USEC_TIMER;
+    lcd_timing.lock_us = t_copy - t_lock;
+#endif
     lcd_video_complete();
     if (lcd_ispowered)
     {
@@ -612,6 +649,9 @@ void lcd_update_rect(int x, int y, int width, int height)
                 out += width;
             } while (--rows);
         }
+#ifdef HAVE_THREAD_CPU_TIME
+        lcd_timing.copy_us = USEC_TIMER - t_copy;
+#endif
 
 #ifdef LCD_DMA_OVERLAP
         /* Only command writes and buffer submission wait for the previous

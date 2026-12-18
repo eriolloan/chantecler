@@ -182,6 +182,7 @@ struct hitch {
     const char *thief;      /* the thread other than ours that ran most in the gap */
     unsigned long thief_us;
     int codec_prio;         /* 16 as the interface; lower is ahead of it */
+    struct lcd_timing lt;   /* the frame's lcd_update, broken down */
 #endif
     bool disk;              /* the drive was powered: on until its idle timeout, not a transfer */
 };
@@ -300,6 +301,7 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
             h->disk = storage_disk_is_active();
 #ifdef HAVE_THREAD_CPU_TIME
             cpu_thief(h);
+            h->lt = lcd_timing;
 #endif
         }
     }
@@ -384,6 +386,11 @@ static void write_log(void)
         if (h->thief)
             rb->fdprintf(fd, ", %s ran %lu.%lu, codec priority %d",
                          h->thief, MS(h->thief_us), h->codec_prio);
+        rb->fdprintf(fd, "\n    lcd: lock %lu.%lu, copy %lu.%lu, wait %lu.%lu"
+                         " (transfer %lu.%lu old, ended %s%lu.%lu after queuing, irq %lu.%lu later)",
+                     MS(h->lt.lock_us), MS(h->lt.copy_us), MS(h->lt.wait_us),
+                     MS(h->lt.age_us), h->lt.hw_us ? "" : "before the wait, < ",
+                     MS(h->lt.hw_us ? h->lt.hw_us : h->lt.age_us), MS(h->lt.lag_us));
 #endif
         rb->fdprintf(fd, "\n");
     }

@@ -203,6 +203,20 @@ extern void lcd_write_command(int byte);
 extern void lcd_write_command_e(int cmd, int data);
 extern void lcd_write_command_ex(int cmd, int data1, int data2);
 extern void lcd_write_data(const fb_data* p_bytes, int count);
+#ifdef HAVE_THREAD_CPU_TIME
+/* where the last lcd_update went, in microseconds, for the interface's
+   frame log */
+struct lcd_timing
+{
+    unsigned long lock_us;  /* waiting for the LCD lock */
+    unsigned long copy_us;  /* copying the frame to the transfer buffer */
+    unsigned long wait_us;  /* waiting for the previous frame's transfer */
+    unsigned long age_us;   /* that transfer's age when the wait began */
+    unsigned long hw_us;    /* its length, seen ending in the wait; 0: it had */
+    unsigned long lag_us;   /* from its end to its completion interrupt */
+};
+extern struct lcd_timing lcd_timing;
+#endif
 extern void lcd_init(void) INIT_ATTR;
 extern void lcd_init_device(void) INIT_ATTR;
 

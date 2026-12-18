@@ -471,6 +471,11 @@ void dmac_ch_wait_hw(struct dmac_ch *ch)
     while (DMACCxCONFIG(ch->baddr) & DMACCxCONFIG_E_BIT);
 }
 
+bool dmac_ch_hw_busy(struct dmac_ch *ch)
+{
+    return DMACCxCONFIG(ch->baddr) & DMACCxCONFIG_E_BIT;
+}
+
 bool dmac_ch_running(struct dmac_ch *ch)
 {
     PANIC_DEBUG_CHANNEL(ch);

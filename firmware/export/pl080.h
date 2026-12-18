@@ -265,6 +265,9 @@ void dmac_ch_stop(struct dmac_ch* ch);
 void dmac_ch_wait_hw(struct dmac_ch *ch);
 
 bool dmac_ch_running(struct dmac_ch *ch);
+/* the controller still moving the channel's data, whatever its
+   completion interrupt has said */
+bool dmac_ch_hw_busy(struct dmac_ch *ch);
 
 void *dmac_ch_get_info(struct dmac_ch *ch,
                 size_t *bytes, size_t *t_bytes);
