@@ -109,8 +109,13 @@ Le champ **Portée** dit à qui la modification profite :
   six par échantillon et par canal pour Bass Depth, dix pour Surround.
 - **Correction** : fonctions en ligne, positions et échantillon d'entrée
   gardés dans des variables locales.
-- **Résultat** : son identique au bit près (somme de contrôle avec effets
-  `239370e6` avant et après, au simulateur). Gain sur l'iPod : à mesurer.
+- **Résultat** :
+  - son identique au bit près (somme de contrôle avec effets `239370e6`
+    avant et après, au simulateur) ;
+  - sur l'iPod : Bass Depth 705 → 437 cycles, Surround 438 → 317 ; les
+    effets passent de 74 à 57 MHz ;
+  - animations pendant la lecture : 33,8 → 36,1 images/s, pire trou moyen
+    49,5 → 45,1 ms.
 
 ### Défilement de lecture à la cadence d'affichage
 - **Portée** : interface. `ceb9533`.

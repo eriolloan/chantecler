@@ -60,8 +60,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     - Coût des effets, mesuré par étape (l'ancien tableau attribuait
       chaque temps à l'étape voisine) : Bass Depth 705 cycles par
       échantillon, Surround 438, Volume Leveling 251, Ear Fatigue
-      Reduction 224. Lignes à retard de Bass Depth et Surround optimisées
-      (`bdc81097dd`), gain à mesurer.
+      Reduction 224. Lignes à retard optimisées (`bdc81097dd`) : Bass
+      Depth 437, Surround 317, soit 57 MHz au lieu de 74 ; 36,1 images/s
+      pendant la lecture.
 - **Bug : panic « abandon ship! dircache »** au branchement USB, vu
   plusieurs fois (build du 15/12). Le dircache se termine alors qu'une
   tâche attend encore une ressource qu'il tient. Cause non trouvée à la
