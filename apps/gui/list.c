@@ -157,7 +157,9 @@ void gui_synclist_init(struct gui_synclist * gui_list,
     gui_list->callback_get_item_name = callback_get_item_name;
     gui_list->callback_speak_item = NULL;
     gui_list->callback_draw_item = NULL;
+#ifndef HAVE_SHELL
     gui_list->callback_is_selectable = NULL;
+#endif
     gui_list->nb_items = 0;
     gui_list->selected_item = 0;
     gui_synclist_init_display_settings(gui_list);
@@ -361,12 +363,14 @@ void gui_synclist_speak_item(struct gui_synclist *lists)
     }
 }
 
+#ifndef HAVE_SHELL  /* the settings panel's group headers */
 /* Whether the cursor may rest on this item (header rows etc. refuse) */
 static bool gui_list_item_selectable(struct gui_synclist *gui_list, int item)
 {
     return !gui_list->callback_is_selectable
         || gui_list->callback_is_selectable(item, gui_list->data);
 }
+#endif
 
 /*
  * Selects an item in the list
@@ -379,6 +383,7 @@ void gui_synclist_select_item(struct gui_synclist * gui_list, int item_number)
 {
     if (item_number >= gui_list->nb_items || item_number < 0)
         return;
+#ifndef HAVE_SHELL
     if (!gui_list_item_selectable(gui_list, item_number))
     {
         int item = item_number;
@@ -396,6 +401,7 @@ void gui_synclist_select_item(struct gui_synclist * gui_list, int item_number)
         }
         item_number = item;
     }
+#endif
     if (item_number != gui_list->selected_item)
     {
         gui_list->selected_item = item_number;
@@ -427,6 +433,7 @@ static void gui_list_select_at_offset(struct gui_synclist * gui_list,
         edge_beep(gui_list, allow_wrap);
     }
 
+#ifndef HAVE_SHELL
     /* skip unselectable items (group headers) in the travel direction,
      * bouncing back off the list edges when wrapping is not allowed */
     int dir = offset >= 0 ? 1 : -1;
@@ -449,6 +456,7 @@ static void gui_list_select_at_offset(struct gui_synclist * gui_list,
     }
     if (!gui_list_item_selectable(gui_list, new_selection))
         return;
+#endif
 
     gui_synclist_select_item(gui_list, new_selection);
 }
