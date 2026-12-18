@@ -252,8 +252,8 @@ Le champ **Portée** dit à qui la modification profite :
 - **Correction** : l'écran qui reçoit l'appui garde la touche ; son
   relâchement ne déclenche plus l'action de lecture.
 
-### Fondus sur une pochette
-- **Portée** : interface. `apps/shell/shell.c`, `5472880038`.
+### Fondus sur une pochette ou une sélection
+- **Portée** : interface. `apps/shell/shell.c`, `5472880038`, `893368bbd3`.
 - **Constat** (simulateur, animations ralenties 40 fois) : en fermant Now
   Playing, les libellés de l'accueil revenaient en lettres pâles par-dessus
   la pochette qui s'effaçait. Leur encre était mélangée vers la couleur de
@@ -268,8 +268,14 @@ Le champ **Portée** dit à qui la modification profite :
 - **Correction** : ces textes passent par `text_a`, qui mélange chaque
   pixel de lettre à ce qui est dessous. Les autres fondus opaques restent :
   sur un fond uni, ils donnent la même image pour moins de calcul.
-- **Résultat** : plus de lettres pâles sur la pochette ; texte au repos
-  inchangé (`text_a` à pleine opacité appelle `text`).
+- **Signalé ensuite** (sur l'iPod) : en revenant de Custom, les fréquences
+  sous les curseurs restaient opaques sur la dernière ligne de la liste,
+  sélectionnée. Même cause ; corrigé de la même façon. L'axe des deux vues
+  est aussi devenu la couleur du texte à 1/8 sur ce qui est dessous, au
+  lieu d'une teinte fixe.
+- **Résultat** : plus de lettres pâles sur la pochette ni sur la sélection
+  (vérifié image par image au simulateur) ; texte au repos inchangé
+  (`text_a` à pleine opacité appelle `text`).
 
 ### Barres de progression qui clignotaient
 - **Portée** : générique. `acf53ce`, `d82454e`.

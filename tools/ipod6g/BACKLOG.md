@@ -38,8 +38,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   toast, anneau de volume et titres fondent en vraie transparence
   (`group_begin`/`group_end`, `text_a`).
 - **Restes du chantier des widgets** :
-  - fondus sur une image : faits (`5472880038`, libellés de l'accueil et
-    lignes de l'égaliseur). Les autres `mix(C_BG, …)` restent opaques,
+  - fondus sur une image ou une sélection : faits (`5472880038`,
+    `893368bbd3` ; libellés de l'accueil, lignes, fréquences et axe de
+    l'égaliseur). Les autres `mix(C_BG, …)` restent opaques,
     justes sur un fond uni ; à convertir si une nouvelle transition les
     fait passer sur une image ;
   - texte dessiné une fois puis déplacé (`w_text_cached`) : pas fait,
