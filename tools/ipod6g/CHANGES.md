@@ -1,0 +1,269 @@
+# Ce que le fork change, et pourquoi (iPod 6G)
+
+Base : Rockbox `4e9eabb14e`. Branche : `fork-main`.
+
+Chaque entrée donne ce qui a été constaté, la correction, le résultat et le
+commit. Les mesures ont été prises sur l'iPod 6G sauf mention contraire.
+
+Le champ **Portée** dit à qui la modification profite :
+- **générique** : toutes les cibles, utile à Rockbox tel quel ;
+- **6G** : pilote ou réglage propre à l'iPod 6G (S5L8702, CS42L55) ;
+- **interface** : n'existe qu'avec l'interface du fork (`HAVE_SHELL`).
+
+## Performances
+
+### Le décodage audio ne bloque plus l'interface
+- **Portée** : générique. `lib/rbcodec/dsp/dsp_sample_input.c`, `261eefe4ad`.
+- **Constat** : pendant un FLAC 16 bits, les animations perdaient une image
+  sur deux (images de 45 à 57 ms) ; sans lecture, elles tenaient 40 im/s.
+- **Mesures** :
+  - Test Codec : le décodeur seul demande 6,3 MHz, le décodeur et le DSP
+    80 MHz ;
+  - chronométrage du DSP : le thread du codec gardait le processeur 30 ms
+    et plus d'affilée.
+- **Cause** : les données 32 bits non entrelacées (FLAC, AAC…) et mono
+  allaient aux étapes du DSP sur place, un bloc entier du codec à la fois
+  (4096 échantillons pour le FLAC). `dsp_process()` ne rend la main
+  qu'entre deux tours, et il n'y avait qu'un tour par bloc.
+- **Correction** : ces données sont copiées par tranches de
+  `SAMPLE_BUF_COUNT` échantillons, comme les autres formats.
+- **Résultat** :
+  - le codec prend 2,7 ms par image en retard, au lieu d'environ 28 ;
+  - saccades « pas flagrantes » sur l'iPod ;
+  - la somme de contrôle du son traité est identique avant et après
+    (`3687e266`, au simulateur).
+- **Essai écarté** : demander le tampon PCM par morceaux de 1024 trames
+  (`db66a93`, annulé par `fd086e8`) n'a rien changé, puisque le
+  découpage se faisait en amont du blocage.
+
+### Le mode faible latence ne prive plus l'interface du processeur
+- **Portée** : générique. `apps/pcmbuf.c`, `7e19d48`.
+- **Cause** : en faible latence, la priorité du codec suivait le remplissage
+  du tampon entier alors qu'il n'en garde qu'un quart de seconde. Il restait
+  donc prioritaire en permanence, et l'interface attendait.
+- **Correction** : la priorité suit le quart de seconde gardé.
+
+### Le processeur reste en vitesse rapide pendant les animations
+- **Portée** : interface. `155da91`.
+- **Constat** : chaque appel de texte était environ quatre fois plus lent
+  quand un fondu de pochette arrivait plus d'une seconde après le dernier
+  appui : la liste prenait 20 ms au lieu de 5.
+- **Cause** : le S5L8702 tourne à 54 MHz au repos et à 216 MHz en vitesse
+  rapide. Or un appui ne demande la vitesse rapide que pendant une seconde
+  (`button_queue.c`).
+- **Correction** : l'interface demande la vitesse rapide tant que l'écran
+  bouge, et la libère à l'arrêt. Le chargeur de pochettes la demande pour
+  chaque décodage.
+- **Résultat** : les pochettes arrivent quatre fois plus tôt.
+
+### Les pochettes ne se décodent qu'écran immobile
+- **Portée** : interface. `8d830ea`.
+- **Constat** :
+  - 114 décodages JPEG, de 361 ms en moyenne (1,2 s au maximum), contre
+    2,7 ms pour une lecture dans le cache ;
+  - les images dessinées pendant un décodage prenaient 33 à 36 ms au lieu
+    de 9, soit 16 à 20 im/s.
+- **Cause** : le décodeur JPEG ne rend la main qu'après une rangée de blocs.
+- **Correction** :
+  - pendant une transition ou un défilement, les pochettes ne sont que
+    relues dans le cache (`.rockbox/covers`) ;
+  - le décodage reprend 200 ms après l'arrêt ;
+  - une pochette affichée à une autre échelle est mise à l'échelle une
+    seule fois, et non plus à chaque image.
+
+### La lecture démarre à la fin de la transition
+- **Portée** : interface. `6ed499a`, puis `b7dfdca`.
+- **Constat** : le démarrage de la lecture dans le cœur est synchrone. Il
+  prend 660 ms : l'ouverture de Now Playing se figeait puis sautait à sa
+  fin. Une mise à jour de l'écran de 41 ms a aussi été vue juste après le
+  démarrage du disque et du DMA audio.
+- **Correction** : `playlist_start` et `playlist_resume_track` s'exécutent
+  une fois la transition finie.
+- **Résultat** : l'ouverture est fluide, et le son arrive environ 0,3 s
+  plus tard (choix validé sur l'iPod).
+
+### Défilement de lecture à la cadence d'affichage
+- **Portée** : interface. `ceb9533`.
+- **Cause** : Now Playing dormait un quart de seconde par image pendant une
+  avance ou un retour rapide. La tête de lecture sautait, et la molette
+  n'était lue que quatre fois par seconde.
+
+### Pas de commit de la base de données s'il n'y a rien à ajouter
+- **Portée** : générique. `apps/tagcache.c`, `acf53ce`.
+- **Constat** : à chaque démarrage, la lecture s'arrêtait 10 à 20 s après le
+  lancement.
+- **Cause** : la recherche de mises à jour laisse toujours un fichier
+  temporaire, même vide. Le commit qui suit prenait toute la RAM libre,
+  réécrivait des fichiers identiques et faisait vieillir « Recently added »
+  d'un cran.
+- **Correction** : sans nouvelle entrée et avec une base saine, le commit
+  supprime seulement le fichier temporaire. Une base laissée « dirty » par
+  un commit interrompu passe toujours par le commit complet.
+
+### Le texte des mentions légales ne grossit plus le firmware
+- **Portée** : interface. `5d7995a`.
+- **Cause** : la structure du lecteur de texte était initialisée avec
+  `.gen = -1`, donc rangée en `.data`.
+- **Correction** : rangée en `.bss`, ce qui retire 38 932 octets du fichier
+  du firmware.
+
+## Corrections de plantages et de défauts du cœur
+
+### Panic « invalid handle unpin: 0 » au branchement USB
+- **Portée** : générique. `apps/tagcache.c`, `apps/tree.c`, `5d7995a`.
+- **Cause** : au branchement USB, `tree_flush()` libérait le cache RAM de la
+  base depuis le thread principal. Pendant ce temps, le thread de la base
+  pouvait être en train de le charger, avec le handle épinglé pendant les
+  lectures disque. Le chargeur désépinglait alors le handle 0.
+- **Correction** : le thread de la base libère lui-même son cache sur
+  `SYS_USB_CONNECTED`, avant d'en accuser réception.
+- **Résultat** : plus de panic sur trois branchements juste après un
+  redémarrage, sur l'iPod.
+
+### Panic de mémoire quand la lecture démarre pendant un commit de la base
+- **Portée** : générique. `9f40eed`.
+- **Cause** : le commit emprunte toute la RAM libre. Le tampon audio ne
+  trouvait plus de place, d'où un panic, et le commit, jamais terminé,
+  recommençait à chaque démarrage.
+- **Correction** :
+  - lancer ou reprendre une playlist attend la fin du commit derrière une
+    barre de progression ;
+  - MENU le reporte au démarrage suivant ;
+  - si l'allocation échoue malgré tout, la lecture écarte le commit et
+    réessaie pendant 5 s.
+
+### Écran de panic lisible et conservé
+- **Portée** : 6G. `1df8149`.
+- **Corrections** :
+  - interruptions coupées, `lcd_update` ne prend plus de verrou et attend
+    son transfert sur le matériel : aucun autre thread ne redessine
+    par-dessus ;
+  - un panic dans un gestionnaire d'interruption ne touche plus à
+    l'horloge ni au disque : leurs verrous provoquaient un nouveau panic,
+    en boucle jusqu'à épuiser la pile ;
+  - l'écran est gardé dans une zone que le démarrage n'efface pas, puis
+    écrit dans `/.rockbox/panic.txt` au démarrage suivant
+    (`HAVE_PANIC_RECORD`).
+
+### Diagnostic de « abandon ship! »
+- **Portée** : générique. `firmware/kernel/thread.c`, `c8c6b36`.
+- Le message nomme désormais les threads bloqués sur un objet que détient
+  le thread qui se termine. `install.sh` garde le `rockbox.elf` de chaque
+  build installé pour décoder les adresses. Cause du panic « dircache »
+  pas encore trouvée (voir BACKLOG).
+
+### Touches de l'écran rapide transmises à la lecture
+- **Portée** : générique. `apps/action.c`, `e922dfb`.
+- **Cause** : lecture/pause, précédent et suivant agissent au relâchement.
+  Un écran qui donnait un autre sens à la touche voyait donc les deux
+  actions : activer la lecture aléatoire dans l'écran rapide changeait
+  aussi de piste.
+- **Correction** : l'écran qui reçoit l'appui garde la touche ; son
+  relâchement ne déclenche plus l'action de lecture.
+
+### Barres de progression qui clignotaient
+- **Portée** : générique. `acf53ce`, `d82454e`.
+- **Causes** :
+  - `splashf` marque l'écran à redessiner : le menu passait par-dessus à
+    chaque interrogation ;
+  - le compte des étapes du commit (9) était plus petit que le nombre réel
+    (10 index de chaînes, plus les index numériques).
+- **Correction** : les barres utilisent `splash_progress` et le vrai nombre
+  d'étapes.
+
+### Niveau de batterie qui chutait au branchement du chargeur
+- **Portée** : générique. `firmware/powermgmt.c`, `a7e67b2`.
+- **Corrections** :
+  - la hausse de tension en charge est mise à l'échelle de la capacité
+    réglée, puisqu'une plus grosse batterie monte moins ;
+  - en charge, le niveau ne descend plus : il n'y a plus de chute de 90 %
+    à 62 % au branchement.
+
+## Audio
+
+### Volume jusqu'à −80 dB et vrai silence à 0 %
+- **Portée** : 6G. `firmware/drivers/audio/cs42l55.c`, `b091f3f`,
+  `9bdfb94613`.
+- **Constat** : à 0 %, un murmure restait audible ; 1 % était déjà trop fort
+  pour s'endormir.
+- **Correction** :
+  - sous −40 dB, le volume numérique (pas de 0,5 dB) prend le relais de
+    l'ampli casque, dont les derniers crans sont irréguliers ;
+  - l'échelle descend à −80 dB ;
+  - à 0 %, l'ampli est coupé et le volume numérique mis à −102 dB, avec la
+    coupure à l'atténuation maximale comme le demande la fiche technique.
+- **Résultat** : validé à l'oreille sur l'iPod.
+
+### Volume Leveling ne monte plus le volume global
+- **Portée** : générique. `lib/rbcodec/dsp/compressor.c`, `9bdfb94613`.
+- **Cause** : le gain de rattrapage automatique compensait la réduction
+  calculée à 0 dB, si bien que le réglage Strong montait l'ensemble
+  d'environ 11 dB.
+- **Correction** : il compense la réduction à −13 dB, le niveau que le
+  détecteur voit le plus souvent sur une musique ou une voix normalisées
+  par ReplayGain.
+- **Résultat** : le volume perçu ne varie plus avec l'intensité (iPod).
+
+### L'égaliseur ne baisse plus le volume
+- **Portée** : générique. `firmware/sound.c`, `25d3ac2`.
+- **Cause** : la pré-atténuation du DSP, qui protège les bandes relevées de
+  la saturation, faisait baisser le volume.
+- **Correction** : le volume analogique du codec remonte d'autant, dans la
+  limite du maximum et de la limite de volume réglée.
+
+### ReplayGain
+- **Portée** : interface, plus `tools/ipod6g/replaygain.sh`. `c15bd89084`.
+- Un seul interrupteur, Sound Check : gain par album, et gain par piste en
+  lecture aléatoire. La protection contre la saturation est activée par
+  défaut.
+- Le script marque la bibliothèque avec rsgain. Presque aucun fichier
+  n'avait ces informations.
+
+### Télécommande à un bouton
+- **Portée** : 6G. `1d225ce`.
+- Un clic : lecture/pause ; deux clics : volume moins ; trois : volume plus.
+
+## Interface
+
+### L'interface remplace le menu principal et l'écran de lecture
+- **Portée** : interface. `e8622bd`, puis tous les commits de `apps/shell`.
+- **Fonctionnement** :
+  - l'interface est dans le cœur (`apps/shell`, `HAVE_SHELL`, iPod 6G
+    seulement) ;
+  - elle prend l'écran au démarrage et chaque fois que le cœur afficherait
+    son menu principal, ses réglages ou l'écran de lecture ;
+  - elle garde 2 Mo à elle, ce qui permet de lancer des plugins à côté et
+    de la retrouver dans l'état où on l'a laissée.
+- **Retiré du cœur** : Shortcuts (`shortcuts.c`), les éléments
+  configurables de l'écran rapide, les réglages avancés, le navigateur de
+  fichiers et les plugins dans les réglages. Les autres cibles gardent
+  leurs écrans.
+- **Ajouts du cœur au service de l'interface** :
+  - `SYS_USB_STORAGE_STOPPED` / `STARTED` : l'hôte a éjecté le disque
+    (`usb_storage.c`, `27aae21`) ;
+  - `rolo_progress` : progression du redémarrage après une mise à jour
+    (`b212248`) ;
+  - les messages du cœur s'affichent en toasts (`splash.c`, `d2d4808`) ;
+  - `tagtree_mark_played` (`8a60163`), `piezo_button_beep` (`831f376`).
+
+### Comportements changés à la demande
+- Débrancher le casque met toujours en pause ; le seul choix restant est de
+  reprendre au rebranchement (`69449cb`).
+- Pause After, à usage unique, remplace le mode « single » (`ec1d775`).
+- La reprise automatique est activée par défaut pour les livres audio et
+  les podcasts (`46e8a4c`).
+- Touches à la manière d'Apple, avec le même sens sur tous les écrans
+  (`02da97f`).
+
+## Outils de mesure
+- **Journal des images** `/.rockbox/frames.txt`, écrit au branchement USB :
+  - durée de chaque image ;
+  - threads qui ont tourné pendant une image en retard (temps processeur
+    par thread, `HAVE_THREAD_CPU_TIME`, `b1ffab4`) ;
+  - temps passé dans les interruptions, par source (`3c1be6c`) ;
+  - détail de `lcd_update` : verrou, copie, attente, transfert
+    (`ba8f61e`).
+- **render_bench** : coût du dessin et de l'écran (`4e6126a`).
+- **Temporaire** : Settings › General › Development › Test Codec
+  (`53e3a65`), et les plugins de test compilés pour l'iPod 6G
+  (`HAVE_TEST_PLUGINS`). À retirer quand les mesures seront finies.
