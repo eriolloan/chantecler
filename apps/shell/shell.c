@@ -4826,24 +4826,24 @@ static void draw_title(int x, int d, int alpha)
     title_of(d, &pre, &name);
     if (pre[0])
     {
-        text(x, TITLE_Y, pre, F_TITLE, mix(C_BG, C_MUTED, alpha));
+        text_a(x, TITLE_Y, pre, F_TITLE, C_MUTED, alpha);
         x += text_w(pre, F_TITLE);
     }
-    text(x, TITLE_Y, name, F_TITLE, mix(C_BG, C_FG, alpha));
+    text_a(x, TITLE_Y, name, F_TITLE, C_FG, alpha);
 }
 
 static void draw_header(int d, int x, int y, int alpha)
 {
     const struct header *h = &hdrs[d];
     for (int l = 0; l < h->lines; l++, y += lead(h->font))
-        text(x, y, h->ctx[l], h->font, mix(C_BG, C_FG, alpha));
+        text_a(x, y, h->ctx[l], h->font, C_FG, alpha);
     if (h->sub[0])
     {
-        text(x, y, h->sub, F_SUB, mix(C_BG, C_FG, alpha));
+        text_a(x, y, h->sub, F_SUB, C_FG, alpha);
         y += lead(F_SUB);
     }
     if (h->count[0])
-        text(x, y, h->count, F_SUB, mix(C_BG, C_MUTED, alpha));
+        text_a(x, y, h->count, F_SUB, C_MUTED, alpha);
     if (h->busy)        /* the work under way, after its name */
         w_bar(x + text_w(h->count, F_SUB) + 8,
               y + (font_h[F_SUB] - BAR_H) / 2 + 1, HDR_BAR_W, h->wait,
@@ -5746,8 +5746,8 @@ static void draw_clock(int dx, int alpha)
         rb->snprintf(t, sizeof(t), "%02d:%02d", h, clk_ok[CI_MIN]);
     rb->snprintf(d, sizeof(d), "%s %d, %d", clk_mon[clk_ok[CI_MON]], clk_ok[CI_DAY],
                  clk_ok[CI_YEAR]);
-    text(HOME_X + dx, TITLE_Y, t, F_TITLE, mix(C_BG, C_FG, alpha));
-    text(HOME_X + dx, HDR_Y, d, F_SUB, mix(C_BG, C_MUTED, alpha));
+    text_a(HOME_X + dx, TITLE_Y, t, F_TITLE, C_FG, alpha);
+    text_a(HOME_X + dx, HDR_Y, d, F_SUB, C_MUTED, alpha);
 
     int row = tw_at(&tw_row, now);
     for (int i = 0; i < 4; i++)
@@ -6024,11 +6024,11 @@ static void draw_storage(int dx, int alpha)
     int rad = met->radius ? bh / 2 : 0;
     char a[16], b[16], s[48];
 
-    text(HOME_X + dx, TITLE_Y, "Storage", F_TITLE, mix(C_BG, C_FG, alpha));
+    text_a(HOME_X + dx, TITLE_Y, "Storage", F_TITLE, C_FG, alpha);
     fmt_size(a, sizeof(a), stor.free_kib);
     fmt_size(b, sizeof(b), stor.size_kib);
     rb->snprintf(s, sizeof(s), "%s free of %s", a, b);
-    text(HOME_X + dx, HDR_Y, s, F_SUB, mix(C_BG, C_MUTED, alpha));
+    text_a(HOME_X + dx, HDR_Y, s, F_SUB, C_MUTED, alpha);
 
     unsigned col[SK_N];
     stor_colors(col);
@@ -6285,8 +6285,8 @@ static void draw_info(int dx, int alpha)
 {
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
     unsigned fg = mix(C_BG, C_FG, alpha), muted = mix(C_BG, C_MUTED, alpha);
-    text(x0, TITLE_Y, info.title, F_TITLE, fg);
-    text(x0, HDR_Y, fitted(info.name, fit_len(info.name, F_SUB, W)), F_SUB, muted);
+    text_a(x0, TITLE_Y, info.title, F_TITLE, C_FG, alpha);
+    text_a(x0, HDR_Y, fitted(info.name, fit_len(info.name, F_SUB, W)), F_SUB, C_MUTED, alpha);
     int y = HDR_Y + font_h[F_SUB] + 12;
     for (int i = info.top; i < info.n && y + INFO_ROW <= LCD_HEIGHT; i++, y += INFO_ROW)
     {
@@ -7679,7 +7679,7 @@ static void draw_eq_list(int dx, int alpha)
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
     unsigned trk = mix(C_BG, C_FG, 31), acc = C_ACCENT;
 
-    text(x0, TITLE_Y, "Equalizer", F_TITLE, mix(C_BG, C_FG, alpha));
+    text_a(x0, TITLE_Y, "Equalizer", F_TITLE, C_FG, alpha);
 
     /* the curve: Catmull-Rom through the bands, 3 px a dB, in 1/64 px */
     fill_a(x0, mid, W, 1, trk, alpha);
@@ -7754,10 +7754,10 @@ static void draw_eq_custom(int dx, int alpha)
     unsigned trk = mix(C_BG, C_FG, 31), soft = mix(C_BG, C_MUTED, 180);
     char s[32];
 
-    text(x0, TITLE_Y, "Custom", F_TITLE, mix(C_BG, C_FG, alpha));
+    text_a(x0, TITLE_Y, "Custom", F_TITLE, C_FG, alpha);
     int g = eq.g[eq.band];
     rb->snprintf(s, sizeof(s), "%s · %s%d dB", eq_hzs[eq.band], g > 0 ? "+" : "", g);
-    text(x0, HDR_Y, s, F_SUB, mix(C_BG, C_MUTED, alpha));
+    text_a(x0, HDR_Y, s, F_SUB, C_MUTED, alpha);
 
     for (int x = 0; x < W; x += 5)
         fill_a(x0 + x, mid, 2, 1, trk, alpha);
@@ -7830,8 +7830,7 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                    title right behind it */
                 int q = b->title.d == 1 ? p : 256 - p;  /* 256: in the category */
                 int tx = lerp(HOME_X, HOME_X - TITLE_STEP, q);
-                text(tx, TITLE_Y, "Settings", F_TITLE,
-                     mix(C_BG, mix(C_FG, C_MUTED, q), alpha));
+                text_a(tx, TITLE_Y, "Settings", F_TITLE, mix(C_FG, C_MUTED, q), alpha);
                 int lx, ly;
                 sets_label_at(&lx, &ly);
                 int ex = HOME_X - TITLE_STEP + text_w(SET_PRE, F_TITLE);

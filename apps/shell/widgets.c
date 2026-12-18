@@ -505,6 +505,21 @@ static unsigned char tmask[MASK_S * (MASK_H + 2)];
 static int tmask_w, tmask_h, tmask_f = -1;
 char tmask_s[64];
 
+/* a glyph's pixel (c, r), w px wide: how much of it the ink covers, 0..255 */
+static inline int glyph_cov(const struct font *pf, const unsigned char *bits,
+                            int w, int r, int c)
+{
+    /* 4 bits a pixel, rows run on, low nibble first; the value is how much
+       of the background shows through */
+    if (pf->depth)
+    {
+        int i = r * w + c;
+        return (15 - ((bits[i >> 1] >> ((i & 1) << 2)) & 15)) * 17;
+    }
+    /* 1 bit: a byte holds 8 rows of a column */
+    return (bits[(r >> 3) * w + c] >> (r & 7) & 1) ? 255 : 0;
+}
+
 static void text_mask(const char *s, int f)
 {
     if (f == tmask_f && !rb->strcmp(s, tmask_s))
@@ -523,17 +538,7 @@ static void text_mask(const char *s, int f)
         unsigned char *d = tmask + MASK_S + 1 + x;
         for (int r = 0; r < h; r++, d += MASK_S)
             for (int c = 0; c < w; c++)
-            {
-                /* 4 bits a pixel, rows run on, low nibble first; the value
-                   is how much of the background shows through */
-                if (pf->depth)
-                {
-                    int i = r * w + c;
-                    d[c] = (15 - ((bits[i >> 1] >> ((i & 1) << 2)) & 15)) * 17;
-                }
-                else            /* 1 bit: a byte holds 8 rows of a column */
-                    d[c] = (bits[(r >> 3) * w + c] >> (r & 7) & 1) ? 255 : 0;
-            }
+                d[c] = glyph_cov(pf, bits, w, r, c);
         x += w;
     }
     tmask_w = x;
@@ -573,6 +578,50 @@ void text_scaled(const char *s, int f, int x8, int y8, int kx, int ky,
             if (m)
                 put_px(d + x, sp, (unsigned)((m + (m >> 7)) * alpha) >> 11);
         }
+    }
+    text_sum_us += NOW_US() - t0;
+}
+
+/* text() at an opacity, 0..256: what is under the glyphs shows through
+   them, where an ink mixed towards C_BG would paint over it */
+void text_a(int x, int y, const char *s, int f, unsigned c, int alpha)
+{
+    if (alpha >= 256)
+    {
+        text(x, y, s, f, c);
+        return;
+    }
+    if (alpha <= 0)
+        return;
+    char buf[128];
+    unsigned long t0 = NOW_US();
+    s = capped(s, f, buf, sizeof(buf));
+    struct font *pf = rb->font_get(fonts[f]);
+    uint32_t sp = spread(c);
+    x += clip_x;
+    y += clip_y;
+    int y0 = MAX(y, bl_y0), y1 = MIN(y + (int)pf->height, bl_y1);
+    for (const unsigned char *p = (const unsigned char *)s; *p && x < bl_x1; )
+    {
+        ucschar_t ch;
+        p = rb->utf8decode(p, &ch);
+        int w = rb->font_get_width(pf, ch);
+        int i0 = MAX(x, bl_x0), i1 = MIN(x + w, bl_x1);
+        if (i0 < i1 && y0 < y1)
+        {
+            const unsigned char *bits = rb->font_get_bits(pf, ch);
+            for (int r = y0; r < y1; r++)
+            {
+                fb_data *d = fb + r * fb_stride;
+                for (int i = i0; i < i1; i++)
+                {
+                    int m = glyph_cov(pf, bits, w, r - y, i - x);
+                    if (m)
+                        put_px(d + i, sp, (unsigned)((m + (m >> 7)) * alpha) >> 11);
+                }
+            }
+        }
+        x += w;
     }
     text_sum_us += NOW_US() - t0;
 }

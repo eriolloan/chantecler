@@ -161,6 +161,7 @@ bool pal_apply(void);
 void fill(int x, int y, int w, int h, unsigned c);
 int text_w(const char *s, int f);
 void text(int x, int y, const char *s, int f, unsigned c);
+void text_a(int x, int y, const char *s, int f, unsigned c, int alpha);
 void text_right(int xr, int y, const char *s, int f, unsigned c);
 /* a row's cached measure, of the fonts loaded now */
 #define FIT_KEY(k) ((k) + (font_gen & 31) * 1024)
