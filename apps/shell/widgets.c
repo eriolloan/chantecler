@@ -658,7 +658,7 @@ void round_out(int x, int y, int w, int h, int r, unsigned bg)
 }
 
 /* ---------- drawing: widgets ---------- */
-void draw_slider(int x, int y, int w, int frac, bool on, bool ed, int al)
+void w_slide(int x, int y, int w, int frac, bool on, bool ed, int al)
 {
     int th = ed ? 6 : 4, h = ed ? 18 : 14;
     int ty = y + (h - th) / 2, fw = w * frac / 256, tw = ed ? 6 : 4;

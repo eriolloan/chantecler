@@ -4126,7 +4126,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     {
         text(lx, y + 3, it->name, F_CAP, fg);
         text_right(xr, y + 17, v, F_LIST, fg);
-        draw_slider(lx, y + 19, w - 72 - (lx - ox), fr, on, true, al);
+        w_slide(lx, y + 19, w - 72 - (lx - ox), fr, on, true, al);
         return;
     }
     /* the widget on the right, the label cut clear of it */
@@ -4157,7 +4157,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
         draw_switch(xr - 28, y + (h - 14) / 2, *(bool *)s->setting, on, al);
     else if (slides)
     {
-        draw_slider(xr - 72, y + (h - 14) / 2, 72, fr, on, false, al);
+        w_slide(xr - 72, y + (h - 14) / 2, 72, fr, on, false, al);
         text_right(xr - 80, ty, v, F_LIST, muted);
     }
     else if (swatch)
@@ -5563,7 +5563,7 @@ static void qs_cell(int x, int y, int w, const char *cap, const char *val, int f
     text(x + 6, y + 5, cap, F_CAP, mix(C_BG, on ? C_ONSEL : C_MUTED, a));
     if (fr >= 0)
     {
-        draw_slider(x + 6, y + 23, w - 12, fr, on, false, a);
+        w_slide(x + 6, y + 23, w - 12, fr, on, false, a);
         return;
     }
     unsigned c = mix(C_BG, on ? C_ONSEL : C_FG, a);
@@ -8087,7 +8087,8 @@ static void draw_eq_custom(int dx, int alpha)
         unsigned col = f ? C_ACCENT : soft;
         int cx = x0 + W * (2 * i + 1) / (2 * EQ_N);
         int y = mid - tw_at(&eq.curve[i], now) * half / (EQ_MAXDB * 256);
-        fill_r(cx - tw / 2, top, tw, bot - top, round ? tw / 2 : 0, trk, alpha);
+        /* the track the settings' sliders have */
+        fill_r(cx - tw / 2, top, tw, bot - top, round ? tw / 2 : 0, C_SURFACE, alpha);
         if (y != mid)
             fill_a(cx - tw / 2, MIN(y, mid), tw, MAX(y - mid, mid - y), col, alpha);
         if (round)
@@ -8774,11 +8775,18 @@ static const struct settings_list *prow_setting(const struct prow *p)
 }
 
 /* the wheel steps a value either way and stops at its ends (SELECT steps
-   it to the next, the first after the last) */
-static void setting_step(const struct settings_list *s, int dir)
+   it to the next, the first after the last); turned fast (notches > 1), a
+   long range (Battery Capacity) takes several steps, up to a thirtieth of
+   it */
+static void setting_step(const struct settings_list *s, int dir, int notches)
 {
     if (set_is(s, F_INT_SETTING))
-        rb->panel_step_setting(s, dir);
+    {
+        int count = 1, val = 0;
+        rb->get_setting_info_for_bar(s, 0, &count, &val);
+        for (int i = MIN(notches, MAX(1, count / 30)); i > 0; i--)
+            rb->panel_step_setting(s, dir);
+    }
     else if (set_is(s, F_CHOICE_SETTING))
     {
         int *v = s->setting;
@@ -10287,7 +10295,7 @@ static void handle(long b)
             {
                 if (qs_sel)
                 {
-                    setting_step(qs_fx_set(qs_sel), dir);
+                    setting_step(qs_fx_set(qs_sel), dir, fast);
                     rb->settings_save();
                 }
             }
@@ -10333,13 +10341,7 @@ static void handle(long b)
             move_sel(&hcol, dir);
         else if (editing)
         {
-            /* turned fast, a long slider (Battery Capacity) takes several
-               steps a notch, up to a thirtieth of its range */
-            const struct settings_list *s = cols[depth].ps->set[cols[depth].sel];
-            int count = 1, val = 0;
-            rb->get_setting_info_for_bar(s, 0, &count, &val);
-            for (int i = MIN(fast, MAX(1, count / 30)); i > 0; i--)
-                rb->panel_step_setting(s, dir);
+            setting_step(cols[depth].ps->set[cols[depth].sel], dir, fast);
             pal_apply();    /* auto's hours */
         }
         else

@@ -191,7 +191,7 @@ void text_morph(const char *s, int fa, int fb, int x8, int y8, int q, int xf,
 void fill_r(int x, int y, int w, int h, int r, unsigned c, int alpha);
 /* what is drawn in the rectangle, its corners rounded r px against bg */
 void round_out(int x, int y, int w, int h, int r, unsigned bg);
-void draw_slider(int x, int y, int w, int frac, bool on, bool ed, int al);
+void w_slide(int x, int y, int w, int frac, bool on, bool ed, int al);
 void draw_switch(int x, int y, bool val, bool on, int al);
 #define STAR_W      11
 #define STAR_STEP   14
