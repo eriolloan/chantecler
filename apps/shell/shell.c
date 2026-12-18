@@ -4067,6 +4067,27 @@ static const char *info_value(int id, char *buf, size_t n)
     }
 }
 
+/* ---------- a row: what panel, menu and list rows share ---------- */
+/* a row's colour: base, turned to the selection's ink as the box covers
+   it (0..256), faded in by al */
+static unsigned row_ink(unsigned base, int cover, int al)
+{
+    return mix(C_BG, mix(base, C_ONSEL, cover), al);
+}
+
+/* a row's label cut with "..." to maxw in fnt; measured once a width and
+   weight, the cut kept in the item */
+static const char *row_fit(struct item *it, int fnt, int maxw)
+{
+    int key = FIT_KEY(maxw * 2 + (fnt == F_LISTB));
+    if (it->fit_w != key)
+    {
+        it->fit_w = key;
+        it->fit_len = fit_len(it->name, fnt, maxw);
+    }
+    return fitted(it->name, it->fit_len);
+}
+
 static const char *eq_name(void);
 static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
                            int cover, int open, int al)
@@ -4074,8 +4095,8 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     const struct prow *p = &c->ps->rows[k];
     struct item *it = &c->ps->items[k];
     char buf[40];
-    unsigned fg = mix(C_BG, mix(C_FG, C_ONSEL, cover), al);
-    unsigned muted = mix(C_BG, mix(C_MUTED, C_ONSEL, cover), al);
+    unsigned fg = row_ink(C_FG, cover, al);
+    unsigned muted = row_ink(C_MUTED, cover, al);
     bool on = cover > 128;
     int lx = ox + TEXT_INSET + SEL_INDENT * open / 256;
     int ty = y + (h - font_h[F_LIST]) / 2;
@@ -4101,13 +4122,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
             text_right(xr, ty, ">", F_LIST, fg);
             xr -= text_w(">", F_LIST) + 8;
         }
-        int maxw = xr - text_w(v, F_LIST) - 8 - lx, key = FIT_KEY(maxw * 2 + on);
-        if (it->fit_w != key)
-        {
-            it->fit_w = key;
-            it->fit_len = fit_len(it->name, fnt, maxw);
-        }
-        text(lx, ty, fitted(it->name, it->fit_len), fnt, fg);
+        text(lx, ty, row_fit(it, fnt, xr - text_w(v, F_LIST) - 8 - lx), fnt, fg);
         text_right(xr, ty, v, F_LIST, muted);
         return;
     }
@@ -4140,13 +4155,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
            : slides ? 80 + text_w(v, F_LIST)
            : text_w(v, F_LIST) + (swatch ? 18 : 0);
     int fnt = on ? F_LISTB : F_LIST;
-    int maxw = xr - ww - 8 - lx, key = FIT_KEY(maxw * 2 + on);
-    if (it->fit_w != key)
-    {
-        it->fit_w = key;
-        it->fit_len = fit_len(it->name, fnt, maxw);
-    }
-    text(lx, ty, fitted(it->name, it->fit_len), fnt, fg);
+    text(lx, ty, row_fit(it, fnt, xr - ww - 8 - lx), fnt, fg);
     if (!s)
     {
         text_right(xr, ty, ">", F_LIST, fg);
