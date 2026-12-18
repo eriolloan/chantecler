@@ -5565,9 +5565,11 @@ static void draw_home(int dx, int alpha, int st_ms, int st_step)
             int x8 = (HOME_LX + dx) * 256 + home_indent(k * 256 - hcol.pos) - 40 * (256 - sp);
             int th8 = fl * 256 + (fh - fl) * cov;       /* the label's height */
             int y8 = y * 256 + (h * 256 - th8) / 2;
+            /* at an opacity: closing Now Playing, the labels come back
+               over its cover */
             if (cov == 0 || cov == 256)
-                text((x8 + 128) >> 8, (y8 + 128) >> 8, s, cov ? F_HOME : F_LIST,
-                     mix(C_BG, C_FG, a));
+                text_a((x8 + 128) >> 8, (y8 + 128) >> 8, s, cov ? F_HOME : F_LIST,
+                       C_FG, a);
             else
                 text_morph(s, F_LIST, F_HOME, x8, y8, cov, cov, C_FG, a);
         }
@@ -8282,13 +8284,16 @@ static void draw_eq_list(int dx, int alpha)
             unsigned ink = sel ? C_ONSEL : C_FG;
             if (sel)
                 fill_r(x0 - 4, y, W + 8, h, met->radius, C_SEL, ra);
+            /* at an opacity: opened from the quick screen, the view comes
+               in over Now Playing's cover */
             int ty = y + (h - font_h[F_LIST]) / 2, xr = x0 + W - (sel ? 4 : 0);
-            text(x0 + (sel ? SEL_INDENT : 0), ty, ep_name[k], sel ? F_LISTB : F_LIST,
-                 mix(C_BG, ink, ra));
+            text_a(x0 + (sel ? SEL_INDENT : 0), ty, ep_name[k], sel ? F_LISTB : F_LIST,
+                   ink, ra);
             if (k == EP_CUSTOM)
             {
-                text_right(xr, ty, ">", F_LIST, mix(C_BG, ink, ra));
-                xr -= text_w(">", F_LIST) + 8;
+                xr -= text_w(">", F_LIST);
+                text_a(xr, ty, ">", F_LIST, ink, ra);
+                xr -= 8;
             }
             if (k == on)
                 w_check(xr - CHECK_W, y + h / 2, sel ? C_ONSEL : acc, ra);
