@@ -72,6 +72,7 @@
 #include "boot_art.h"
 #include "button.h"
 #include "rolo.h"
+#include "language.h"
 
 const struct plugin_api *rb;    /* plugin.h's, for the core here */
 
@@ -299,7 +300,7 @@ static void write_log(void)
 /* ---------- data ---------- */
 enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE,
                K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES, K_PLAYLISTS, K_PLTRACKS,
-               K_BOOKS, K_CHAPTERS, K_MENU };
+               K_BOOKS, K_CHAPTERS, K_MENU, K_LANGS };
 
 struct item {
     const char *name;
@@ -508,6 +509,16 @@ static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
 #define NPCATS ((int)ARRAYLEN(pcats))
 #define PROWS_MAX 12
 static struct item pcat_items[NPCATS];
+/* the categories' names, the core's strings: read again when a language
+   loads, the old ones gone with the old language */
+static void pcat_names(void)
+{
+    for (int i = 0; i < NPCATS; i++)
+    {
+        pcat_items[i].name = (const char *)rb->str(pcats[i].lang);
+        pcat_items[i].fit_w = -1;
+    }
+}
 /* a panel's rows, those shown, and their settings; a category's panel
    and Audio Effects, over it, each have theirs */
 struct pstate {
@@ -4500,6 +4511,13 @@ static void list_thumb(const struct row *r, const struct row_part *p, int x, int
                    c->kind == K_SHOWS || c->kind == K_BOOKS ? AH_SHOW : AH_SETTING, rp);
 }
 
+/* the language in use: a check, the box's ink under the box */
+static void list_check(const struct row *r, const struct row_part *p, int x, int y)
+{
+    (void)p;
+    w_check(x, y + r->h / 2, mix(C_ACCENT, C_ONSEL, r->cover), r->al);
+}
+
 /* a list row's trail: an episode's state, a dot when new, a bar under
    way; a book's or a chapter's, a bar under way */
 static void list_state(const struct row *r, const struct row_part *p, int x, int y)
@@ -4646,6 +4664,10 @@ static void draw_column(struct column *c, const struct slotpos *sa,
                                        || (it->sort == EP_NEW && c->kind == K_EPISODES))
                         ? RP_CUSTOM : RP_SPACE,
                 .w = ew, .draw = list_state };
+        /* the language in use, checked */
+        if (c->kind == K_LANGS && !rb->strcmp(it->file, rb->global_settings->lang_file))
+            r.trail[0] = (struct row_part){ .kind = RP_CUSTOM, .w = CHECK_W,
+                                            .draw = list_check };
         char sbuf[96];
         const char *sub = c->two ? row_sub(c, it, sbuf, sizeof(sbuf)) : NULL;
         if (sub)
@@ -7731,13 +7753,7 @@ static void draw_eq_list(int dx, int alpha)
                 xr -= text_w(">", F_LIST) + 8;
             }
             if (k == on)
-            {
-                /* a check, two strokes */
-                int cx = xr - 12, cyy = y + h / 2;
-                unsigned c = sel ? C_ONSEL : acc;
-                capsule(cx * 64, (cyy) * 64, (cx + 4) * 64, (cyy + 4) * 64, 77, c, ra);
-                capsule((cx + 4) * 64, (cyy + 4) * 64, (cx + 11) * 64, (cyy - 5) * 64, 77, c, ra);
-            }
+                w_check(xr - CHECK_W, y + h / 2, sel ? C_ONSEL : acc, ra);
         }
         y += h;
     }
@@ -8121,6 +8137,13 @@ static void header_for(int d)
                   ? hdrs[d - 1].ctx[0] : "";
         rb->strlcpy(count, sub, sizeof(count));
         set_header(d, it->name, count, "");
+        return;
+    }
+    /* the languages: the row that opened them, and how many */
+    if (c->kind == K_LANGS)
+    {
+        rb->snprintf(count, sizeof(count), "%d languages", c->count);
+        set_header(d, cols[d - 1].items[cols[d - 1].sel].name, "", count);
         return;
     }
     /* a category: its name is in the title */
@@ -8867,11 +8890,113 @@ static void pl_path(const struct item *it, char *buf, size_t n)
                  it->name, it->name + rb->strlen(it->name) + 1);
 }
 
+/* ---------- languages ---------- */
+/* the .lng files of LANG_DIR by name: a row's file is the name the
+   setting keeps (lang_file), its label the same with a capital */
+static void langs_load(struct column *c)
+{
+    struct arena *a = c->ar;
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    DIR *dir = rb->opendir(LANG_DIR);
+    if (!dir)
+        return;
+    struct dirent *de;
+    while ((de = rb->readdir(dir)))
+    {
+        char base[MAX_FILENAME];
+        const char *dot = rb->strrchr((char *)de->d_name, '.');
+        if (!dot || dot == (char *)de->d_name || rb->strcasecmp(dot, ".lng"))
+            continue;
+        rb->strlcpy(base, (char *)de->d_name,
+                    MIN((size_t)(dot - (char *)de->d_name) + 1, sizeof(base)));
+        struct item *it = arena_items(a, 1);
+        if (!it)
+            break;
+        rb->memset(it, 0, sizeof(*it));
+        it->file = arena_str(a, base);
+        if (base[0] >= 'a' && base[0] <= 'z')
+            base[0] -= 'a' - 'A';
+        it->name = arena_str(a, base);
+        if (!it->file || !it->name)
+        {
+            a->items_used -= sizeof(struct item);
+            break;
+        }
+        c->count++;
+    }
+    rb->closedir(dir);
+    rb->qsort(c->items, c->count, sizeof(struct item), cmp_name);
+}
+
+/* the core's strings moved: the rows and headers naming them read them
+   again */
+static void lang_relabel(void)
+{
+    pcat_names();
+    for (int d = 1; d <= depth; d++)
+    {
+        struct column *c = &cols[d];
+        for (int i = 0; c->kind == K_PANEL && i < c->count; i++)
+        {
+            c->items[i].name = prow_label(&c->ps->rows[i]);
+            c->items[i].fit_w = -1;
+        }
+        header_for(d);
+    }
+}
+
+/* from General's Language row: the list on the language in use */
+static void langs_open(void)
+{
+    if (depth >= MAX_LEVELS - 1)
+        return;
+    struct column *n = &cols[depth + 1];
+    reset_column(n, depth + 1);
+    n->kind = K_LANGS;
+    langs_load(n);
+    int s = 0;
+    for (int i = 0; i < n->count; i++)
+        if (!rb->strcmp(n->items[i].file, rb->global_settings->lang_file))
+            s = i;
+    col_place(n, s);
+    header_for(depth + 1);
+    start_level(depth + 1, "enter");
+}
+
+/* a language loaded as the core's file browser loads one, and kept */
+static void lang_pick(const struct column *c)
+{
+    const struct item *it = &c->items[c->sel];
+    if (!rb->strcmp(it->file, rb->global_settings->lang_file))
+        return;
+    char path[MAX_PATH];
+    rb->snprintf(path, sizeof(path), LANG_DIR "/%s.lng", it->file);
+    bool ok = !lang_core_load(path);
+    if (ok)
+    {
+        set_file(path, (char *)rb->global_settings->lang_file);
+        talk_init();    /* the voice of the same language */
+        viewportmanager_theme_changed(THEME_LANGUAGE);
+    }
+    lang_relabel();
+    if (ok)
+        toast_show(TK_DONE, TI_KIND, rb->str(LANG_LANGUAGE_LOADED), it->name);
+    else
+        toast_show(TK_ERROR, TI_KIND, rb->str(LANG_FAILED), it->name);
+}
+
 static void enter(void)
 {
     struct column *c = &cols[depth];
     if (c->count == 0)
         return;
+    if (c->kind == K_LANGS)
+    {
+        lang_pick(c);
+        return;
+    }
     if (c->kind == K_CHAPTERS)
     {
         bcol_copy(c);
@@ -9387,6 +9512,11 @@ static void panel_select(void)
     if (p->kind == P_LINK && p->lang == LANG_EQUALIZER)
     {
         eq_enter();
+        return;
+    }
+    if (p->kind == P_LINK && p->lang == LANG_LANGUAGE)
+    {
+        langs_open();
         return;
     }
     if (p->kind == P_LINK)
@@ -10409,8 +10539,7 @@ static void setup(void)
 
     load_fonts();
     ring_init();
-    for (int i = 0; i < NPCATS; i++)
-        pcat_items[i].name = (const char *)rb->str(pcats[i].lang);
+    pcat_names();
     chip_set[0] = rb->find_setting(&rb->global_settings->playlist_shuffle);
     chip_set[1] = rb->find_setting(&rb->global_settings->repeat_mode);
     /* Sound Check keeps from clipping, settings saved before it too */

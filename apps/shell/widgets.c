@@ -1348,6 +1348,15 @@ int isqrt(unsigned v)
     return r;
 }
 
+/* the clip's origin added: capsule() draws in screen pixels */
+void w_check(int x, int cy, unsigned c, int alpha)
+{
+    x += clip_x;
+    cy += clip_y;
+    capsule(x * 64, cy * 64, (x + 4) * 64, (cy + 4) * 64, 77, c, alpha);
+    capsule((x + 4) * 64, (cy + 4) * 64, (x + 11) * 64, (cy - 5) * 64, 77, c, alpha);
+}
+
 /* a segment with round ends, anti-aliased; ends and half width in 1/64 px */
 void capsule(int ax, int ay, int bx, int by, int hw, unsigned c, int alpha)
 {

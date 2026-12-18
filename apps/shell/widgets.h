@@ -212,6 +212,9 @@ void group_end(void);
 int isqrt(unsigned v);
 /* a segment with round ends, anti-aliased; ends and half width in 1/64 px */
 void capsule(int ax, int ay, int bx, int by, int hw, unsigned c, int alpha);
+/* a check, two strokes, CHECK_W px wide from x, centred on cy */
+#define CHECK_W     12
+void w_check(int x, int cy, unsigned c, int alpha);
 
 /* ---------- selector: a box sliding between n equal choices ---------- */
 #define SEG_H 30
