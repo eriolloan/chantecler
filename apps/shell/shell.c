@@ -8239,12 +8239,13 @@ static void draw_eq_list(int dx, int alpha)
     unsigned long now = NOW_US();
     int cy = eq_cy[clampi(rb->global_settings->shell_theme, 0, 2)], mid = cy + EQ_CH / 2;
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
-    unsigned trk = mix(C_BG, C_FG, 31), acc = C_ACCENT;
+    unsigned acc = C_ACCENT;
 
     text_a(x0, TITLE_Y, "Equalizer", F_TITLE, C_FG, alpha);
 
-    /* the curve: Catmull-Rom through the bands, 3 px a dB, in 1/64 px */
-    fill_a(x0, mid, W, 1, trk, alpha);
+    /* the curve: Catmull-Rom through the bands, 3 px a dB, in 1/64 px;
+       its axis the text's colour at 1/8, over what is under it */
+    fill_a(x0, mid, W, 1, C_FG, alpha / 8);
     int px[EQ_N], py[EQ_N];
     for (int i = 0; i < EQ_N; i++)
     {
@@ -8310,7 +8311,7 @@ static void draw_eq_custom(int dx, int alpha)
     bool round = met->radius;
     int top = HDR_Y + 36, bot = 196, mid = (top + bot) / 2, half = (bot - top) / 2;
     int tw = round ? 6 : 4;
-    unsigned trk = mix(C_BG, C_FG, 31), soft = mix(C_BG, C_MUTED, 180);
+    unsigned soft = mix(C_BG, C_MUTED, 180);
     char s[32];
 
     text_a(x0, TITLE_Y, "Custom", F_TITLE, C_FG, alpha);
@@ -8318,8 +8319,9 @@ static void draw_eq_custom(int dx, int alpha)
     rb->snprintf(s, sizeof(s), "%s · %s%d dB", eq_hzs[eq.band], g > 0 ? "+" : "", g);
     text_a(x0, HDR_Y, s, F_SUB, C_MUTED, alpha);
 
+    /* the centre line, the text's colour at 1/8, over what is under it */
     for (int x = 0; x < W; x += 5)
-        fill_a(x0 + x, mid, 2, 1, trk, alpha);
+        fill_a(x0 + x, mid, 2, 1, C_FG, alpha / 8);
     for (int i = 0; i < EQ_N; i++)
     {
         bool f = i == eq.band;
@@ -8340,8 +8342,9 @@ static void draw_eq_custom(int dx, int alpha)
             int kw = f ? 28 : 22, kh = f ? 10 : 8;
             fill_a(cx - kw / 2, y - kh / 2, kw, kh, col, alpha);
         }
-        text(cx - text_w(eq_lab[i], F_SUB) / 2, bot + 8, eq_lab[i], F_SUB,
-             mix(C_BG, f ? C_FG : C_MUTED, alpha));
+        /* at an opacity: going back, the list's last row passes under */
+        text_a(cx - text_w(eq_lab[i], F_SUB) / 2, bot + 8, eq_lab[i], F_SUB,
+               f ? C_FG : C_MUTED, alpha);
     }
 }
 
