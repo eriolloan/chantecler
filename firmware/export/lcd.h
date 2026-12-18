@@ -211,6 +211,10 @@ struct lcd_timing
     unsigned long lock_us;  /* waiting for the LCD lock */
     unsigned long copy_us;  /* copying the frame to the transfer buffer */
     unsigned long wait_us;  /* waiting for the previous frame's transfer */
+    unsigned long setup_us; /* the window's commands to the panel */
+    unsigned long mode_us;  /* waiting for the controller to take frame mode */
+    unsigned long queue_us; /* cache clean and DMA queuing */
+    unsigned long unlock_us;/* releasing the LCD lock */
     unsigned long age_us;   /* that transfer's age when the wait began */
     unsigned long hw_us;    /* its length, seen ending in the wait; 0: it had */
     unsigned long lag_us;   /* from its end to its completion interrupt */

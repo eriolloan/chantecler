@@ -430,6 +430,9 @@ static void write_log(void)
                          MS(h->lt.hw_us), MS(h->lt.lag_us));
         else
             rb->fdprintf(fd, ", not seen ending, irq lag %lu.%lu)", MS(h->lt.lag_us));
+        rb->fdprintf(fd, ", setup %lu.%lu, mode %lu.%lu, queue %lu.%lu, unlock %lu.%lu",
+                     MS(h->lt.setup_us), MS(h->lt.mode_us), MS(h->lt.queue_us),
+                     MS(h->lt.unlock_us));
         rb->fdprintf(fd, "\n    interrupts %lu.%lu", MS(h->irq_total_us));
         if (h->irq_top >= 0)
             rb->fdprintf(fd, " (%s %d: %lu.%lu in %lu)", irq_name(h->irq_top), h->irq_top,

@@ -122,10 +122,12 @@
 int lcd_type; /* also needed in debug-s5l8702.c */
 static struct mutex lcd_mutex;
 static uint16_t lcd_dblbuf[LCD_HEIGHT][LCD_WIDTH] CACHEALIGN_ATTR;
-#if defined(IPOD_NANO4G) && !defined(BOOTLOADER)
+#if (defined(IPOD_NANO4G) || defined(IPOD_6G)) && !defined(BOOTLOADER)
 #define LCD_DMA_OVERLAP
 /* Convert the next frame while the previous buffer is still being sent.
- * Access to the buffers and the index is serialized by lcd_mutex. */
+ * Access to the buffers and the index is serialized by lcd_mutex.
+ * On the 6G a full frame takes 23.4 ms to send: without the second
+ * buffer, a frame drawn in less waited for the previous one's end. */
 static uint16_t lcd_nextbuf[LCD_HEIGHT][LCD_WIDTH] CACHEALIGN_ATTR;
 static bool lcd_use_nextbuf;
 #endif
@@ -430,12 +432,20 @@ static unsigned long lcd_queued_us;
 static void displaylcd_dma(int pixels) ICODE_ATTR;
 static void displaylcd_dma(int pixels)
 {
+#ifdef HAVE_THREAD_CPU_TIME
+    unsigned long t0 = USEC_TIMER;
+#endif
     s5l_lcd_set_frame_mode();
+#ifdef HAVE_THREAD_CPU_TIME
+    unsigned long t1 = USEC_TIMER;
+#endif
     commit_dcache();
     dmac_ch_queue(&lcd_dma_ch, displaylcd_buffer(),
             (void*)S5L8702_DADDR_PERI_LCD_WR, pixels*2, NULL);
 #ifdef HAVE_THREAD_CPU_TIME
     lcd_queued_us = USEC_TIMER;
+    lcd_timing.mode_us = t1 - t0;
+    lcd_timing.queue_us = lcd_queued_us - t1;
 #endif
 #ifdef LCD_DMA_OVERLAP
     lcd_use_nextbuf = !lcd_use_nextbuf;
@@ -657,7 +667,13 @@ void lcd_update_rect(int x, int y, int width, int height)
         /* Only command writes and buffer submission wait for the previous
          * transfer. The copy above uses the other, idle buffer. */
         displaylcd_idle(irqs_off);
+#ifdef HAVE_THREAD_CPU_TIME
+        unsigned long t_setup = USEC_TIMER;
+#endif
         displaylcd_setup(x, y, width, height);
+#ifdef HAVE_THREAD_CPU_TIME
+        lcd_timing.setup_us = USEC_TIMER - t_setup;
+#endif
 #endif
 #if defined(HAVE_COMPOSITE_VIDEO_OUT) && !defined(BOOTLOADER)
         videoout_mirror_rgb565(displaylcd_buffer(), x, y, width,
@@ -667,8 +683,14 @@ void lcd_update_rect(int x, int y, int width, int height)
         if (irqs_off)
             dmac_ch_wait_hw(&lcd_dma_ch);
     }
+#ifdef HAVE_THREAD_CPU_TIME
+    unsigned long t_unlock = USEC_TIMER;
+#endif
     if (!irqs_off)
         mutex_unlock(&lcd_mutex);
+#ifdef HAVE_THREAD_CPU_TIME
+    lcd_timing.unlock_us = USEC_TIMER - t_unlock;
+#endif
 }
 
 /* Line write helper function for lcd_yuv_blit. Writes two lines of yuv420. */
@@ -797,7 +819,7 @@ void lcd_blit_yuv(unsigned char * const src[3],
 
 #if defined(HAVE_COMPOSITE_VIDEO_OUT) && !defined(BOOTLOADER)
         if (!videoout_yuv_mirrored)
-            videoout_mirror_rgb565(lcd_dblbuf[0], x, y, width,
+            videoout_mirror_rgb565(displaylcd_buffer(), x, y, width,
                                           original_height, width);
 #endif
 
