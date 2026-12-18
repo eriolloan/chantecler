@@ -65,8 +65,14 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
       l'interface attend, priorité 18, et ne passe qu'après 4 refus, la
       règle de vieillissement 2² du noyau). `usb_init()` appelle, depuis
       le thread principal, `usb_core_do_set_config(0)`, qui règle la
-      priorité du thread appelant sur PRIORITY_SYSTEM. Corrigé, gain à
-      mesurer.
+      priorité du thread appelant sur PRIORITY_SYSTEM. Corrigé
+      (`f146b362d2`) : 41,4 images/s pendant la lecture, pire trou moyen
+      39,4 ms.
+    - Reste : chaque animation pendant la lecture a encore un trou de plus
+      de 30 ms. Quand l'envoi à l'écran se termine, l'interface attend que
+      le codec arrive à son prochain point de passage, jusqu'à 10 ms
+      (`DSP_PROCESS_LOOP`, `apps/rbcodecconfig.h`). Un intervalle plus
+      court le réduirait, au prix de changements de tâche plus fréquents.
     - Coût des effets, mesuré par étape (l'ancien tableau attribuait
       chaque temps à l'étape voisine) : Bass Depth 705 cycles par
       échantillon, Surround 438, Volume Leveling 251, Ear Fatigue

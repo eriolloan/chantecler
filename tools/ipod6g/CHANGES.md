@@ -39,6 +39,24 @@ Le champ **Portée** dit à qui la modification profite :
   (`db66a93`, annulé par `fd086e8`) n'a rien changé, puisque le
   découpage se faisait en amont du blocage.
 
+### L'interface ne tourne plus sous la priorité du codec
+- **Portée** : générique, bug de Rockbox. `firmware/usbstack/usb_core.c`,
+  `f146b362d2`.
+- **Constat** (relevé du 19/12) : pendant la lecture, le codec cédait la
+  main 1 à 4 fois par bloc et la reprenait aussitôt ; la seule tâche en
+  attente était l'interface, en priorité 18 au lieu de 16. Le noyau ne
+  la laisse passer qu'après 2² = 4 refus : jusqu'à 25 ms d'attente.
+- **Cause** : `usb_init()` appelle `usb_core_exit()` depuis la tâche
+  principale, et `usb_core_do_set_config(0)` règle la priorité de la tâche
+  appelante sur PRIORITY_SYSTEM. Ce réglage est destiné à la tâche USB.
+  Tout appareil à pile USB est concerné.
+- **Correction** : la priorité n'est changée que si une configuration USB
+  était ou devient active, donc dans la tâche USB.
+- **Résultat** (mêmes animations pendant la lecture) : 37,7 → 41,4
+  images/s ; pire trou moyen 44,9 → 39,4 ms ; le codec ne garde plus le
+  processeur que 10 ms d'un tenant, sans personne en attente. Montage USB
+  vérifié sur l'iPod.
+
 ### Le mode faible latence ne prive plus l'interface du processeur
 - **Portée** : générique. `apps/pcmbuf.c`, `7e19d48`.
 - **Cause** : en faible latence, la priorité du codec suivait le remplissage
