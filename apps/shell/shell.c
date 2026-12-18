@@ -4088,6 +4088,158 @@ static const char *row_fit(struct item *it, int fnt, int maxw)
     return fitted(it->name, it->fit_len);
 }
 
+enum { SCR_ROW, SCR_NP, SCR_N };
+static bool row_scrolls(const struct column *c);
+static bool scr_text(int i, uintptr_t key, int x, int y, int w, const char *s, int f,
+                     unsigned fg);
+
+/* a row's label as cut; the selected row's, cut and still (under the box
+   whole, faded in whole), scrolls through instead */
+static void row_text(const struct column *c, int k, const struct item *it,
+                     const char *label, int x, int y, int maxw, int fnt, unsigned col,
+                     bool still)
+{
+    if (!(still && it->fit_len >= 0 && k == c->sel && row_scrolls(c)
+          && scr_text(SCR_ROW, (uintptr_t)it->name, x, y, maxw, it->name, fnt, col)))
+        text(x, y, label, fnt, col);
+}
+
+/* a row is [lead] label (second line under it) ........ [trail]: the
+   lead and the trail's pieces take their room, the label is cut to what
+   is left. A piece is one of the shared ones or draws itself */
+enum { RP_NONE, RP_SPACE, RP_TEXT, RP_SWITCH, RP_SLIDER, RP_CUSTOM };
+struct row;
+struct row_part {
+    char kind;
+    bool muted;             /* RP_TEXT: in the muted ink */
+    short w, gap;           /* its room (RP_TEXT: measured), the gap left of it */
+    int v;                  /* RP_SWITCH on, RP_SLIDER 0..256 */
+    const char *s;          /* RP_TEXT; the second line's text */
+    /* RP_CUSTOM: drawn in its room from x; y the row's top, or the second
+       line's */
+    void (*draw)(const struct row *r, const struct row_part *p, int x, int y);
+    const void *arg;
+};
+#define ROW_TRAIL 2
+struct row {
+    const struct column *c;
+    int k;
+    struct item *it;
+    int x0, xr, y, h;       /* the label's left at rest, the right end, the row */
+    int cover, al;          /* under the box 0..256, faded in 0..256 */
+    int fnt;                /* the label's */
+    unsigned ink;           /* the label's, before the box turns it */
+    bool two;               /* room for a second line */
+    bool scrolls;           /* the selected label scrolls when cut */
+    struct row_part lead;
+    struct row_part sub;    /* RP_TEXT or RP_CUSTOM, under the label */
+    bool sub_fit;           /* the second line's text is cut, kept in the item */
+    bool sub_fresh;         /* made for this frame: measured anew */
+    struct row_part trail[ROW_TRAIL];   /* from the right end */
+    /* where the block (lead and label) of a width starts; NULL at x0 */
+    int (*place)(const struct row *r, int w);
+    const void *ctx;
+    int ly;                 /* the label's top, w_row's */
+};
+
+static void row_part_draw(const struct row *r, const struct row_part *p, int x)
+{
+    switch (p->kind)
+    {
+    case RP_TEXT:
+        text_right(x + p->w, r->ly, p->s, F_LIST,
+                   row_ink(p->muted ? C_MUTED : C_FG, r->cover, r->al));
+        break;
+    case RP_SWITCH:
+        draw_switch(x, r->y + (r->h - 14) / 2, p->v, r->cover > 128, r->al);
+        break;
+    case RP_SLIDER:
+        w_slide(x, r->y + (r->h - 14) / 2, p->w, p->v, r->cover > 128, false, r->al);
+        break;
+    case RP_CUSTOM:
+        p->draw(r, p, x, r->y);
+        break;
+    }
+}
+
+static void w_row(struct row *r)
+{
+    int tx[ROW_TRAIL], fx = r->xr;
+    for (int i = 0; i < ROW_TRAIL && r->trail[i].kind != RP_NONE; i++)
+    {
+        struct row_part *p = &r->trail[i];
+        if (p->kind == RP_TEXT)
+            p->w = text_w(p->s, F_LIST);
+        fx -= p->w;
+        tx[i] = fx;
+        fx -= p->gap;
+    }
+    int lw = r->lead.w, maxw = fx - r->x0 - lw;
+    r->ly = r->two ? r->y + (r->h - lead(F_LIST) - font_h[F_ROW2]) / 2
+                   : r->y + (r->h - font_h[F_LIST]) / 2;
+    struct item *it = r->it;
+    char lbuf[128];
+    const char *label = row_fit(it, r->fnt, maxw);
+    const char *sub = r->sub.kind == RP_TEXT ? r->sub.s : NULL;
+    if (sub && r->sub_fit)
+    {
+        /* fitted() has one buffer, which the second line's takes next */
+        if (label != it->name)
+        {
+            rb->strlcpy(lbuf, label, sizeof(lbuf));
+            label = lbuf;
+        }
+        if (it->sfit_w != FIT_KEY(maxw) || r->sub_fresh)
+        {
+            it->sfit_w = FIT_KEY(maxw);
+            it->sfit_len = fit_len(sub, F_ROW2, maxw);
+        }
+        sub = fitted(sub, it->sfit_len);
+    }
+    int bx = r->x0, sx = r->x0 + lw;
+    if (r->place)
+    {
+        /* without a lead, each line is placed on its own */
+        int tw = text_w(label, r->fnt), sw = sub ? text_w(sub, F_ROW2) : 0;
+        bx = r->place(r, lw + (lw ? MAX(tw, sw) : tw));
+        sx = lw ? bx + lw : sub ? r->place(r, sw) : bx;
+    }
+    unsigned fg = row_ink(r->ink, r->cover, r->al);
+    if (r->scrolls)
+        row_text(r->c, r->k, it, label, bx + lw, r->ly, maxw, r->fnt, fg,
+                 r->cover == 256 && r->al == 256);
+    else
+        text(bx + lw, r->ly, label, r->fnt, fg);
+    if (sub)
+        text(sx, r->ly + lead(F_LIST), sub, F_ROW2, row_ink(C_MUTED, r->cover, r->al));
+    else if (r->sub.kind == RP_CUSTOM)
+        r->sub.draw(r, &r->sub, sx, r->ly + lead(F_LIST));
+    for (int i = 0; i < ROW_TRAIL && r->trail[i].kind != RP_NONE; i++)
+        row_part_draw(r, &r->trail[i], tx[i]);
+    if (r->lead.kind == RP_CUSTOM)
+        r->lead.draw(r, &r->lead, bx, r->y);
+}
+
+/* a colour setting's square: the accent's, ringed where it would sit on
+   itself; a colorway's ground and accent, halves of one ringed square */
+static void row_swatch(const struct row *r, const struct row_part *p, int x, int y)
+{
+    bool on = r->cover > 128;
+    int al = r->al, sy = y + (r->h - 12) / 2;
+    if (p->arg == &rb->global_settings->shell_accent)
+    {
+        fill(x, sy, 12, 12, mix(C_BG, on ? C_ONSEL : C_ACCENT, al));
+        if (on)
+            fill(x + 2, sy + 2, 8, 8, mix(C_BG, C_ACCENT, al));
+    }
+    else
+    {
+        fill(x, sy, 12, 12, mix(C_BG, on ? C_ONSEL : C_FG, al));
+        fill(x + 1, sy + 1, 5, 10, C_BG);
+        fill(x + 6, sy + 1, 5, 10, mix(C_BG, C_ACCENT, al));
+    }
+}
+
 static const char *eq_name(void);
 static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
                            int cover, int open, int al)
@@ -4095,12 +4247,13 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     const struct prow *p = &c->ps->rows[k];
     struct item *it = &c->ps->items[k];
     char buf[40];
-    unsigned fg = row_ink(C_FG, cover, al);
-    unsigned muted = row_ink(C_MUTED, cover, al);
     bool on = cover > 128;
     int lx = ox + TEXT_INSET + SEL_INDENT * open / 256;
-    int ty = y + (h - font_h[F_LIST]) / 2;
     int xr = ox + w - 8;
+    struct row r = {
+        .c = c, .k = k, .it = it, .x0 = lx, .xr = xr, .y = y, .h = h,
+        .cover = cover, .al = al, .fnt = on ? F_LISTB : F_LIST, .ink = C_FG,
+    };
 
     if (p->kind == P_HEADER)
     {
@@ -4113,17 +4266,13 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     }
     if (p->kind == P_INFO)
     {
-        /* the value on the right, the label cut clear of it; Storage
-           opens a view of its own */
-        const char *v = info_value(p->off, buf, sizeof(buf));
-        int fnt = on ? F_LISTB : F_LIST;
+        /* the value on the right; Storage opens a view of its own */
+        struct row_part *t = r.trail;
         if (p->off == INFO_STORAGE)
-        {
-            text_right(xr, ty, ">", F_LIST, fg);
-            xr -= text_w(">", F_LIST) + 8;
-        }
-        text(lx, ty, row_fit(it, fnt, xr - text_w(v, F_LIST) - 8 - lx), fnt, fg);
-        text_right(xr, ty, v, F_LIST, muted);
+            *t++ = (struct row_part){ .kind = RP_TEXT, .gap = 8, .s = ">" };
+        *t = (struct row_part){ .kind = RP_TEXT, .muted = true, .gap = 8,
+                                .s = info_value(p->off, buf, sizeof(buf)) };
+        w_row(&r);
         return;
     }
     const struct settings_list *s = c->ps->set[k];
@@ -4139,57 +4288,41 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     int fr = count > 1 ? val * 256 / (count - 1) : 0;
     if (k == c->sel && slides && edit_p > 128)
     {
+        /* being set: the label small on top, the slider under it */
+        unsigned fg = row_ink(C_FG, cover, al);
         text(lx, y + 3, it->name, F_CAP, fg);
         text_right(xr, y + 17, v, F_LIST, fg);
         w_slide(lx, y + 19, w - 72 - (lx - ox), fr, on, true, al);
         return;
     }
-    /* the widget on the right, the label cut clear of it */
+    /* the widget on the right, the value left of it */
     const struct user_settings *gs = rb->global_settings;
-    bool swatch = s && (s->setting == &gs->shell_accent || s->setting == &gs->shell_affiche_cw
-                        || s->setting == &gs->shell_ludique_cw);
-    /* the Equalizer's link says the preset it is on */
-    const char *lv = !s && p->kind == P_LINK && p->lang == LANG_EQUALIZER ? eq_name() : NULL;
-    int ww = !s ? text_w(">", F_LIST) + (lv ? text_w(lv, F_LIST) + 8 : 0)
-           : set_is(s, F_BOOL_SETTING) ? 28
-           : slides ? 80 + text_w(v, F_LIST)
-           : text_w(v, F_LIST) + (swatch ? 18 : 0);
-    int fnt = on ? F_LISTB : F_LIST;
-    text(lx, ty, row_fit(it, fnt, xr - ww - 8 - lx), fnt, fg);
+    struct row_part *t = r.trail;
     if (!s)
     {
-        text_right(xr, ty, ">", F_LIST, fg);
-        if (lv)
-            text_right(xr - text_w(">", F_LIST) - 8, ty, lv, F_LIST, muted);
+        *t++ = (struct row_part){ .kind = RP_TEXT, .gap = 8, .s = ">" };
+        /* the Equalizer's link says the preset it is on */
+        if (p->kind == P_LINK && p->lang == LANG_EQUALIZER)
+            *t = (struct row_part){ .kind = RP_TEXT, .muted = true, .gap = 8,
+                                    .s = eq_name() };
     }
     else if (set_is(s, F_BOOL_SETTING))
-        draw_switch(xr - 28, y + (h - 14) / 2, *(bool *)s->setting, on, al);
+        *t = (struct row_part){ .kind = RP_SWITCH, .w = 28, .gap = 8,
+                                .v = *(bool *)s->setting };
     else if (slides)
     {
-        w_slide(xr - 72, y + (h - 14) / 2, 72, fr, on, false, al);
-        text_right(xr - 80, ty, v, F_LIST, muted);
-    }
-    else if (swatch)
-    {
-        int sx = xr - 12, sy = y + (h - 12) / 2;
-        if (s->setting == &gs->shell_accent)
-        {
-            /* the accent's square, ringed where it would sit on itself */
-            fill(sx, sy, 12, 12, mix(C_BG, on ? C_ONSEL : C_ACCENT, al));
-            if (on)
-                fill(sx + 2, sy + 2, 8, 8, mix(C_BG, C_ACCENT, al));
-        }
-        else
-        {
-            /* a colorway's ground and accent, halves of one ringed square */
-            fill(sx, sy, 12, 12, mix(C_BG, on ? C_ONSEL : C_FG, al));
-            fill(sx + 1, sy + 1, 5, 10, C_BG);
-            fill(sx + 6, sy + 1, 5, 10, mix(C_BG, C_ACCENT, al));
-        }
-        text_right(xr - 18, ty, v, F_LIST, fg);
+        *t++ = (struct row_part){ .kind = RP_SLIDER, .w = 72, .gap = 8, .v = fr };
+        *t = (struct row_part){ .kind = RP_TEXT, .muted = true, .gap = 8, .s = v };
     }
     else
-        text_right(xr, ty, v, F_LIST, fg);
+    {
+        if (s->setting == &gs->shell_accent || s->setting == &gs->shell_affiche_cw
+            || s->setting == &gs->shell_ludique_cw)
+            *t++ = (struct row_part){ .kind = RP_CUSTOM, .w = 12, .gap = 6,
+                                      .draw = row_swatch, .arg = s->setting };
+        *t = (struct row_part){ .kind = RP_TEXT, .gap = 8, .s = v };
+    }
+    w_row(&r);
 }
 
 /* where row a's top sits in a given slot */
@@ -4346,20 +4479,14 @@ static int rating_now(void)
     return rate_edit ? rate_v : id3 ? clampi(id3->rating, 0, 10) : 0;
 }
 
-enum { SCR_ROW, SCR_NP, SCR_N };
-static bool row_scrolls(const struct column *c);
-static bool scr_text(int i, uintptr_t key, int x, int y, int w, const char *s, int f,
-                     unsigned fg);
-
-/* a row's label as cut; the selected row's, cut and still (under the box
-   whole, faded in whole), scrolls through instead */
-static void row_text(const struct column *c, int k, const struct item *it,
-                     const char *label, int x, int y, int maxw, int fnt, unsigned col,
-                     bool still)
+/* the rating's stars, under Rating; being set, the unlit ones show the
+   row's ground through */
+static void row_stars(const struct row *r, const struct row_part *p, int x, int y)
 {
-    if (!(still && it->fit_len >= 0 && k == c->sel && row_scrolls(c)
-          && scr_text(SCR_ROW, (uintptr_t)it->name, x, y, maxw, it->name, fnt, col)))
-        text(x, y, label, fnt, col);
+    (void)p;
+    unsigned off = mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), r->cover), r->al);
+    draw_stars(x, y + (font_h[F_ROW2] - 10) / 2, rating_now(),
+               row_ink(rate_edit ? C_FG : C_MUTED, r->cover, r->al), off);
 }
 
 /* a label, cut with "..." to its room; two-line rows carry their value
@@ -4373,31 +4500,84 @@ static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
         fill(x, y + h / 2, w, 1, mix(C_BG, C_SEP, a));
         return;
     }
-    unsigned fg = row_ink(C_FG, cover, a);
-    unsigned muted = row_ink(C_MUTED, cover, a);
-    bool on = cover > 128;
-    int fnt = on ? F_LISTB : F_LIST;
-    int lx = x + TEXT_INSET + SEL_INDENT * open / 256;
-    int xr = x + w - 8;
-    bool tall = menu_tall(c, k);
-    int ly = tall ? y + (h - lead(F_LIST) - font_h[F_ROW2]) / 2 : y + (h - font_h[F_LIST]) / 2;
+    struct row r = {
+        .c = c, .k = k, .it = it, .x0 = x + TEXT_INSET + SEL_INDENT * open / 256,
+        .xr = x + w - 8, .y = y, .h = h, .cover = cover, .al = a,
+        .fnt = cover > 128 ? F_LISTB : F_LIST, .ink = C_FG,
+        .two = menu_tall(c, k), .scrolls = true,
+    };
     if (it->sort == MA_CHAPTERS)
-    {
-        text_right(xr, ly, ">", F_LIST, fg);
-        xr -= text_w(">", F_LIST) + 8;
-    }
-    int maxw = xr - lx;
-    row_text(c, k, it, row_fit(it, fnt, maxw), lx, ly, maxw, fnt, fg,
-             cover == 256 && a == 256);
+        r.trail[0] = (struct row_part){ .kind = RP_TEXT, .gap = 8, .s = ">" };
     if (it->sort == MA_PAUSE)
-        text(lx, ly + lead(F_LIST), pause_after_name[audio_get_pause_after()], F_ROW2, muted);
+        r.sub = (struct row_part){ .kind = RP_TEXT,
+                                   .s = pause_after_name[audio_get_pause_after()] };
     else if (it->sort == MA_RATING)
+        r.sub = (struct row_part){ .kind = RP_CUSTOM, .draw = row_stars };
+    w_row(&r);
+}
+
+/* a list row's lead: its thumbnail, a playlist's stack, New Playlist's
+   plus on an empty cover */
+static void list_thumb(const struct row *r, const struct row_part *p, int x, int y)
+{
+    (void)p;
+    const struct column *c = r->c;
+    const struct item *it = r->it;
+    int h = r->h, rp = r->al;
+    if (c->kind == K_PLAYLISTS && it->sort == PL_NEW)
     {
-        /* being set: the unlit ones show the row's ground through */
-        unsigned off = mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), cover), a);
-        draw_stars(lx, ly + lead(F_LIST) + (font_h[F_ROW2] - 10) / 2, rating_now(),
-                   rate_edit ? fg : muted, off);
+        int ty = y + (h - THUMB_S) / 2;
+        unsigned on = mix(C_BG, C_MUTED, rp);
+        fill(x, ty, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, rp));
+        fill(x + THUMB_S / 2 - 7, ty + THUMB_S / 2 - 1, 14, 2, on);
+        fill(x + THUMB_S / 2 - 1, ty + THUMB_S / 2 - 7, 2, 14, on);
     }
+    else if (c->kind == K_PLAYLISTS)
+    {
+        int ty = y + (h - THUMB_S - STACK_DH) / 2;
+        if (it->file2)
+            draw_stack_back(x + STACK_BX, ty + STACK_BY, it->key2, it->file2, 256, rp);
+        draw_stack_front(x, ty, it->file2, it->key, it->file, 256, rp);
+    }
+    /* episodes under way: each one's own, on its show's */
+    else if (c->kind == K_EPISODES)
+        draw_thumb(x, y + (h - THUMB_S) / 2, ep_key(it->file), it->key, 0, it->file,
+                   AH_EPISODE, rp);
+    else
+        draw_thumb(x, y + (h - THUMB_S) / 2, it->key, 0,
+                   c->kind == K_BOOKS ? 0 : it->seek, it->file,
+                   c->kind == K_SHOWS || c->kind == K_BOOKS ? AH_SHOW : AH_SETTING, rp);
+}
+
+/* a list row's trail: an episode's state, a dot when new, a bar under
+   way; a book's or a chapter's, a bar under way */
+static void list_state(const struct row *r, const struct row_part *p, int x, int y)
+{
+    const struct column *c = r->c;
+    const struct item *it = r->it;
+    int ew = p->w, ey = y + r->h / 2, rp = r->al;
+    unsigned on = mix(C_ACCENT, C_ONSEL, r->cover);
+    if (it->sort == EP_NEW)
+        fill(x + ew - 7, ey - 3, 7, 7, mix(C_BG, on, rp));
+    else
+    {
+        /* a book: heard of its length, which is in at */
+        int32_t done = c->kind == K_BOOKS ? it->at - it->len : it->at;
+        int32_t all = c->kind == K_BOOKS ? it->at : it->len;
+        int f = all > 0 ? (int)((int64_t)(ew - 4) * done / all) : 0;
+        fill(x + 4, ey - 2, ew - 4, 4,
+             mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), r->cover), rp));
+        fill(x + 4, ey - 2, clampi(f, 0, ew - 4), 4, mix(C_BG, on, rp));
+    }
+}
+
+/* where a list's block sits: at the inset when the column is active,
+   flushed right when passive */
+struct list_place { const struct slotpos *sa, *sb; int p, indent, dx; };
+static int list_place(const struct row *r, int w)
+{
+    const struct list_place *lp = r->ctx;
+    return label_x(lp->sa, lp->sb, lp->p, lp->indent, w) + lp->dx;
 }
 
 /* st_step 0: no staircase, the rows fade in place by alpha */
@@ -4491,44 +4671,40 @@ static void draw_column(struct column *c, const struct slotpos *sa,
            way; a book's or a chapter's, a bar under way */
         int ew = c->kind == K_EPISODES || c->kind == K_BOOKS || c->kind == K_CHAPTERS
                  ? EP_W : 0;
-        int maxw = w - 2 * TEXT_INSET - indent - th - ew;
-        /* fitted() has one buffer, which the second line's takes next */
-        char lbuf[128];
-        const char *label = row_fit(it, fnt, maxw);
-        if (label != it->name)
-        {
-            rb->strlcpy(lbuf, label, sizeof(lbuf));
-            label = lbuf;
-        }
-        int tw = text_w(label, fnt);
         /* the category's label is on its way to the title */
         if (sets_morph && c == &cols[0] && k == c->sel)
             continue;
-        const char *sl = NULL;
-        int sw = 0;
+        struct list_place lp = { sa, sb, p, indent, rx - ox };
+        struct row r = {
+            .c = c, .k = k, .it = it, .x0 = rx + TEXT_INSET + indent,
+            .xr = rx + w - TEXT_INSET, .y = y, .h = h, .cover = cover, .al = rp,
+            .fnt = fnt, .ink = ink, .two = c->two, .scrolls = true,
+            .place = list_place, .ctx = &lp,
+        };
+        /* covers on their way between a playlist's stack and its rows are
+           drawn by the flight */
+        bool flying = (c->kind == K_PLAYLISTS && stack_pair && k == c->sel)
+                      || (c->kind == K_PLTRACKS && k < 2 && (stack_pair >> k & 1));
+        if (th)
+            r.lead = (struct row_part){ .kind = flying ? RP_SPACE : RP_CUSTOM, .w = th,
+                                        .draw = list_thumb };
+        /* passive, the labels flush right run where the state is */
+        if (ew)
+            r.trail[0] = (struct row_part){
+                .kind = spas < 128 && (it->sort == EP_PROG
+                                       || (it->sort == EP_NEW && c->kind == K_EPISODES))
+                        ? RP_CUSTOM : RP_SPACE,
+                .w = ew, .draw = list_state };
         char sbuf[96];
         const char *sub = c->two ? row_sub(c, it, sbuf, sizeof(sbuf)) : NULL;
         if (sub)
         {
-            if (it->sfit_w != FIT_KEY(maxw) || sub == sbuf)    /* made now: measured now */
-            {
-                it->sfit_w = FIT_KEY(maxw);
-                it->sfit_len = fit_len(sub, F_ROW2, maxw);
-            }
-            sl = fitted(sub, it->sfit_len);
-            sw = text_w(sl, F_ROW2);
+            /* made now: measured now */
+            r.sub = (struct row_part){ .kind = RP_TEXT, .s = sub };
+            r.sub_fit = true;
+            r.sub_fresh = sub == sbuf;
         }
-        int gx = label_x(sa, sb, p, indent, th + (th ? MAX(tw, sw) : tw)) + rx - ox;
-        int ly = c->two ? y + (h - lead(F_LIST) - font_h[F_ROW2]) / 2
-                        : y + (h - font_h[F_LIST]) / 2;
-        row_text(c, k, it, label, gx + th, ly, maxw, fnt, row_ink(ink, cover, rp),
-                 cover == 256 && rp == 256);
-        if (sl)
-        {
-            /* passive, without a thumbnail, both lines flush right */
-            int bx = th ? gx + th : label_x(sa, sb, p, indent, sw) + rx - ox;
-            text(bx, ly + lead(F_LIST), sl, F_ROW2, row_ink(C_MUTED, cover, rp));
-        }
+        w_row(&r);
         /* the row being moved, in Up next or the playlists: up and down
            marks on its end */
         if (k == c->sel && ((c == &qcol && q_moving) || (c == &cols[depth] && pl_moving)))
@@ -4542,57 +4718,6 @@ static void draw_column(struct column *c, const struct slotpos *sa,
                 fill(mx - i, cy + 8 - i, 2, 2, m);
                 fill(mx + i, cy + 8 - i, 2, 2, m);
             }
-        }
-        /* passive, the labels flush right run where the state is */
-        if (ew && spas < 128
-            && (it->sort == EP_PROG || (it->sort == EP_NEW && c->kind == K_EPISODES)))
-        {
-            int ex = rx + w - TEXT_INSET - ew, ey = y + h / 2;
-            unsigned on = mix(C_ACCENT, C_ONSEL, cover);
-            if (it->sort == EP_NEW)
-                fill(ex + ew - 7, ey - 3, 7, 7, mix(C_BG, on, rp));
-            else
-            {
-                /* a book: heard of its length, which is in at */
-                int32_t done = c->kind == K_BOOKS ? it->at - it->len : it->at;
-                int32_t all = c->kind == K_BOOKS ? it->at : it->len;
-                int f = all > 0 ? (int)((int64_t)(ew - 4) * done / all) : 0;
-                fill(ex + 4, ey - 2, ew - 4, 4,
-                     mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), cover), rp));
-                fill(ex + 4, ey - 2, clampi(f, 0, ew - 4), 4, mix(C_BG, on, rp));
-            }
-        }
-        /* covers on their way between a playlist's stack and its rows are
-           drawn by the flight */
-        bool flying = (c->kind == K_PLAYLISTS && stack_pair && k == c->sel)
-                      || (c->kind == K_PLTRACKS && k < 2 && (stack_pair >> k & 1));
-        if (th && !flying)
-        {
-            if (c->kind == K_PLAYLISTS && it->sort == PL_NEW)
-            {
-                /* New Playlist: a plus on an empty cover */
-                int tx = gx, ty = y + (h - THUMB_S) / 2;
-                unsigned on = mix(C_BG, C_MUTED, rp);
-                fill(tx, ty, THUMB_S, THUMB_S, mix(C_BG, C_SURFACE, rp));
-                fill(tx + THUMB_S / 2 - 7, ty + THUMB_S / 2 - 1, 14, 2, on);
-                fill(tx + THUMB_S / 2 - 1, ty + THUMB_S / 2 - 7, 2, 14, on);
-            }
-            else if (c->kind == K_PLAYLISTS)
-            {
-                int ty = y + (h - THUMB_S - STACK_DH) / 2;
-                if (it->file2)
-                    draw_stack_back(gx + STACK_BX, ty + STACK_BY, it->key2, it->file2,
-                                    256, rp);
-                draw_stack_front(gx, ty, it->file2, it->key, it->file, 256, rp);
-            }
-            /* episodes under way: each one's own, on its show's */
-            else if (c->kind == K_EPISODES)
-                draw_thumb(gx, y + (h - THUMB_S) / 2, ep_key(it->file), it->key, 0,
-                           it->file, AH_EPISODE, rp);
-            else
-                draw_thumb(gx, y + (h - THUMB_S) / 2, it->key, 0,
-                           c->kind == K_BOOKS ? 0 : it->seek, it->file,
-                           c->kind == K_SHOWS || c->kind == K_BOOKS ? AH_SHOW : AH_SETTING, rp);
         }
     }
     use_full();
