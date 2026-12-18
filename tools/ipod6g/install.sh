@@ -20,6 +20,10 @@ sync
 cmp build-ipod6g/rockbox.ipod "$RB/rockbox.ipod"
 for f in tools/ipod6g/fonts/*.fnt; do cmp "$f" "$RB/fonts/$(basename "$f")"; done
 echo INSTALL_OK
+# the installed build's symbols, to read a later panic's addresses
+ELF=${XDG_CACHE_HOME:-$HOME/.cache}/rockbox-ipod6g-elf
+mkdir -p "$ELF"
+cp build-ipod6g/rockbox.elf "$ELF/$(sed -n 's/^Version: //p' build-ipod6g/rockbox-info.txt).elf"
 udisksctl unmount -b "${DEV}1"
 sleep 2
 udisksctl power-off -b "$DEV"

@@ -202,6 +202,34 @@ static NO_INLINE void thread_stkov(struct thread_entry *thread)
     thread_panicf("Stkov", thread);
 }
 
+#ifdef HAVE_PRIORITY_SCHEDULING
+/* A thread exits still owning an object other threads wait on: names them,
+ * each with its priority and the object's address (look it up in the
+ * build's symbols), after the exiting thread's base/current priority. */
+static NO_INLINE NORETURN_ATTR
+  void thread_abandon_panicf(struct thread_entry *thread)
+{
+    static char name[sizeof (((struct thread_debug_info *)0)->name)];
+    static char waiters[96];
+    size_t n = 0;
+
+    for (unsigned int i = 0; i < MAXTHREADS && n < sizeof (waiters); i++)
+    {
+        struct thread_entry *t = __thread_slot_entry(i);
+        if ((t->state == STATE_BLOCKED || t->state == STATE_BLOCKED_W_TMO)
+            && t->blocker && t->blocker->thread == thread)
+            n += snprintf(waiters + n, sizeof (waiters) - n, " <%s %d @%08lx",
+                          t->name, t->priority, (unsigned long)t->blocker);
+    }
+    if (!n)
+        snprintf(waiters, sizeof (waiters), " no waiter");
+
+    format_thread_name(name, sizeof (name), thread);
+    panicf("abandon ship! %s %d/%d%s", name, thread->base_priority,
+           thread->priority, waiters);
+}
+#endif /* HAVE_PRIORITY_SCHEDULING */
+
 #if THREAD_EXTRA_CHECKS
 #define THREAD_PANICF(msg, thread) \
     thread_panicf(msg, thread)
@@ -1302,7 +1330,7 @@ void thread_exit(void)
      * on an abandoned object */
     if (priobit_popcount(&current->pdist.mask) != 1 ||
         current->pdist.hist[priobit_ffs(&current->pdist.mask)] > 1)
-        thread_panicf("abandon ship!", current);
+        thread_abandon_panicf(current);
 #endif /* HAVE_PRIORITY_SCHEDULING */
 
     /* Remove from scheduler lists */
