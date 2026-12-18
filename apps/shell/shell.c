@@ -652,6 +652,11 @@ static const struct prow general_rows[] = {
     PR_INFO("Storage", INFO_STORAGE),
     PR_INFO("Battery", INFO_BATTERY),
     PR_LINK(LANG_LEGAL_NOTICES),
+#ifdef HAVE_TEST_PLUGINS
+    /* temporary: measuring tools, gone once the measuring is done */
+    { P_HEADER, -1, "Development", 0, false },
+    { P_LINK, -1, "Test Codec", 0, false },
+#endif
 };
 /* the core's System screen, in its order: no rows, a core screen */
 static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
@@ -660,7 +665,7 @@ static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
     { LANG_GENERAL,     general_rows, ARRAYLEN(general_rows) },
 };
 #define NPCATS ((int)ARRAYLEN(pcats))
-#define PROWS_MAX 12
+#define PROWS_MAX 16
 static struct item pcat_items[NPCATS];
 /* the categories' names, the core's strings: read again when a language
    loads, the old ones gone with the old language */
@@ -5703,6 +5708,25 @@ static bool clk_moving(void)
                         || (clk_fade >= 0 && now - clk_fade_t0 < T_CLK_FADE * 1000ul));
 }
 
+#ifdef HAVE_TEST_PLUGINS
+/* Development › Test Codec: the plugin decodes the playing track as fast as
+   it can and shows the speed; playback stops, the audio buffer being its */
+static void dev_test_codec(void)
+{
+    static char path[MAX_PATH];
+    struct mp3entry *id3 = (rb->audio_status() & AUDIO_STATUS_PLAY)
+                         ? rb->audio_current_track() : NULL;
+    if (!id3 || !id3->path[0])
+    {
+        toast_show(TK_ERROR, TI_KIND, "Play a track first", NULL);
+        return;
+    }
+    rb->strlcpy(path, id3->path, sizeof path);
+    rb->audio_stop();
+    plugin_load(VIEWERS_DIR "/test_codec.rock", path);
+}
+
+#endif
 static void clk_enter(void)
 {
     scene_capture();        /* the transition leaves what is on screen */
@@ -9950,6 +9974,13 @@ static void panel_select(void)
         clk_enter();
         return;
     }
+#ifdef HAVE_TEST_PLUGINS
+    if (p->kind == P_LINK && p->text && !rb->strcmp(p->text, "Test Codec"))
+    {
+        dev_test_codec();
+        return;
+    }
+#endif
     if (p->kind == P_INFO && p->off == INFO_STORAGE)
     {
         stor_enter();
