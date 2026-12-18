@@ -6522,9 +6522,16 @@ static void legal_load(void)
     }
 }
 
+/* the lines on screen, and the furthest the text scrolls: one blank line
+   left under the last one */
 static int legal_shown(void)
 {
     return (LCD_HEIGHT - LEGAL_Y0) / LEGAL_LH;
+}
+
+static int legal_span(void)
+{
+    return legal.n - legal_shown() + 1;
 }
 
 static void legal_open(void)
@@ -6553,7 +6560,7 @@ static bool legal_handle(long b)
             if (!(b & BUTTON_REL))
             {
                 int step = (base == BUTTON_SCROLL_FWD ? 1 : -1) * wheel_notches();
-                int top = clampi(legal.top + step, 0, MAX(0, legal.n - legal_shown()));
+                int top = clampi(legal.top + step, 0, MAX(0, legal_span()));
                 if (top != legal.top)
                     tick();
                 legal.top = top;
@@ -6577,7 +6584,7 @@ static void draw_legal(int dx, int alpha)
     for (int i = 0; i < NLEGAL; i++)
         if (legal.first[i] >= 0 && legal.first[i] <= legal.top)
             d = i;
-    int span = legal.n - legal_shown();
+    int span = legal_span();
     if (d < 0)
         rb->strlcpy(buf, "Not installed", sizeof(buf));
     else
