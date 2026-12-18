@@ -9179,6 +9179,18 @@ static void menu_add(struct column *m, int act, const char *name)
     it->sort = act;
 }
 
+/* what can't be undone is asked first: the menu m turns into the question,
+   Cancel first and under the box, the act named under it. Cancel's
+   action is MA_CANCEL, back to the list. */
+static void menu_confirm(struct column *m, struct arena *ar, int act, const char *name)
+{
+    menu_reset(m, menu_items);
+    m->ar = ar;
+    menu_add(m, MA_CANCEL, "Cancel");
+    menu_add(m, act, name);
+    tick();
+}
+
 /* the lists a long SELECT opens a menu on */
 static bool menu_on(enum colkind k)
 {
@@ -9354,17 +9366,10 @@ static void menu_act(void)
             tick();
             break;
         case MA_DELETE:
+            menu_confirm(m, &arenas[depth], MA_DELETE_OK, "Delete Playlist");
+            break;
         case MA_PLREMOVE:
-            /* what can't be undone is asked first: the menu turns into the
-               question, on Cancel */
-            menu_reset(m, menu_items);
-            m->ar = &arenas[depth];
-            menu_add(m, MA_CANCEL, "Cancel");
-            if (c->kind == K_PLAYLISTS)
-                menu_add(m, MA_DELETE_OK, "Delete Playlist");
-            else
-                menu_add(m, MA_PLREMOVE_OK, "Remove from Playlist");
-            tick();
+            menu_confirm(m, &arenas[depth], MA_PLREMOVE_OK, "Remove from Playlist");
             break;
         case MA_CANCEL:
             start_level(depth - 1, "back");
