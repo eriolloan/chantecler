@@ -53,10 +53,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
       lecture, la limite de l'écran (23,4 ms par plein écran) ; 33,8
       pendant la lecture avec effets.
     - Reste : pendant la lecture, une image sur deux manque l'envoi
-      suivant. `lcd_update` dure ~34 ms dans ces images alors que ses
-      étapes chronométrées n'en font que ~12 ; les ~22 ms restantes ne
-      sont pas expliquées (hypothèse : le codec garde le processeur quand
-      l'interface attend l'écran).
+      suivant. Relevé corrigé (`cb69199a70`, l'ancien attribuait le
+      détail de `lcd_update` à l'image suivante) : l'attente de l'écran
+      dure 25 à 41 ms, et le codec y tourne 24,6 ms à chaque fois, soit
+      le coût d'un bloc FLAC de 4096 échantillons avec les effets
+      (4096 × 1290 cycles à 216 MHz). Le découpage du DSP (`261eefe4ad`)
+      n'a donc pas rendu la main à l'interface comme son relevé le
+      laissait croire : ce relevé avait la même erreur de fenêtre.
     - Coût des effets, mesuré par étape (l'ancien tableau attribuait
       chaque temps à l'étape voisine) : Bass Depth 705 cycles par
       échantillon, Surround 438, Volume Leveling 251, Ear Fatigue

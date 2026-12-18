@@ -28,7 +28,10 @@ Le champ **Portée** dit à qui la modification profite :
 - **Correction** : ces données sont copiées par tranches de
   `SAMPLE_BUF_COUNT` échantillons, comme les autres formats.
 - **Résultat** :
-  - le codec prend 2,7 ms par image en retard, au lieu d'environ 28 ;
+  - ~~le codec prend 2,7 ms par image en retard, au lieu d'environ 28~~ :
+    mesure fausse, sa fenêtre commençait après l'envoi à l'écran. Le
+    relevé corrigé (`cb69199a70`) montre le codec 24,6 ms pendant cet
+    envoi ; le gain réel de ce changement reste à établir ;
   - saccades « pas flagrantes » sur l'iPod ;
   - la somme de contrôle du son traité est identique avant et après
     (`3687e266`, au simulateur).
