@@ -43,8 +43,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     l'égaliseur). Les autres `mix(C_BG, …)` restent opaques,
     justes sur un fond uni ; à convertir si une nouvelle transition les
     fait passer sur une image ;
-  - texte dessiné une fois puis déplacé (`w_text_cached`) : pas fait,
-    seul le texte qui défile garde son fond ;
+  - texte dessiné une fois puis déplacé (`w_text_cached`) : écarté le
+    19/12, relevés à l'appui. Une image se dessine en 4 à 11 ms pour une
+    période d'écran de 23,8 ms ; le texte en coûte 0,3 à 0,8. Les
+    animations sont bornées par l'écran, le gain serait invisible, et le
+    cache ajouterait mémoire et invalidations (thème, police, fondus) ;
   - saccades : relevés du 18/12 (`frames.txt`, écrit au branchement USB).
     - La lecture démarre à la fin de la transition (le démarrage du cœur
       est synchrone et gelait Now Playing 660 ms).
@@ -138,5 +141,58 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   active pendant la lecture.
 - **Interface vocale**.
 - **iAP Auth Bypass**.
+
+## Relevé du 19/12 (sur l'iPod)
+
+### Bugs
+- SELECT sur la piste en cours de lecture, depuis une liste de Music,
+  Podcasts ou Audiobooks, crée une nouvelle file et relance la piste du
+  début au lieu d'ouvrir Now Playing.
+- Sur l'accueil, SELECT bascule vers Now Playing quand une file existe,
+  mais pas après un redémarrage quand « Resume » est possible. Il doit
+  ouvrir Now Playing dès que l'état permet Resume.
+- Le curseur de luminosité du quickscreen est très lent quand le
+  quickscreen est ouvert par-dessus Now Playing ; normal ailleurs.
+- Mélange des pochettes : les deux albums « Ethnosphere » (Agricantus)
+  montrent la bonne pochette en liste mais celle de « Habibi » en haut à
+  droite de l'accueil ; deux playlists partagent parfois la même
+  pochette, pas toujours la même.
+- Transition Settings › General → Language : défauts visuels ; au
+  retour, les lignes de langue ne partent qu'après l'arrivée des lignes
+  de la vue qui revient.
+- Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
+  lance rien ; la lecture depuis une playlist marche.
+
+### Interface
+- Écran « Initialize database » au démarrage : pas au style du shell.
+- Up next : ajouter la ligne de métadonnées et la pochette à gauche ;
+  demander confirmation avant Remove (décision revue le 19/12).
+- Le panneau droit de l'accueil est souvent vide pour Podcasts et
+  Audiobooks : montrer le dernier élément lu ou en cours même sans
+  lecture lancée depuis la section, sinon un contenu de remplacement
+  (statistiques ou icône).
+- Settings : renommer « General » en « System » ; revoir l'ordre des
+  entrées ; la capacité batterie sous General › Battery, comme Storage
+  (indication sur l'item, détail et réglage dans une vue dédiée).
+- Music : entrée « Recent » : dernière file de lecture (confirmation si
+  une file est en cours) et éléments écoutés récemment, hors podcasts et
+  livres.
+
+### Performance et batterie
+- Le processeur ne dort jamais : en attendant l'image suivante,
+  l'interface rend la main en boucle au lieu de le mettre en veille. Pas
+  de saccade, mais de la batterie perdue.
+- La pochette 240×240 de la piste lue devrait entrer au cache dès le
+  changement de piste, sans attendre que l'accueil la demande (image
+  floue en attendant).
+- Playlist de 3000+ pistes : ouverture de la liste très longue ;
+  afficher les premiers éléments tout de suite et charger la suite en
+  fond.
+
+### Gros chantiers et questions
+- Sélections multiples pour supprimer ou déplacer dans les playlists.
+- Continuer la lecture pendant le branchement ? (l'OS d'origine continue
+  sur un simple chargeur et ne s'arrête que pour une connexion de
+  données ; à trancher pour le fork.)
 
 Le bootloader à nous et l'écran « Low battery » sont dans `NOTES.md`.
