@@ -1035,11 +1035,35 @@ static FORCE_INLINE void prepare_block(struct thread_entry *current,
  * INTERNAL: Intended for use by kernel and not programs.
  *---------------------------------------------------------------------------
  */
+#ifdef HAVE_THREAD_CPU_TIME
+static unsigned long cpu_us[MAXTHREADS], cpu_idle_us;
+static unsigned long cpu_mark;      /* USEC_TIMER when the running thread got the CPU */
+
+unsigned long thread_cpu_us(int slot, const char **name)
+{
+    if (slot < 0)
+    {
+        *name = "idle";
+        return cpu_idle_us;
+    }
+    struct thread_entry *t = __thread_slot_entry(slot);
+    *name = t->state == STATE_KILLED ? NULL : (t->name ?: "?");
+    return cpu_us[slot];
+}
+#endif
+
 void switch_thread(void)
 {
     const unsigned int core = CURRENT_CORE;
     struct core_entry *corep = __core_id_entry(core);
     struct thread_entry *thread = corep->running;
+
+#ifdef HAVE_THREAD_CPU_TIME
+    unsigned long now = USEC_TIMER;
+    if (thread)
+        cpu_us[THREAD_ID_SLOT(thread->id)] += now - cpu_mark;
+    cpu_mark = now;
+#endif
 
     if (thread)
     {
@@ -1077,6 +1101,11 @@ void switch_thread(void)
         core_sleep(IF_COP(core));
 
         /* Awakened by interrupt or other CPU */
+#ifdef HAVE_THREAD_CPU_TIME
+        now = USEC_TIMER;
+        cpu_idle_us += now - cpu_mark;
+        cpu_mark = now;
+#endif
     }
 
     thread = (thread && thread->state == STATE_RUNNING) ?

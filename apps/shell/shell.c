@@ -159,6 +159,10 @@ struct session {
     unsigned long node_max; /* the slowest node drawn, and its kind */
     int node_kind;
     unsigned long text_max, text_sum;   /* one text call, all of a frame's */
+#ifdef HAVE_THREAD_CPU_TIME
+    const char *cpu_name[3];            /* the threads that had the CPU most */
+    unsigned char cpu_pct[3];
+#endif
 };
 /* where the time went between two frames: the previous frame's draw and
    lcd_update, after it (a playback start, the yield to the other
@@ -173,7 +177,7 @@ struct hitch {
     int audio, pl_index;
     unsigned long elapsed;
     unsigned long buf_kb;   /* the audio buffer's fill: playback reads ahead */
-    bool disk;              /* the drive was busy */
+    bool disk;              /* the drive was powered: on until its idle timeout, not a transfer */
 };
 static struct session sessions[MAX_SESSIONS];
 static struct hitch hitches[MAX_HITCHES];
@@ -192,6 +196,41 @@ static struct seg seg_prev, seg_cur;
 
 static void session_mark(const char *what) { pending_what = what; }
 
+#ifdef HAVE_THREAD_CPU_TIME
+/* each thread's CPU time when the session began; [0] is the idle time */
+static unsigned long cpu_snap[MAXTHREADS + 1];
+
+static void cpu_take(unsigned long *out)
+{
+    const char *name;
+    for (int i = -1; i < MAXTHREADS; i++)
+        out[i + 1] = thread_cpu_us(i, &name);
+}
+
+/* the session's three biggest CPU users, in percent of its time */
+static void cpu_rank(struct session *s)
+{
+    unsigned long now[MAXTHREADS + 1], total = 0;
+    const char *names[MAXTHREADS + 1];
+    for (int i = -1; i < MAXTHREADS; i++)
+    {
+        now[i + 1] = thread_cpu_us(i, &names[i + 1]) - cpu_snap[i + 1];
+        total += now[i + 1];
+    }
+    for (int k = 0; k < 3; k++)
+    {
+        int best = -1;
+        for (int i = 0; i <= MAXTHREADS; i++)
+            if (names[i] && now[i] && (best < 0 || now[i] > now[best]))
+                best = i;
+        s->cpu_name[k] = best < 0 ? NULL : names[best];
+        s->cpu_pct[k] = best < 0 || !total ? 0 : (unsigned char)(100ull * now[best] / total);
+        if (best >= 0)
+            now[best] = 0;
+    }
+}
+#endif
+
 static void session_frame(unsigned long start_us, unsigned long draw_us)
 {
     if (!cur_sess)
@@ -204,6 +243,9 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
         cur_sess = &sessions[nsessions++];
         rb->memset(cur_sess, 0, sizeof(*cur_sess));
         rb->strlcpy(cur_sess->what, pending_what, sizeof(cur_sess->what));
+#ifdef HAVE_THREAD_CPU_TIME
+        cpu_take(cpu_snap);
+#endif
     }
     else
     {
@@ -252,6 +294,9 @@ static void session_end(void)
 {
     if (!cur_sess)
         return;
+#ifdef HAVE_THREAD_CPU_TIME
+    cpu_rank(cur_sess);
+#endif
     if (cur_sess->frames < 2)
     {
         nsessions--;        /* a single redraw is not an animation */
@@ -271,18 +316,23 @@ static void write_log(void)
         return;
     rb->fdprintf(fd, "frame log (%s)\n", fonts_missing ?
                  "FONTS MISSING, UI font used" : "Red Hat Display");
-    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame\n");
+    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame  cpu\n");
     for (int i = 0; i < nsessions; i++)
     {
         struct session *s = &sessions[i];
         int gaps = s->frames - 1;
         unsigned long fps10 = s->span_us ? (unsigned long)(10000000ull * gaps / s->span_us) : 0;
         unsigned long avg = s->draw_us / s->frames;
-        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %8lu.%lu %9d  %s %lu.%lu  %lu.%lu %lu.%lu\n",
+        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %8lu.%lu %9d  %s %lu.%lu  %lu.%lu %lu.%lu",
                      i, s->what, s->frames, s->span_us / 1000, fps10 / 10, fps10 % 10,
                      MS(s->max_gap_us), MS(avg), MS(s->max_draw_us), MS(s->art_max),
                      s->dec_frames, kind_name(s->node_kind), MS(s->node_max),
                      MS(s->text_max), MS(s->text_sum));
+#ifdef HAVE_THREAD_CPU_TIME
+        for (int k = 0; k < 3 && s->cpu_name[k]; k++)
+            rb->fdprintf(fd, "  %s %d%%", s->cpu_name[k], s->cpu_pct[k]);
+#endif
+        rb->fdprintf(fd, "\n");
     }
     rb->fdprintf(fd, "\nlate frames (gap > %d ms), ms: gap = draw + lcd_update + after + outside + input + update + get_time\n",
                  HITCH_US / 1000);
@@ -296,7 +346,7 @@ static void write_log(void)
                      h->audio, h->pl_index, h->elapsed / 1000, h->elapsed / 100 % 10,
                      MS(h->art), h->dec ? ", decoding" : "",
                      h->buf_kb / 1024, (unsigned long)(buf_length() / (1024 * 1024)),
-                     h->disk ? ", disk busy" : "");
+                     h->disk ? ", drive on" : "");
     }
     if (!nhitches)
         rb->fdprintf(fd, "none\n");

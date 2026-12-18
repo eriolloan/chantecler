@@ -150,6 +150,9 @@
 /* what a panic's screen said is written to /.rockbox/panic.txt at the
    next start */
 #define HAVE_PANIC_RECORD
+/* the scheduler counts the time each thread has the CPU, for the
+   interface's frame log */
+#define HAVE_THREAD_CPU_TIME
 #endif
 
 /* Buffer for plugins and codecs. */

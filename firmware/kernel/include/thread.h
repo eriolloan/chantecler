@@ -171,6 +171,13 @@ unsigned int switch_core(unsigned int new_core);
 /* Return the id of the calling thread. */
 unsigned int thread_self(void);
 
+#ifdef HAVE_THREAD_CPU_TIME
+/* microseconds a thread slot has had the CPU since boot (interrupts are
+   counted in whatever they interrupted); slot -1: the CPU asleep with
+   nothing to run. *name: NULL for a free slot. */
+unsigned long thread_cpu_us(int slot, const char **name);
+#endif
+
 /* Debugging info - only! */
 #if NUM_CORES > 1
 struct core_debug_info
