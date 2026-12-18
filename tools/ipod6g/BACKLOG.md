@@ -38,10 +38,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   toast, anneau de volume et titres fondent en vraie transparence
   (`group_begin`/`group_end`, `text_a`).
 - **Restes du chantier des widgets** :
-  - 70 `mix(C_BG, …)` dans `shell.c` au 18/12, dont des fondus encore
-    opaques, justes sur un fond uni : ne convertir que ceux qui passent sur
-    une image, au cas par cas, en vérifiant la colonne `text` de
-    `frames.txt` ; un aplat plein écran transparent est à mesurer ;
+  - fondus sur une image : faits (`5472880038`, libellés de l'accueil et
+    lignes de l'égaliseur). Les autres `mix(C_BG, …)` restent opaques,
+    justes sur un fond uni ; à convertir si une nouvelle transition les
+    fait passer sur une image ;
   - texte dessiné une fois puis déplacé (`w_text_cached`) : pas fait,
     seul le texte qui défile garde son fond ;
   - saccades : relevés du 18/12 (`frames.txt`, écrit au branchement USB).

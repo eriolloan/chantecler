@@ -252,6 +252,25 @@ Le champ **Portée** dit à qui la modification profite :
 - **Correction** : l'écran qui reçoit l'appui garde la touche ; son
   relâchement ne déclenche plus l'action de lecture.
 
+### Fondus sur une pochette
+- **Portée** : interface. `apps/shell/shell.c`, `5472880038`.
+- **Constat** (simulateur, animations ralenties 40 fois) : en fermant Now
+  Playing, les libellés de l'accueil revenaient en lettres pâles par-dessus
+  la pochette qui s'effaçait. Leur encre était mélangée vers la couleur de
+  fond au lieu d'être transparente.
+- **Recherche** : transitions passées en revue image par image (accueil et
+  Now Playing dans les deux sens, albums, file d'attente, menu de piste,
+  écran rapide, égaliseur). Deux fondus seulement passent sur une image :
+  - les libellés de l'accueil ;
+  - les lignes de l'égaliseur, ouvert depuis l'écran rapide par-dessus Now
+    Playing. Le texte de la ligne sélectionnée y tendait en plus vers le
+    fond au lieu de la sélection.
+- **Correction** : ces textes passent par `text_a`, qui mélange chaque
+  pixel de lettre à ce qui est dessous. Les autres fondus opaques restent :
+  sur un fond uni, ils donnent la même image pour moins de calcul.
+- **Résultat** : plus de lettres pâles sur la pochette ; texte au repos
+  inchangé (`text_a` à pleine opacité appelle `text`).
+
 ### Barres de progression qui clignotaient
 - **Portée** : générique. `acf53ce`, `d82454e`.
 - **Causes** :
