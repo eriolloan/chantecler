@@ -820,6 +820,10 @@ static void album_artists(struct column *c)
     int left = c->count;
     if (!left || !rb->tagcache_search(&tcs, tag_title))
         return;
+    /* a filtered list's tracks only: another artist's album of the same
+       name must not name this one's artist (nor key its cover) */
+    for (int i = 0; i < c->nfilt; i++)
+        rb->tagcache_search_add_filter(&tcs, c->filt_tag[i], c->filt_seek[i]);
     while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
     {
         if (!entry_tag(&tcs, tag_album, fn_buf, sizeof(fn_buf)))
@@ -844,6 +848,7 @@ static void album_artists(struct column *c)
 }
 
 static uint32_t name_key(const char *s);
+static uint32_t album_key(const char *album, const char *artist);
 
 /* items grow from the arena start, strings from its end */
 static bool load_tags(struct column *c)
@@ -878,8 +883,6 @@ static bool load_tags(struct column *c)
             break;
         rb->memset(it, 0, sizeof(*it));
         it->name = arena_str(a, tcs.result);
-        if (c->kind == K_ALBUMS)
-            it->key = name_key(it->name);
         it->seek = tcs.result_seek;
         if (c->kind == K_TRACKS)
         {
@@ -913,8 +916,14 @@ static bool load_tags(struct column *c)
     rb->tagcache_search_finish(&tcs);
     rb->qsort(c->items, c->count, sizeof(struct item),
               genre_tracks ? cmp_genre_track : c->kind == K_TRACKS ? cmp_track : cmp_name);
-    if (all_albums)
+    if (c->kind == K_ALBUMS)
+    {
+        /* covers are keyed album and artist both: homonymous albums would
+           otherwise share one cache slot, and one of their covers */
         album_artists(c);
+        for (int i = 0; i < c->count; i++)
+            c->items[i].key = album_key(c->items[i].name, c->items[i].sub);
+    }
     return c->count > 0;
 }
 
@@ -1832,7 +1841,10 @@ static void pl_head_hit(struct tagcache_search *tcs, int i)
 {
     struct item *it = &db_col->items[i >> 1];
     if (entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf)))
-        *(i & 1 ? &it->key2 : &it->key) = name_key(sub_buf);
+        *(i & 1 ? &it->key2 : &it->key) = album_key(sub_buf,
+            entry_tag(tcs, tag_albumartist, fn_buf, sizeof(fn_buf))
+            || entry_tag(tcs, tag_artist, fn_buf, sizeof(fn_buf))
+                ? fn_buf : NULL);
 }
 
 /* the playlist of row it is the file named file */
@@ -2015,7 +2027,9 @@ static void pltrack_hit(struct tagcache_search *tcs, int i)
     if (entry_tag(tcs, tag_artist, sub_buf, sizeof(sub_buf)))
         it->sub = arena_str(a, sub_buf);
     if (entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf)))
-        it->key = name_key(sub_buf);
+        it->key = album_key(sub_buf,
+            entry_tag(tcs, tag_albumartist, fn_buf, sizeof(fn_buf))
+                ? fn_buf : it->sub);
 }
 
 /* the open playlist's tracks in its order; one pass over the database
@@ -2261,10 +2275,26 @@ static uint32_t name_key(const char *s)
     return h ? h : 1;
 }
 
+/* a music cover's cache key: the album and who made it, so two albums of
+   the same name keep their own covers */
+static uint32_t album_key(const char *album, const char *artist)
+{
+    uint32_t k = name_key(album);
+    uint32_t a = k ? name_key(artist) : 0;
+    if (a)
+    {
+        k ^= a * 2654435761u;
+        if (!k)
+            k = 1;
+    }
+    return k;
+}
+
 /* the playing track's cover: its album, or its folder when untagged */
 static uint32_t track_key(const struct mp3entry *id3)
 {
-    uint32_t k = name_key(id3->album);
+    uint32_t k = album_key(id3->album,
+                           id3->albumartist ?: id3->artist);
     if (k || !id3->path[0])
         return k;
     char dir[MAX_PATH];
@@ -10657,10 +10687,10 @@ static void handle(long b)
                     rb->settings_save();
                 }
             }
-            else if (qs_sel == 0) light_by(dir);
+            else if (qs_sel == 0) light_by(dir * fast);
             else if (qs_sel == 1)
             {
-                sleep_idx = clampi(sleep_idx + dir, 0, (int)ARRAYLEN(sleep_min) - 1);
+                sleep_idx = clampi(sleep_idx + dir * fast, 0, (int)ARRAYLEN(sleep_min) - 1);
                 rb->set_sleeptimer_duration(sleep_min[sleep_idx]);
             }
         }

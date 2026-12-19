@@ -158,8 +158,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   l'accélération), contrairement aux autres réglages
   (`setting_step(…, fast)`) et aux listes (`step * fast`). Dès que les
   crans arrivent groupés — images plus lourdes sous le panneau sur NP —
-  ils s'écrasent en un seul pas de 2. Correctif : prendre `fast` dans
-  `light_by` (et la ligne Sleep).
+  ils s'écrasent en un seul pas de 2. **Corrigé le 20/12** (`dir * fast`
+  pour la luminosité et Sleep) ; à confirmer sur l'appareil.
 - Mélange des pochettes : les deux albums « Ethnosphere » (Agricantus)
   montrent la bonne pochette en liste mais celle de « Habibi » en haut à
   droite de l'accueil ; deux playlists partagent parfois la même
@@ -177,7 +177,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   album ⊕ albumartist (repli dossier), et les playlists par leur propre
   fichier ; « Habibi » précisément vient sans doute d'une image de
   dossier parent trouvée par `search_albumart_files` — à confirmer avec
-  l'arborescence réelle.
+  l'arborescence réelle. **Clés corrigées le 20/12** (`album_key`
+  album ⊕ artiste partout) ; reste à vérifier sur l'appareil, et à
+  inspecter l'arborescence Agricantus au prochain branchement pour le
+  cas « Habibi ».
 - Transition Settings › General → Language : défauts visuels ; au
   retour, les lignes de langue ne partent qu'après l'arrivée des lignes
   de la vue qui revient. **Diagnostiqué le 20/12, rafales au ralenti

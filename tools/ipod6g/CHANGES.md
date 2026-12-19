@@ -12,6 +12,44 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
+### La luminosité du quickscreen suit la molette
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : par-dessus Now Playing, le curseur de luminosité du
+  quickscreen avançait très lentement ; normal ailleurs.
+- **Cause** : `light_by()` ignorait les crans accumulés de l'événement
+  molette (`wheel_notches()`, qui porte aussi l'accélération), au
+  contraire de tous les autres réglages. Sur NP les images sont plus
+  lourdes, les crans arrivent groupés, et chaque groupe s'écrasait en un
+  seul pas de 2.
+- **Correction** : la luminosité et la ligne Sleep prennent `dir * fast`
+  comme le reste.
+- **Résultat** : à confirmer sur l'appareil (le simulateur ne groupe pas
+  les crans).
+
+### Les pochettes sont clées par album et artiste
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : deux albums du même nom se partageaient une pochette
+  (listes et Now Playing montrant celle de l'un, l'accueil celle de
+  l'autre, alternance entre sessions) ; deux playlists pouvaient
+  partager la même.
+- **Cause** : la clé du cache de pochettes était le nom d'album seul
+  (`name_key`), une case par clé. Les listes et NP lisaient la case (le
+  premier album décodé gagne), le héros de l'accueil décodait depuis le
+  chemin de la piste en cours, et `art_check` ré-écrivait la case à
+  chaque changement de source.
+- **Correction** : `album_key(album, artiste)` — albumartist, repli
+  artist — partout : lignes d'albums (y compris filtrées par artiste,
+  `album_artists()` prenant désormais les filtres de la colonne), piste
+  en cours (`track_key`), têtes de playlists, pistes d'une playlist.
+- **Résultat** (simulateur, deux albums « Ethnosphere » d'artistes
+  différents, pochettes rouge et bleue) : chaque artiste garde sa clé ;
+  aucun changement sur les 48 albums normaux. Limite connue : si les
+  deux albums ont exactement les mêmes tags album et artiste, la base
+  n'en voit qu'un et l'ambiguïté est irréductible. Le cas réel
+  (« Habibi » affichée pour Ethnosphere, même artiste) passe
+  probablement par une image de dossier parent : à vérifier avec
+  l'arborescence de l'iPod.
+
 ### Le processeur dort pendant l'envoi d'une image à l'écran
 - **Portée** : 6G (et Nano 4G). `firmware/target/arm/s5l8702/lcd-s5l8702.c`.
 - **Constat** : `displaylcd_wait_dma()` attendait la fin du transfert DMA
