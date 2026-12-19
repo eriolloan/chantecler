@@ -464,6 +464,30 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Les panneaux Podcasts/Audiobooks parcourent la base par tranches
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : après les corrections de verrou, il restait des gels de
+  0,5 à 4,7 s : au changement de piste, au marquage lu/non-lu et à
+  l'ouverture de l'accueil, les panneaux Podcasts et Audiobooks
+  reparcouraient chaque fichier de la base (une lecture disque par
+  entrée, même base en RAM : les noms de fichiers restent sur disque) —
+  0,5-1,5 s seul, des secondes derrière un remplissage du tampon.
+- **Correction** : en trois temps, mesurés au journal « freezes ».
+  (1) Les parcours ne se font plus dans l'appui : ils sont « dus » et
+  exécutés hors interaction ; MENU ouvre l'accueil avec ses compteurs
+  (en RAM, rapides), les panneaux suivent. (2) Au démarrage, l'accueil
+  attend la copie RAM de la base (au plus 60 s) au lieu de compter sur
+  le disque en pleine charge. (3) Les parcours sont incrémentaux
+  (`sw_step`, même modèle que le remplissage des playlists) : 8 ms par
+  passage, pause quand le tampon audio grossit, copie de travail
+  committée à la fin — jamais de panneau à moitié rempli.
+- **Résultat** : sur l'appareil, plus aucun gel ressenti sur une session
+  complète ; au journal, plus de passage au-dessus de 0,7 s dans cette
+  classe (une lecture d'entrée peut encore se coincer derrière une
+  rafale de remplissage, ~0,6 s, imperceptible). Reste une classe à
+  part : les lectures de pochettes dans l'appui (0,3-0,7 s, 3 s si un
+  remplissage passe devant), chantier suivant.
+
 ### Gels de plusieurs secondes pendant la lecture
 - **Portée** : cœur et interface. `apps/playback.c`, `apps/shell/shell.c`.
 - **Constat** : gels de 1 à 12 s, surtout sur Now Playing pendant une

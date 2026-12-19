@@ -226,10 +226,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   boucle prenait à chaque passage (lecture des tags hors verrou côté
   cœur, lecture sans verrou de l'entrée fixe côté shell) ; puis base
   chargée en RAM avant le scan de MAJ au démarrage au lieu d'après
-  (ouvrir un album pendant le scan : 4,5 s mesurées). De 21-45 gels par
-  session à 3, tous au boot ; dernière couche à confirmer sur
-  l'appareil. Restent des accrocs < 1 s sur les transitions avec disque
-  (home open ~0,9 s, queue close ~0,8 s).
+  (ouvrir un album pendant le scan : 4,5 s mesurées) ; enfin panneaux
+  Podcasts/Audiobooks hors des appuis et parcourus par tranches de 8 ms
+  (`sw_step`). Validé le 21/12 sur une session complète : plus aucun gel
+  ressenti. Restent les lectures de pochettes dans l'appui (0,3-0,7 s,
+  3 s si un remplissage passe devant) → chantier pochettes.
 - ~~Au lancement d'une nouvelle piste, il faut parfois quelques secondes
   avant de pouvoir accéder à Now Playing (constaté le 20/12). Piste : le
   démarrage de la lecture est synchrone et attendu hors transition

@@ -218,6 +218,7 @@ static struct wd {
     unsigned long handle_us;    /* the buttons handled, alone */
     const char *watch;          /* the slowest watcher of the pass */
     unsigned long watch_us;
+    long btn;                   /* the last button the pass handled */
 } wds[WD_N];
 static int wd_count;
 /* the slowest watcher of the pass under way */
@@ -244,6 +245,14 @@ static unsigned long node_worst_us;
 static int node_worst_kind;
 static const char *kind_name(int k);
 static struct mp3entry *playing_id3(void);
+/* the pod/book panels walk every filename in the database: disk reads
+   entry by entry even with the database in RAM, seconds when the drive
+   is busy behind the streaming queue (3-6 s measured on device). Owed
+   walks wait for a quiet drive instead; this target's drive is a card,
+   waking it costs nothing. */
+#define OWE_POD  1u
+#define OWE_BOOK 2u
+static unsigned scans_owed;
 static const char *pending_what = "idle";
 static struct seg seg_prev, seg_cur;
 
@@ -459,7 +468,7 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
 }
 
 static void wd_note(unsigned long work_us, unsigned long handle_us,
-                    int view, bool np, bool tk)
+                    long btn, int view, bool np, bool tk)
 {
     wd_count++;
     int low = 0;
@@ -486,6 +495,7 @@ static void wd_note(unsigned long work_us, unsigned long handle_us,
     w->handle_us = handle_us;
     w->watch = wd_ww_name;
     w->watch_us = wd_ww_us;
+    w->btn = btn;
 }
 
 static void session_end(void)
@@ -592,6 +602,8 @@ static void write_log(void)
                      MS(w->s.draw), MS(w->s.lcd), MS(w->s.after));
         if (w->watch)
             rb->fdprintf(fd, "; slowest watcher %s %lu.%lu", w->watch, MS(w->watch_us));
+        if (w->btn)
+            rb->fdprintf(fd, "; btn %lx", (unsigned long)w->btn);
         rb->fdprintf(fd, "\n");
     }
     art_log(fd);
@@ -722,23 +734,23 @@ static char resume_path[MAX_PATH];
 static uint32_t resume_key, resume_show;
 static struct mp3entry resume_id3;     /* its tags, valid with resume_ok */
 static int lib_albums, lib_artists, lib_tracks, n_playlists;
-static struct {
+struct podpanel {
     bool any, in_prog;
     char show[52], ep[64], path[MAX_PATH];
     uint32_t key;
     int left_min, unread;
-} pod;
-static void pod_scan(void);
+};
+static struct podpanel pod;
 /* the book heard last, for home's panel; left_other: what is left of its
    files but the one playing, which counts down live */
-static struct {
+struct bookpanel {
     bool heard;
     int count;
     char title[52], author[52], path[MAX_PATH];
     uint32_t key;
     long left_other, left_file;
-} bk;
-static void book_scan(void);
+};
+static struct bookpanel bk;
 static char pod_art_path[MAX_PATH];     /* an episode of the show listed */
 static const char *soon_ctx, *soon_count;   /* what an empty page says */
 
@@ -9998,7 +10010,7 @@ static void ep_toggle(void)
         rb->tagtree_mark_played(played ? it->idx : -1);
     tick();
     pod_reload();
-    pod_scan();
+    scans_owed |= OWE_POD;      /* home's panel */
 }
 
 /* an episode starting, ending or stopping changes what the podcast lists
@@ -10020,11 +10032,8 @@ static bool pod_watch(void)
     rb->strlcpy(last, now, sizeof(last));
     if (!hit)
         return false;
-    pod_scan();
-    if (!home_on && section == H_PODCASTS
-        && (cols[depth].kind == K_SHOWS || cols[depth].kind == K_EPISODES))
-        pod_reload();
-    return true;
+    scans_owed |= OWE_POD;
+    return false;
 }
 
 /* the books' columns read again */
@@ -10055,29 +10064,10 @@ static bool book_watch(void)
     primed = true;
     was = is;
     rb->strlcpy(last, now, sizeof(last));
-    if (is)
-    {
-        char title[8];
-        bcol_load(book_of(now, cur->album, title, sizeof(title)));
-    }
-    if (q_open && q_book)
-    {
-        if (is && bcol.count > 1)
-        {
-            qcol.items = bcol.items;
-            qcol.count = bcol.count;
-            col_place(&qcol, clampi(qcol.sel, 0, bcol.count - 1));
-        }
-        else
-            queue_show(false);
-    }
-    if (!hit)
+    if (!hit && !is)
         return false;
-    book_scan();
-    if (!home_on && section == H_BOOKS
-        && (cols[depth].kind == K_BOOKS || cols[depth].kind == K_CHAPTERS))
-        book_reload();
-    return true;
+    scans_owed |= OWE_BOOK;
+    return false;
 }
 
 /* between reads, the playing book's rows follow playback: its chapters'
@@ -10773,7 +10763,7 @@ static void menu_act(void)
             book_mark(&c->items[k], done);
             tick();
             book_reload();
-            book_scan();    /* home's panel */
+            scans_owed |= OWE_BOOK;     /* home's panel */
             break;
         }
         case MA_ADDPL:
@@ -11904,101 +11894,116 @@ static int count_unique(int tag)
     return n;
 }
 
-/* the podcast heard last */
-static void pod_scan(void)
-{
+/* the panels' walks over every filename, a slice per pass (sw_step):
+   an entry costs a disk read, a whole walk 0.5-1.5 s on device — never
+   taken in one pass. The pod walk keeps the podcast heard last; the
+   book walk the book heard last, then a second pass sums its files'
+   time left. Nothing heard yet: the newest stands in. */
+#define SW_BUDGET 8000ul            /* one pass's slice, in us */
+enum { SW_IDLE, SW_POD, SW_BOOK, SW_BOOK_LEFT };
+static struct {
+    int phase;
+    bool searching;
+    unsigned run;                   /* the owes this walk serves */
     struct tagcache_search tcs;
-    struct mp3entry *cur = playing_id3();
-    long best = -1, best_mt = -1;
-    rb->memset(&pod, 0, sizeof(pod));
-    if (!rb->tagcache_search(&tcs, tag_filename))
-        return;
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
-    {
-        if (!is_episode(tcs_buf))
-            continue;
-        struct epinfo e;
-        ep_read(&tcs, tcs_buf, cur, &e);
-        pod.unread += e.state == EP_NEW;
-        pod.any = true;
-        /* never heard anything: the newest episode stands in */
-        if (e.last < best || (e.last == best && e.mtime <= best_mt))
-            continue;
-        best = e.last;
-        best_mt = e.mtime;
-        pod.in_prog = e.state == EP_PROG;
-        pod.left_min = (int)((MAX(0, e.len - e.at) + 59999) / 60000);
-        rb->strlcpy(pod.path, tcs_buf, sizeof(pod.path));
-        if (!entry_tag(&tcs, tag_title, pod.ep, sizeof(pod.ep)))
-            rb->strlcpy(pod.ep, rb->strrchr(pod.path, '/') + 1, sizeof(pod.ep));
-        pod.key = ep_show(&tcs, pod.path, pod.show, sizeof(pod.show));
-    }
-    rb->tagcache_search_finish(&tcs);
+    struct podpanel p;              /* scratch: committed when done */
+    struct bookpanel b;
+    uint32_t keys[BOOKS_MAX];
+    long best, best_mt;
+} sw;
+
+static void sw_stop(void)
+{
+    if (sw.searching)
+        rb->tagcache_search_finish(&sw.tcs);
+    sw.searching = false;
+    scans_owed |= sw.run;           /* still owed, walked again later */
+    sw.run = 0;
+    sw.phase = SW_IDLE;
 }
 
-/* the book heard last, its time left summed over its files; nothing
-   heard yet: the book added last stands in, as the podcasts' panel
-   does with its newest episode */
-static void book_scan(void)
+/* a phase opened; false when the database will not take a search */
+static bool sw_begin(int phase)
 {
-    static uint32_t keys[BOOKS_MAX];
-    struct tagcache_search tcs;
-    struct mp3entry *cur = playing_id3();
-    long best = 0, best_mt = -1;
-    rb->memset(&bk, 0, sizeof(bk));
-    if (!rb->tagcache_search(&tcs, tag_filename))
+    sw.phase = phase;
+    sw.best = phase == SW_POD ? -1 : 0;
+    sw.best_mt = -1;
+    if (phase == SW_POD)
+        rb->memset(&sw.p, 0, sizeof(sw.p));
+    else if (phase == SW_BOOK)
+        rb->memset(&sw.b, 0, sizeof(sw.b));
+    sw.searching = rb->tagcache_search(&sw.tcs, tag_filename);
+    if (!sw.searching)
+        sw_stop();
+    return sw.searching;
+}
+
+static void sw_pod_one(const char *path)
+{
+    if (!is_episode(path))
         return;
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
-    {
-        if (!is_book_file(tcs_buf))
-            continue;
-        struct epinfo e;
-        ep_read(&tcs, tcs_buf, cur, &e);
-        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
-        uint32_t key = book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf));
-        int k = 0;
-        while (k < bk.count && keys[k] != key)
-            k++;
-        if (k == bk.count && k < BOOKS_MAX)
-            keys[bk.count++] = key;
-        if (e.state == EP_NEW || e.last <= best)
-        {
-            if (bk.heard || e.mtime <= best_mt)
-                continue;
-            best_mt = e.mtime;      /* the stand-in */
-        }
-        else
-        {
-            best = e.last;
-            bk.heard = true;
-        }
-        bk.key = key;
-        rb->strlcpy(bk.title, fn_buf, sizeof(bk.title));
-        rb->strlcpy(bk.path, tcs_buf, sizeof(bk.path));
-        if (!entry_tag(&tcs, tag_albumartist, bk.author, sizeof(bk.author))
-            && !entry_tag(&tcs, tag_artist, bk.author, sizeof(bk.author)))
-            bk.author[0] = '\0';
-    }
-    rb->tagcache_search_finish(&tcs);
-    if (!bk.path[0] || !rb->tagcache_search(&tcs, tag_filename))
+    struct epinfo e;
+    ep_read(&sw.tcs, path, playing_id3(), &e);
+    sw.p.unread += e.state == EP_NEW;
+    sw.p.any = true;
+    if (e.last < sw.best || (e.last == sw.best && e.mtime <= sw.best_mt))
         return;
-    /* its files' time left: the one heard last apart, for the countdown */
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    sw.best = e.last;
+    sw.best_mt = e.mtime;
+    sw.p.in_prog = e.state == EP_PROG;
+    sw.p.left_min = (int)((MAX(0, e.len - e.at) + 59999) / 60000);
+    rb->strlcpy(sw.p.path, path, sizeof(sw.p.path));
+    if (!entry_tag(&sw.tcs, tag_title, sw.p.ep, sizeof(sw.p.ep)))
+        rb->strlcpy(sw.p.ep, rb->strrchr(sw.p.path, '/') + 1, sizeof(sw.p.ep));
+    sw.p.key = ep_show(&sw.tcs, sw.p.path, sw.p.show, sizeof(sw.p.show));
+}
+
+static void sw_book_one(const char *path)
+{
+    if (!is_book_file(path))
+        return;
+    struct epinfo e;
+    ep_read(&sw.tcs, path, playing_id3(), &e);
+    const char *alb = entry_tag(&sw.tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
+    uint32_t key = book_of(path, alb, fn_buf, sizeof(fn_buf));
+    int k = 0;
+    while (k < sw.b.count && sw.keys[k] != key)
+        k++;
+    if (k == sw.b.count && k < BOOKS_MAX)
+        sw.keys[sw.b.count++] = key;
+    if (e.state == EP_NEW || e.last <= sw.best)
     {
-        if (!is_book_file(tcs_buf))
-            continue;
-        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
-        if (book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf)) != bk.key)
-            continue;
-        struct epinfo e;
-        ep_read(&tcs, tcs_buf, cur, &e);
-        long left = e.state == EP_DONE ? 0 : e.state == EP_PROG ? MAX(0, e.len - e.at) : e.len;
-        if (!rb->strcmp(tcs_buf, bk.path))
-            bk.left_file = left;
-        else
-            bk.left_other += left;
+        if (sw.b.heard || e.mtime <= sw.best_mt)
+            return;
+        sw.best_mt = e.mtime;       /* the stand-in */
     }
-    rb->tagcache_search_finish(&tcs);
+    else
+    {
+        sw.best = e.last;
+        sw.b.heard = true;
+    }
+    sw.b.key = key;
+    rb->strlcpy(sw.b.title, fn_buf, sizeof(sw.b.title));
+    rb->strlcpy(sw.b.path, path, sizeof(sw.b.path));
+    if (!entry_tag(&sw.tcs, tag_albumartist, sw.b.author, sizeof(sw.b.author))
+        && !entry_tag(&sw.tcs, tag_artist, sw.b.author, sizeof(sw.b.author)))
+        sw.b.author[0] = '\0';
+}
+
+static void sw_left_one(const char *path)
+{
+    if (!is_book_file(path))
+        return;
+    const char *alb = entry_tag(&sw.tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
+    if (book_of(path, alb, fn_buf, sizeof(fn_buf)) != sw.b.key)
+        return;
+    struct epinfo e;
+    ep_read(&sw.tcs, path, playing_id3(), &e);
+    long left = e.state == EP_DONE ? 0 : e.state == EP_PROG ? MAX(0, e.len - e.at) : e.len;
+    if (!rb->strcmp(path, sw.b.path))
+        sw.b.left_file = left;
+    else
+        sw.b.left_other += left;
 }
 
 static bool home_db_ready;      /* the scan found the database up */
@@ -12013,15 +12018,11 @@ static void home_scan(void)
         lib_tracks = st->total_entries;
         lib_albums = count_unique(tag_album);
         lib_artists = count_unique(tag_artist);
+        /* the panels' walks, away from the keypress */
+        scans_owed |= OWE_POD | OWE_BOOK;
     }
-    unsigned long t1 = NOW_US();
-    if (st && st->ready)
-    {
-        pod_scan();
-        book_scan();
-    }
-    home_us[0] = t1 - t0;
-    home_us[1] = NOW_US() - t1;
+    home_us[0] = NOW_US() - t0;
+    home_us[1] = 0;
 
     n_playlists = pl_count();
 }
@@ -12037,8 +12038,109 @@ static bool home_watch(void)
     struct tagcache_stat *st = rb->tagcache_get_stat();
     if (!st || !st->ready)
         return false;
+    /* counting on the disk database contends with the boot work; wait
+       out the RAM copy when one is coming, up to a minute */
+    if (rb->global_settings->tagcache_ram && !rb->tagcache_is_in_ram()
+        && *rb->current_tick < 60 * HZ)
+        return false;
     home_scan();
     return true;
+}
+
+/* a pod walk committed: the panel and the lists under it */
+static void sw_pod_done(void)
+{
+    pod = sw.p;
+    if (!home_on && section == H_PODCASTS
+        && (cols[depth].kind == K_SHOWS || cols[depth].kind == K_EPISODES))
+        pod_reload();
+}
+
+/* a book walk committed */
+static void sw_book_done(void)
+{
+    bk = sw.b;
+    struct mp3entry *cur = playing_id3();
+    bool is = cur && is_book_file(cur->path);
+    if (is)
+    {
+        char title[8];
+        bcol_load(book_of(cur->path, cur->album, title, sizeof(title)));
+    }
+    if (q_open && q_book)
+    {
+        if (is && bcol.count > 1)
+        {
+            qcol.items = bcol.items;
+            qcol.count = bcol.count;
+            col_place(&qcol, clampi(qcol.sel, 0, bcol.count - 1));
+        }
+        else
+            queue_show(false);
+    }
+    if (!home_on && section == H_BOOKS
+        && (cols[depth].kind == K_BOOKS || cols[depth].kind == K_CHAPTERS))
+        book_reload();
+}
+
+/* a slice of the walks owed; true when a panel changed */
+static bool sw_step(void)
+{
+    /* a growing buffer is a refill under way: wait it out, the state
+       keeps (the drive flag alone looks quiet between its bursts) */
+    static size_t buf_prev;
+    size_t used = buf_used();
+    bool filling = used > buf_prev;
+    buf_prev = used;
+    if (filling)
+        return false;
+    if (sw.phase == SW_IDLE)
+    {
+        if (!scans_owed || storage_disk_is_active())
+            return false;
+        sw.run = scans_owed;
+        scans_owed = 0;
+        if (!sw_begin(sw.run & OWE_POD ? SW_POD : SW_BOOK))
+            return false;
+    }
+    unsigned long t0 = NOW_US();
+    do
+    {
+        if (rb->tagcache_get_next(&sw.tcs, tcs_buf, sizeof(tcs_buf)))
+        {
+            if (sw.phase == SW_POD)
+                sw_pod_one(tcs_buf);
+            else if (sw.phase == SW_BOOK)
+                sw_book_one(tcs_buf);
+            else
+                sw_left_one(tcs_buf);
+            continue;
+        }
+        /* the walk ran out: this phase is done */
+        rb->tagcache_search_finish(&sw.tcs);
+        sw.searching = false;
+        if (sw.phase == SW_POD)
+        {
+            sw_pod_done();
+            sw.run &= ~OWE_POD;
+            if (sw.run & OWE_BOOK && sw_begin(SW_BOOK))
+                continue;
+        }
+        else if (sw.phase == SW_BOOK && sw.b.path[0]
+                 && sw_begin(SW_BOOK_LEFT))
+            continue;
+        else
+        {
+            sw_book_done();
+            sw.run &= ~OWE_BOOK;
+        }
+        sw.phase = SW_IDLE;
+        sw.run = 0;
+        if (home_on)
+            home_refresh();
+        return true;
+    } while (NOW_US() - t0 < SW_BUDGET);
+    return false;
 }
 
 /* ---------- in and out ---------- */
@@ -12246,6 +12348,8 @@ static void run(void)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
         if (plf.on)
             tmo = 1;            /* a playlist's tracks being named */
+        if (sw.phase || scans_owed)
+            tmo = MIN(tmo, HZ / 25);    /* the panels' walk under way */
         if (toast_on && !anim)  /* up again when it starts fading out */
             tmo = clampi(env_due(&toast.env, NOW_US()) * HZ / 1000 + 1, 1, tmo);
         long scr_ms = scr_next(NOW_US());
@@ -12255,8 +12359,10 @@ static void run(void)
         unsigned long t_in = NOW_US();
         wd_ww_name = NULL;
         wd_ww_us = 0;
+        long wd_b = 0;
         while (b != BUTTON_NONE)
         {
+            wd_b = b;
             handle(b);
             dirty = true;
             b = rb->button_get(false);
@@ -12303,6 +12409,8 @@ static void run(void)
             dirty |= db_watch(NOW_US());
             wd_watch("db", &ww);
             dirty |= charge_watch();
+            dirty |= sw_step();
+            wd_watch("scans", &ww);
         }
         dirty |= wait_shown;    /* a wait left over the frame goes */
         wait_shown = false;
@@ -12414,7 +12522,7 @@ static void run(void)
         t_end = NOW_US();
         seg_prev.after = t2 ? t_end - t2 : 0;
         if (t_end - t_in > WD_US)
-            wd_note(t_end - t_in, t_hd - t_in, view, np_open, tk_on);
+            wd_note(t_end - t_in, t_hd - t_in, wd_b, view, np_open, tk_on);
     }
     session_end();
     boost(&ui_up, false);
@@ -13329,6 +13437,7 @@ int shell_screen(bool now_playing)
         quit = false;
         run();
         plf_stop();
+        sw_stop();
         if (charge_go)
         {
             /* back home from it, as from USB */
