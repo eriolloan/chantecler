@@ -11273,9 +11273,14 @@ static void show(void)
     art_start();
 }
 
+/* the boot screen is up: the core's waits until the interface draw under
+   its logo */
+static bool boot_up;
+
 void shell_boot(void)
 {
     rb = plugin_get_api();
+    boot_up = true;
     pal_apply();
     screen_take();
     use_full();
@@ -12357,8 +12362,48 @@ bool shell_shutdown(void)
     return true;
 }
 
+/* a wait at boot, under the logo: what the core does, without its step
+   count or trailing dots, and how far along when it knows; the commit's
+   name in the words of Music's header */
+#define BOOT_STATUS_Y   (BOOT_LOGO_Y + BOOT_LOGO_H + 22)
+#define BOOT_BAR_W      120
+static void boot_status(const char *s, int bar)
+{
+    char t[64];
+    const char *commit = (const char *)rb->str(LANG_TAGCACHE_INIT);
+    if (!rb->strncmp(s, commit, rb->strlen(commit)))
+        s = "Updating database";
+    rb->strlcpy(t, s, sizeof(t));
+    for (char *p = t; *p; p++)
+        if (*p == '[' || *p == '\n' || !rb->strncmp(p, "...", 3))
+        {
+            *p = '\0';
+            break;
+        }
+    for (int n = rb->strlen(t); n > 0 && t[n - 1] == ' '; )
+        t[--n] = '\0';
+    load_fonts();   /* the interface's, once: setup() finds them loaded */
+    use_full();
+    int h = font_h[F_SUB] + 10 + BAR_H;
+    fill(0, BOOT_STATUS_Y, LCD_WIDTH, h, C_BG);
+    text((LCD_WIDTH - text_w(t, F_SUB)) / 2, BOOT_STATUS_Y, t, F_SUB, C_MUTED);
+    if (bar != -1)
+        w_bar((LCD_WIDTH - BOOT_BAR_W) / 2, BOOT_STATUS_Y + font_h[F_SUB] + 10,
+              BOOT_BAR_W, BAR_H, 0, bar, 256, C_TRACK, C_ACCENT);
+    rb->lcd_update_rect(0, BOOT_STATUS_Y, LCD_WIDTH, h);
+}
+
 bool shell_splash(int ticks, long id, const char *fmt, va_list ap)
 {
+    if (!ready && boot_up)
+    {
+        char b[160];
+        rb->vsnprintf(b, sizeof(b), fmt, ap);
+        boot_status(b, -1);
+        if (ticks)
+            rb->sleep(ticks);
+        return true;
+    }
     if (!ready)
         return false;
     char buf[160];
@@ -12384,10 +12429,15 @@ bool shell_splash(int ticks, long id, const char *fmt, va_list ap)
 
 bool shell_splash_progress(int current, int total, const char *fmt, va_list ap)
 {
-    if (!ready)
+    if (!ready && !boot_up)
         return false;
     char buf[160];
     rb->vsnprintf(buf, sizeof(buf), fmt, ap);
+    if (!ready)
+    {
+        boot_status(buf, total > 0 ? current * 256 / total : BAR_UNKNOWN);
+        return true;
+    }
     struct toast t = { .kind = TK_WAIT, .icon = TI_KIND,
                        .bar = total > 0 ? current * 256 / total : BAR_UNKNOWN };
     toast_text(&t, buf);

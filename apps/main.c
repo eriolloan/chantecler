@@ -275,7 +275,15 @@ int show_logo_boot( void ) INIT_ATTR;
 int show_logo_boot( void )
 {
 #ifdef HAVE_SHELL
-    /* dark until the settings say which theme draws the boot screen */
+    /* dark until the settings say which theme draws the boot screen; after
+       a wait at boot, that screen again without its status */
+    static bool shown;
+    if (shown)
+    {
+        shell_boot();
+        return 0;
+    }
+    shown = true;
     lcd_set_background(LCD_BLACK);
     lcd_clear_display();
     lcd_update();

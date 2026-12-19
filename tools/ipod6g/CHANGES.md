@@ -77,6 +77,25 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** (utilisateur, sur l'appareil) : les deux jauges collent
   au geste. Jauge Volume TEMPTEST retirée, Sleep de retour.
 
+### Les attentes du démarrage sous le logo
+- **Portée** : interface, démarrage. `apps/shell/shell.c` (`boot_status`),
+  `apps/main.c` (`show_logo_boot`).
+- **Constat** : au démarrage, la finalisation de la base (« Committing
+  database [n/7] ») et le scan disque s'affichaient avec la boîte du
+  cœur Rockbox, par-dessus l'écran de démarrage ; à la fin,
+  `show_logo_boot()` repeignait l'écran en noir jusqu'à l'interface.
+- **Cause** : `shell_splash*()` rendaient la main au cœur tant que
+  l'interface n'était pas lancée.
+- **Correction** : dès que l'écran de démarrage est peint, ces attentes
+  s'écrivent sous le logo : un libellé atténué (sans compteur ni points ;
+  la finalisation s'appelle « Updating database », comme dans Music) et
+  une barre fine à l'accent quand l'avancement est connu. Les polices de
+  l'interface sont chargées à ce moment, `setup()` les retrouve. À la
+  fin, l'écran de démarrage est repeint sans le libellé, plus de noir.
+- **Résultat** : vérifié au simulateur par une attente simulée (code
+  temporaire retiré) : libellé et barre sous le logo, puis l'interface.
+  À confirmer sur l'appareil au prochain démarrage avec finalisation.
+
 ### Settings réorganisés : section System, vue Battery, Normalize Volume
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : General mélangeait réglages d'usage, système et
