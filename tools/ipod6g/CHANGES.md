@@ -464,6 +464,34 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Music › Recent : file précédente et albums écoutés
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : aucun moyen de retrouver ce qu'on écoutait avant de
+  lancer autre chose : lancer un album effaçait la file en cours.
+- **Correction** : une quatrième entrée **Recent** dans Music.
+  - **Previous Queue**, en tête : la dernière file de musique remplacée,
+    avec le nombre de pistes et la piste où elle s'était arrêtée. Le
+    cœur renomme déjà la file remplacée en `.playlist_control.old` ; le
+    shell la garde sous `/.rockbox/prev_queue`, avec sa position
+    (index, nom de piste, temps écoulé). Une file de podcast ou de livre
+    n'est pas gardée, leurs positions sont déjà en base. La sélectionner
+    échange les deux files : la file en cours devient la précédente,
+    rien n'est perdu. Si quelque chose joue, une question est posée
+    d'abord (Cancel / Replace Up next).
+  - **Les albums écoutés**, du plus récent au plus ancien (20 au plus),
+    hors podcasts et livres. Ils sont tirés du `lastplayed` de la base ;
+    l'album en cours de lecture vient en premier, parce que la base
+    n'enregistre une écoute qu'en fin de piste. Ce sont des lignes
+    d'album comme celles d'Albums : on y entre, et l'appui long donne
+    Play Next, Queue, Add to Playlist, Album Info.
+  - Sans rien à montrer : « Nothing played yet ».
+- **Résultat** : vérifié au simulateur. Album A lancé à la piste 2,
+  puis album B : Recent montre « Previous Queue · 10 tracks · 02 Track
+  2 », puis Album 02 (en cours) et Album 05. La sélection pendant la
+  lecture pose la question, Cancel ne change rien, Replace reprend A à
+  la piste 2 à l'endroit quitté ; Previous Queue devient B. Entrée et
+  menu d'un album OK.
+
 ### Chapter Info pour les chapitres de livre
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : aucune fiche pour un chapitre d'audiobook : la liste des

@@ -565,6 +565,7 @@ struct column {
     struct arena *ar;
     struct pstate *ps;      /* a settings panel's rows */
     bool pick;              /* playlists: Add to Playlist's, to choose one */
+    bool recent;            /* albums: Music › Recent's */
 };
 
 /* header block: a name (2 lines max), a detail line and a count */
@@ -588,9 +589,10 @@ static bool cols_busy;      /* a column is being loaded: no art prefetch */
 static bool np_open;        /* Now Playing, target state */
 
 static struct item root_items[] = {
-    { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" },
+    { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" }, { .name = "Recent" },
 };
-static const char *const root_ctx[] = { "by artist", "by album", "by genre" };
+static const char *const root_ctx[] = { "by artist", "by album", "by genre",
+                                        "recently played" };
 
 /* ---------- context menus ---------- */
 /* A long SELECT on a list's row opens its menu as one level more: the
@@ -600,7 +602,7 @@ static const char *const root_ctx[] = { "by artist", "by album", "by genre" };
 enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
        MA_REMOVE, MA_MOVE, MA_RESHUFFLE, MA_PAUSE, MA_RATING, MA_ADDPL, MA_RENAME,
        MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL, MA_PLREMOVE,
-       MA_PLREMOVE_OK, MA_REMOVE_OK };
+       MA_PLREMOVE_OK, MA_REMOVE_OK, MA_PREVQ_OK };
 #define MENU_MAX    8
 #define MENU_SEP_H  9
 static struct item menu_items[MENU_MAX];    /* the browser's menu */
@@ -2091,6 +2093,218 @@ static bool load_pltracks(struct column *c)
     return c->count > 0;
 }
 
+/* ---------- Music › Recent ---------- */
+/* The queue a new one replaces is kept, when it played music: the core
+   renames its control file to .old as it makes the new one; the shell
+   takes that file, with where the queue stood. Taking it back swaps the
+   two, so neither is lost. */
+#define PQ_FILE     ROCKBOX_DIR "/prev_queue"
+#define PQ_INFO     ROCKBOX_DIR "/prev_queue.dat"
+#define PQ_TMP      ROCKBOX_DIR "/prev_queue.tmp"
+struct pqinfo {
+    int32_t index, elapsed, offset, amount;
+    uint32_t crc, key;          /* its track's name, as the core checks it;
+                                   its cover */
+    char path[MAX_PATH], title[64];
+};
+enum { RC_ALBUM, RC_PREV };     /* Recent's rows: an album, the queue */
+#define RECENT_ALBUMS   20
+#define RECENT_TRACKS   128     /* the tracks heard last they come from */
+
+static void resume_find(void);
+
+/* the queue in place and where it stands, when it plays music: playing,
+   or stopped where a resume would start */
+static bool pq_capture(struct pqinfo *q)
+{
+    struct mp3entry *id3 = playing_id3();
+    const char *path;
+    if (id3)
+    {
+        int index;
+        rb->playlist_get_resume_info(&index);
+        q->index = index;
+        q->elapsed = id3->elapsed;
+        q->offset = id3->offset;
+        path = id3->path;
+        const char *rel = db_rel(path);
+        q->crc = rb->crc_32(rel, rb->strlen(rel), -1);
+    }
+    else
+    {
+        resume_find();
+        if (!resume_ok)
+            return false;
+        struct system_status *gs = rb->global_status;
+        id3 = &resume_id3;
+        path = resume_path;
+        q->index = gs->resume_index;
+        q->crc = gs->resume_crc32;
+        q->elapsed = gs->resume_elapsed;
+        q->offset = gs->resume_offset;
+    }
+    if (is_episode(path) || is_book_file(path))
+        return false;
+    q->amount = rb->playlist_amount();
+    q->key = track_key(id3);
+    rb->strlcpy(q->path, path, sizeof(q->path));
+    rb->strlcpy(q->title, id3->title ? id3->title : rb->strrchr(path, '/') + 1,
+                sizeof(q->title));
+    return true;
+}
+
+static bool pq_write(const struct pqinfo *q)
+{
+    int fd = rb->open(PQ_INFO, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return false;
+    bool ok = rb->write(fd, q, sizeof(*q)) == (ssize_t)sizeof(*q);
+    rb->close(fd);
+    return ok;
+}
+
+static bool pq_read(struct pqinfo *q)
+{
+    int fd = rb->open(PQ_INFO, O_RDONLY);
+    if (fd < 0)
+        return false;
+    bool ok = rb->read(fd, q, sizeof(*q)) == (ssize_t)sizeof(*q);
+    rb->close(fd);
+    return ok && rb->file_exists(PQ_FILE);
+}
+
+/* a new queue, as playlist_create makes it; the one it replaces kept
+   when it played music */
+static int queue_new(const char *dir, const char *file)
+{
+    struct pqinfo q;
+    bool keep = pq_capture(&q);
+    int r = rb->playlist_create(dir, file);
+    if (r != -1 && keep && rb->file_exists(PLAYLIST_CONTROL_FILE ".old"))
+    {
+        rb->remove(PQ_FILE);
+        if (rb->rename(PLAYLIST_CONTROL_FILE ".old", PQ_FILE) == 0)
+            pq_write(&q);
+    }
+    return r;
+}
+
+static bool idx_tag(struct tagcache_search *tcs, int idx, int tag, char *buf, long n)
+{
+    return rb->tagcache_retrieve(tcs, idx, tag, buf, n) && buf[0] && buf[0] != '<';
+}
+
+/* an album heard, unless it is listed already from first on */
+static void recent_add(struct column *c, int first, const char *album,
+                       const char *artist, const char *file)
+{
+    uint32_t key = album_key(album, artist);
+    for (int i = first; i < c->count; i++)
+        if (c->items[i].key == key)
+            return;
+    struct item *it = arena_items(c->ar, 1);
+    if (!it)
+        return;
+    rb->memset(it, 0, sizeof(*it));
+    it->name = arena_str(c->ar, album);
+    it->sub = arena_str(c->ar, artist);
+    it->file = arena_str(c->ar, file);
+    if (!it->name || !it->sub || !it->file)
+    {
+        c->ar->items_used -= sizeof(struct item);
+        return;
+    }
+    it->key = key;
+    it->seek = -1;
+    c->count++;
+}
+
+/* the queue replaced last, then the albums heard last, podcasts and
+   books aside: from the tracks the database saw played last, the one
+   playing first, as the database takes its play only later. An album
+   row is an album's as Albums lists it: its tag's position, found by
+   name. */
+static bool load_recent(struct column *c)
+{
+    struct arena *a = c->ar;
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    struct pqinfo q;
+    struct item *it;
+    if (pq_read(&q) && (it = arena_items(a, 1)))
+    {
+        rb->memset(it, 0, sizeof(*it));
+        it->name = "Previous Queue";
+        rb->snprintf(sub_buf, sizeof(sub_buf), "%ld track%s \xc2\xb7 %s", (long)q.amount,
+                     q.amount == 1 ? "" : "s", q.title);
+        it->sub = arena_str(a, sub_buf);
+        it->file = arena_str(a, q.path);
+        it->key = q.key;
+        it->seek = -1;
+        it->sort = RC_PREV;
+        c->count++;
+    }
+    int first = c->count;
+    struct tagcache_search tcs;
+    if (!rb->tagcache_search(&tcs, tag_filename))
+        return c->count > 0;
+    static struct { long lp; int idx; } top[RECENT_TRACKS];
+    int nt = 0;
+    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        long lp = rb->tagcache_get_numeric(&tcs, tag_lastplayed);
+        if (lp <= 0 || (nt == RECENT_TRACKS && lp <= top[nt - 1].lp)
+            || is_episode(tcs_buf) || is_book_file(tcs_buf))
+            continue;
+        int i = nt < RECENT_TRACKS ? nt++ : nt - 1;
+        for (; i > 0 && top[i - 1].lp < lp; i--)
+            top[i] = top[i - 1];
+        top[i].lp = lp;
+        top[i].idx = tcs.idx_id;
+    }
+    struct mp3entry *cur = playing_id3();
+    if (cur && cur->album && cur->album[0] && rb->strcmp(cur->album, UNTAGGED)
+        && !is_episode(cur->path) && !is_book_file(cur->path))
+    {
+        const char *ar = cur->albumartist ? cur->albumartist : cur->artist;
+        recent_add(c, first, cur->album, ar ? ar : "", cur->path);
+    }
+    char path[MAX_PATH];
+    for (int i = 0; i < nt && c->count - first < RECENT_ALBUMS; i++)
+    {
+        int x = top[i].idx;
+        if (!idx_tag(&tcs, x, tag_album, tcs_buf, sizeof(tcs_buf))
+            || !rb->tagcache_retrieve(&tcs, x, tag_filename, path, sizeof(path)))
+            continue;
+        if (!idx_tag(&tcs, x, tag_albumartist, sub_buf, sizeof(sub_buf))
+            && !idx_tag(&tcs, x, tag_artist, sub_buf, sizeof(sub_buf)))
+            sub_buf[0] = '\0';
+        recent_add(c, first, tcs_buf, sub_buf, path);
+    }
+    rb->tagcache_search_finish(&tcs);
+
+    int left = c->count - first;
+    if (left && rb->tagcache_search(&tcs, tag_album))
+    {
+        while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+            for (int i = first; i < c->count; i++)
+                if (c->items[i].seek < 0 && !rb->strcmp(tcs.result, c->items[i].name))
+                {
+                    c->items[i].seek = tcs.result_seek;
+                    left--;
+                }
+        rb->tagcache_search_finish(&tcs);
+    }
+    int n = first;
+    for (int i = first; i < c->count; i++)
+        if (c->items[i].seek >= 0)
+            c->items[n++] = c->items[i];
+    c->count = n;
+    return c->count > 0;
+}
+
 /* the art loader prefetches from the list on screen: not while it is
    half built, which it is while the database reads yield */
 static bool load_column(struct column *c)
@@ -2100,6 +2314,7 @@ static bool load_column(struct column *c)
             : c->kind == K_EPISODES ? load_episodes(c)
             : c->kind == K_BOOKS ? load_books(c)
             : c->kind == K_CHAPTERS ? load_chapters(c)
+            : c->recent ? load_recent(c)
             : c->kind == K_PLAYLISTS ? load_playlists(c)
             : c->kind == K_PLTRACKS ? load_pltracks(c) : load_tags(c);
     cols_busy = false;
@@ -2990,7 +3205,7 @@ static bool art_job(void)
             uint32_t key = c->items[k].key;
             int32_t seek = c->items[k].seek;
             if (art_missing(thumbs, THUMB_SLOTS, key) && art_can(key)
-                && art_load(key, seek, NULL, AH_SETTING, false))
+                && art_load(key, seek, c->items[k].file, AH_SETTING, false))
                 return true;
         }
     return false;
@@ -9048,6 +9263,14 @@ static void header_for(int d)
     const struct column *up = &cols[d - 1];
     if (up->kind == K_ROOT)
     {
+        if (c->recent)
+        {
+            int n = c->count - (c->count && c->items[0].sort == RC_PREV);
+            if (n)
+                rb->snprintf(count, sizeof(count), "%d album%s", n, n == 1 ? "" : "s");
+            else
+                rb->strlcpy(count, "No albums yet", sizeof(count));
+        }
         set_header(d, root_ctx[up->sel], "", count);
         return;
     }
@@ -9638,7 +9861,7 @@ static void book_start(int k, bool anim)
             np_toggle(true);
         return;
     }
-    if (rb->playlist_create(NULL, NULL) != 0)
+    if (queue_new(NULL, NULL) != 0)
     {
         play_failed(false);
         return;
@@ -9810,6 +10033,74 @@ static void lang_pick(const struct column *c)
         toast_show(TK_ERROR, TI_KIND, rb->str(LANG_FAILED), it->name);
 }
 
+static void np_resume_open(void);
+static void menu_reset(struct column *m, struct item *buf);
+static void menu_add(struct column *m, int act, const char *name);
+
+/* the previous queue takes the place of the one in place, which becomes
+   the previous one when it played music; it resumes where it stood once
+   Now Playing has opened */
+static void pq_play(void)
+{
+    struct pqinfo prev, cur;
+    if (!pq_read(&prev))
+        return;
+    bool keep = pq_capture(&cur);
+    if (rb->audio_status())
+        rb->audio_stop();
+    bool ok;
+    if (keep)
+    {
+        rb->remove(PQ_TMP);
+        ok = rb->rename(PLAYLIST_CONTROL_FILE, PQ_TMP) == 0
+             && rb->rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0
+             && rb->rename(PQ_TMP, PQ_FILE) == 0
+             && pq_write(&cur);
+    }
+    else
+    {
+        rb->remove(PLAYLIST_CONTROL_FILE);
+        ok = rb->rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0;
+        rb->remove(PQ_INFO);
+    }
+    /* the core resumes the playlist at the status' index */
+    struct system_status *gs = rb->global_status;
+    gs->resume_index = prev.index;
+    gs->resume_crc32 = prev.crc;
+    gs->resume_elapsed = prev.elapsed;
+    gs->resume_offset = prev.offset;
+    if (!ok || rb->playlist_resume() == -1)
+    {
+        play_failed(true);
+        return;
+    }
+    resume_ok = false;
+    np_resume_open();
+    /* Recent under Now Playing: the queue that was playing is the
+       previous one now */
+    struct column *c = &cols[depth];
+    if (c->recent && load_column(c))
+        header_for(depth);
+}
+
+/* SELECT on the previous queue: asked first when a queue plays */
+static void pq_select(void)
+{
+    if (!playing_id3())
+    {
+        pq_play();
+        return;
+    }
+    struct column *m = &cols[depth + 1];
+    menu_reset(m, menu_items);
+    m->ar = &arenas[depth + 1];
+    menu_add(m, MA_CANCEL, "Cancel");
+    menu_add(m, MA_PREVQ_OK, "Replace Up next");
+    header_for(depth + 1);
+    tick();
+    start_level(depth + 1, "menu");
+}
+
 static void enter(void)
 {
     struct column *c = &cols[depth];
@@ -9818,6 +10109,11 @@ static void enter(void)
     if (c->kind == K_LANGS)
     {
         lang_pick(c);
+        return;
+    }
+    if (c->recent && c->items[c->sel].sort == RC_PREV)
+    {
+        pq_select();
         return;
     }
     if (c->kind == K_CHAPTERS)
@@ -9846,9 +10142,9 @@ static void enter(void)
             rb->strlcpy(dir, pl_file, sizeof(dir));
             char *sl = rb->strrchr(dir, '/');
             *sl = '\0';
-            ok = rb->playlist_create(dir[0] ? dir : "/", sl + 1) != -1;
+            ok = queue_new(dir[0] ? dir : "/", sl + 1) != -1;
         }
-        else if ((ok = rb->playlist_create(NULL, NULL) == 0))
+        else if ((ok = queue_new(NULL, NULL) == 0))
         {
             for (int i = 0; i < c->count; i++)
                 rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
@@ -9885,8 +10181,9 @@ static void enter(void)
     }
     if (c->kind == K_ROOT)
     {
-        static const enum colkind next[] = { K_ARTISTS, K_ALBUMS, K_GENRES };
+        static const enum colkind next[] = { K_ARTISTS, K_ALBUMS, K_GENRES, K_ALBUMS };
         n->kind = next[c->sel];
+        n->recent = c->sel == 3;
     }
     else if (c->kind == K_PLAYLISTS)
     {
@@ -9917,7 +10214,14 @@ static void enter(void)
 
     unsigned long t0 = NOW_US();
     if (!load_column(n))
-        return;
+    {
+        if (!n->recent)
+            return;
+        reset_column(n, depth + 1);
+        n->kind = K_SOON;
+        soon_ctx = "Nothing played yet";
+        soon_count = "Albums you play show here";
+    }
     unsigned long load_ms = (NOW_US() - t0) / 1000;
     header_for(depth + 1);
     start_level(depth + 1, "enter");
@@ -10003,7 +10307,8 @@ static void menu_open(void)
     if (!c->count || depth >= MAX_LEVELS - 1)
         return;
     const struct item *it = &c->items[c->sel];
-    if (c->kind == K_PLAYLISTS && (it->sort == PL_NEW || c->pick))
+    if ((c->kind == K_PLAYLISTS && (it->sort == PL_NEW || c->pick))
+        || (c->recent && it->sort == RC_PREV))
         return;
     struct column *m = &cols[depth + 1];
     menu_reset(m, menu_items);
@@ -10175,6 +10480,14 @@ static void menu_act(void)
             break;
         case MA_DELETE_OK:
             pl_delete();
+            break;
+        case MA_PREVQ_OK:
+            /* Now Playing opens from the question on screen */
+            scene_capture();
+            cap_held = true;
+            depth--;
+            pq_play();
+            cap_held = false;
             break;
         case MA_CHAPTERS:
             /* the chapters take the menu's place: the flight starts from
