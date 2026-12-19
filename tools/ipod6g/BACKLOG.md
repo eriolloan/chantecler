@@ -213,6 +213,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   Fait le 20/12 : libellé et barre sous le logo de démarrage.
 - ~~Up next : ajouter la ligne de métadonnées et la pochette à gauche.~~
   Fait le 20/12. ~~Demander confirmation avant Remove.~~ Fait le 19/12.
+- Up next : il manque Track Info dans le menu contextuel des pistes.
+- Up next (relevé du 20/12 sur l'appareil) : les pochettes s'affichent,
+  mais pas l'artiste sur la deuxième ligne.
 - Le panneau droit de l'accueil est souvent vide pour Podcasts et
   Audiobooks : montrer le dernier élément lu ou en cours même sans
   lecture lancée depuis la section, sinon un contenu de remplacement
