@@ -181,11 +181,28 @@ static struct dmac_tsk lcd_dma_tskbuf[LCD_DMA_TSKBUF_SZ];
 static struct dmac_lli volatile \
             lcd_dma_llibuf[LCD_DMA_LLIBUF_SZ] CACHEALIGN_ATTR;
 
+#ifndef BOOTLOADER
+/* The completion interrupt wakes whoever waits in displaylcd_wait_dma().
+ * Without it the wait yielded in a loop for the whole transfer (23.4 ms
+ * for a full frame on the 6G): the thread stayed ready, so the core
+ * never slept while a frame was on the wire. */
+static struct semaphore lcd_dma_done;
+static void lcd_dma_cb(void *cb_data)
+{
+    (void)cb_data;
+    semaphore_release(&lcd_dma_done);
+}
+#endif
+
 static struct dmac_ch lcd_dma_ch =
 {
     .dmac = &s5l8702_dmac0,
     .prio = DMAC_CH_PRIO(4),
+#ifdef BOOTLOADER
     .cb_fn = NULL,
+#else
+    .cb_fn = lcd_dma_cb,
+#endif
 
     .tskbuf = lcd_dma_tskbuf,
     .tskbuf_mask = LCD_DMA_TSKBUF_SZ - 1,
@@ -452,7 +469,6 @@ static void displaylcd_dma(int pixels)
 #endif
 }
 
-// TODO: wait if there is a DMA transfer in progress
 static void displaylcd_wait_dma(void) ICODE_ATTR;
 static void displaylcd_wait_dma(void)
 {
@@ -468,7 +484,13 @@ static void displaylcd_wait_dma(void)
             hw_busy = false;
             hw_end = USEC_TIMER;
         }
+#ifdef BOOTLOADER
         yield();
+#else
+        /* asleep until the completion interrupt; the timeout only
+           bounds a lost interrupt */
+        semaphore_wait(&lcd_dma_done, HZ / 10);
+#endif
     }
     unsigned long t1 = USEC_TIMER;
     lcd_timing.wait_us = t1 - t0;
@@ -478,7 +500,11 @@ static void displaylcd_wait_dma(void)
     lcd_timing.lag_us = hw_end ? t1 - hw_end : was_busy ? 0 : t1 - t0;
 #else
     while (dmac_ch_running(&lcd_dma_ch))
+#ifdef BOOTLOADER
         yield();
+#else
+        semaphore_wait(&lcd_dma_done, HZ / 10);
+#endif
 #endif
 }
 
@@ -945,6 +971,9 @@ void lcd_read_display_id(int mpuiface, uint8_t *lcd_id)
 void lcd_init_device(void)
 {
     mutex_init(&lcd_mutex);
+#ifndef BOOTLOADER
+    semaphore_init(&lcd_dma_done, 1, 0);
+#endif
 
     lcd_target_enable_clocks(true);
 #if defined(IPOD_6G) || defined(IPOD_NANO3G)

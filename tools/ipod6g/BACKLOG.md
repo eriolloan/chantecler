@@ -187,9 +187,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   livres.
 
 ### Performance et batterie
-- Le processeur ne dort jamais : en attendant l'image suivante,
+- ~~Le processeur ne dort jamais : en attendant l'image suivante,
   l'interface rend la main en boucle au lieu de le mettre en veille. Pas
-  de saccade, mais de la batterie perdue.
+  de saccade, mais de la batterie perdue.~~ Corrigé le 19/12 : la boucle
+  était l'attente du transfert DMA vers l'écran dans le pilote LCD ; elle
+  dort maintenant jusqu'à l'interruption de fin. Relevé de confirmation à
+  prendre sur l'appareil (part CPU de `main` en défilement : 99 % avant).
 - La pochette 240×240 de la piste lue devrait entrer au cache dès le
   changement de piste, sans attendre que l'accueil la demande (image
   floue en attendant). Tenté puis retiré le 19/12 : demandée à chaque

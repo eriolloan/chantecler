@@ -12,6 +12,23 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
+### Le processeur dort pendant l'envoi d'une image à l'écran
+- **Portée** : 6G (et Nano 4G). `firmware/target/arm/s5l8702/lcd-s5l8702.c`.
+- **Constat** : `displaylcd_wait_dma()` attendait la fin du transfert DMA
+  vers l'écran en appelant `yield()` en boucle. Le fil de l'interface
+  restait prêt pendant les 23,4 ms d'envoi d'une image pleine : le cœur
+  ne dormait jamais tant qu'on dessinait. Relevé `frames-lcdcpu.txt` :
+  pendant un défilement sans lecture, `main 99 %` pour 4 à 8 ms de dessin
+  par image de 23,5 ms — le reste est la boucle d'attente.
+- **Correction** : l'interruption de fin de transfert du canal DMA
+  (`cb_fn`) relâche un sémaphore ; l'attente dort dessus
+  (`semaphore_wait`, délai de garde HZ/10 si une interruption se perdait).
+  Le bootloader garde la boucle de `yield()`.
+- **Résultat** : à confirmer au prochain relevé sur l'appareil — attendu :
+  la part CPU de `main` pendant les défilements tombe vers la part du
+  dessin seul, le cœur dort le reste de l'image ; cadence inchangée
+  (l'écran reste la borne).
+
 ### Le décodage audio ne bloque plus l'interface
 - **Portée** : générique. `lib/rbcodec/dsp/dsp_sample_input.c`, `261eefe4ad`.
 - **Constat** : pendant un FLAC 16 bits, les animations perdaient une image
