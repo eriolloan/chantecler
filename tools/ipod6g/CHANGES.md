@@ -77,6 +77,23 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** (utilisateur, sur l'appareil) : les deux jauges collent
   au geste. Jauge Volume TEMPTEST retirée, Sleep de retour.
 
+### USB ignoré sur Track Info ouvert depuis Up next ; fondu sous le header
+- **Portée** : interface. `apps/shell/shell.c` (`handle`, `handle_event`,
+  `draw_info`).
+- **Constat** (appareil) : branché en USB sur Track Info, l'iPod ne
+  réagissait pas (ni écran USB, ni montage) ; ailleurs, oui.
+- **Cause** : sur Now Playing, la vue d'infos gardait tout sauf MENU
+  (`b3112f7c35`), donc aussi `SYS_USB_CONNECTED`. Le clavier et le
+  déplacement d'une ligne de playlist avaient le même défaut : leurs
+  gestionnaires rendent toujours true.
+- **Correction** : `handle()` envoie les événements système
+  (`SYS_EVENT`) à `handle_event()` avant toute vue ; les vues ne gardent
+  plus que les boutons. Le fondu : les lignes remontées traversent
+  l'espace de 12 px sous le header en s'estompant jusqu'au fond.
+- **Résultat** (simulateur) : USB branché sur Track Info depuis Up next
+  et depuis la bibliothèque : écran USB connected. Le fondu n'apparaît
+  qu'une fois la liste défilée.
+
 ### Track Info : la page qui pousse partout, séparateurs, marge
 - **Portée** : interface. `apps/shell/shell.c` (`go`, `fx_for`,
   `node_delta`, `draw_info`, `info_handle`).

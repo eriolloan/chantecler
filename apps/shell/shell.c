@@ -6653,7 +6653,9 @@ static void info_open(const struct column *c, int k)
 /* the rows scroll by whole rows until the last one is up, with a margin
    under it: the last step can be less than a row */
 #define INFO_MARGIN 12
-#define INFO_Y0     (HDR_Y + font_h[F_SUB] + 12)
+/* the gap under the header: rows scrolled up fade out across it */
+#define INFO_FADE   12
+#define INFO_Y0     (HDR_Y + font_h[F_SUB] + INFO_FADE)
 static int info_max_off(void)
 {
     return MAX(0, info.n * INFO_ROW + INFO_MARGIN - (LCD_HEIGHT - INFO_Y0));
@@ -6697,10 +6699,11 @@ static void draw_info(int dx, int alpha)
     text_a(x0, TITLE_Y, info.title, F_TITLE, C_FG, alpha);
     text_a(x0, HDR_Y, fitted(info.name, fit_len(info.name, F_SUB, W)), F_SUB, C_MUTED, alpha);
     /* the rows under the header only, a separator between two */
-    use_clip(0, INFO_Y0, LCD_WIDTH, LCD_HEIGHT - INFO_Y0);
+    int top = INFO_Y0 - INFO_FADE;
+    use_clip(0, top, LCD_WIDTH, LCD_HEIGHT - top);
     int off = MIN(info.top * INFO_ROW, info_max_off());
-    int i = off / INFO_ROW, y = i * INFO_ROW - off;
-    for (; i < info.n && y < LCD_HEIGHT - INFO_Y0; i++, y += INFO_ROW)
+    int i = MAX(0, off / INFO_ROW - 1), y = INFO_FADE + i * INFO_ROW - off;
+    for (; i < info.n && y < LCD_HEIGHT - top; i++, y += INFO_ROW)
     {
         int lw = text_w(info.r[i].lab, F_SUB);
         text(x0, y + 4, info.r[i].lab, F_SUB, muted);
@@ -6710,6 +6713,10 @@ static void draw_info(int dx, int alpha)
             fill(x0, y + INFO_ROW - 2, W, 1, mix(C_BG, C_SEP, alpha));
     }
     use_full();
+    /* scrolled: what went up fades into the ground across the gap */
+    int xa = clampi(x0, 0, LCD_WIDTH), xb = clampi(x0 + W, 0, LCD_WIDTH);
+    for (int j = 0; off && xb > xa && j < INFO_FADE; j++)
+        veil(xa, top + j, xb - xa, 1, C_BG, 256 - 256 * j / INFO_FADE);
 }
 
 /* the wheel's own acceleration: notches this event is worth, more the
@@ -10791,8 +10798,46 @@ static bool update(unsigned long now)
 
 /* ---------- input ---------- */
 
+/* what the system says, whatever is on screen: the views keep the
+   buttons, never these */
+static void handle_event(long b)
+{
+    /* the USB screen runs in there, the disk away from the cache, and
+       returns once unplugged */
+    if (b == SYS_USB_CONNECTED)
+    {
+        art_exit();
+        charge_toast_at = 0;    /* a host: the USB screen says it */
+    }
+    if (b == SYS_CHARGER_CONNECTED)
+        charge_toast_at = *rb->current_tick + HZ;
+    /* turned off while it charges: it stays up, on the charging screen;
+       the core's power-off timer stopped */
+    if (b == SYS_POWEROFF && rb->charger_inserted())
+    {
+        cancel_shutdown();
+        charge_go = quit = true;
+        return;
+    }
+#ifdef HAVE_HEADPHONE_DETECTION
+    /* the core pauses what plays when they go */
+    if (b == SYS_PHONE_UNPLUGGED && rb->audio_status() == AUDIO_STATUS_PLAY)
+        toast_show(TK_INFO, TI_PHONES, "Headphones unplugged", "Playback paused");
+#endif
+    /* the frame log, while the disk is still ours: read once plugged in */
+    if (b == SYS_USB_CONNECTED)
+        write_log();
+    if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
+        usb_back = quit = true;
+}
+
 static void handle(long b)
 {
+    if (b & SYS_EVENT)
+    {
+        handle_event(b);
+        return;
+    }
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
     bool rep = b & BUTTON_REPEAT, rel = b & BUTTON_REL;
     bool np = np_open;
@@ -11089,38 +11134,8 @@ static void handle(long b)
             break;
         }
         default:
-        {
-            /* the USB screen runs in there, the disk away from the
-               cache, and returns once unplugged */
-            if (b == SYS_USB_CONNECTED)
-            {
-                art_exit();
-                charge_toast_at = 0;    /* a host: the USB screen says it */
-            }
-            if (b == SYS_CHARGER_CONNECTED)
-                charge_toast_at = *rb->current_tick + HZ;
-            /* turned off while it charges: it stays up, on the charging
-               screen; the core's power-off timer stopped */
-            if (b == SYS_POWEROFF && rb->charger_inserted())
-            {
-                cancel_shutdown();
-                charge_go = quit = true;
-                break;
-            }
-#ifdef HAVE_HEADPHONE_DETECTION
-            /* the core pauses what plays when they go */
-            if (b == SYS_PHONE_UNPLUGGED
-                && rb->audio_status() == AUDIO_STATUS_PLAY)
-                toast_show(TK_INFO, TI_PHONES, "Headphones unplugged", "Playback paused");
-#endif
-            /* the frame log, while the disk is still ours: read once
-               plugged in */
-            if (b == SYS_USB_CONNECTED)
-                write_log();
-            if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
-                usb_back = quit = true;
+            handle_event(b);
             break;
-        }
     }
 }
 
