@@ -287,6 +287,16 @@ Le champ **Portée** dit à qui la modification profite :
   émission tant que l'index ne l'avait pas noté. Corrigé des deux côtés :
   pas de préchargement de la reprise tant que le son tourne, et la
   pochette de l'émission dès que celle de l'épisode est cherchée en vain.
+- **Signalé encore** (sur l'iPod) : tout le chargement des pochettes était
+  devenu lent — 5 s pour entrer dans Podcasts, 4 à 5 s pour qu'une
+  pochette se mette à jour n'importe où. Cause : le chargeur prend la
+  pochette pleine taille **en premier**, avant celles qui sont à l'écran.
+  Le préchargement, demandé à chaque image, passait donc devant elles, et
+  chaque demande non satisfaite relançait une lecture ou un décodage.
+  Correction : la demande du préchargement est marquée, et le chargeur la
+  prend **en dernier**, après les pochettes à l'écran, leurs vignettes,
+  leurs vérifications et les albums voisins. Rien de ce qui est affiché
+  n'attend derrière elle.
 
 ### SELECT sur la piste en cours, et retour à Now Playing après un redémarrage
 - **Portée** : interface. `apps/shell/shell.c`.

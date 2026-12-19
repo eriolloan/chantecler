@@ -2232,6 +2232,7 @@ static fb_data *hero_px;
 static struct artslot hero;             /* key 0: nothing in hero_px */
 static struct artwant want_hero;
 static bool hero_wanted;
+static bool hero_pref;                  /* ... and only the prefetch wants it */
 static uint32_t hero_none;              /* the last key that had no cover */
 static char *art_scratch;
 static struct artslot thumbs[THUMB_SLOTS], bigs[BIG_SLOTS];
@@ -2847,8 +2848,8 @@ static bool art_job(void)
     art_deferred = false;
     /* home's full-size cover: straight from its file when it is there,
        decoded only once the cache's cover is up */
-    bool hw = hero_wanted && want_hero.key != hero.key && want_hero.key != hero_none
-              && !art_known_none(want_hero.key);
+    bool hw = hero_wanted && !hero_pref && want_hero.key != hero.key
+              && want_hero.key != hero_none && !art_known_none(want_hero.key);
     if (hw && hero_load(&want_hero, false))
         return true;
     for (int i = 0; i < n_want_big; i++)
@@ -2875,23 +2876,28 @@ static bool art_job(void)
     for (int i = 0; i < n_want_th; i++)
         if (art_check(&want_th[i]))
             return true;
-    if (hero_wanted && art_check(&want_hero))
+    if (hero_wanted && !hero_pref && art_check(&want_hero))
         return true;
     struct column *c = &cols[depth];
-    if (cols_busy || np_open || c->kind != K_ALBUMS)
-        return false;
-    for (int d = 1; d <= PREFETCH; d++)
-        for (int sg = 1; sg >= -1; sg -= 2)
-        {
-            int k = c->sel + sg * d;
-            if (k < 0 || k >= c->count)
-                continue;
-            uint32_t key = c->items[k].key;
-            int32_t seek = c->items[k].seek;
-            if (art_missing(thumbs, THUMB_SLOTS, key) && art_can(key)
-                && art_load(key, seek, NULL, AH_SETTING, false))
-                return true;
-        }
+    if (!cols_busy && !np_open && c->kind == K_ALBUMS)
+        for (int d = 1; d <= PREFETCH; d++)
+            for (int sg = 1; sg >= -1; sg -= 2)
+            {
+                int k = c->sel + sg * d;
+                if (k < 0 || k >= c->count)
+                    continue;
+                uint32_t key = c->items[k].key;
+                int32_t seek = c->items[k].seek;
+                if (art_missing(thumbs, THUMB_SLOTS, key) && art_can(key)
+                    && art_load(key, seek, NULL, AH_SETTING, false))
+                    return true;
+            }
+    /* last of all: the cover of what plays, at home's size, wanted by no
+       screen yet. Nothing on screen waits behind it */
+    if (hero_pref && want_hero.key != hero.key && want_hero.key != hero_none
+        && !art_known_none(want_hero.key)
+        && (hero_load(&want_hero, false) || hero_load(&want_hero, true)))
+        return true;
     return false;
 }
 
@@ -2926,7 +2932,7 @@ static void art_frame_begin(void)
 {
     art_frame++;
     n_want_big = n_want_th = 0;
-    hero_wanted = false;
+    hero_wanted = hero_pref = false;
 }
 
 static int art_fade(const struct artslot *s)
@@ -3025,8 +3031,8 @@ static const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int
 /* the cover of what plays at home's size, asked for as soon as the track
    changes instead of when home first draws it: without this the panel
    shows the 140 px cover scaled up until the big one is decoded.
-   Only when the frame drawn wanted no other hero, so browsing keeps the
-   slot it is using. */
+   Only when the frame drawn wanted no other cover at that size, and the
+   loader takes it last of all: nothing on screen waits behind it. */
 static void hero_prefetch(void)
 {
     if (hero_wanted)
@@ -3061,6 +3067,7 @@ static void hero_prefetch(void)
     }
     int fade;
     hero_get(key, id3 ? -1 : -2, path, how, &fade);
+    hero_pref = true;
 }
 
 /* the loader's memory, taken from the start of the interface's */
