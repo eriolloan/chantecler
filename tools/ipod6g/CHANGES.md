@@ -77,6 +77,26 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** (utilisateur, sur l'appareil) : les deux jauges collent
   au geste. Jauge Volume TEMPTEST retirée, Sleep de retour.
 
+### Track Info : la page qui pousse partout, séparateurs, marge
+- **Portée** : interface. `apps/shell/shell.c` (`go`, `fx_for`,
+  `node_delta`, `draw_info`, `info_handle`).
+- **Demande** : Track Info et Album Info ouverts depuis la bibliothèque
+  entrent comme depuis Up next ; des séparateurs entre les lignes ; une
+  marge sous la dernière.
+- **Correction** :
+  - `go()` note si la vue ouverte est celle des infos (`view_push`) ; sa
+    fermeture rejoue la même transition. Les autres vues (Storage,
+    Time & Date, Equalizer, Legal Notices) gardent la leur hors Now
+    Playing.
+  - Le titre et les pochettes en pile suivent désormais le décalage
+    horizontal d'une transition, comme le header et les colonnes.
+  - Un filet `C_SEP` entre deux lignes d'info. Les lignes défilent par
+    lignes entières, la dernière étape s'arrêtant 12 px sous la dernière
+    ligne ; elles sont coupées sous le header, plus au bord de l'écran.
+- **Résultat** (simulateur, ralenti 40×, code temporaire retiré) : depuis
+  le menu d'une piste, la page pousse le header, la liste passive et le
+  menu à gauche, et les ramène ; en bas, Size suivi de la marge.
+
 ### Vues par-dessus Now Playing : une page qui pousse
 - **Portée** : interface, transitions. `apps/shell/shell.c` (`fx_for`,
   dessin de la feuille).

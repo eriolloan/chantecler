@@ -3529,6 +3529,9 @@ static const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260,
                                   200, 200, 360, 400, 400, 260, 260 };
 static int tkind;
 static unsigned long tk_t0;
+/* the view last opened is a page that pushes the screen out, not a panel
+   over it: Track Info's; its close plays the same way */
+static bool view_push;
 static bool tk_on;
 static bool art_rides;      /* the cover leaves with the sheet, not alone */
 
@@ -3579,6 +3582,8 @@ static void go(int kind, const char *what)
     tkind = kind;
     tk_t0 = NOW_US();
     tk_on = true;
+    if (kind == TK_VIEW_OPEN)
+        view_push = view == V_INFO;
     session_end();
     session_mark(what);
 }
@@ -3852,10 +3857,11 @@ static struct fx fx_for(int id, int role, int kind)
                back out, the list only fades, left as it was seen */
             if (role == FX_PAIR)
                 break;
-            /* over Now Playing, a page more: the view pushes Now Playing
-               and Up next out to the left, edge to edge, and back. Nothing
-               fades: Up next lies over the cover, which would show through */
-            if (np_open)
+            /* over Now Playing, and Track Info anywhere, a page more: the
+               view pushes the screen out to the left, edge to edge, and
+               back. Nothing fades: Up next lies over the cover, which
+               would show through */
+            if (np_open || view_push)
             {
                 f.fade = 0;
                 f.dur = T_LEVEL;
@@ -4035,6 +4041,12 @@ static void node_delta(struct node *n, const struct fx *f)
             break;
         case ND_LIST:
             n->list.s.x += f->dx;
+            break;
+        case ND_TITLE:
+            n->title.x += f->dx;
+            break;
+        case ND_STACK:
+            n->stack.x += f->dx;
             break;
         case ND_SHEET:
             n->sheet.py += f->dy;
@@ -6638,9 +6650,13 @@ static void info_open(const struct column *c, int k)
     go(TK_VIEW_OPEN, "info open");
 }
 
-static int info_rows_shown(void)
+/* the rows scroll by whole rows until the last one is up, with a margin
+   under it: the last step can be less than a row */
+#define INFO_MARGIN 12
+#define INFO_Y0     (HDR_Y + font_h[F_SUB] + 12)
+static int info_max_off(void)
 {
-    return (LCD_HEIGHT - (HDR_Y + font_h[F_SUB] + 12)) / INFO_ROW;
+    return MAX(0, info.n * INFO_ROW + INFO_MARGIN - (LCD_HEIGHT - INFO_Y0));
 }
 
 static bool info_handle(long b)
@@ -6660,7 +6676,7 @@ static bool info_handle(long b)
             if (!(b & BUTTON_REL))
             {
                 int top = clampi(info.top + (base == BUTTON_SCROLL_FWD ? 1 : -1), 0,
-                                 MAX(0, info.n - info_rows_shown()));
+                                 (info_max_off() + INFO_ROW - 1) / INFO_ROW);
                 if (top != info.top)
                     tick();
                 info.top = top;
@@ -6680,14 +6696,20 @@ static void draw_info(int dx, int alpha)
     unsigned fg = mix(C_BG, C_FG, alpha), muted = mix(C_BG, C_MUTED, alpha);
     text_a(x0, TITLE_Y, info.title, F_TITLE, C_FG, alpha);
     text_a(x0, HDR_Y, fitted(info.name, fit_len(info.name, F_SUB, W)), F_SUB, C_MUTED, alpha);
-    int y = HDR_Y + font_h[F_SUB] + 12;
-    for (int i = info.top; i < info.n && y + INFO_ROW <= LCD_HEIGHT; i++, y += INFO_ROW)
+    /* the rows under the header only, a separator between two */
+    use_clip(0, INFO_Y0, LCD_WIDTH, LCD_HEIGHT - INFO_Y0);
+    int off = MIN(info.top * INFO_ROW, info_max_off());
+    int i = off / INFO_ROW, y = i * INFO_ROW - off;
+    for (; i < info.n && y < LCD_HEIGHT - INFO_Y0; i++, y += INFO_ROW)
     {
         int lw = text_w(info.r[i].lab, F_SUB);
         text(x0, y + 4, info.r[i].lab, F_SUB, muted);
         const char *v = info.r[i].val;
         text_right(x0 + W, y + 2, fitted(v, fit_len(v, F_LIST, W - lw - 12)), F_LIST, fg);
+        if (i + 1 < info.n)
+            fill(x0, y + INFO_ROW - 2, W, 1, mix(C_BG, C_SEP, alpha));
     }
+    use_full();
 }
 
 /* the wheel's own acceleration: notches this event is worth, more the
