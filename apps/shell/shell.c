@@ -5156,10 +5156,30 @@ static struct mp3entry *playing_id3(void)
     return (rb->audio_status() & AUDIO_STATUS_PLAY) ? rb->audio_current_track() : NULL;
 }
 
+/* brightness glides: the wheel moves the target (the saved setting), each
+   frame walks the applied value toward it, so grouped notches sweep the
+   gauge and the backlight through the values between instead of jumping */
+static int light_cur = -1;
+static bool light_easing(void)
+{
+    return light_cur >= 0 && light_cur != rb->global_settings->brightness;
+}
+static void light_step(void)
+{
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    if (!light_easing())
+        return;
+    int d = rb->global_settings->brightness - light_cur;
+    light_cur += clampi(d, -2, 2);
+    rb->backlight_set_brightness(light_cur);
+#endif
+}
+
 static int light_pct(void)
 {
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
-    return (rb->global_settings->brightness - MIN_BRIGHTNESS_SETTING) * 100
+    int v = light_easing() ? light_cur : rb->global_settings->brightness;
+    return (v - MIN_BRIGHTNESS_SETTING) * 100
            / (MAX_BRIGHTNESS_SETTING - MIN_BRIGHTNESS_SETTING);
 #else
     return 100;
@@ -10414,10 +10434,11 @@ static void np_volume(int dir)
 static void light_by(int dir)
 {
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    if (light_cur < 0)
+        light_cur = rb->global_settings->brightness;
     int v = clampi(rb->global_settings->brightness + 2 * dir,
                    MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING);
-    rb->global_settings->brightness = v;
-    rb->backlight_set_brightness(v);
+    rb->global_settings->brightness = v;    /* light_step walks to it */
 #else
     (void)dir;
 #endif
@@ -11270,6 +11291,7 @@ static void run(void)
     while (!quit)
     {
         bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0) || clk_moving()
+                    || light_easing()
                     || stor_busy() || eq_moving() || seek_on || mk.at
                     || (q_open && col_moving(&qcol)) || qm_p != (qm_open ? 256 : 0)
                     || (qm_p && col_moving(&qmcol)) || art_fading()
@@ -11314,6 +11336,7 @@ static void run(void)
         dirty |= kb_wheel();
 #endif
         seek_wind();
+        light_step();
         bool kb_held = kb_step();
         if (!anim && !tk_on)
         {

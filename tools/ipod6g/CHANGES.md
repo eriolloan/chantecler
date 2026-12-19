@@ -33,9 +33,16 @@ Le champ **Portée** dit à qui la modification profite :
   cran suivant, plafond 0x7f). Toute l'interface en profite : listes,
   réglages, seek reçoivent le mouvement réel au lieu d'un cran par
   événement.
-- **Résultat** : jauge complète en ~1,3 tour attendu ; à confirmer sur
-  l'appareil (le simulateur pilote la molette au clavier, un cran par
-  touche — seule la non-régression y est vérifiable, OK).
+- **Résultat** (mesure utilisateur) : jauge complète en 1,25 tour.
+  Restait des sauts : les crans groupés d'un événement avançaient la
+  cible de 4-6 d'un coup, jauge et rétro-éclairage sautaient avec.
+  Complément : la molette ne déplace plus que la **cible** (le réglage
+  sauvé) ; chaque image, l'interface marche la valeur appliquée vers la
+  cible (±2 par image, `light_step()`), et la jauge comme le
+  rétro-éclairage traversent les valeurs intermédiaires. La boucle reste
+  éveillée tant que la valeur n'a pas rejoint la cible
+  (`light_easing()` dans la condition `anim`). À confirmer sur
+  l'appareil.
 
 ### Les pochettes sont clées par album et artiste
 - **Portée** : interface. `apps/shell/shell.c`.
