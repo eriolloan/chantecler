@@ -202,6 +202,20 @@ struct hitch {
 static struct session sessions[MAX_SESSIONS];
 static struct hitch hitches[MAX_HITCHES];
 static int nsessions, nhitches;
+
+/* the longest passes of the main loop since boot, animations or not: a
+   freeze is one pass stuck in input handling or synchronous I/O, which
+   the sessions above never see when the screen is at rest */
+#define WD_US   100000ul    /* a pass longer than this is logged */
+#define WD_N    10
+static struct wd {
+    unsigned long work_us, up_s;
+    const char *what;           /* the last session label at the time */
+    int view, audio;
+    bool np, tk, disk, dec;
+    unsigned long buf_kb;
+} wds[WD_N];
+static int wd_count;
 static struct session *cur_sess;
 static unsigned long last_frame_us;
 static bool art_decoding, dec_prev;     /* the loader is in a decode */
@@ -425,6 +439,28 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
     last_frame_us = start_us;
 }
 
+static void wd_note(unsigned long work_us, int view, bool np, bool tk)
+{
+    wd_count++;
+    int low = 0;
+    for (int i = 1; i < WD_N; i++)
+        if (wds[i].work_us < wds[low].work_us)
+            low = i;
+    if (work_us <= wds[low].work_us)
+        return;
+    struct wd *w = &wds[low];
+    w->work_us = work_us;
+    w->up_s = *rb->current_tick / HZ;
+    w->what = pending_what;
+    w->view = view;
+    w->audio = rb->audio_status();
+    w->np = np;
+    w->tk = tk;
+    w->disk = storage_disk_is_active();
+    w->dec = art_decoding;
+    w->buf_kb = buf_used() / 1024;
+}
+
 static void session_end(void)
 {
     if (!cur_sess)
@@ -511,6 +547,19 @@ static void write_log(void)
     }
     if (!nhitches)
         rb->fdprintf(fd, "none\n");
+    rb->fdprintf(fd, "\nfreezes (one loop pass > %lu ms, input included): %d since boot\n",
+                 WD_US / 1000, wd_count);
+    for (int i = 0; i < WD_N; i++)
+    {
+        struct wd *w = &wds[i];
+        if (!w->work_us)
+            continue;
+        rb->fdprintf(fd, "up=%lus %lu.%lu ms after \"%s\", view %d%s%s, audio %x, buffer %lu MB%s%s\n",
+                     w->up_s, MS(w->work_us), w->what, w->view,
+                     w->np ? ", NP" : "", w->tk ? ", transition" : "",
+                     w->audio, w->buf_kb / 1024,
+                     w->disk ? ", drive on" : "", w->dec ? ", decoding" : "");
+    }
     art_log(fd);
     rb->fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms\n",
                  MS(home_us[0]), MS(home_us[1]), MS(home_us[2]));
@@ -12306,6 +12355,8 @@ static void run(void)
         }
         t_end = NOW_US();
         seg_prev.after = t2 ? t_end - t2 : 0;
+        if (t_end - t_in > WD_US)
+            wd_note(t_end - t_in, view, np_open, tk_on);
     }
     session_end();
     boost(&ui_up, false);
