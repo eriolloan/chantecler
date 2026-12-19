@@ -77,6 +77,25 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** (utilisateur, sur l'appareil) : les deux jauges collent
   au geste. Jauge Volume TEMPTEST retirée, Sleep de retour.
 
+### Up next : titre, artiste et pochette
+- **Portée** : interface. `apps/shell/shell.c` (`queue_fill`, `thumbs_in`).
+- **Constat** : les lignes d'Up next montraient le nom du fichier, sans
+  deuxième ligne ni pochette.
+- **Cause** : le titre et l'artiste venaient de `tagcache_fill_tags()`,
+  qui ne répond que si la base est chargée en RAM ; ce réglage est
+  désactivé par défaut.
+- **Correction** : les lignes sont nommées par blocs de 32 autour de la
+  première qui s'affiche : les chemins viennent de la playlist, puis un
+  seul passage sur la base donne titre, artiste et clé de pochette, comme
+  pour les pistes d'une playlist. La pochette de l'album (celle du
+  dossier hors base) mène chaque ligne. Quand l'espace des textes est
+  plein, les noms déjà faits sont oubliés et refaits à l'affichage, sauf
+  pendant un Move.
+- **Résultat** (simulateur) : titre, artiste et pochette sur chaque ligne
+  tagguée, le nom du fichier pour les autres. Le recyclage, forcé par du
+  code temporaire (blocs de 4, seuil de 300 octets), garde les lignes dans
+  l'ordre en descendant puis en remontant. Code temporaire retiré.
+
 ### Les attentes du démarrage sous le logo
 - **Portée** : interface, démarrage. `apps/shell/shell.c` (`boot_status`),
   `apps/main.c` (`show_logo_boot`).

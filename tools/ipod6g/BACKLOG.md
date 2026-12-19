@@ -211,8 +211,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 ### Interface
 - ~~Écran « Initialize database » au démarrage : pas au style du shell.~~
   Fait le 20/12 : libellé et barre sous le logo de démarrage.
-- Up next : ajouter la ligne de métadonnées et la pochette à gauche.
-  ~~Demander confirmation avant Remove.~~ Fait le 19/12.
+- ~~Up next : ajouter la ligne de métadonnées et la pochette à gauche.~~
+  Fait le 20/12. ~~Demander confirmation avant Remove.~~ Fait le 19/12.
 - Le panneau droit de l'accueil est souvent vide pour Podcasts et
   Audiobooks : montrer le dernier élément lu ou en cours même sans
   lecture lancée depuis la section, sinon un contenu de remplacement

@@ -2167,7 +2167,8 @@ static int row_open(const struct column *c, int k)
 static bool thumbs_in(const struct column *c)
 {
     return c->kind == K_ALBUMS || c->kind == K_SHOWS || (c->kind == K_EPISODES && !c->show)
-           || c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS || c->kind == K_BOOKS;
+           || c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS || c->kind == K_BOOKS
+           || c->kind == K_QUEUE;
 }
 static bool tall_rows(const struct column *c) { return c->two || thumbs_in(c); }
 static int row_base(const struct column *c) { return tall_rows(c) ? ROW2_H : ROW_H; }
@@ -4162,33 +4163,44 @@ static int vol_vis(void)
 }
 
 /* ---------- the queue ---------- */
-#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-static struct mp3entry q_id3;
-#endif
-
-/* queue rows get their names when they first show: one lookup per track */
+/* queue rows are named a block around the first that shows at a time: their
+   files from the playlist, then one pass over the database for title,
+   artist and cover, as a playlist's tracks are. A full arena lets the names
+   made so far go; they are made again as they show, unless a row is lifted
+   and the rows are not in the playlist's order. */
+#define Q_BLOCK     32
+#define Q_ROW_STR   (MAX_PATH + 256)    /* a row's file, title and artist, at most */
 static void queue_fill(struct column *c, int k)
 {
-    struct item *it = &c->items[k];
-    struct playlist_track_info info;
-    const char *name = "?";
-    if (rb->playlist_get_track_info(NULL, (q_first + k) % q_amount, &info) >= 0)
+    struct arena *a = c->ar;
+    if (a->size - a->items_used - a->str_used < Q_BLOCK * Q_ROW_STR && lift.c != c)
     {
-        name = rb->strrchr(info.filename, '/');
-        name = name ? name + 1 : info.filename;
-#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-        rb->memset(&q_id3, 0, sizeof(q_id3));
-        if (rb->tagcache_fill_tags(&q_id3, info.filename) && q_id3.title)
+        for (int i = 0; i < c->count; i++)
         {
-            name = q_id3.title;
-            if (q_id3.artist)
-                it->sub = arena_str(c->ar, q_id3.artist);
+            struct item *it = &c->items[i];
+            it->name = it->sub = it->file = NULL;
+            it->fit_w = it->sfit_w = 0;
         }
-#endif
+        a->str_used = 0;
     }
-    it->name = arena_str(c->ar, name);
-    if (!it->name)
+    int b0 = MAX(k - Q_BLOCK / 2, 0), b1 = MIN(b0 + Q_BLOCK, c->count), n = 0;
+    for (int i = b0; i < b1; i++)
+    {
+        struct item *it = &c->items[i];
+        struct playlist_track_info info;
+        if (it->name)
+            continue;
         it->name = "?";
+        if (rb->playlist_get_track_info(NULL, (q_first + i) % q_amount, &info) < 0
+            || !(it->file = arena_str(a, info.filename)))
+            continue;
+        const char *sl = rb->strrchr(it->file, '/');
+        it->name = sl ? sl + 1 : it->file;
+        it->key = dir_key(it->file);
+        pl_hs[n++] = (struct plhash){ path_hash(it->file), i };
+    }
+    db_col = c;
+    db_pass(n, pltrack_path, pltrack_hit);
 }
 
 /* a book's chapters stand in for the queue while one plays: the rows are
