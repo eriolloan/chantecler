@@ -228,20 +228,24 @@ static inline int ipod_4g_button_read(void)
                         if (button_queue_empty())
                         {
                             /* each WHEEL_SENSITIVITY clicks = scrolling 1 item */
-                            accumulated_wheel_delta /= WHEEL_SENSITIVITY;
+                            unsigned int notches =
+                                accumulated_wheel_delta / WHEEL_SENSITIVITY;
 #ifdef HAVE_SCROLLWHEEL
                             /* use data-format for HAVE_SCROLLWHEEL */
-                            /* always use acceleration mode (1<<31) */
-                            /* always set message post count to (1<<24) for iPod */
-                            /* this way the scrolling is always calculated from wheel_velocity */
-                            button_queue_post(wheel_keycode | repeat, 
-                                       (1<<31) | (1 << 24) | wheel_velocity);
-                                       
+                            /* acceleration mode (1<<31), from wheel_velocity */
+                            /* the notches gathered while the queue was busy
+                               all post: dropping them lost most of a slow
+                               turn whenever the UI read between frames */
+                            if (notches > 0x7f)
+                                notches = 0x7f;
+                            button_queue_post(wheel_keycode | repeat,
+                                       (1u<<31) | (notches << 24) | wheel_velocity);
+                            accumulated_wheel_delta -= notches * WHEEL_SENSITIVITY;
 #else
                             button_queue_post(wheel_keycode | repeat, 
-                                       (accumulated_wheel_delta << 16) | new_wheel_value);
-#endif
+                                       (notches << 16) | new_wheel_value);
                             accumulated_wheel_delta = 0;
+#endif
                         }
                         last_wheel_usec = usec;
                         old_wheel_value = new_wheel_value;

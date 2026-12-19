@@ -12,19 +12,30 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
-### La luminosité du quickscreen suit la molette
-- **Portée** : interface. `apps/shell/shell.c`.
+### La molette ne perd plus de crans
+- **Portée** : interface et pilote. `apps/shell/shell.c`,
+  `firmware/target/arm/ipod/button-clickwheel.c`.
 - **Constat** : par-dessus Now Playing, le curseur de luminosité du
-  quickscreen avançait très lentement ; normal ailleurs.
-- **Cause** : `light_by()` ignorait les crans accumulés de l'événement
-  molette (`wheel_notches()`, qui porte aussi l'accélération), au
-  contraire de tous les autres réglages. Sur NP les images sont plus
-  lourdes, les crans arrivent groupés, et chaque groupe s'écrasait en un
-  seul pas de 2.
-- **Correction** : la luminosité et la ligne Sleep prennent `dir * fast`
-  comme le reste.
-- **Résultat** : à confirmer sur l'appareil (le simulateur ne groupe pas
-  les crans).
+  quickscreen avançait très lentement (mesure utilisateur : 3,75 tours
+  pour parcourir la jauge, 1,3 tour attendu) ; normal ailleurs.
+- **Cause**, en deux couches :
+  1. `light_by()` ignorait le compte de crans de l'événement
+     (`wheel_notches()`), au contraire des autres réglages ;
+  2. surtout, le pilote de la molette ne poste un événement que quand la
+     file est vide, et sur le chemin `HAVE_SCROLLWHEEL` il postait
+     toujours `count = 1` en **jetant** `accumulated_wheel_delta` : tous
+     les crans tournés pendant qu'un événement attendait étaient perdus.
+     Sur NP, une image dure 23,5 ms et la file est souvent occupée :
+     ~2 crans sur 3 disparaissaient. L'accélération ne compense pas sous
+     270°/s.
+- **Correction** : la luminosité et Sleep prennent `dir * fast` ; le
+  pilote poste le compte réel de crans accumulés (reste conservé pour le
+  cran suivant, plafond 0x7f). Toute l'interface en profite : listes,
+  réglages, seek reçoivent le mouvement réel au lieu d'un cran par
+  événement.
+- **Résultat** : jauge complète en ~1,3 tour attendu ; à confirmer sur
+  l'appareil (le simulateur pilote la molette au clavier, un cran par
+  touche — seule la non-régression y est vérifiable, OK).
 
 ### Les pochettes sont clées par album et artiste
 - **Portée** : interface. `apps/shell/shell.c`.
