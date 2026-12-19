@@ -2106,12 +2106,81 @@ struct pqinfo {
     uint32_t crc, key;          /* its track's name, as the core checks it;
                                    its cover */
     char path[MAX_PATH], title[64];
+    char path2[MAX_PATH];       /* a track further on, its cover under the
+                                   first as a playlist's; empty for none */
 };
+#define PQ_LOOK 32              /* tracks looked through for path2 */
+#define PQ_V1 offsetof(struct pqinfo, path2)    /* written before path2 */
 enum { RC_ALBUM, RC_PREV };     /* Recent's rows: an album, the queue */
 #define RECENT_ALBUMS   20
 #define RECENT_TRACKS   128     /* the tracks heard last they come from */
 
+/* the queue's second cover: the first track of another folder, else the
+   first other track; true once found in another folder */
+static bool pq_second(char *path2, const char *path, const char *t)
+{
+    if (!rb->strcmp(t, path))
+        return false;
+    const char *sa = rb->strrchr(path, '/'), *sb = rb->strrchr(t, '/');
+    bool other = !sa || !sb || sa - path != sb - t
+                 || rb->strncmp(path, t, sa - path);
+    if (other || !path2[0])
+        rb->strlcpy(path2, t, MAX_PATH);
+    return other;
+}
+
+/* a queue kept without its second cover: from its control file's tracks */
+static void pq_second_from_file(struct pqinfo *q)
+{
+    static struct plreader r;
+    char line[MAX_PATH + 16];
+    int fd = rb->open(PQ_FILE, O_RDONLY);
+    if (fd < 0)
+        return;
+    pl_open(&r, fd);
+    for (int n = 0; n < PQ_LOOK && pl_line(&r, line, sizeof(line)); )
+    {
+        /* A:index:position:path, Q: the same */
+        char *p = line;
+        if ((p[0] != 'A' && p[0] != 'Q') || p[1] != ':')
+            continue;
+        n++;
+        for (int colons = 0; *p && colons < 3; p++)
+            colons += *p == ':';
+        if (*p && pq_second(q->path2, q->path, p))
+            break;
+    }
+    rb->close(fd);
+}
+
 static void resume_find(void);
+static void col_place(struct column *c, int s);
+static void header_for(int d);
+static bool load_column(struct column *c);
+
+/* a queue replaced or taken back: Recent's lists read again, each on the
+   row it was on */
+static void recent_sync(void)
+{
+    for (int d = 0; d <= depth; d++)
+    {
+        struct column *c = &cols[d];
+        if (!c->recent || !c->count)
+            continue;
+        int s = c->sel;
+        int sort = c->items[s].sort;
+        uint32_t key = c->items[s].key;
+        load_column(c);
+        for (int i = 0; i < c->count; i++)
+            if (c->items[i].sort == sort && (sort == RC_PREV || c->items[i].key == key))
+            {
+                s = i;
+                break;
+            }
+        col_place(c, clampi(s, 0, MAX(c->count - 1, 0)));
+        header_for(d);
+    }
+}
 
 /* the queue in place and where it stands, when it plays music: playing,
    or stopped where a resume would start */
@@ -2147,6 +2216,15 @@ static bool pq_capture(struct pqinfo *q)
         return false;
     q->amount = rb->playlist_amount();
     q->key = track_key(id3);
+    struct playlist_track_info ti;
+    q->path2[0] = '\0';
+    for (int i = 1; i < MIN(q->amount, PQ_LOOK + 1); i++)
+    {
+        if (rb->playlist_get_track_info(NULL, (q->index + i) % q->amount, &ti) != 0)
+            break;
+        if (pq_second(q->path2, path, ti.filename))
+            break;
+    }
     rb->strlcpy(q->path, path, sizeof(q->path));
     rb->strlcpy(q->title, id3->title ? id3->title : rb->strrchr(path, '/') + 1,
                 sizeof(q->title));
@@ -2168,7 +2246,10 @@ static bool pq_read(struct pqinfo *q)
     int fd = rb->open(PQ_INFO, O_RDONLY);
     if (fd < 0)
         return false;
-    bool ok = rb->read(fd, q, sizeof(*q)) == (ssize_t)sizeof(*q);
+    ssize_t n = rb->read(fd, q, sizeof(*q));
+    bool ok = n == (ssize_t)sizeof(*q) || n == (ssize_t)PQ_V1;
+    if (n == (ssize_t)PQ_V1)
+        q->path2[0] = '\0';
     rb->close(fd);
     return ok && rb->file_exists(PQ_FILE);
 }
@@ -2185,6 +2266,7 @@ static int queue_new(const char *dir, const char *file)
         rb->remove(PQ_FILE);
         if (rb->rename(PLAYLIST_CONTROL_FILE ".old", PQ_FILE) == 0)
             pq_write(&q);
+        recent_sync();
     }
     return r;
 }
@@ -2235,6 +2317,8 @@ static bool load_recent(struct column *c)
     struct item *it;
     if (pq_read(&q) && (it = arena_items(a, 1)))
     {
+        if (!q.path2[0])
+            pq_second_from_file(&q);
         rb->memset(it, 0, sizeof(*it));
         it->name = "Previous Queue";
         rb->snprintf(sub_buf, sizeof(sub_buf), "%ld track%s \xc2\xb7 %s", (long)q.amount,
@@ -2242,6 +2326,8 @@ static bool load_recent(struct column *c)
         it->sub = arena_str(a, sub_buf);
         it->file = arena_str(a, q.path);
         it->key = q.key;
+        if (q.path2[0] && (it->file2 = arena_str(a, q.path2)))
+            it->key2 = dir_key(q.path2);
         it->seek = -1;
         it->sort = RC_PREV;
         c->count++;
@@ -2395,6 +2481,15 @@ static int row_sel_k(const struct column *c, int k)
     return menu_tall(c, k) ? ROW2_SEL_H : row_sel(c);
 }
 
+/* Recent: the previous queue's row ends on a gap, a rule midway, that
+   parts it from the albums */
+#define PQ_GAP 16
+static int pq_gap(const struct column *c, int k)
+{
+    return k == 0 && c->recent && c->count > 1 && c->items[0].sort == RC_PREV
+           ? PQ_GAP : 0;
+}
+
 static int row_h(const struct column *c, int k)
 {
     if (row_is_header(c, k))
@@ -2405,7 +2500,7 @@ static int row_h(const struct column *c, int k)
     int h = base + (row_sel_k(c, k) - base) * o / 256;
     if (k == c->sel && panel_slider(c, k))
         h += (ROW_EDIT_H - ROW_SEL_H) * edit_p / 256;
-    return h;
+    return h + pq_gap(c, k);
 }
 
 static void select_row(struct column *c, int s)
@@ -3864,7 +3959,7 @@ static struct node *nd(struct node *out, int *n, int id, bool rel)
     return p;
 }
 
-static int slot_top(const struct slotpos *s, int above, int f, int ha, int hb);
+static int slot_top(const struct slotpos *s, int above, int f, int ha, int hb, int ga);
 
 /* where row k of the active list has its thumbnail, as the list is now */
 static bool row_thumb(int k, int *x, int *y)
@@ -3876,7 +3971,7 @@ static bool row_thumb(int k, int *x, int *y)
     int above = 0;
     for (int i = 0; i < a; i++)
         above += row_h(c, i);
-    int top = slot_top(&s, above, f, ha, hb);
+    int top = slot_top(&s, above, f, ha, hb, pq_gap(c, a));
     for (int i = a; i < k; i++)
         top += row_h(c, i);
     for (int i = k; i < a; i++)
@@ -4887,10 +4982,11 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     w_row(&r);
 }
 
-/* where row a's top sits in a given slot */
-static int slot_top(const struct slotpos *s, int above, int f, int ha, int hb)
+/* where row a's top sits in a given slot; ga, the gap row a ends on, is
+   left out of the centring */
+static int slot_top(const struct slotpos *s, int above, int f, int ha, int hb, int ga)
 {
-    int centred = s->focus - ha / 2 - f * (ha + hb) / 2 / 256;
+    int centred = s->focus - (ha - ga) / 2 - f * (ha + hb + ga) / 2 / 256;
     int anchored = s->top + 4 + above;      /* row 0 top for a list at rest */
     int t = lerp(anchored, centred, s->anchor);
     return lerp(t, MIN(anchored, centred), s->fol);
@@ -5094,7 +5190,7 @@ static void list_thumb(const struct row *r, const struct row_part *p, int x, int
         fill(x + THUMB_S / 2 - 7, ty + THUMB_S / 2 - 1, 14, 2, on);
         fill(x + THUMB_S / 2 - 1, ty + THUMB_S / 2 - 7, 2, 14, on);
     }
-    else if (c->kind == K_PLAYLISTS)
+    else if (c->kind == K_PLAYLISTS || (c->recent && it->sort == RC_PREV))
     {
         int ty = y + (h - THUMB_S - STACK_DH) / 2;
         if (it->file2)
@@ -5170,8 +5266,9 @@ static void draw_column(struct column *c, const struct slotpos *sa,
     int above = 0;
     for (int i = 0; i < a; i++)
         above += row_h(c, i);
-    int top_a = lerp(slot_top(sa, above, f, ha, hb),
-                     slot_top(sb, above, f, ha, hb), p) - clip_y;
+    int ga = pq_gap(c, a);
+    int top_a = lerp(slot_top(sa, above, f, ha, hb, ga),
+                     slot_top(sb, above, f, ha, hb, ga), p) - clip_y;
 
     /* walk up to the first visible row */
     int k = a, y = top_a;
@@ -5199,7 +5296,8 @@ static void draw_column(struct column *c, const struct slotpos *sa,
 
     for (int r = 0; k < c->count && y < LCD_HEIGHT - clip_y; y += row_h(c, k), k++, r++)
     {
-        int h = row_h(c, k);
+        int gap = pq_gap(c, k);
+        int h = row_h(c, k) - gap;
         int raw = row_cover(c, k);
         int cover = raw * act / 256;
         int open = row_open(c, k);
@@ -5207,6 +5305,8 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int rx = ox + dist * (256 - rp) / 256;
         if (!rp)
             continue;
+        if (gap)
+            fill(rx + 8, y + h + gap / 2, w - 16, 1, mix(C_BG, C_SEP, rp));
 
         if (c->kind == K_PANEL)
         {
@@ -5233,7 +5333,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int indent = SEL_INDENT * open / 256;
         /* an album's thumbnail leads its label: the two move as one block */
         int th = thumbs_in(c) ? THUMB_S + THUMB_GAP : 0;
-        if (c->kind == K_PLAYLISTS)
+        if (c->kind == K_PLAYLISTS || c->recent)
             th += STACK_DW;
         /* an episode's state closes its row: a dot when new, a bar under
            way; a book's or a chapter's, a bar under way */
@@ -5369,7 +5469,7 @@ static void sets_label_at(int *x, int *y)
         above += row_h(c, i);
     int h = row_h(c, c->sel);
     *x = s.x + TEXT_INSET + SEL_INDENT;
-    *y = slot_top(&s, above, 0, h, h) + (h - font_h[F_LIST]) / 2;
+    *y = slot_top(&s, above, 0, h, h, 0) + (h - font_h[F_LIST]) / 2;
 }
 
 /* ---------- toasts ---------- */
@@ -10078,9 +10178,7 @@ static void pq_play(void)
     np_resume_open();
     /* Recent under Now Playing: the queue that was playing is the
        previous one now */
-    struct column *c = &cols[depth];
-    if (c->recent && load_column(c))
-        header_for(depth);
+    recent_sync();
 }
 
 /* SELECT on the previous queue: asked first when a queue plays */

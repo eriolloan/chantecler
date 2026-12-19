@@ -485,6 +485,15 @@ Le champ **Portée** dit à qui la modification profite :
     d'album comme celles d'Albums : on y entre, et l'appui long donne
     Play Next, Queue, Add to Playlist, Album Info.
   - Sans rien à montrer : « Nothing played yet ».
+  - Previous Queue est séparée des albums par une marge de 16 px, avec
+    un filet au milieu. Sa vignette est la pile des playlists : la
+    pochette de la piste où la file s'est arrêtée, sur celle du premier
+    autre album qui suit (32 pistes regardées), à défaut de la piste
+    suivante. Une file gardée sans cette seconde pochette la retrouve
+    dans son fichier de contrôle.
+  - Recent se relit quand une file est remplacée ou reprise, sur la
+    ligne où il était : en revenant d'un album lancé depuis Recent,
+    Previous Queue est à jour.
 - **Résultat** : vérifié au simulateur. Album A lancé à la piste 2,
   puis album B : Recent montre « Previous Queue · 10 tracks · 02 Track
   2 », puis Album 02 (en cours) et Album 05. La sélection pendant la
