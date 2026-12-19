@@ -3039,8 +3039,12 @@ static void hero_prefetch(void)
         track_cover(id3, &key, &ukey);
         path = id3->path;
     }
-    else if (resume_ok)
+    else if (resume_ok && !(rb->audio_status() & AUDIO_STATUS_PLAY))
     {
+        /* what would resume; while audio runs its track is simply not
+           loaded yet, and the resume keys are the ones left from the
+           start: asking for them would take the slot and evict the
+           cover of what plays */
         key = resume_key;
         ukey = resume_show;
         path = resume_path;
@@ -3048,7 +3052,9 @@ static void hero_prefetch(void)
     else
         return;
     int how = ukey ? AH_EPISODE : path && is_book_file(path) ? AH_SHOW : AH_SETTING;
-    if (ukey && art_known_none(key))
+    /* an episode without a cover of its own shows its show's: the index
+       knows it has none, or this size was just looked for and found none */
+    if (ukey && (art_known_none(key) || hero_none == key))
     {
         key = ukey;
         how = AH_SHOW;

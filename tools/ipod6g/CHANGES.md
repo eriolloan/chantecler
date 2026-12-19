@@ -278,6 +278,15 @@ Le champ **Portée** dit à qui la modification profite :
   Sans le préchargement, rien n'est chargé en 12 s ; avec, la pochette est
   décodée pendant que Now Playing est à l'écran, donc avant que l'accueil
   ne la demande.
+- **Signalé ensuite** (sur l'iPod) : rien ne changeait pour les podcasts.
+  Deux causes, vues à la mesure : pendant qu'un épisode joue, sa piste
+  n'est par moments pas encore chargée, et le préchargement prenait alors
+  les clés de reprise, restées de l'ouverture ; il chargeait donc une
+  autre pochette, qui chassait la bonne (une seule tient à cette taille).
+  Et un épisode sans pochette à lui ne retombait pas sur celle de son
+  émission tant que l'index ne l'avait pas noté. Corrigé des deux côtés :
+  pas de préchargement de la reprise tant que le son tourne, et la
+  pochette de l'émission dès que celle de l'épisode est cherchée en vain.
 
 ### SELECT sur la piste en cours, et retour à Now Playing après un redémarrage
 - **Portée** : interface. `apps/shell/shell.c`.
