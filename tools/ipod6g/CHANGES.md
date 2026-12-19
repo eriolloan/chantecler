@@ -43,9 +43,14 @@ Le champ **Portée** dit à qui la modification profite :
   version trop lente (plusieurs secondes de rattrapage, mesure
   utilisateur) : le pas de lissage ne marquait pas l'image à redessiner,
   et sur Now Playing au repos la jauge n'était redessinée qu'au rythme
-  du quart de seconde — 8 unités/s. Corrigé : chaque pas marque `dirty`,
-  le dessin cadence le lissage à l'écran (~84 unités/s, jauge complète
-  en 0,75 s). À confirmer sur l'appareil.
+  du quart de seconde — 8 unités/s. Deux correctifs : chaque pas marque
+  `dirty` (le dessin cadence le lissage à l'écran), et le lissage compte
+  comme animation dans la condition recalculée en bas de boucle — c'est
+  elle qui décide le sommeil de 250 ms (`HZ/4`) du repos NP, resté actif
+  à la deuxième tentative, d'où une traîne identique sur NP seulement.
+  Attendu : ~84 unités/s, jauge complète en 0,75 s. Le pilote LCD a été
+  mis hors de cause par le relevé `frames-lcdsleep.txt` (42-44 i/s
+  soutenues après le passage au sémaphore). À confirmer sur l'appareil.
 
 ### Les pochettes sont clées par album et artiste
 - **Portée** : interface. `apps/shell/shell.c`.

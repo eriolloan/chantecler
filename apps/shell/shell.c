@@ -11369,6 +11369,7 @@ static void run(void)
         anim = moving || art_fading() || toast_moving(t_up) || clk_moving() || eq_moving()
                || seek_on       /* the playhead follows the wheel or a held key */
                || kb_held       /* a held button fills its mark */
+               || light_easing() /* brightness glides between frames too */
                || (view == V_STORAGE && stor.known
                    && t_up - stor.known_t0 < T_STOR_FADE * 1000ul);
         if (art_arrival != art_seen)
