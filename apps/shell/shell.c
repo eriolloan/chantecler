@@ -3664,8 +3664,9 @@ static int scene_build(struct node *out)
     struct node *p;
     bool playing = tk_on && (tkind == TK_PLAY || tkind == TK_UNPLAY);
 
-    /* the keyboard is a screen over anything, Now Playing too */
-    if (view == V_KB)
+    /* the keyboard is a screen over anything, Now Playing too; so is a
+       track's info opened from Up next */
+    if (view == V_KB || (view == V_INFO && np_open))
     {
         nd(out, &n, NID(ND_VIEW, 0), false)->band.view = view;
         nd(out, &n, NID(ND_SB, 0), false)->sb.w = LCD_WIDTH;
@@ -10062,17 +10063,17 @@ static void qm_open_for(int k)
     if (k == rb->playlist_get_display_index() - 1)
     {
         if (rating_ok())
-        {
             menu_add(&qmcol, MA_RATING, "Rating");
-            menu_add(&qmcol, MA_SEP, "");
-        }
     }
     else
     {
         menu_add(&qmcol, MA_REMOVE, "Remove");
         menu_add(&qmcol, MA_MOVE, "Move");
-        menu_add(&qmcol, MA_SEP, "");
     }
+    if (!q_book && k < qcol.count && qcol.items[k].file)
+        menu_add(&qmcol, MA_INFO, "Track Info");
+    if (qmcol.count)
+        menu_add(&qmcol, MA_SEP, "");
     menu_add(&qmcol, MA_RESHUFFLE, "Reshuffle");
     menu_add(&qmcol, MA_SAVEPL, "Save as Playlist");
     menu_add(&qmcol, MA_PAUSE, "Pause After");
@@ -10115,6 +10116,9 @@ static void qm_act(void)
             select_row(&qcol, qm_k);
             lift_start(&qcol, 0, queue_fill);
             tick();
+            break;
+        case MA_INFO:
+            info_open(&qcol, qm_k);
             break;
         case MA_SAVEPL:
             /* the menu stays under the keyboard, gone once saved */
@@ -10780,7 +10784,10 @@ static void handle(long b)
         return;
     if (view == V_EQ && !np && !qs_open && eq_handle(b))
         return;
-    if (view == V_INFO && !np && !qs_open && info_handle(b))
+    /* over Up next, the info keeps the keys but the quick screen's */
+    if (view == V_INFO && !qs_open
+        && (info_handle(b)
+            || (np && (b & ~(BUTTON_REPEAT | BUTTON_REL)) != BUTTON_MENU)))
         return;
     if (view == V_LEGAL && !np && !qs_open && legal_handle(b))
         return;

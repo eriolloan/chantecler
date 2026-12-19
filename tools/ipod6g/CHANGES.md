@@ -77,6 +77,18 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** (utilisateur, sur l'appareil) : les deux jauges collent
   au geste. Jauge Volume TEMPTEST retirée, Sleep de retour.
 
+### Up next : Track Info dans le menu des pistes
+- **Portée** : interface. `apps/shell/shell.c` (`qm_open_for`, `qm_act`,
+  `scene_build`, gestion des boutons).
+- **Constat** : le menu d'une piste d'Up next n'avait pas Track Info.
+- **Correction** : Track Info après Remove et Move (ou après Rating pour
+  la piste en cours), absent pour les chapitres d'un livre. La vue
+  d'infos s'ouvre par-dessus Now Playing comme le clavier ; elle garde la
+  molette et SELECT, MENU la ferme et rend le menu tel qu'il était ;
+  MENU maintenu ouvre toujours le quickscreen.
+- **Résultat** (simulateur) : Track Info ouvre les infos de la piste,
+  la molette les fait défiler, MENU revient au menu puis à Up next.
+
 ### Up next : titre, artiste et pochette
 - **Portée** : interface. `apps/shell/shell.c` (`queue_fill`, `thumbs_in`).
 - **Constat** : les lignes d'Up next montraient le nom du fichier, sans
