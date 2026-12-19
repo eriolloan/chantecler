@@ -464,6 +464,28 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Now Playing gelé quelques secondes au lancement d'une playlist
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : lancer une piste d'une playlist-fichier pendant une
+  lecture gelait Now Playing 2,6 à 3,8 s (mesuré sur l'appareil,
+  3017 pistes). Les lancements depuis un album restaient à ~60 ms.
+- **Cause** : le chargement du m3u (`playlist_create(dir, file)`)
+  emprunte un tampon au tampon audio ; le rétrécissement de celui-ci en
+  cours de lecture déclenche un redémarrage interne qui re-tamponne
+  ~30 Mo de l'ancienne file, pourtant remplacée. Le `playlist_start`
+  différé après la transition attendait ensuite derrière ce travail sur
+  le thread audio (`play=2651 ms` mesuré dans `audio_play`, le
+  traitement du démarrage lui-même ne prenant que ~20 ms).
+- **Correction** : si une lecture est en cours, elle est arrêtée avant
+  de charger la playlist-fichier. Plus de re-tamponnage inutile ; le son
+  s'arrête à l'appui au lieu de continuer pendant la transition (~1 s de
+  silence avant la nouvelle piste).
+- **Résultat** : sur l'appareil, `start` passe de 2700-3765 ms à 27 ms
+  pour la même manœuvre ; son 1,0 s après. Au passage, la mesure a
+  montré qu'avec une carte SD le réveil du disque ne pèse rien, et que
+  juste après le démarrage le son peut tarder de ~2 s (activité de fond
+  du boot), sans gel de l'interface.
+
 ### Noms de fichiers bruts en attendant la base
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : à la première ouverture d'une longue playlist, les

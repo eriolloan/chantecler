@@ -219,10 +219,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   confirmer sur l'appareil.
 - Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
   lance rien ; la lecture depuis une playlist marche.
-- Au lancement d'une nouvelle piste, il faut parfois quelques secondes
+- ~~Au lancement d'une nouvelle piste, il faut parfois quelques secondes
   avant de pouvoir accéder à Now Playing (constaté le 20/12). Piste : le
   démarrage de la lecture est synchrone et attendu hors transition
-  (`play_pending`), ou la mise en tampon avec le disque en rotation.
+  (`play_pending`), ou la mise en tampon avec le disque en rotation.~~
+  Corrigé le 21/12 : c'était le re-tamponnage de l'ancienne file quand on
+  charge une playlist-fichier en cours de lecture ; la lecture est
+  arrêtée avant. Mesuré : 2,7-3,8 s → 27 ms.
 
 ### Interface
 - ~~Écran « Initialize database » au démarrage : pas au style du shell.~~

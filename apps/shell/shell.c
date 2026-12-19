@@ -10363,6 +10363,11 @@ static void enter(void)
             rb->strlcpy(dir, pl_file, sizeof(dir));
             char *sl = rb->strrchr(dir, '/');
             *sl = '\0';
+            /* loading the file borrows the audio buffer; shrinking it
+               mid-play restarts and rebuffers the doomed queue, and the
+               start then waits seconds behind that: stop playback first */
+            if (rb->audio_status() & AUDIO_STATUS_PLAY)
+                rb->audio_stop();
             ok = queue_new(dir[0] ? dir : "/", sl + 1) != -1;
         }
         else if ((ok = queue_new(NULL, NULL) == 0))
