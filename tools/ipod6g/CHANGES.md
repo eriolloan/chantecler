@@ -84,9 +84,9 @@ Le champ **Portée** dit à qui la modification profite :
   changement de batterie, y occupait une ligne sans explication ; « Sound
   Check » n'évoquait rien.
 - **Correction** :
-  - General : Idle Poweroff, Wheel Clicks ; section **System** (Time &
-    Date, Language, Battery, Storage) ; Music (Auto Update) ; About
-    (Version, Legal Notices).
+  - General : Idle Poweroff, Wheel Clicks ; section **Collections** (Auto
+    Update, ex-« Music ») ; section **System** (Time & Date, Language,
+    Battery, Storage) ; About (Version, Legal Notices).
   - **Battery** ouvre une vue : la charge sous le titre, le réglage
     Capacity, et une note courte non sélectionnable (« Bigger battery
     fitted? Set its capacity for truer estimates. »). Nouveau type de

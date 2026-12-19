@@ -713,6 +713,8 @@ static const struct prow general_rows[] = {
     { P_SETTING, LANG_KEYCLICK_HARDWARE, "Wheel Clicks",
       offsetof(struct user_settings, keyclick_hardware), false },
 #endif
+    { P_HEADER, -1, "Collections", 0, false },
+    PR_SET(LANG_TAGCACHE_AUTOUPDATE, tagcache_autoupdate),
     { P_HEADER, -1, "System", 0, false },
     PR_LINK(LANG_TIME_MENU),
     PR_LINK(LANG_LANGUAGE),
@@ -722,8 +724,6 @@ static const struct prow general_rows[] = {
     PR_INFO("Battery", INFO_BATTERY),
 #endif
     PR_INFO("Storage", INFO_STORAGE),
-    { P_HEADER, -1, "Music", 0, false },
-    PR_SET(LANG_TAGCACHE_AUTOUPDATE, tagcache_autoupdate),
     PR_HEAD(LANG_ABOUT),
     PR_INFO("Version", INFO_VERSION),
     PR_LINK(LANG_LEGAL_NOTICES),
