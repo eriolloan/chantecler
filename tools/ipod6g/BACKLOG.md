@@ -247,8 +247,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   dans General (Time & Date, Language, Battery, Storage), vue Battery
   avec note, Sound Check renommé Normalize Volume ; Scrolling Text reste
   dans Display, Surround (Haas) dans Audio Effects.
-- Up next : il manque Move dans le menu contextuel des pistes (signalé
-  le 21/12).
+- ~~Up next : il manque Move dans le menu contextuel des pistes (signalé
+  le 21/12).~~ Fait le 21/12 : Move existait sur les autres pistes
+  depuis le 16/12, mais pas sur celle en cours, où s'ouvre Up next ; il
+  y est maintenant (Remove reste exclu : il couperait la lecture).
 - Pas de Track Info pour les chapitres d'audiobook (menus d'Up next et
   de la bibliothèque) ; à décider : équivalent « Chapter Info » ou info
   du fichier porteur (signalé le 21/12).

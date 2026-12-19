@@ -464,6 +464,18 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Up next : Move aussi sur la piste en cours
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : Move manquait au menu des pistes d'Up next.
+- **Cause** : il n'était offert qu'aux pistes autres que celle en cours
+  — or Up next s'ouvre sélectionné sur elle, son menu ne proposait que
+  Rating et Track Info.
+- **Correction** : Move sur toute ligne dès que la liste en compte deux ;
+  `playlist_move` du cœur sait déplacer la piste en cours sans couper la
+  lecture. Remove reste réservé aux autres pistes.
+- **Résultat** : au simulateur, la piste en cours descendue d'un cran
+  continue de jouer, l'en-tête passe à « 2 of 2 ».
+
 ### Accueil : le panneau droit restait vide après le démarrage
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : les panneaux de droite (compteurs Music, podcast en

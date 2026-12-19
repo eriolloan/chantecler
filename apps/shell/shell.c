@@ -10152,9 +10152,9 @@ static void qm_show(bool open)
     qm_open = open;
 }
 
-/* the menu of row k: the track playing is rated, the others removed or
-   moved; the whole list reshuffled, playback paused after a track or
-   an album */
+/* the menu of row k: the track playing is rated, the others removed;
+   any moved, the one playing too, which plays on; the whole list
+   reshuffled, playback paused after a track or an album */
 static void qm_open_for(int k)
 {
     qm_k = k;
@@ -10165,10 +10165,9 @@ static void qm_open_for(int k)
             menu_add(&qmcol, MA_RATING, "Rating");
     }
     else
-    {
         menu_add(&qmcol, MA_REMOVE, "Remove");
+    if (qcol.count > 1)
         menu_add(&qmcol, MA_MOVE, "Move");
-    }
     if (!q_book && k < qcol.count && qcol.items[k].file)
         menu_add(&qmcol, MA_INFO, "Track Info");
     if (qmcol.count)
