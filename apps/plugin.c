@@ -443,6 +443,7 @@ static const struct plugin_api rockbox_api = {
     FS_PREFIX(remove),
     FS_PREFIX(rename),
     FS_PREFIX(ftruncate),
+    FS_PREFIX(fsync),
     FS_PREFIX(ffilesize),
     fdprintf,
     read_line,

@@ -464,6 +464,39 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Pochettes mélangées : des clés partageaient la même case du cache
+- **Portée** : interface. `apps/shell/shell.c` ; `fsync` ajouté à l'API
+  plugin (`apps/plugin.h`, `apps/plugin.c`).
+- **Constat** : malgré la correction des clés puis celle des chemins
+  recyclés, deux livres « Alice » aux pochettes volontairement
+  différentes affichaient la même ; les albums touchés changeaient d'un
+  redémarrage à l'autre.
+- **Cause**, lue directement dans le cache de l'iPod : **10 cases
+  partagées par 23 clés** dans `art.idx` (l'index est sain par
+  construction : une case neuve par pochette ; il ne peut pas en
+  produire). Après un arrêt non propre, les données non vidées sur le
+  disque raccourcissent `art140/art32.dat` ; au boot suivant, les
+  entrées au-delà sont écartées et leurs cases **réattribuées** à de
+  nouvelles clés ; au boot d'après, les fichiers ayant regrossi, les
+  vieilles entrées toujours dans `art.idx` **ressuscitent** en pointant
+  sur les pixels d'autrui. `art_check` réécrivait ensuite la case
+  partagée avec la source de la dernière clé vérifiée : d'où la
+  rotation aléatoire entre sessions.
+- **Correction**, deux couches :
+  1. **Ordre d'écriture garanti** : `fsync` des deux fichiers de données
+     avant l'entrée d'index, puis `fsync` de l'index — une entrée sur le
+     disque pointe toujours sur des pixels déjà écrits ;
+  2. **Réparation au boot** : le dernier écrivain d'une case la possède ;
+     les prétendants antérieurs sont écartés, les tombstones purgés, et
+     l'index est récrit compacté pour que rien d'écarté ne ressuscite.
+- **Résultat** : au simulateur, un index aliasé à la main (entrée
+  ancienne pointée sur la case d'une clé récente, plus 3 cases déjà
+  partagées par les arrêts brutaux du sim) ressort du boot avec zéro
+  case partagée (98 entrées → 91) ; les clés écartées se redécodent à
+  l'affichage. Les deux « Alice » montrent enfin leurs pochettes
+  distinctes : cover.jpg pour la version MP3, placeholder pour le M4B
+  qui n'embarque aucune image.
+
 ### Pochettes mélangées : le chargeur lisait des chemins recyclés
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : pochettes échangées entre albums sans rapport (« Familiar »

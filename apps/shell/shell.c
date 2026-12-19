@@ -2424,24 +2424,59 @@ static void art_open(void)
     int nb = rb->lseek(art_fd_big, 0, SEEK_END) / (int)(ART_PX * sizeof(fb_data));
     int nt = rb->lseek(art_fd_th, 0, SEEK_END) / (int)(THUMB_PX * sizeof(fb_data));
     int done = MIN(nb, nt), nread = 0;
+    bool stale = false;
+    /* who wrote a slot last owns its pixels; an unclean stop once let
+       the index outlive short data files, slots were dealt again, and
+       the old entries came back later pointing at other keys' covers
+       (covers swapped at random between sessions). The loader is not
+       up yet: its scratch holds slot -> last key. */
+    uint32_t *owner = (uint32_t *)(void *)art_scratch;
+    int nown = MIN(done, (int)(ART_SCRATCH / sizeof(*owner)));
+    rb->memset(owner, 0, nown * sizeof(*owner));
     struct idxent e;
     while (rb->read(art_fd_idx, &e, sizeof(e)) == sizeof(e))
     {
         nread++;
         int slot = IDX_SLOT(e.v);
         if (!(e.v & 1))
+        {
             idx_drop(e.key);
-        else if (slot < done)
+            stale = true;
+        }
+        else if (slot < nown)
         {
             art_slots = MAX(art_slots, slot + 1);
             idx_set(e.key, e.v & ~IDX_CHECKED, e.sig);
+            owner[slot] = e.key;
         }
+        else
+            stale = true;
     }
-    /* appends go after the last whole entry */
-    rb->lseek(art_fd_idx, sizeof(h) + nread * sizeof(e), SEEK_SET);
+    for (int i = aidx_n - 1; i >= 0; i--)
+        if (owner[IDX_SLOT(aidx[i].v)] != aidx[i].key)
+        {
+            aidx_n--;
+            rb->memmove(&aidx[i], &aidx[i + 1], (aidx_n - i) * sizeof(aidx[0]));
+            stale = true;
+        }
+    if (stale)
+    {
+        /* the file as RAM has it: what was dropped cannot come back */
+        rb->lseek(art_fd_idx, sizeof(h), SEEK_SET);
+        for (int i = 0; i < aidx_n; i++)
+        {
+            e = (struct idxent){ aidx[i].key, aidx[i].v & ~IDX_CHECKED, aidx[i].sig };
+            rb->write(art_fd_idx, &e, sizeof(e));
+        }
+        rb->ftruncate(art_fd_idx, sizeof(h) + aidx_n * sizeof(e));
+        rb->fsync(art_fd_idx);
+    }
+    else    /* appends go after the last whole entry */
+        rb->lseek(art_fd_idx, sizeof(h) + nread * sizeof(e), SEEK_SET);
 }
 
-/* key's entry set, and written to the cache when save */
+/* key's entry set, and written to the cache when save; synced so the
+   entry is on disk only after the pixels it points at */
 static void idx_put(uint32_t key, uint32_t v, uint32_t sig, bool save)
 {
     idx_set(key, v, sig);
@@ -2449,6 +2484,7 @@ static void idx_put(uint32_t key, uint32_t v, uint32_t sig, bool save)
     {
         struct idxent e = { key, v & ~IDX_CHECKED, sig };
         rb->write(art_fd_idx, &e, sizeof(e));
+        rb->fsync(art_fd_idx);
     }
 }
 
@@ -2655,14 +2691,17 @@ static void art_publish(struct artslot *s, uint32_t key)
         art_arrival = s->t;
 }
 
-/* art_tmp and thumb_tmp into the cache's slot */
+/* art_tmp and thumb_tmp into the cache's slot, on the disk before the
+   index entry that will point at them */
 static bool art_store(int slot)
 {
     int bb = ART_PX * sizeof(fb_data), tb = THUMB_PX * sizeof(fb_data);
     return rb->lseek(art_fd_big, (off_t)slot * bb, SEEK_SET) >= 0
            && rb->write(art_fd_big, art_tmp, bb) == bb
            && rb->lseek(art_fd_th, (off_t)slot * tb, SEEK_SET) >= 0
-           && rb->write(art_fd_th, thumb_tmp, tb) == tb;
+           && rb->write(art_fd_th, thumb_tmp, tb) == tb
+           && rb->fsync(art_fd_big) >= 0
+           && rb->fsync(art_fd_th) >= 0;
 }
 
 /* one cover into RAM: read back from the disk cache, or decoded (and then

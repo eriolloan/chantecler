@@ -190,8 +190,17 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   pendant ses E/S ; la mauvaise pochette était écrite au cache disque
   sous la clé d'une autre ligne. Les demandes copient maintenant leur
   chemin (`want_set`), le cache empoisonné se soigne via `art_check`.
-  À vérifier sur l'appareil ; reste l'arborescence Agricantus pour
-  « Habibi » au prochain branchement.
+  **Troisième couche, la principale, trouvée et corrigée le 21/12** en
+  lisant le cache de l'iPod : 10 cases de `art.idx` partagées par 23
+  clés — après un arrêt non propre, index et fichiers de données se
+  désynchronisent, des cases sont réattribuées puis les vieilles
+  entrées ressuscitent (détail dans CHANGES.md). Correctif : `fsync`
+  données avant index, et réparation/compactage de l'index au boot
+  (le dernier écrivain d'une case la garde). Vérifié au simulateur sur
+  un index aliasé ; à confirmer sur l'appareil. Reste l'arborescence
+  Agricantus pour « Habibi » : visitée le 21/12, les deux « Alice »
+  n'avaient pas d'art embarqué du tout (seul cover.jpg du dossier MP3
+  existe) — cohérent une fois les cases réparées.
 - Transition Settings › General → Language : défauts visuels ; au
   retour, les lignes de langue ne partent qu'après l'arrivée des lignes
   de la vue qui revient. **Diagnostiqué le 20/12, rafales au ralenti
