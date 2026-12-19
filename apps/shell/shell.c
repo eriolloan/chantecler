@@ -2125,6 +2125,39 @@ static bool plf_step(unsigned long budget_us)
     return named;
 }
 
+/* the name a track shows before the database names it, and the one it
+   keeps when the database does not know it: its file's, without the
+   extension, a track number ("03 ", "1-01 ") or underscores */
+static const char *pl_pretty(struct arena *a, const char *file)
+{
+    const char *b = rb->strrchr(file, '/');
+    b = b ? b + 1 : file;
+    char tmp[256];
+    rb->strlcpy(tmp, b, sizeof(tmp));
+    char *dot = rb->strrchr(tmp, '.');
+    if (dot && dot != tmp)
+        *dot = '\0';
+    char *s = tmp;
+    for (int g = 0; g < 2; g++)     /* at most "disc-track": two groups */
+    {
+        char *p = s;
+        while (*p >= '0' && *p <= '9' && p - s < 3)
+            p++;
+        if (p == s || (*p != ' ' && *p != '-' && *p != '.' && *p != '_'))
+            break;
+        while (*p == ' ' || *p == '-' || *p == '.' || *p == '_')
+            p++;
+        s = p;
+    }
+    if (!*s)
+        s = tmp;
+    for (char *p = s; *p; p++)
+        if (*p == '_')
+            *p = ' ';
+    const char *r = rb->strcmp(s, b) ? arena_str(a, s) : NULL;
+    return r ? r : b;
+}
+
 /* the open playlist's tracks in its order; one pass over the database
    names them, the file's name standing in for the others */
 static bool load_pltracks(struct column *c)
@@ -2157,7 +2190,7 @@ static bool load_pltracks(struct column *c)
             a->items_used -= sizeof(struct item);
             break;
         }
-        it->name = rb->strrchr(it->file, '/') + 1;
+        it->name = pl_pretty(a, it->file);
         it->key = dir_key(it->file);
         it->idx = c->count;     /* its place in the file, kept when moved */
         pl_hs[c->count] = (struct plhash){ path_hash(db_rel(it->file)), c->count };
@@ -4668,8 +4701,7 @@ static void queue_fill(struct column *c, int k)
         if (rb->playlist_get_track_info(NULL, (q_first + i) % q_amount, &info) < 0
             || !(it->file = arena_str(a, info.filename)))
             continue;
-        const char *sl = rb->strrchr(it->file, '/');
-        it->name = sl ? sl + 1 : it->file;
+        it->name = pl_pretty(a, it->file);
         it->key = dir_key(it->file);
         /* the playlist's paths may name their volume, the database's not */
         pl_hs[n++] = (struct plhash){ path_hash(db_rel(it->file)), i };

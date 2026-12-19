@@ -464,6 +464,22 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Noms de fichiers bruts en attendant la base
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : à la première ouverture d'une longue playlist, les
+  pistes s'affichent sous leur nom de fichier (`03 - Titre.mp3`) le
+  temps que la base les nomme ; dérangeant.
+- **Correction** : le nom d'attente est nettoyé : extension retirée,
+  numéro de piste en tête retiré (« 03 », « 1-01 »), tirets bas en
+  espaces. Le titre de la base le remplace ensuite. Même nettoyage pour
+  une piste que la base ne connaît pas, dans les playlists et dans
+  Up next. Un nombre de quatre chiffres ou plus est gardé (« 2001 A
+  Space Odyssey ») ; un titre qui commence par un nombre court suivi
+  d'un séparateur le perd, jusqu'à ce que la base le nomme.
+- **Résultat** : au sim, `03 - Shadows_of_Doubt.mp3` s'affiche
+  « Shadows of Doubt », `1-01 Opening.flac` « Opening », `2001 A Space
+  Odyssey.mp3` et `Plain Title.mp3` gardent leur nom.
+
 ### Base en mémoire perdue après un branchement USB
 - **Portée** : cœur. `apps/tagcache.c`.
 - **Constat** : une playlist de 3017 pistes s'ouvre en 0,3 s quand la
