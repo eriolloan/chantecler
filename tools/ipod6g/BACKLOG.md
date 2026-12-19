@@ -197,7 +197,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   traînent à droite. Correctif : au retour, la colonne qui part doit
   précéder ou accompagner celle qui arrive (escalier borné), et une
   ligne entrante ne doit pas se mélanger au texte sortant (fondu du
-  sortant avant, ou fond opaque).
+  sortant avant, ou fond opaque). **Corrigé le 20/12** (sens séparés :
+  sortie en escalier de 10 ms finie à 240 ms, entrée retardée de 60 ms,
+  escalier 20 ms) ; vérifié en rafales au ralenti au simulateur, à
+  confirmer sur l'appareil.
 - Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
   lance rien ; la lecture depuis une playlist marche.
 - Au lancement d'une nouvelle piste, il faut parfois quelques secondes

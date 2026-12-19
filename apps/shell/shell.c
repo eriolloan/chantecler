@@ -3782,7 +3782,16 @@ static struct fx fx_for(int id, int role, int kind)
                     /* a column stays put and plays its rows one by one,
                        in on the way down, out on the way back up; a slide
                        of the whole block would hide the staircase */
-                    f.stagger = 30;
+                    if (role == FX_OUT)
+                        f.stagger = 10; /* leavers go early and together:
+                                           all gone by ~240 ms, before the
+                                           returning column has settled */
+                    else
+                    {
+                        f.stagger = 20;
+                        f.delay = 60;   /* let the fading column clear the
+                                           ground before rows land on it */
+                    }
                 }
                 else if (kind == TK_OUT && (id & 15) < depth)
                 {

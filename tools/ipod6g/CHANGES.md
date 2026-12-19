@@ -77,6 +77,28 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** (utilisateur, sur l'appareil) : les deux jauges collent
   au geste. Jauge Volume TEMPTEST retirée, Sleep de retour.
 
+### L'escalier des transitions de niveau est borné et ordonné
+- **Portée** : interface. `apps/shell/shell.c` (`fx_for`).
+- **Constat** (Settings › General ⇄ Language, le plus visible car les
+  deux listes sont pleine largeur) : à l'aller, la ligne sélectionnée
+  entrante se dessinait par-dessus le texte sortant encore en place
+  (collisions de textes, chevrons orphelins) ; au retour, les lignes de
+  langue ne partaient qu'après l'arrivée des lignes de General et
+  traînaient à droite jusqu'à la fin de la transition.
+- **Cause** : même escalier de 30 ms par ligne dans les deux sens, sans
+  délai. À l'entrée, les lignes atterrissaient dès 0 ms sur un terrain
+  pas encore dégagé ; à la sortie, la dernière ligne visible ne partait
+  qu'à 240 ms et finissait à 400 ms, après que la colonne de retour
+  s'est posée (260 ms).
+- **Correction** : les sens se séparent. Sortie : escalier de 10 ms —
+  tout est parti à 240 ms, avant l'arrivée. Entrée : délai de 60 ms puis
+  escalier de 20 ms (fin à 380 ms ≤ 400) — la colonne qui s'efface a
+  dégagé le terrain avant que les lignes n'atterrissent.
+- **Résultat** : rafales au ralenti 40× au simulateur (TEMPTEST retiré),
+  aller et retour — plus de collision à l'aller, plus de traîne au
+  retour ; transitions Music vérifiées intactes à vitesse réelle. À
+  confirmer sur l'appareil.
+
 ### Les pochettes sont clées par album et artiste
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : deux albums du même nom se partageaient une pochette
