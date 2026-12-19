@@ -10169,6 +10169,11 @@ static void book_start(int k, bool anim)
             np_toggle(true);
         return;
     }
+    /* the queue being replaced refills the buffer under the control
+       file's writes: a launch waits 0.6-3 s behind it (measured on
+       device). It is doomed either way: stop it first */
+    if (rb->audio_status() & AUDIO_STATUS_PLAY)
+        rb->audio_stop();
     if (queue_new(NULL, NULL) != 0)
     {
         play_failed(false);
@@ -10455,11 +10460,18 @@ static void enter(void)
                 rb->audio_stop();
             ok = queue_new(dir[0] ? dir : "/", sl + 1) != -1;
         }
-        else if ((ok = queue_new(NULL, NULL) == 0))
+        else
         {
-            for (int i = 0; i < c->count; i++)
-                rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
-            rb->playlist_sync(NULL);
+            /* as above: the doomed queue's refill holds the disk under
+               the inserts and the sync, 0.6-3 s measured */
+            if (rb->audio_status() & AUDIO_STATUS_PLAY)
+                rb->audio_stop();
+            if ((ok = queue_new(NULL, NULL) == 0))
+            {
+                for (int i = 0; i < c->count; i++)
+                    rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
+                rb->playlist_sync(NULL);
+            }
         }
         if (ok)
             np_play(c->sel, 0);

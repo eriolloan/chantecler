@@ -464,6 +464,27 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Lancer une lecture pendant une autre gelait l'appui
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : lancer un album, un épisode ou un livre pendant qu'autre
+  chose joue gelait l'appui 0,6 à 3 s (journal « freezes » : `handle`
+  sur SELECT, le pire à tampon 24 Mo). Le journal accusait d'abord les
+  pochettes ; fausse piste, elles tournent déjà sur leur thread.
+- **Cause** : la nouvelle file se construit dans l'appui (`queue_new`,
+  insertions, sync) pendant que la file remplacée — condamnée —
+  remplit encore le tampon : chaque écriture attend le disque derrière
+  ses rafales. Même maladie que les playlists-fichiers corrigées la
+  veille.
+- **Correction** : `audio_stop()` avant la construction, dans les deux
+  chemins restants : pistes/épisodes (`enter`) et livres (`book_start`).
+  Le son s'arrête une fraction de seconde plus tôt — il allait
+  s'arrêter de toute façon.
+- **Résultat** : vérifié au simulateur (album et épisode lancés
+  par-dessus une lecture) puis sur l'appareil : plus aucun gel ressenti
+  au lancement ; au journal, la classe passe de 0,65-3,05 s à
+  ≤ 0,82 s, bornée désormais par une lecture du cache des pochettes qui
+  tient le disque à ce moment-là.
+
 ### Les panneaux Podcasts/Audiobooks parcourent la base par tranches
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : après les corrections de verrou, il restait des gels de

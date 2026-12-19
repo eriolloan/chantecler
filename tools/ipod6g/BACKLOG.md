@@ -229,8 +229,15 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   (ouvrir un album pendant le scan : 4,5 s mesurées) ; enfin panneaux
   Podcasts/Audiobooks hors des appuis et parcourus par tranches de 8 ms
   (`sw_step`). Validé le 21/12 sur une session complète : plus aucun gel
-  ressenti. Restent les lectures de pochettes dans l'appui (0,3-0,7 s,
-  3 s si un remplissage passe devant) → chantier pochettes.
+  ressenti. Dernière couche le 21/12 : lancer une lecture pendant une
+  autre construisait la nouvelle file derrière le remplissage de
+  l'ancienne (0,65-3,05 s) → `audio_stop()` avant la construction,
+  validé sur l'appareil (≤ 0,82 s au journal, rien de ressenti).
+  Observations restantes, aucune ressentie : une lecture ou un décodage
+  du thread pochettes tient le disque jusqu'à ~2 s et retarde le
+  marcheur `sw` ou un lancement ; ouverture de la section Podcasts
+  pendant une mise à jour de la base (~0,76 s) ; premier dessin d'Up
+  next (~0,73 s).
 - ~~Au lancement d'une nouvelle piste, il faut parfois quelques secondes
   avant de pouvoir accéder à Now Playing (constaté le 20/12). Piste : le
   démarrage de la lecture est synchrone et attendu hors transition
