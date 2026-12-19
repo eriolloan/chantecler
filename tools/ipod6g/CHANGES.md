@@ -24,10 +24,12 @@ Le champ **Portée** dit à qui la modification profite :
   (`cb_fn`) relâche un sémaphore ; l'attente dort dessus
   (`semaphore_wait`, délai de garde HZ/10 si une interruption se perdait).
   Le bootloader garde la boucle de `yield()`.
-- **Résultat** : à confirmer au prochain relevé sur l'appareil — attendu :
-  la part CPU de `main` pendant les défilements tombe vers la part du
-  dessin seul, le cœur dort le reste de l'image ; cadence inchangée
-  (l'écran reste la borne).
+- **Résultat** (relevé `frames-lcdsleep.txt`) : en défilement sans
+  lecture, `main` passe de 99 % à 24-25 % avec `idle` à 74 % ; cadence
+  intacte (42-44 i/s). Gain secondaire : pendant la lecture, le pire
+  écart entre deux images tombe de 40-51 ms à 23,5-30 ms et le grand
+  défilement remonte de 34,7 à 40,6 i/s — le codec tourne pendant que
+  `main` dort au lieu de lui voler le milieu d'une image.
 
 ### Le décodage audio ne bloque plus l'interface
 - **Portée** : générique. `lib/rbcodec/dsp/dsp_sample_input.c`, `261eefe4ad`.
