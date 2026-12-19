@@ -5411,6 +5411,9 @@ static void tagcache_thread(void)
 #endif
                 usb_acknowledge(SYS_USB_CONNECTED_ACK, ev.data);
                 usb_wait_for_disconnect(&tagcache_queue);
+                /* the check again, as at boot: the files updated, the
+                   cache back in ram */
+                check_done = false;
                 break ;
         }
     }

@@ -464,6 +464,54 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Base en mémoire perdue après un branchement USB
+- **Portée** : cœur. `apps/tagcache.c`.
+- **Constat** : une playlist de 3017 pistes s'ouvre en 0,3 s quand la
+  base est en mémoire, en 4,5 s sinon ; l'ouverture rapide n'était
+  presque jamais observée.
+- **Cause** : au branchement USB, le cœur libère la base en mémoire
+  (les fichiers peuvent changer) ; au débranchement, rien ne la recharge
+  avant le redémarrage suivant : la vérification qui la charge ne se
+  fait qu'une fois après le démarrage.
+- **Correction** : après le débranchement, la vérification est refaite
+  comme au démarrage : mise à jour de la base si elle est demandée, puis
+  chargement en mémoire.
+- **Résultat** : la base revient en mémoire après chaque branchement,
+  une fois la mise à jour faite ; ouverture mesurée en 0,4 s un peu
+  plus de 5 minutes après le démarrage, après un branchement.
+
+### Playlist longue : la liste d'abord, les noms ensuite
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : sans la base en mémoire (après le démarrage, pendant la
+  mise à jour de la base), une playlist de 3017 pistes mettait 6 s à
+  s'ouvrir, écran figé.
+- **Cause** : la lecture du fichier prend 0,2 s ; le reste est le
+  passage sur toute la base, sur le disque, pour nommer les pistes.
+- **Correction** : sans la base en mémoire, la liste s'affiche dès le
+  fichier lu, chaque piste sous le nom de son fichier ; le passage sur
+  la base se fait ensuite par tranches de 8 ms entre deux images, et
+  les titres, artistes et pochettes remplacent les noms à mesure. Ses
+  pistes sont retrouvées par leur place dans le fichier : déplacer une
+  ligne pendant ce temps ne mélange pas les noms. Avec la base en
+  mémoire, rien ne change (0,2 s).
+- **Résultat** : sur l'appareil, juste après le démarrage, la liste
+  s'affiche aussitôt ; le passage dure 17 s en fond, les pistes à
+  l'écran sont nommées vite. Au sim, ralenti à 2,9 s pour l'essai,
+  toutes les pistes sont nommées à la fin.
+
+### Playlists de plus de 2048 pistes coupées
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : une playlist de 3017 pistes n'en listait que 2048, sans
+  le dire.
+- **Cause** : une limite de 2048 lignes, et la mémoire de la liste
+  (359 Ko, environ 160 octets par piste) n'en aurait pas tenu beaucoup
+  plus.
+- **Correction** : la limite passe à 8192 pistes ; le niveau qui liste
+  les pistes d'une playlist reçoit 1 Mo de plus (1,4 Mo), pris sur le
+  tampon audio. La lecture prend toujours le fichier entier.
+- **Résultat** : les 3017 pistes sont listées ; au sim, une playlist de
+  3200 pistes occupe 390 Ko sur 1,4 Mo.
+
 ### Music › Recent : file précédente et albums écoutés
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : aucun moyen de retrouver ce qu'on écoutait avant de

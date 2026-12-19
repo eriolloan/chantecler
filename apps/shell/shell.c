@@ -1668,7 +1668,7 @@ static const char *row_sub(const struct column *c, const struct item *it, char *
 /* the .m3u/.m3u8 files of the core's playlist catalog. A playlist's rows
    are its lines as the core counts them, so that row n plays track n of
    the file the core loads; the database names those it has. */
-#define PL_TRACKS 2048
+#define PL_TRACKS 8192      /* the most listed; the file plays whole */
 #define PL_NEW      (-1)    /* the playlists' first row's sort: New Playlist */
 static char pl_file[MAX_PATH];      /* the playlist whose tracks are listed */
 
@@ -1811,6 +1811,34 @@ static int cmp_plhash(const void *a, const void *b)
     return x->h < y->h ? -1 : x->h > y->h;
 }
 
+/* the database's entry under tcs against the n sorted paths hashed in hs:
+   each one it is goes to hit() and out of hs; how many */
+static int db_match(struct tagcache_search *tcs, struct plhash *hs, int n,
+                    const char *(*path)(int), void (*hit)(struct tagcache_search *, int))
+{
+    const char *p = db_rel(tcs_buf);
+    uint32_t h = path_hash(p);
+    int lo = 0, hi = n, got = 0;
+    while (lo < hi)
+    {
+        int mid = (lo + hi) / 2;
+        if (hs[mid].h < h)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (int j = lo; j < n && hs[j].h == h; j++)
+    {
+        int i = hs[j].i;
+        if (i < 0 || rb->strcasecmp(db_rel(path(i)), p))
+            continue;
+        hs[j].i = -1;
+        got++;
+        hit(tcs, i);
+    }
+    return got;
+}
+
 /* one pass over the database for the n paths hashed in pl_hs: each one
    found goes to hit() with its entry, a path listed twice twice */
 static struct column *db_col;
@@ -1822,28 +1850,7 @@ static void db_pass(int n, const char *(*path)(int), void (*hit)(struct tagcache
     if (!left || !rb->tagcache_search(&tcs, tag_filename))
         return;
     while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
-    {
-        const char *p = db_rel(tcs_buf);
-        uint32_t h = path_hash(p);
-        int lo = 0, hi = n;
-        while (lo < hi)
-        {
-            int mid = (lo + hi) / 2;
-            if (pl_hs[mid].h < h)
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
-        for (int j = lo; j < n && pl_hs[j].h == h; j++)
-        {
-            int i = pl_hs[j].i;
-            if (i < 0 || rb->strcasecmp(db_rel(path(i)), p))
-                continue;
-            pl_hs[j].i = -1;
-            left--;
-            hit(&tcs, i);
-        }
-    }
+        left -= db_match(&tcs, pl_hs, n, path, hit);
     rb->tagcache_search_finish(&tcs);
 }
 
@@ -2049,6 +2056,75 @@ static void pltrack_hit(struct tagcache_search *tcs, int i)
                 ? fn_buf : it->sub);
 }
 
+/* the database off the disk, its pass takes seconds: the tracks show
+   under their files' names at once, and the pass goes on a slice a frame
+   (plf_step), naming them as it finds them. Its paths are its own, the
+   queue's naming uses pl_hs meanwhile; a track is found by its place in
+   the file (idx), the rows moving under it. */
+static struct {
+    struct column *c;
+    struct tagcache_search tcs;
+    int n, left;
+    bool on, searching;
+} plf;
+static struct plhash plf_hs[PL_TRACKS];
+
+static void plf_stop(void)
+{
+    if (plf.searching)
+        rb->tagcache_search_finish(&plf.tcs);
+    plf.on = plf.searching = false;
+}
+
+/* the row of the track at place i in the file */
+static int plf_row(int i)
+{
+    const struct item *items = plf.c->items;
+    int n = plf.c->count;
+    for (int d = 0; d < n; d++)
+    {
+        if (i + d < n && items[i + d].idx == i)
+            return i + d;
+        if (d && i - d >= 0 && items[i - d].idx == i)
+            return i - d;
+    }
+    return i;
+}
+
+static const char *plf_path(int i) { return plf.c->items[plf_row(i)].file; }
+
+static void plf_hit(struct tagcache_search *tcs, int i)
+{
+    int k = plf_row(i);
+    pltrack_hit(tcs, k);
+    plf.c->items[k].fit_w = plf.c->items[k].sfit_w = 0;
+}
+
+/* the pass on for budget_us at most; true when rows were named */
+static bool plf_step(unsigned long budget_us)
+{
+    if (!plf.on)
+        return false;
+    unsigned long t0 = NOW_US();
+    if (!plf.searching && !(plf.searching = rb->tagcache_search(&plf.tcs, tag_filename)))
+    {
+        plf_stop();
+        return false;
+    }
+    int left = plf.left;
+    bool end = false;
+    db_col = plf.c;
+    while (plf.left && !end && NOW_US() - t0 < budget_us)
+    {
+        if (!(end = !rb->tagcache_get_next(&plf.tcs, tcs_buf, sizeof(tcs_buf))))
+            plf.left -= db_match(&plf.tcs, plf_hs, plf.n, plf_path, plf_hit);
+    }
+    bool named = plf.left != left;
+    if (!plf.left || end)
+        plf_stop();
+    return named;
+}
+
 /* the open playlist's tracks in its order; one pass over the database
    names them, the file's name standing in for the others */
 static bool load_pltracks(struct column *c)
@@ -2088,8 +2164,19 @@ static bool load_pltracks(struct column *c)
         c->count++;
     }
     rb->close(fd);
-    db_col = c;
-    db_pass(c->count, pltrack_path, pltrack_hit);
+    if (rb->tagcache_is_in_ram())
+    {
+        db_col = c;
+        db_pass(c->count, pltrack_path, pltrack_hit);
+    }
+    else if (c->count)
+    {
+        rb->memcpy(plf_hs, pl_hs, c->count * sizeof(pl_hs[0]));
+        rb->qsort(plf_hs, c->count, sizeof(plf_hs[0]), cmp_plhash);
+        plf.c = c;
+        plf.n = plf.left = c->count;
+        plf.on = true;
+    }
     return c->count > 0;
 }
 
@@ -2395,6 +2482,8 @@ static bool load_recent(struct column *c)
    half built, which it is while the database reads yield */
 static bool load_column(struct column *c)
 {
+    if (plf.c == c)
+        plf_stop();
     cols_busy = true;
     bool ok = c->kind == K_SHOWS ? load_shows(c)
             : c->kind == K_EPISODES ? load_episodes(c)
@@ -9397,6 +9486,8 @@ static void start_level(int to, const char *what)
 
 static void reset_column(struct column *n, int level)
 {
+    if (plf.c == n)
+        plf_stop();
     rb->memset(n, 0, sizeof(*n));
     n->ar = &arenas[level];
     n->open_row = 0;
@@ -11820,7 +11911,9 @@ static bool home_watch(void)
 
 /* ---------- in and out ---------- */
 #define SHELL_MEM   (2u << 20)
-static char shell_mem[SHELL_MEM] __attribute__((aligned(16)));
+/* level 1's more: a playlist's tracks, some 160 bytes each */
+#define PLTRACKS_MEM (1u << 20)
+static char shell_mem[SHELL_MEM + PLTRACKS_MEM] __attribute__((aligned(16)));
 
 /* once: the memory shared out, the fonts loaded */
 static void setup(void)
@@ -11832,7 +11925,8 @@ static void setup(void)
     /* level 1 holds the long lists (all artists / albums), level 0 the
        podcasts' shows, level 4 only a menu, which keeps nothing there, or
        Add to Playlist's playlists in its place; the queue gets an eighth */
-    size_t share[MAX_LEVELS] = { size / 16, size * 9 / 32, size / 4, size / 4, size / 32 };
+    size_t share[MAX_LEVELS] = { size / 16, size * 9 / 32 + PLTRACKS_MEM, size / 4,
+                                 size / 4, size / 32 };
     for (int i = 0; i < MAX_LEVELS; i++)
     {
         arenas[i].base = buf;
@@ -12015,6 +12109,8 @@ static void run(void)
             tmo = MIN(tmo, HZ / 4);     /* the elapsed time redraws at 4 Hz */
         if (view == V_KB && kb.touched)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
+        if (plf.on)
+            tmo = 1;            /* a playlist's tracks being named */
         if (toast_on && !anim)  /* up again when it starts fading out */
             tmo = clampi(env_due(&toast.env, NOW_US()) * HZ / 1000 + 1, 1, tmo);
         long scr_ms = scr_next(NOW_US());
@@ -12035,6 +12131,7 @@ static void run(void)
             stor_step(8000);
             dirty |= stor.depth < 0;    /* the walk ended */
         }
+        dirty |= plf_step(8000);
         dirty |= upd_dirty;
         upd_dirty = false;
         makeup_step(false);
@@ -13085,6 +13182,7 @@ int shell_screen(bool now_playing)
     {
         quit = false;
         run();
+        plf_stop();
         if (charge_go)
         {
             /* back home from it, as from USB */

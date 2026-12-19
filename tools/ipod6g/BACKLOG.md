@@ -279,9 +279,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   reproduit au simulateur). À reprendre autrement : une demande unique,
   déclenchée par le changement de piste côté lecture, et mesurée sur
   l'appareil.
-- Playlist de 3000+ pistes : ouverture de la liste très longue ;
+- ~~Playlist de 3000+ pistes : ouverture de la liste très longue ;
   afficher les premiers éléments tout de suite et charger la suite en
-  fond.
+  fond.~~ Fait le 21/12 : liste affichée aussitôt, noms complétés en
+  fond quand la base n'est pas en mémoire ; limite de 2048 pistes portée
+  à 8192 ; la base revient en mémoire après un branchement USB.
 
 ### Gros chantiers et questions
 - Sélections multiples pour supprimer ou déplacer dans les playlists.
