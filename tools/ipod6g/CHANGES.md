@@ -263,40 +263,24 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** (simulateur) : Cancel ramène à la file, qui garde ses 3
   pistes ; Remove la ramène à 2.
 
-### Pochette de la piste en cours chargée dès le changement de piste
+### Pochette de la piste en cours chargée dès le changement de piste — retiré
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : le panneau de l'accueil montre la pochette en 240 px.
   Elle n'était demandée qu'au moment où l'accueil la dessinait : en
   attendant, c'est la version 140 px agrandie qui s'affichait, donc
   floue.
-- **Correction** : `hero_prefetch()`, à la fin de chaque image, demande
-  la pochette de la piste en cours (ou de celle à reprendre). Seulement
-  si l'image dessinée n'en a demandé aucune autre, pour que la navigation
-  garde la place qu'elle utilise — il n'y en a qu'une.
-- **Résultat** (simulateur, mesure temporaire du chargeur) : même suite
-  de touches des deux côtés, piste suivante demandée depuis Now Playing.
-  Sans le préchargement, rien n'est chargé en 12 s ; avec, la pochette est
-  décodée pendant que Now Playing est à l'écran, donc avant que l'accueil
-  ne la demande.
-- **Signalé ensuite** (sur l'iPod) : rien ne changeait pour les podcasts.
-  Deux causes, vues à la mesure : pendant qu'un épisode joue, sa piste
-  n'est par moments pas encore chargée, et le préchargement prenait alors
-  les clés de reprise, restées de l'ouverture ; il chargeait donc une
-  autre pochette, qui chassait la bonne (une seule tient à cette taille).
-  Et un épisode sans pochette à lui ne retombait pas sur celle de son
-  émission tant que l'index ne l'avait pas noté. Corrigé des deux côtés :
-  pas de préchargement de la reprise tant que le son tourne, et la
-  pochette de l'émission dès que celle de l'épisode est cherchée en vain.
-- **Signalé encore** (sur l'iPod) : tout le chargement des pochettes était
-  devenu lent — 5 s pour entrer dans Podcasts, 4 à 5 s pour qu'une
-  pochette se mette à jour n'importe où. Cause : le chargeur prend la
-  pochette pleine taille **en premier**, avant celles qui sont à l'écran.
-  Le préchargement, demandé à chaque image, passait donc devant elles, et
-  chaque demande non satisfaite relançait une lecture ou un décodage.
-  Correction : la demande du préchargement est marquée, et le chargeur la
-  prend **en dernier**, après les pochettes à l'écran, leurs vignettes,
-  leurs vérifications et les albums voisins. Rien de ce qui est affiché
-  n'attend derrière elle.
+- **Tentative** : `hero_prefetch()`, à la fin de chaque image, demandait
+  la pochette de la piste en cours. Trois versions, trois régressions sur
+  l'appareil : pochettes de podcasts jamais nettes, puis tout le
+  chargement des pochettes ralenti à 4-5 s, puis plus de 10 s avant
+  l'affichage de la liste Music › by album — alors même que le chargeur
+  prenait cette demande en dernier. Rien de tout cela n'est reproductible
+  au simulateur, dont le disque est un dossier de l'ordinateur.
+- **Décision** : retiré. L'accueil garde la version 140 px agrandie le
+  temps que la 240 px se décode. L'item retourne au backlog avec ce qui a
+  été appris : la demande au changement de piste doit venir du cœur de la
+  lecture, pas d'une demande répétée à chaque image, et toute reprise de
+  ce chantier se mesurera sur l'appareil, pas au simulateur.
 
 ### SELECT sur la piste en cours, et retour à Now Playing après un redémarrage
 - **Portée** : interface. `apps/shell/shell.c`.

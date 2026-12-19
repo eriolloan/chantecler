@@ -190,9 +190,15 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - Le processeur ne dort jamais : en attendant l'image suivante,
   l'interface rend la main en boucle au lieu de le mettre en veille. Pas
   de saccade, mais de la batterie perdue.
-- ~~La pochette 240×240 de la piste lue devrait entrer au cache dès le
-  changement de piste, sans attendre que l'accueil la demande.~~ Fait le
-  19/12 (`hero_prefetch()`).
+- La pochette 240×240 de la piste lue devrait entrer au cache dès le
+  changement de piste, sans attendre que l'accueil la demande (image
+  floue en attendant). Tenté puis retiré le 19/12 : demandée à chaque
+  image depuis le dessin, la pochette pleine taille passait devant tout
+  le reste du chargeur et a ralenti toutes les listes sur l'appareil,
+  même reléguée en dernière priorité (10 s pour Music › by album, non
+  reproduit au simulateur). À reprendre autrement : une demande unique,
+  déclenchée par le changement de piste côté lecture, et mesurée sur
+  l'appareil.
 - Playlist de 3000+ pistes : ouverture de la liste très longue ;
   afficher les premiers éléments tout de suite et charger la suite en
   fond.
