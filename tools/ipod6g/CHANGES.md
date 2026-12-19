@@ -464,6 +464,29 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Accueil : le panneau droit restait vide après le démarrage
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : les panneaux de droite (compteurs Music, podcast en
+  cours, livre en cours) étaient souvent vides, surtout pour Podcasts
+  et Audiobooks ; entrer dans une section et revenir les remplissait.
+- **Cause** : l'accueil lit ses chiffres une seule fois à l'ouverture ;
+  au démarrage (et au retour d'USB), la base de données n'est pas
+  encore prête à ce moment-là, et rien ne relançait la lecture ensuite.
+  Second trou : un livre jamais commencé n'affichait que « N books »,
+  alors que les podcasts montrent déjà l'épisode le plus récent à
+  défaut d'un épisode entendu.
+- **Correction** : l'accueil surveille la base (toutes les demi-
+  secondes, tant qu'elle n'était pas prête) et relit ses chiffres dès
+  qu'elle l'est ; et à défaut d'un livre entendu, le dernier ajouté
+  tient la place — pochette, titre, auteur et durée totale (sans
+  « left », rien n'est entamé), au-dessus du compte de livres.
+- **Résultat** : au simulateur, base supprimée puis restaurée et champs
+  d'écoute remis à zéro : au boot le panneau est vide, il se remplit
+  seul quatre secondes plus tard sans quitter l'accueil ; Podcasts
+  montre l'émission la plus récente et « 13 unplayed », Audiobooks le
+  dernier livre ajouté puis, états d'écoute restaurés, le livre en
+  cours avec son temps restant comme avant.
+
 ### Pochettes mélangées : des clés partageaient la même case du cache
 - **Portée** : interface. `apps/shell/shell.c` ; `fsync` ajouté à l'API
   plugin (`apps/plugin.h`, `apps/plugin.c`).

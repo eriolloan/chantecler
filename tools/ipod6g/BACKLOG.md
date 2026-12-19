@@ -233,10 +233,14 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   Fait le 20/12.
 - ~~Up next : pochettes mais pas l'artiste sur l'appareil.~~ Corrigé et
   validé le 20/12 (chemins avec volume).
-- Le panneau droit de l'accueil est souvent vide pour Podcasts et
+- ~~Le panneau droit de l'accueil est souvent vide pour Podcasts et
   Audiobooks : montrer le dernier élément lu ou en cours même sans
   lecture lancée depuis la section, sinon un contenu de remplacement
-  (statistiques ou icône).
+  (statistiques ou icône).~~ Fait le 21/12 : l'accueil s'ouvrait avant
+  que la base soit prête (boot, retour d'USB) et ne relisait jamais ses
+  chiffres ; il se met à jour dès qu'elle l'est. Et un livre jamais
+  commencé laisse place au dernier ajouté (comme l'épisode le plus
+  récent côté podcasts). À confirmer sur l'appareil.
 - ~~Settings : revoir l'ordre, batterie dans une vue dédiée, place de
   Sound Check, Scrolling Text et Haas.~~ Fait le 20/12 : section System
   dans General (Time & Date, Language, Battery, Storage), vue Battery

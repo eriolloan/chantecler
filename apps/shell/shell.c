@@ -5833,7 +5833,7 @@ static void draw_book(int x0, int dy, int a)
     char buf[32], d[24];
     unsigned ink = mix(C_SURFACE, C_FG, a), muted = mix(C_SURFACE, C_MUTED, a);
     int x = x0 + 24, y = 20 + dy, s = 112, w = 112;
-    if (bk.heard)
+    if (bk.path[0])
     {
         int fade = 256;
         bool none;
@@ -5858,7 +5858,8 @@ static void draw_book(int x0, int dy, int a)
         if (cur && is_book_file(cur->path) && !rb->strcasecmp(db_rel(cur->path), db_rel(bk.path)))
             left = bk.left_other + MAX(0, (long)cur->length - (long)cur->elapsed);
         dur_str(d, sizeof(d), left);
-        rb->snprintf(buf, sizeof(buf), "%s left", d);
+        /* a stand-in was never started: its whole length, no countdown */
+        rb->snprintf(buf, sizeof(buf), bk.heard ? "%s left" : "%s", d);
         text(x, y, fitted(buf, fit_len(buf, F_SUB, w)), F_SUB, muted);
     }
     fmt_count(buf, sizeof(buf), bk.count, "book");
@@ -11240,13 +11241,15 @@ static void pod_scan(void)
     rb->tagcache_search_finish(&tcs);
 }
 
-/* the book heard last, its time left summed over its files */
+/* the book heard last, its time left summed over its files; nothing
+   heard yet: the book added last stands in, as the podcasts' panel
+   does with its newest episode */
 static void book_scan(void)
 {
     static uint32_t keys[BOOKS_MAX];
     struct tagcache_search tcs;
     struct mp3entry *cur = playing_id3();
-    long best = 0;
+    long best = 0, best_mt = -1;
     rb->memset(&bk, 0, sizeof(bk));
     if (!rb->tagcache_search(&tcs, tag_filename))
         return;
@@ -11264,9 +11267,16 @@ static void book_scan(void)
         if (k == bk.count && k < BOOKS_MAX)
             keys[bk.count++] = key;
         if (e.state == EP_NEW || e.last <= best)
-            continue;
-        best = e.last;
-        bk.heard = true;
+        {
+            if (bk.heard || e.mtime <= best_mt)
+                continue;
+            best_mt = e.mtime;      /* the stand-in */
+        }
+        else
+        {
+            best = e.last;
+            bk.heard = true;
+        }
         bk.key = key;
         rb->strlcpy(bk.title, fn_buf, sizeof(bk.title));
         rb->strlcpy(bk.path, tcs_buf, sizeof(bk.path));
@@ -11275,7 +11285,7 @@ static void book_scan(void)
             bk.author[0] = '\0';
     }
     rb->tagcache_search_finish(&tcs);
-    if (!bk.heard || !rb->tagcache_search(&tcs, tag_filename))
+    if (!bk.path[0] || !rb->tagcache_search(&tcs, tag_filename))
         return;
     /* its files' time left: the one heard last apart, for the countdown */
     while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
@@ -11296,10 +11306,13 @@ static void book_scan(void)
     rb->tagcache_search_finish(&tcs);
 }
 
+static bool home_db_ready;      /* the scan found the database up */
+
 static void home_scan(void)
 {
     unsigned long t0 = NOW_US();
     struct tagcache_stat *st = rb->tagcache_get_stat();
+    home_db_ready = st && st->ready;
     if (st && st->ready)
     {
         lib_tracks = st->total_entries;
@@ -11316,6 +11329,21 @@ static void home_scan(void)
     home_us[1] = NOW_US() - t1;
 
     n_playlists = pl_count();
+}
+
+/* home opened before the database was up (boot, USB just gone): its
+   numbers and panels catch up once it is */
+static bool home_watch(void)
+{
+    static long due;
+    if (home_db_ready || !home_on || !TIME_AFTER(*rb->current_tick, due))
+        return false;
+    due = *rb->current_tick + HZ / 2;
+    struct tagcache_stat *st = rb->tagcache_get_stat();
+    if (!st || !st->ready)
+        return false;
+    home_scan();
+    return true;
 }
 
 /* ---------- in and out ---------- */
@@ -11548,6 +11576,7 @@ static void run(void)
         bool kb_held = kb_step();
         if (!anim && !tk_on)
         {
+            dirty |= home_watch();
             if (pod_watch())
                 dirty = true;
             if (book_watch())
