@@ -219,6 +219,17 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   confirmer sur l'appareil.
 - Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
   lance rien ; la lecture depuis une playlist marche.
+- ~~Gels occasionnels de plusieurs secondes, surtout sur Now Playing en
+  lecture (boutons mis en attente).~~ Corrigé le 21/12, en deux couches
+  mesurées par le nouveau journal « freezes » de `frames.txt` :
+  `id3_mutex` tenu par le thread audio pendant des E/S disque, que la
+  boucle prenait à chaque passage (lecture des tags hors verrou côté
+  cœur, lecture sans verrou de l'entrée fixe côté shell) ; puis base
+  chargée en RAM avant le scan de MAJ au démarrage au lieu d'après
+  (ouvrir un album pendant le scan : 4,5 s mesurées). De 21-45 gels par
+  session à 3, tous au boot ; dernière couche à confirmer sur
+  l'appareil. Restent des accrocs < 1 s sur les transitions avec disque
+  (home open ~0,9 s, queue close ~0,8 s).
 - ~~Au lancement d'une nouvelle piste, il faut parfois quelques secondes
   avant de pouvoir accéder à Now Playing (constaté le 20/12). Piste : le
   démarrage de la lecture est synchrone et attendu hors transition

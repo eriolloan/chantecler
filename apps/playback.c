@@ -2223,18 +2223,17 @@ static int audio_load_track(void)
         (info.id3_hid = bufopen(path, 0, TYPE_ID3, NULL)) < 0)
     {
         /* Buffer or track list is full */
-        struct mp3entry *ub_id3;
-
         playlist_peek_offset--;
 
         /* Load the metadata for the first unbuffered track */
-        ub_id3 = id3_get(UNBUFFERED_ID3);
-
         if (fd >= 0)
         {
-            id3_mutex_lock();
-            get_metadata(ub_id3, fd, path);
-            id3_mutex_unlock();
+            /* read from disk before taking id3_mutex: held through file
+               I/O behind a full buffering queue, it starves
+               audio_current_track(), and the interface with it */
+            static struct mp3entry unbuf_scratch;
+            get_metadata(&unbuf_scratch, fd, path);
+            id3_write_locked(UNBUFFERED_ID3, &unbuf_scratch);
         }
 
         if (filling != STATE_FULL)

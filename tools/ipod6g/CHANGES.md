@@ -464,6 +464,47 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Gels de plusieurs secondes pendant la lecture
+- **Portée** : cœur et interface. `apps/playback.c`, `apps/shell/shell.c`.
+- **Constat** : gels de 1 à 12 s, surtout sur Now Playing pendant une
+  lecture, boutons mis en attente (un MENU pressé pendant un gel semble
+  geler lui-même). Relevés par le nouveau journal « freezes » de
+  `frames.txt` : les 10 pires passages de boucle depuis le démarrage,
+  ventilés (handle, watchers, dessin…).
+- **Cause** : la boucle demande à chaque passage « quelle piste joue ? »
+  (`audio_current_track`), qui prend `id3_mutex`. Le thread audio tenait
+  ce mutex pendant des E/S disque : lecture des tags de la première
+  piste non tamponnée à chaque « buffer plein » d'un remplissage, et
+  rafraîchissement des métadonnées en transition (relecture du m3u8,
+  requête base, tampon pas prêt) — derrière la file d'E/S du streaming,
+  1 à 7 s à chaque fois.
+- **Correction** : (1) `playback.c` : les tags se lisent hors verrou,
+  dans une entrée de travail, la copie seule se fait sous mutex.
+  (2) `shell.c` : l'entrée de la piste en cours vit à une adresse fixe ;
+  le shell la capture une fois au démarrage (audio inactif) et la lit
+  ensuite sans verrou — plus aucun chemin de la boucle ne peut attendre
+  le thread audio. Pire cas : un champ lu pendant sa réécriture, visible
+  une image.
+- **Résultat** : sur l'appareil, de 21-45 gels par session (jusqu'à
+  12,5 s) à 3, tous dans la fenêtre de démarrage à froid ; plus aucun
+  gel sur Now Playing en lecture.
+
+### Les listes restent lentes pendant le scan de mise à jour au démarrage
+- **Portée** : cœur. `apps/tagcache.c`.
+- **Constat** : pendant les ~2 premières minutes (scan de la MAJ auto),
+  ouvrir un album prend plusieurs secondes : la base est sur disque et
+  le disque est occupé par le scan (mesuré 4,5 s, relevé « enter »).
+- **Cause** : au démarrage, l'ordre était scan d'abord, chargement de la
+  base en RAM ensuite.
+- **Correction** : la base se charge en RAM avant le scan et le sert
+  pendant ; le scan patche la copie RAM (`write_index`) et la base est
+  rechargée après le commit. Garde-fou dans `commit()` : le tampon de la
+  copie RAM vivante n'est plus volé comme tampon de travail (le commit
+  est remis au prochain démarrage dans ce cas limite, jamais vu sur
+  cette cible). Même ordre après un branchement USB.
+- **Résultat** : à vérifier sur l'appareil — listes rapides dès ~10 s
+  après le démarrage, y compris pendant le scan.
+
 ### Now Playing gelé quelques secondes au lancement d'une playlist
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : lancer une piste d'une playlist-fichier pendant une

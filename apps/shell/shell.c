@@ -214,8 +214,26 @@ static struct wd {
     int view, audio;
     bool np, tk, disk, dec;
     unsigned long buf_kb;
+    struct seg s;               /* the pass cut up; input = handle + steps */
+    unsigned long handle_us;    /* the buttons handled, alone */
+    const char *watch;          /* the slowest watcher of the pass */
+    unsigned long watch_us;
 } wds[WD_N];
 static int wd_count;
+/* the slowest watcher of the pass under way */
+static const char *wd_ww_name;
+static unsigned long wd_ww_us;
+
+static void wd_watch(const char *name, unsigned long *t0)
+{
+    unsigned long now = NOW_US();
+    if (now - *t0 > wd_ww_us)
+    {
+        wd_ww_us = now - *t0;
+        wd_ww_name = name;
+    }
+    *t0 = now;
+}
 static struct session *cur_sess;
 static unsigned long last_frame_us;
 static bool art_decoding, dec_prev;     /* the loader is in a decode */
@@ -225,6 +243,7 @@ static unsigned long us_art, art_prev;
 static unsigned long node_worst_us;
 static int node_worst_kind;
 static const char *kind_name(int k);
+static struct mp3entry *playing_id3(void);
 static const char *pending_what = "idle";
 static struct seg seg_prev, seg_cur;
 
@@ -407,7 +426,7 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
             h->pl_index = rb->playlist_get_display_index();
             h->art = art_prev;
             h->dec = dec_prev;
-            struct mp3entry *id3 = (h->audio & AUDIO_STATUS_PLAY) ? rb->audio_current_track() : NULL;
+            struct mp3entry *id3 = playing_id3();
             h->elapsed = id3 ? id3->elapsed : 0;
             h->buf_kb = buf_used() / 1024;
             h->disk = storage_disk_is_active();
@@ -439,7 +458,8 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
     last_frame_us = start_us;
 }
 
-static void wd_note(unsigned long work_us, int view, bool np, bool tk)
+static void wd_note(unsigned long work_us, unsigned long handle_us,
+                    int view, bool np, bool tk)
 {
     wd_count++;
     int low = 0;
@@ -459,6 +479,13 @@ static void wd_note(unsigned long work_us, int view, bool np, bool tk)
     w->disk = storage_disk_is_active();
     w->dec = art_decoding;
     w->buf_kb = buf_used() / 1024;
+    w->s = seg_cur;
+    w->s.draw = seg_prev.draw;
+    w->s.lcd = seg_prev.lcd;
+    w->s.after = seg_prev.after;
+    w->handle_us = handle_us;
+    w->watch = wd_ww_name;
+    w->watch_us = wd_ww_us;
 }
 
 static void session_end(void)
@@ -559,6 +586,13 @@ static void write_log(void)
                      w->np ? ", NP" : "", w->tk ? ", transition" : "",
                      w->audio, w->buf_kb / 1024,
                      w->disk ? ", drive on" : "", w->dec ? ", decoding" : "");
+        rb->fdprintf(fd, "    handle %lu.%lu, steps %lu.%lu, update %lu.%lu, clock %lu.%lu, draw %lu.%lu, lcd %lu.%lu, after %lu.%lu",
+                     MS(w->handle_us), MS(w->s.input - w->handle_us),
+                     MS(w->s.update), MS(w->s.clock),
+                     MS(w->s.draw), MS(w->s.lcd), MS(w->s.after));
+        if (w->watch)
+            rb->fdprintf(fd, "; slowest watcher %s %lu.%lu", w->watch, MS(w->watch_us));
+        rb->fdprintf(fd, "\n");
     }
     art_log(fd);
     rb->fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms\n",
@@ -5763,9 +5797,21 @@ static int vol_pct(int v)
     return (v - vmin) * 100 / (vmax - vmin);
 }
 
+/* the playing track's entry, read without the audio thread's lock: the
+   entry audio_current_track() returns lives at a fixed address, but the
+   call itself refreshes it under id3_mutex and can wait seconds on the
+   audio thread's disk I/O mid-buffering — the loop asks every pass. The
+   address is taken once, at setup while audio is idle; a field caught
+   mid-rewrite lasts one frame. */
+static struct mp3entry *live_id3;
+
 static struct mp3entry *playing_id3(void)
 {
-    return (rb->audio_status() & AUDIO_STATUS_PLAY) ? rb->audio_current_track() : NULL;
+    if (!(rb->audio_status() & AUDIO_STATUS_PLAY))
+        return NULL;
+    if (!live_id3)
+        live_id3 = rb->audio_current_track();
+    return live_id3;
 }
 
 /* brightness glides: the wheel moves the target (the saved setting), the
@@ -12025,6 +12071,9 @@ static void setup(void)
     load_fonts();
     ring_init();
     pcat_names();
+    /* the entry's fixed address, taken while nothing contends for it */
+    if (!(rb->audio_status() & AUDIO_STATUS_PLAY))
+        live_id3 = rb->audio_current_track();
     chip_set[0] = rb->find_setting(&rb->global_settings->playlist_shuffle);
     chip_set[1] = rb->find_setting(&rb->global_settings->repeat_mode);
     /* Normalize Volume keeps from clipping, settings saved before it too */
@@ -12204,12 +12253,15 @@ static void run(void)
             tmo = clampi(scr_ms * HZ / 1000 + 1, 1, tmo);
         long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(tmo);
         unsigned long t_in = NOW_US();
+        wd_ww_name = NULL;
+        wd_ww_us = 0;
         while (b != BUTTON_NONE)
         {
             handle(b);
             dirty = true;
             b = rb->button_get(false);
         }
+        unsigned long t_hd = NOW_US();
         if (quit)
             break;
         if (stor.depth >= 0)
@@ -12231,19 +12283,25 @@ static void run(void)
         bool kb_held = kb_step();
         if (!anim && !tk_on)
         {
+            unsigned long ww = NOW_US();
             dirty |= home_watch();
+            wd_watch("home", &ww);
             if (pod_watch())
                 dirty = true;
+            wd_watch("podcasts", &ww);
             if (book_watch())
                 dirty = true;
+            wd_watch("books", &ww);
             if (TIME_AFTER(*rb->current_tick, live_due))
             {
                 live_due = *rb->current_tick + 10 * HZ;
                 dirty |= pod_live();
                 dirty |= book_live();
+                wd_watch("live rows", &ww);
             }
             dirty |= batt_watch();
             dirty |= db_watch(NOW_US());
+            wd_watch("db", &ww);
             dirty |= charge_watch();
         }
         dirty |= wait_shown;    /* a wait left over the frame goes */
@@ -12356,7 +12414,7 @@ static void run(void)
         t_end = NOW_US();
         seg_prev.after = t2 ? t_end - t2 : 0;
         if (t_end - t_in > WD_US)
-            wd_note(t_end - t_in, view, np_open, tk_on);
+            wd_note(t_end - t_in, t_hd - t_in, view, np_open, tk_on);
     }
     session_end();
     boost(&ui_up, false);

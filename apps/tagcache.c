@@ -3479,7 +3479,9 @@ static bool commit(void)
 #endif /* HAVE_DIRCACHE */
 
 #ifdef HAVE_TC_RAMCACHE
-    if (tempbuf_size == 0 && tc_stat.ramcache_allocated > 0)
+    /* never steal the buffer while the cache is live in it: the commit
+       is delayed instead, and the UI keeps its fast lists */
+    if (tempbuf_size == 0 && tc_stat.ramcache_allocated > 0 && !tc_stat.ramcache)
     {
         tcrc_buffer_lock();
         tempbuf = (char *)(tcramcache.hdr + 1);
@@ -5376,13 +5378,23 @@ static void tagcache_thread(void)
                 if (check_done || !tc_stat.ready)
                     break ;
 
+#ifdef HAVE_TC_RAMCACHE
+                /* The lists stay on disk, slow and contended, for as
+                 * long as the update scan runs: load the cache first and
+                 * serve from RAM meanwhile. The scan's writes patch the
+                 * RAM copy (write_index), and the reload below picks up
+                 * the commit. */
+                if (global_settings.tagcache_ram)
+                    load_ramcache();
+#endif /* HAVE_RC_RAMCACHE */
                 if (global_settings.tagcache_autoupdate)
                 {
-#ifdef HAVE_TC_RAMCACHE
-                    free_ramcache();
-#endif /* HAVE_RC_RAMCACHE */
                     check_deleted_file_refs();
                     tagcache_build();
+#ifdef HAVE_TC_RAMCACHE
+                    /* reload what the scan changed */
+                    free_ramcache();
+#endif /* HAVE_RC_RAMCACHE */
                 }
 #ifdef HAVE_TC_RAMCACHE
                 if (global_settings.tagcache_ram)
