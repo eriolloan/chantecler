@@ -253,6 +253,12 @@ static struct mp3entry *playing_id3(void);
 #define OWE_POD  1u
 #define OWE_BOOK 2u
 static unsigned scans_owed;
+/* from building a queue in silence to hearing it: the first buffering
+   competes with whatever holds the disk (the boot update scan held it
+   ~2 s on device before it learnt to pause) */
+static long snd_req;        /* tick of the build; 0: nothing armed */
+static int snd_n;
+static unsigned long snd_last_ms, snd_max_ms;
 static const char *pending_what = "idle";
 static struct seg seg_prev, seg_cur;
 
@@ -2475,6 +2481,8 @@ static int queue_new(const char *dir, const char *file)
 {
     struct pqinfo q;
     bool keep = pq_capture(&q);
+    if (rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
+        snd_req = *rb->current_tick;
     int r = rb->playlist_create(dir, file);
     if (r != -1 && keep && rb->file_exists(PLAYLIST_CONTROL_FILE ".old"))
     {
@@ -3704,6 +3712,9 @@ static void art_log(int fd)
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index\n",
                  ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,
                  ast.rd, MS(ast.rd_max), MS(ast.rd ? ast.rd_sum / ast.rd : 0), aidx_n);
+    if (snd_n)
+        rb->fdprintf(fd, "sound: %d starts from silence, last %lu ms, max %lu ms\n",
+                     snd_n, snd_last_ms, snd_max_ms);
 }
 
 /* how much of pixel [p, p + 256) the span [a, b) covers, 1/256 units */
@@ -12424,6 +12435,17 @@ static void run(void)
             dirty |= sw_step();
             wd_watch("scans", &ww);
         }
+        if (snd_req && TIME_AFTER(*rb->current_tick, snd_req + 30 * HZ))
+            snd_req = 0;        /* a build no play followed */
+        if (snd_req
+            && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING)
+        {
+            snd_last_ms = (*rb->current_tick - snd_req) * (1000 / HZ);
+            if (snd_last_ms > snd_max_ms)
+                snd_max_ms = snd_last_ms;
+            snd_n++;
+            snd_req = 0;
+        }
         dirty |= wait_shown;    /* a wait left over the frame goes */
         wait_shown = false;
 
@@ -12519,12 +12541,18 @@ static void run(void)
            core's start is synchronous and would freeze it */
         if (!tk_on && play_pending >= 0)
         {
+            if (!snd_req
+                && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
+                snd_req = *rb->current_tick;
             rb->playlist_start(play_pending, play_el, 0);
             play_pending = -1;
         }
         if (!tk_on && resume_pending)
         {
             struct system_status *gs = rb->global_status;
+            if (!snd_req
+                && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
+                snd_req = *rb->current_tick;
             rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
                                       gs->resume_elapsed, gs->resume_offset);
             resume_pending = false;

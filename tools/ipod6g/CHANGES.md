@@ -464,6 +464,34 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Au boot, le son tardait ~2 s ; corrigé, puis la coupure qu'il cachait
+- **Portée** : cœur (`apps/tagcache.c`) et mesure (`apps/shell/shell.c`).
+- **Constat** : une lecture lancée ou reprise juste après le démarrage
+  mettait ~2 s à sonner (noté lors des mesures playlists). Une mesure
+  permanente a été ajoutée à `frames.txt` : temps entre le départ
+  demandé (construction de file, `playlist_start`,
+  `playlist_resume_track`) et le son réellement audible (canal PCM
+  actif), armée depuis le silence — `sound: N starts from silence…`.
+- **Cause, en deux couches** : le scan de mise à jour de la base démarre
+  1 s après le boot ; (1) ses lectures (revérification de chaque
+  fichier puis parcours de l'arbre) affamaient le premier tamponnage ;
+  (2) une fois le son libéré, son vol de mémoire est devenu audible :
+  le scan emprunte tout l'espace libre (`core_alloc_maximum`) et
+  l'allocation de la copie RAM arrive à ~1-2 s — en pleine lecture, le
+  tampon audio est rétréci de force et la lecture redémarre (brève
+  coupure, entendue dès que le son est parti vite).
+- **Correction** : trois pièces dans `tagcache.c`. Le parcours du scan
+  marque une pause à chaque entrée tant que le tampon audio grossit
+  (garde « tampon qui bouge », bornée à 2 min) ; l'auto-scan attend le
+  silence avant de prendre la mémoire (les fichiers ne changent que par
+  USB, qui arrête la lecture : il tourne à la première pause) ; et
+  l'espace de la copie RAM est réservé au démarrage du thread, avant
+  que la moindre lecture existe — le chargement disque n'a pas bougé.
+- **Résultat** : sur l'appareil, son en 560-570 ms au boot (contre
+  ~2 s), appui immédiat compris, plus aucune coupure, position de
+  reprise correcte ; une session type ne montre plus qu'un micro-gel
+  au boot (~640 ms).
+
 ### Lancer une lecture pendant une autre gelait l'appui
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : lancer un album, un épisode ou un livre pendant qu'autre

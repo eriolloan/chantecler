@@ -238,6 +238,15 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   marcheur `sw` ou un lancement ; ouverture de la section Podcasts
   pendant une mise à jour de la base (~0,76 s) ; premier dessin d'Up
   next (~0,73 s).
+- ~~Juste après le démarrage, le son d'une lecture lancée ou reprise
+  tarde ~2 s (noté le 21/12 lors des mesures playlists).~~ Corrigé le
+  21/12 : le scan de mise à jour de la base affamait le premier
+  tamponnage, puis — le son devenu rapide — son vol de mémoire coupait
+  brièvement la lecture ; scan en pause pendant un tamponnage,
+  auto-scan différé au silence, copie RAM réservée au démarrage du
+  thread. Mesuré sur l'appareil : son en ~570 ms au boot, appui
+  immédiat compris, plus de coupure ; mesure permanente `sound:` dans
+  frames.txt.
 - ~~Au lancement d'une nouvelle piste, il faut parfois quelques secondes
   avant de pouvoir accéder à Now Playing (constaté le 20/12). Piste : le
   démarrage de la lecture est synchrone et attendu hors transition

@@ -95,6 +95,8 @@
 #ifndef __PCTOOL__
 #include "lang.h"
 #include "eeprom_settings.h"
+#include "audio.h"
+#include "buffering.h"
 #endif
 #define USR_CANCEL (tc_stat.commit_delayed == true)
 #else/*!defined(PLUGIN)*/
@@ -4700,6 +4702,30 @@ failure:
 }
 #endif /* HAVE_TC_RAMCACHE */
 
+#if defined(__PCTOOL__) || defined(PLUGIN)
+#define scan_quiet_audio() do { } while (0)
+#else
+/* The update scan and a playback's first buffering fight for the disk:
+   a track launched right after boot sounded ~2 s late behind the scan's
+   reads (measured on device). While the audio buffer is taking data,
+   hold the walk; two samples alike mean the fill is over. Steady
+   playback never moves the buffer, so a quiet pass costs two reads. */
+static size_t scan_buf_last;
+static void scan_quiet_audio(void)
+{
+    if (!(audio_status() & AUDIO_STATUS_PLAY))
+        return;
+    size_t used = buf_used();
+    for (int i = 0; i < 600 && used != scan_buf_last; i++)
+    {
+        scan_buf_last = used;
+        sleep(HZ / 5);
+        used = buf_used();
+    }
+    scan_buf_last = used;
+}
+#endif
+
 /* Presumed to have ramcache brought down before calling this */
 static bool check_deleted_file_refs(void)
 {
@@ -4724,6 +4750,7 @@ static bool check_deleted_file_refs(void)
 
     while (!check_event_queue())
     {
+        scan_quiet_audio();
         int res = read_tagfile_entry_and_tag(fd, &tfe, buf, bufsz);
         processed_dir_count++;
 
@@ -4959,6 +4986,7 @@ static bool check_dir(const char *dirname, int add_files)
     /* Recursively scan the dir. */
     while (!check_event_queue())
     {
+        scan_quiet_audio();
         struct dirent *entry = readdir(dir);
         if (entry == NULL)
         {
@@ -5316,6 +5344,16 @@ static void tagcache_thread(void)
     cpu_boost(false);
     tc_stat.initialized = true;
 
+#ifdef HAVE_TC_RAMCACHE
+    /* Reserve the RAM copy's space before any playback claims the rest
+       of memory: allocated mid-playback it shrinks the audio buffer and
+       playback restarts, an audible cut when a boot resume beats the
+       first timeout below (heard on device). The disk load itself
+       stays where it was. */
+    if (global_settings.tagcache_ram && !tc_stat.ramcache_allocated)
+        allocate_ramcache();
+#endif
+
     /* Don't delay bootup with the header check but do it on background. */
     if (!tc_stat.ready)
     {
@@ -5387,6 +5425,18 @@ static void tagcache_thread(void)
                 if (global_settings.tagcache_ram)
                     load_ramcache();
 #endif /* HAVE_RC_RAMCACHE */
+#ifndef __PCTOOL__
+                /* The build borrows every free byte for its working
+                 * buffer (core_alloc_maximum): mid-playback the audio
+                 * buffer is shrunk under the codec and playback
+                 * restarts, an audible cut (heard at boot resume once
+                 * the first buffering stopped being starved by this
+                 * very scan). Files only change over USB, which stops
+                 * playback anyway: wait for silence, retry each tick. */
+                if ((audio_status() & AUDIO_STATUS_PLAY)
+                    && global_settings.tagcache_autoupdate)
+                    break ;
+#endif
                 if (global_settings.tagcache_autoupdate)
                 {
                     check_deleted_file_refs();
