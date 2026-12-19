@@ -158,12 +158,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   l'accélération), contrairement aux autres réglages
   (`setting_step(…, fast)`) et aux listes (`step * fast`). Dès que les
   crans arrivent groupés — images plus lourdes sous le panneau sur NP —
-  ils s'écrasent en un seul pas de 2. **Corrigé le 20/12** en deux
-  couches : `dir * fast` pour la luminosité et Sleep, et surtout le
-  pilote (`button-clickwheel.c`) qui jetait les crans accumulés pendant
-  que la file était occupée (il postait `count = 1` en dur) — mesure
-  utilisateur 3,75 tours pour la jauge au lieu de ~1,3. À confirmer sur
-  l'appareil.
+  ils s'écrasent en un seul pas de 2. **Corrigé le 20/12, validé sur
+  l'appareil**, en quatre couches (détail dans CHANGES.md) : crans jetés
+  par le pilote, multiplicateur ignoré par `light_by`, lissage
+  proportionnel au temps, et la cause racine — le sommeil de repos de NP
+  aveugle aux boutons, remplacé par le timeout de l'attente de boutons.
+  Clos.
 - Mélange des pochettes : les deux albums « Ethnosphere » (Agricantus)
   montrent la bonne pochette en liste mais celle de « Habibi » en haut à
   droite de l'accueil ; deux playlists partagent parfois la même

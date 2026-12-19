@@ -74,7 +74,8 @@ Le champ **Portée** dit à qui la modification profite :
   une touche réveille la boucle immédiatement. Toutes les couches
   précédentes restent justes (crans non perdus, lissage temporel
   proportionnel) ; elles masquaient chacune un étage du même symptôme.
-  À confirmer sur l'appareil, puis retirer la jauge Volume TEMPTEST.
+- **Résultat** (utilisateur, sur l'appareil) : les deux jauges collent
+  au geste. Jauge Volume TEMPTEST retirée, Sleep de retour.
 
 ### Les pochettes sont clées par album et artiste
 - **Portée** : interface. `apps/shell/shell.c`.
