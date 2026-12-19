@@ -1835,7 +1835,7 @@ static void db_pass(int n, const char *(*path)(int), void (*hit)(struct tagcache
         for (int j = lo; j < n && pl_hs[j].h == h; j++)
         {
             int i = pl_hs[j].i;
-            if (i < 0 || rb->strcasecmp(path(i), p))
+            if (i < 0 || rb->strcasecmp(db_rel(path(i)), p))
                 continue;
             pl_hs[j].i = -1;
             left--;
@@ -2021,9 +2021,9 @@ static bool pl_rows(struct column *c)
     {
         const struct item *it = &c->items[i];
         if (it->file)
-            pl_hs[nh++] = (struct plhash){ path_hash(it->file), 2 * i };
+            pl_hs[nh++] = (struct plhash){ path_hash(db_rel(it->file)), 2 * i };
         if (it->file2)
-            pl_hs[nh++] = (struct plhash){ path_hash(it->file2), 2 * i + 1 };
+            pl_hs[nh++] = (struct plhash){ path_hash(db_rel(it->file2)), 2 * i + 1 };
     }
     db_col = c;
     db_pass(nh, pl_head_path, pl_head_hit);
@@ -2082,7 +2082,7 @@ static bool load_pltracks(struct column *c)
         it->name = rb->strrchr(it->file, '/') + 1;
         it->key = dir_key(it->file);
         it->idx = c->count;     /* its place in the file, kept when moved */
-        pl_hs[c->count] = (struct plhash){ path_hash(it->file), c->count };
+        pl_hs[c->count] = (struct plhash){ path_hash(db_rel(it->file)), c->count };
         c->count++;
     }
     rb->close(fd);
@@ -4197,7 +4197,8 @@ static void queue_fill(struct column *c, int k)
         const char *sl = rb->strrchr(it->file, '/');
         it->name = sl ? sl + 1 : it->file;
         it->key = dir_key(it->file);
-        pl_hs[n++] = (struct plhash){ path_hash(it->file), i };
+        /* the playlist's paths may name their volume, the database's not */
+        pl_hs[n++] = (struct plhash){ path_hash(db_rel(it->file)), i };
     }
     db_col = c;
     db_pass(n, pltrack_path, pltrack_hit);

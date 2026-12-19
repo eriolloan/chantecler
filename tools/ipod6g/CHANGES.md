@@ -95,6 +95,12 @@ Le champ **Portée** dit à qui la modification profite :
   tagguée, le nom du fichier pour les autres. Le recyclage, forcé par du
   code temporaire (blocs de 4, seuil de 300 octets), garde les lignes dans
   l'ordre en descendant puis en remontant. Code temporaire retiré.
+- **Suite** (appareil, 20/12) : pochettes présentes mais noms de fichier.
+  Sur l'iPod, `HAVE_MULTIVOLUME` est défini (ATA + LBA48) : les chemins de
+  la playlist portent le volume, ceux de la base non (`db_rel`), donc
+  aucune piste n'était trouvée ; les pochettes venaient des images de
+  dossier. `db_pass` compare et hache désormais les deux côtés sans
+  volume (Up next, pistes et têtes des playlists).
 
 ### Les attentes du démarrage sous le logo
 - **Portée** : interface, démarrage. `apps/shell/shell.c` (`boot_status`),
