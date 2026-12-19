@@ -464,6 +464,27 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Chapter Info pour les chapitres de livre
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : aucune fiche pour un chapitre d'audiobook : la liste des
+  chapitres n'avait pas de menu, et dans Up next en mode livre l'appui
+  long n'ouvrait rien.
+- **Correction** : une vue **Chapter Info**, ouverte par l'appui long sur
+  un chapitre, dans la bibliothèque comme dans Up next : livre, auteur,
+  rang (« 2 of 13 »), début dans le fichier pour un chapitre interne,
+  durée, état (Not started, temps restant suivi en direct, Played), puis
+  le fichier qui le porte : nom, format, débit, fréquence, taille. Les
+  lignes techniques sont partagées avec Track Info. Le menu d'Up next en
+  mode livre perd Remove, Move et Reshuffle, qui portaient sur des index
+  de playlist et non sur des chapitres (pour un livre d'un seul fichier,
+  Remove aurait retiré le livre entier) ; Rating reste sur le chapitre
+  en cours.
+- **Résultat** : vérifié au simulateur sur les deux types de livres :
+  M4B à chapitres internes (« 2 of 13 », Starts At 4:22, AAC) et livre
+  MP3 à un fichier par chapitre (« 1 of 3 », MP3 64 kbps) ; depuis Up
+  next, le chapitre en cours affiche son temps restant, les autres
+  n'offrent que Chapter Info, Save as Playlist et Pause After.
+
 ### Up next : Move aussi sur la piste en cours
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : Move manquait au menu des pistes d'Up next.
@@ -536,8 +557,8 @@ Le champ **Portée** dit à qui la modification profite :
   partagées par les arrêts brutaux du sim) ressort du boot avec zéro
   case partagée (98 entrées → 91) ; les clés écartées se redécodent à
   l'affichage. Les deux « Alice » montrent enfin leurs pochettes
-  distinctes : cover.jpg pour la version MP3, placeholder pour le M4B
-  qui n'embarque aucune image.
+  distinctes : le M4B la sienne, embarquée (atome `covr` que ffprobe ne
+  signale pas), la version MP3 son cover.jpg sur l'appareil.
 
 ### Pochettes mélangées : le chargeur lisait des chemins recyclés
 - **Portée** : interface. `apps/shell/shell.c`.

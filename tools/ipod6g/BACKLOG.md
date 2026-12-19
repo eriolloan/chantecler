@@ -251,9 +251,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   le 21/12).~~ Fait le 21/12 : Move existait sur les autres pistes
   depuis le 16/12, mais pas sur celle en cours, où s'ouvre Up next ; il
   y est maintenant (Remove reste exclu : il couperait la lecture).
-- Pas de Track Info pour les chapitres d'audiobook (menus d'Up next et
+- ~~Pas de Track Info pour les chapitres d'audiobook (menus d'Up next et
   de la bibliothèque) ; à décider : équivalent « Chapter Info » ou info
-  du fichier porteur (signalé le 21/12).
+  du fichier porteur (signalé le 21/12).~~ Fait le 21/12 : Chapter Info
+  réunit les deux (place dans le livre puis fichier porteur) ; Up next
+  en mode livre n'offre plus Remove/Move/Reshuffle.
 - Music : entrée « Recent » : dernière file de lecture (confirmation si
   une file est en cours) et éléments écoutés récemment, hors podcasts et
   livres.

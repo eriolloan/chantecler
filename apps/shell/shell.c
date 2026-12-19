@@ -6578,23 +6578,52 @@ static void fmt_length(char *buf, size_t n, unsigned long ms)
         rb->snprintf(buf, n, "%lu:%02lu", s / 60, s % 60);
 }
 
-/* a track's, the one playing's as playback has it, any other's read
-   from its file */
+/* a file's tags, the one playing's as playback has it, any other's read
+   from the file */
+static struct mp3entry *info_id3_of(const char *file)
+{
+    struct mp3entry *id3 = playing_id3();
+    if (id3 && !rb->strcmp(db_rel(id3->path), db_rel(file)))
+        return id3;
+    id3 = &info_id3;
+    rb->memset(id3, 0, sizeof(*id3));
+    int fd = rb->open(file, O_RDONLY);
+    if (fd >= 0)
+    {
+        rb->get_metadata(id3, fd, file);
+        rb->close(fd);
+    }
+    return id3;
+}
+
+/* what the file is: format, rates, size */
+static void info_tech(const struct mp3entry *id3)
+{
+    char buf[48];
+    if (id3->codectype)
+        info_row("Format", rb->get_codec_string(id3->codectype));
+    if (id3->bitrate)
+    {
+        rb->snprintf(buf, sizeof(buf), "%s%u kbps", id3->vbr ? "~" : "", id3->bitrate);
+        info_row("Bitrate", buf);
+    }
+    if (id3->frequency)
+    {
+        rb->snprintf(buf, sizeof(buf), "%lu.%lu kHz", id3->frequency / 1000,
+                     id3->frequency % 1000 / 100);
+        info_row("Sample Rate", buf);
+    }
+    if (id3->filesize)
+    {
+        fmt_size(buf, sizeof(buf), id3->filesize >> 10);
+        info_row("Size", buf);
+    }
+}
+
 static void info_track(const char *file)
 {
     char buf[48];
-    struct mp3entry *id3 = playing_id3();
-    if (!id3 || rb->strcmp(db_rel(id3->path), db_rel(file)))
-    {
-        id3 = &info_id3;
-        rb->memset(id3, 0, sizeof(*id3));
-        int fd = rb->open(file, O_RDONLY);
-        if (fd >= 0)
-        {
-            rb->get_metadata(id3, fd, file);
-            rb->close(fd);
-        }
-    }
+    struct mp3entry *id3 = info_id3_of(file);
     const char *slash = rb->strrchr(file, '/');
     info.title = "Track Info";
     rb->strlcpy(info.name, id3->title ? id3->title : slash ? slash + 1 : file,
@@ -6624,24 +6653,40 @@ static void info_track(const char *file)
         fmt_length(buf, sizeof(buf), id3->length);
         info_row("Length", buf);
     }
-    if (id3->codectype)
-        info_row("Format", rb->get_codec_string(id3->codectype));
-    if (id3->bitrate)
+    info_tech(id3);
+}
+
+/* a book's chapter: where it stands in the book and how far it was
+   heard, then the file it is or is a part of */
+static void info_chapter(const struct column *c, int k)
+{
+    char buf[48];
+    const struct item *it = &c->items[k];
+    info.title = "Chapter Info";
+    rb->strlcpy(info.name, it->name, sizeof(info.name));
+    /* Up next's chapters are bcol's rows, the book named there */
+    info_row("Book", c->title ? c->title : bcol.title);
+    info_row("Author", c->title ? c->author : bcol.author);
+    rb->snprintf(buf, sizeof(buf), "%d of %d", k + 1, c->count);
+    info_row("Chapter", buf);
+    if (it->seek >= 0)      /* a part of its file */
     {
-        rb->snprintf(buf, sizeof(buf), "%s%u kbps", id3->vbr ? "~" : "", id3->bitrate);
-        info_row("Bitrate", buf);
+        fmt_length(buf, sizeof(buf), it->seek);
+        info_row("Starts At", buf);
     }
-    if (id3->frequency)
+    if (it->len > 0)
     {
-        rb->snprintf(buf, sizeof(buf), "%lu.%lu kHz", id3->frequency / 1000,
-                     id3->frequency % 1000 / 100);
-        info_row("Sample Rate", buf);
+        fmt_length(buf, sizeof(buf), it->len);
+        info_row("Length", buf);
     }
-    if (id3->filesize)
-    {
-        fmt_size(buf, sizeof(buf), id3->filesize >> 10);
-        info_row("Size", buf);
-    }
+    if (it->sort == EP_NEW)
+        rb->strlcpy(buf, "Not started", sizeof(buf));
+    else
+        left_str(buf, sizeof(buf), it->sort, it->len - it->at, false);
+    info_row("Status", buf);
+    const char *slash = rb->strrchr(it->file, '/');
+    info_row("File", slash ? slash + 1 : it->file);
+    info_tech(info_id3_of(it->file));
 }
 
 static void cat_filters(const struct column *c, int k, struct column *n);
@@ -6700,6 +6745,8 @@ static void info_open(const struct column *c, int k)
     info.n = info.top = 0;
     if (c->kind == K_ALBUMS)
         info_album(c, k);
+    else if (c->kind == K_CHAPTERS)
+        info_chapter(c, k);
     else
         info_track(c->items[k].file);
     view = V_INFO;
@@ -9940,7 +9987,8 @@ static void menu_confirm(struct column *m, struct arena *ar, int act, const char
 static bool menu_on(enum colkind k)
 {
     return k == K_ARTISTS || k == K_ALBUMS || k == K_GENRES || k == K_TRACKS
-           || k == K_PLTRACKS || k == K_PLAYLISTS || k == K_EPISODES || k == K_BOOKS;
+           || k == K_PLTRACKS || k == K_PLAYLISTS || k == K_EPISODES || k == K_BOOKS
+           || k == K_CHAPTERS;
 }
 
 /* Play Next and Queue add to what plays: there has to be something */
@@ -9965,6 +10013,8 @@ static void menu_open(void)
         menu_add(m, MA_CHAPTERS, "Chapters");
         menu_add(m, MA_FINISHED, it->sort == EP_DONE ? "Mark Unfinished" : "Mark Finished");
     }
+    else if (c->kind == K_CHAPTERS)
+        menu_add(m, MA_INFO, "Chapter Info");
     else
     {
         if (c->kind == K_EPISODES)
@@ -10154,25 +10204,33 @@ static void qm_show(bool open)
 
 /* the menu of row k: the track playing is rated, the others removed;
    any moved, the one playing too, which plays on; the whole list
-   reshuffled, playback paused after a track or an album */
+   reshuffled, playback paused after a track or an album. A book's
+   chapters are its own order, not the playlist's: none removed, moved
+   or reshuffled, their info a chapter's. */
 static void qm_open_for(int k)
 {
     qm_k = k;
     menu_reset(&qmcol, qm_items);
-    if (k == rb->playlist_get_display_index() - 1)
+    if (q_book)
+    {
+        if (rating_ok() && k == book_live_at(&bcol, playing_id3()))
+            menu_add(&qmcol, MA_RATING, "Rating");
+    }
+    else if (k == rb->playlist_get_display_index() - 1)
     {
         if (rating_ok())
             menu_add(&qmcol, MA_RATING, "Rating");
     }
     else
         menu_add(&qmcol, MA_REMOVE, "Remove");
-    if (qcol.count > 1)
+    if (!q_book && qcol.count > 1)
         menu_add(&qmcol, MA_MOVE, "Move");
-    if (!q_book && k < qcol.count && qcol.items[k].file)
-        menu_add(&qmcol, MA_INFO, "Track Info");
+    if (k < qcol.count && qcol.items[k].file)
+        menu_add(&qmcol, MA_INFO, q_book ? "Chapter Info" : "Track Info");
     if (qmcol.count)
         menu_add(&qmcol, MA_SEP, "");
-    menu_add(&qmcol, MA_RESHUFFLE, "Reshuffle");
+    if (!q_book)
+        menu_add(&qmcol, MA_RESHUFFLE, "Reshuffle");
     menu_add(&qmcol, MA_SAVEPL, "Save as Playlist");
     menu_add(&qmcol, MA_PAUSE, "Pause After");
     tick();
@@ -11062,9 +11120,9 @@ static void handle(long b)
                 if (rep && !sel_long)
                 {
                     sel_long = true;
-                    if (q_open && !q_book)
+                    if (q_open)
                         qm_open_for(qcol.sel);
-                    else if (!q_open)
+                    else
                     {
                         seek_on = false;
                         np_quick = !np_quick;
