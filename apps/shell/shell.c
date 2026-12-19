@@ -2254,7 +2254,20 @@ struct artslot { uint32_t key; unsigned long t, used; };
    its folder's image file first, then the first of its episodes that
    embeds one; an episode's, only what it embeds */
 enum { AH_SETTING, AH_SHOW, AH_EPISODE };
-struct artwant { uint32_t key; int32_t seek; const char *path; int how; };
+/* the path is the want's own: the drawing code's strings live in column
+   arenas that are recycled while the loader still holds the want, and a
+   stale pointer once decoded another row's cover into this key's cache
+   slot (covers swapped at random, kept across sessions) */
+struct artwant { uint32_t key; int32_t seek; int how; char path[MAX_PATH]; };
+
+static void want_set(struct artwant *w, uint32_t key, int32_t seek,
+                     const char *path, int how)
+{
+    w->key = key;
+    w->seek = seek;
+    w->how = how;
+    rb->strlcpy(w->path, path ? path : "", sizeof(w->path));
+}
 
 static struct idxent *aidx;             /* sorted by key */
 static int aidx_n, art_slots;
@@ -2686,13 +2699,13 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
         return true;
     }
 
-    if (path)
+    if (path && path[0])
         rb->strlcpy(art_path, path, sizeof(art_path));
     unsigned long t0 = NOW_US();
     static bool dec_up;
     boost(&dec_up, true);       /* a cover comes in four times sooner */
     art_decoding = true;
-    bool ok = (path || art_track(seek)) && art_decode(ART_S, art_tmp, how);
+    bool ok = ((path && path[0]) || art_track(seek)) && art_decode(ART_S, art_tmp, how);
     art_decoding = false;
     boost(&dec_up, false);
     unsigned long dt = NOW_US() - t0;
@@ -2775,12 +2788,12 @@ static bool hero_load(const struct artwant *w, bool decode)
         return false;
     }
     hero.key = 0;
-    if (w->path)
+    if (w->path[0])
         rb->strlcpy(art_path, w->path, sizeof(art_path));
     static bool dec_up;
     boost(&dec_up, true);
     art_decoding = true;
-    bool ok = (w->path || art_track(w->seek)) && art_decode(HERO_S, hero_px, w->how);
+    bool ok = (w->path[0] || art_track(w->seek)) && art_decode(HERO_S, hero_px, w->how);
     art_decoding = false;
     boost(&dec_up, false);
     if (!ok)
@@ -2844,7 +2857,7 @@ static bool art_check(const struct artwant *w)
     }
     aidx[i].v |= IDX_CHECKED;
     uint32_t v = aidx[i].v, was = aidx[i].sig;
-    if (w->path)
+    if (w->path[0])
         rb->strlcpy(art_path, w->path, sizeof(art_path));
     else if (!art_track(w->seek))
         return true;        /* the album is gone from the database */
@@ -3009,9 +3022,9 @@ static const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int 
         if (x >= 0 && (aidx[x].v & 1) && !(aidx[x].v & IDX_CHECKED))
         {
             if (big && n_want_big < (int)ARRAYLEN(want_big))
-                want_big[n_want_big++] = (struct artwant){ key, seek, path, how };
+                want_set(&want_big[n_want_big++], key, seek, path, how);
             else if (!big && n_want_th < WANT_THUMBS)
-                want_th[n_want_th++] = (struct artwant){ key, seek, path, how };
+                want_set(&want_th[n_want_th++], key, seek, path, how);
             art_poke();
         }
         return (big ? big_px + i * ART_PX : thumb_px + i * THUMB_PX);
@@ -3022,9 +3035,9 @@ static const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int 
         return NULL;
     }
     if (big && n_want_big < (int)ARRAYLEN(want_big))
-        want_big[n_want_big++] = (struct artwant){ key, seek, path, how };
+        want_set(&want_big[n_want_big++], key, seek, path, how);
     else if (!big && n_want_th < WANT_THUMBS)
-        want_th[n_want_th++] = (struct artwant){ key, seek, path, how };
+        want_set(&want_th[n_want_th++], key, seek, path, how);
     art_poke();
     return NULL;
 }
@@ -3065,7 +3078,7 @@ static const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int
         *fade = art_fade(&hero);
         return hero_px;
     }
-    want_hero = (struct artwant){ key, seek, path, how };
+    want_set(&want_hero, key, seek, path, how);
     hero_wanted = true;
     art_poke();
     return NULL;

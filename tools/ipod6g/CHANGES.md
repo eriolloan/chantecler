@@ -464,6 +464,31 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Pochettes mélangées : le chargeur lisait des chemins recyclés
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : pochettes échangées entre albums sans rapport (« Familiar »
+  d'Agnes Obel affichée pour « Adiemus »), au hasard d'un redémarrage à
+  l'autre, partout en 32/140 px (listes, NP, Up next) ; seule la version
+  240 px de l'accueil finissait juste. Déjà vu sur les playlists.
+- **Cause** : les demandes du chargeur (`struct artwant`) gardaient un
+  pointeur `path` vers les chaînes des arenas de colonnes. `queue_fill`
+  recycle son arena puis fait des E/S disque (yields) : le chargeur
+  consommait alors des demandes de l'image précédente dont la chaîne
+  venait d'être écrasée par le chemin d'une autre piste. Il décodait la
+  pochette de cette piste et l'écrivait **au cache disque sous la clé de
+  la ligne d'origine** — d'où la persistance et l'aléa (ça dépend de la
+  chaîne réécrite au même offset). Le héros 240 px part du chemin stable
+  de la piste en cours, donc correct. Les clés (album ⊕ artiste, corrigées
+  le 20/12) n'étaient pas en cause.
+- **Correction** : chaque demande possède son chemin (`char path[MAX_PATH]`
+  copié par `want_set()` au moment où l'écran demande la pochette, tant
+  que la chaîne de la ligne dessinée est valide). `want_hero` pareil ;
+  ~4 Ko de statique en plus.
+- **Résultat** : vignettes correctes au simulateur (liste des albums,
+  Up next, défilement). Les entrées déjà empoisonnées du cache de
+  l'appareil se soignent seules : `art_check` revérifie la signature de
+  la source une fois par session et redécode en cas d'écart.
+
 ### Panic « invalid handle unpin: 0 » au branchement USB
 - **Portée** : générique. `apps/tagcache.c`, `apps/tree.c`, `5d7995a`.
 - **Cause** : au branchement USB, `tree_flush()` libérait le cache RAM de la

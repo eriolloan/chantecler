@@ -182,9 +182,16 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   fichier ; « Habibi » précisément vient sans doute d'une image de
   dossier parent trouvée par `search_albumart_files` — à confirmer avec
   l'arborescence réelle. **Clés corrigées le 20/12** (`album_key`
-  album ⊕ artiste partout) ; reste à vérifier sur l'appareil, et à
-  inspecter l'arborescence Agricantus au prochain branchement pour le
-  cas « Habibi ».
+  album ⊕ artiste partout). **Seconde cause trouvée et corrigée le
+  21/12** après un nouvel échange (« Familiar » d'Agnes Obel sur
+  « Adiemus », aléatoire entre redémarrages, persistant en 32/140 px,
+  héros 240 px correct) : les demandes du chargeur gardaient des
+  pointeurs vers les chaînes des arenas, recyclées par `queue_fill`
+  pendant ses E/S ; la mauvaise pochette était écrite au cache disque
+  sous la clé d'une autre ligne. Les demandes copient maintenant leur
+  chemin (`want_set`), le cache empoisonné se soigne via `art_check`.
+  À vérifier sur l'appareil ; reste l'arborescence Agricantus pour
+  « Habibi » au prochain branchement.
 - Transition Settings › General → Language : défauts visuels ; au
   retour, les lignes de langue ne partent qu'après l'arrivée des lignes
   de la vue qui revient. **Diagnostiqué le 20/12, rafales au ralenti
@@ -226,6 +233,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   dans General (Time & Date, Language, Battery, Storage), vue Battery
   avec note, Sound Check renommé Normalize Volume ; Scrolling Text reste
   dans Display, Surround (Haas) dans Audio Effects.
+- Up next : il manque Move dans le menu contextuel des pistes (signalé
+  le 21/12).
+- Pas de Track Info pour les chapitres d'audiobook (menus d'Up next et
+  de la bibliothèque) ; à décider : équivalent « Chapter Info » ou info
+  du fichier porteur (signalé le 21/12).
 - Music : entrée « Recent » : dernière file de lecture (confirmation si
   une file est en cours) et éléments écoutés récemment, hors podcasts et
   livres.
