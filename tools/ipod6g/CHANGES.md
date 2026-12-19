@@ -62,7 +62,19 @@ Le champ **Portée** dit à qui la modification profite :
   du plein écart, et une image calée ne retarde rien (le battement
   suivant rattrape, horloge resynchronisée au départ du geste). Le
   pilote LCD avait été mis hors de cause par `frames-lcdsleep.txt`
-  (42-44 i/s soutenues). À confirmer sur l'appareil.
+  (42-44 i/s soutenues).
+  **Cause racine, trouvée par l'expérience témoin** (une jauge Volume
+  brute, sans lissage, à la place de Sleep — TEMPTEST) : elle traînait
+  **pareil**. Après chaque image, Now Playing au repos dormait dans un
+  `rb->sleep(HZ/4)` aveugle aux boutons : toute entrée sur NP — crans,
+  touches — attendait jusqu'à 250 ms dans la file, puis arrivait en
+  paquet. Le sommeil est remplacé par le plafonnement du timeout de
+  l'attente de boutons (`button_get_w_tmo`, HZ/4 sur NP au repos) : même
+  cadence de réveil pour l'affichage du temps écoulé, mais un cran ou
+  une touche réveille la boucle immédiatement. Toutes les couches
+  précédentes restent justes (crans non perdus, lissage temporel
+  proportionnel) ; elles masquaient chacune un étage du même symptôme.
+  À confirmer sur l'appareil, puis retirer la jauge Volume TEMPTEST.
 
 ### Les pochettes sont clées par album et artiste
 - **Portée** : interface. `apps/shell/shell.c`.

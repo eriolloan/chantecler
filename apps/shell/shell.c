@@ -11334,6 +11334,8 @@ static void run(void)
             session_end();      /* idle: the next movement is a new animation */
         /* while the art loader works, look for what it brings in often */
         long tmo = art_idle ? HZ / 2 : HZ / 25;
+        if (np_open && !tk_on)
+            tmo = MIN(tmo, HZ / 4);     /* the elapsed time redraws at 4 Hz */
         if (view == V_KB && kb.touched)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
         if (toast_on && !anim)  /* up again when it starts fading out */
@@ -11461,11 +11463,11 @@ static void run(void)
             dirty = false;
             if (np_open && !tk_on)
                 np_drawn = t0;
-            scr_ms = scr_next(NOW_US());
-            if (np_open && !tk_on && !anim)
-                rb->sleep(scr_ms >= 0 && scr_ms < 250 ? scr_ms * HZ / 1000 + 1 : HZ / 4);
-            else
-                rb->yield();    /* threads are cooperative: let playback run */
+            /* no blind sleep here: Now Playing's pace lives in the button
+               wait's timeout, so a wheel notch or a key wakes the loop at
+               once — the old sleep gated every input on NP at 4 Hz, and
+               notches gathered into one late, bunched event */
+            rb->yield();        /* threads are cooperative: let playback run */
         }
         else
         {
