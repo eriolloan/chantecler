@@ -5156,24 +5156,40 @@ static struct mp3entry *playing_id3(void)
     return (rb->audio_status() & AUDIO_STATUS_PLAY) ? rb->audio_current_track() : NULL;
 }
 
-/* brightness glides: the wheel moves the target (the saved setting), each
-   frame walks the applied value toward it, so grouped notches sweep the
-   gauge and the backlight through the values between instead of jumping */
+/* brightness glides: the wheel moves the target (the saved setting), the
+   applied value walks toward it with time — like the duration bar — so
+   grouped notches sweep the gauge and the backlight through the values
+   between, and a stalled frame delays nothing: the next one catches up */
+#define LIGHT_UNIT_US 10000     /* one brightness unit per 10 ms */
 static int light_cur = -1;
+static unsigned long light_t;   /* the sweep's clock, loop time */
+static bool light_sync;         /* easing just began: set the clock first */
 static bool light_easing(void)
 {
     return light_cur >= 0 && light_cur != rb->global_settings->brightness;
 }
-static bool light_step(void)
+static bool light_step(unsigned long t)
 {
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
     if (!light_easing())
         return false;
-    int d = rb->global_settings->brightness - light_cur;
-    light_cur += clampi(d, -2, 2);
-    rb->backlight_set_brightness(light_cur);
-    return true;    /* a frame shows the gauge's new position */
+    if (light_sync)
+    {
+        light_sync = false;     /* the loop may have slept until the event */
+        light_t = t;
+        return true;
+    }
+    int units = (int)((t - light_t) / LIGHT_UNIT_US);
+    if (units)
+    {
+        light_t += (unsigned long)units * LIGHT_UNIT_US;
+        light_cur += clampi(rb->global_settings->brightness - light_cur,
+                            -units, units);
+        rb->backlight_set_brightness(light_cur);
+    }
+    return true;    /* a frame shows the gauge's position, easing goes on */
 #else
+    (void)t;
     return false;
 #endif
 }
@@ -10439,6 +10455,8 @@ static void light_by(int dir)
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
     if (light_cur < 0)
         light_cur = rb->global_settings->brightness;
+    if (!light_easing())
+        light_sync = true;      /* starting: sync the clock to the loop's */
     int v = clampi(rb->global_settings->brightness + 2 * dir,
                    MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING);
     rb->global_settings->brightness = v;    /* light_step walks to it */
@@ -11339,7 +11357,7 @@ static void run(void)
         dirty |= kb_wheel();
 #endif
         seek_wind();
-        dirty |= light_step();
+        dirty |= light_step(NOW_US());
         bool kb_held = kb_step();
         if (!anim && !tk_on)
         {

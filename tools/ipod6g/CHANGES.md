@@ -48,9 +48,17 @@ Le champ **Portée** dit à qui la modification profite :
   comme animation dans la condition recalculée en bas de boucle — c'est
   elle qui décide le sommeil de 250 ms (`HZ/4`) du repos NP, resté actif
   à la deuxième tentative, d'où une traîne identique sur NP seulement.
-  Attendu : ~84 unités/s, jauge complète en 0,75 s. Le pilote LCD a été
-  mis hors de cause par le relevé `frames-lcdsleep.txt` (42-44 i/s
-  soutenues après le passage au sémaphore). À confirmer sur l'appareil.
+  Restaient des à-coups et jusqu'à 2 s de traîne (observation
+  utilisateur) : le lissage avançait **par image** (±2), donc chaque
+  calage d'images de l'appareil (disque, mise en tampon) calait et
+  retardait la jauge d'autant. Passé au **temps**, comme la barre de
+  durée : une unité par 10 ms depuis la dernière marche (reste conservé,
+  horloge resynchronisée au départ du geste car la boucle a pu dormir) ;
+  une image calée ne retarde plus rien, la suivante rattrape. Jauge
+  complète en ~0,6 s. Le pilote LCD a été mis hors de cause par le
+  relevé `frames-lcdsleep.txt` (42-44 i/s soutenues après le passage au
+  sémaphore) ; les calages eux-mêmes restent visibles dans la section
+  « late frames » du relevé. À confirmer sur l'appareil.
 
 ### Les pochettes sont clées par album et artiste
 - **Portée** : interface. `apps/shell/shell.c`.
