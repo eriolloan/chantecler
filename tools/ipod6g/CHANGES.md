@@ -77,6 +77,28 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** (utilisateur, sur l'appareil) : les deux jauges collent
   au geste. Jauge Volume TEMPTEST retirée, Sleep de retour.
 
+### Settings réorganisés : section System, vue Battery, Normalize Volume
+- **Portée** : interface. `apps/shell/shell.c`.
+- **Constat** : General mélangeait réglages d'usage, système et
+  informations ; la capacité batterie, utile seulement après un
+  changement de batterie, y occupait une ligne sans explication ; « Sound
+  Check » n'évoquait rien.
+- **Correction** :
+  - General : Idle Poweroff, Wheel Clicks ; section **System** (Time &
+    Date, Language, Battery, Storage) ; Music (Auto Update) ; About
+    (Version, Legal Notices).
+  - **Battery** ouvre une vue : la charge sous le titre, le réglage
+    Capacity, et une note courte non sélectionnable (« Bigger battery
+    fitted? Set its capacity for truer estimates. »). Nouveau type de
+    ligne `P_NOTE`. La ligne de General montre la charge à droite.
+  - « Sound Check » devient **Normalize Volume**. Ce n'est pas un doublon
+    de Volume Leveling : l'un applique un gain fixe lu dans les tags
+    (ReplayGain), l'autre compresse la dynamique en temps réel.
+  - Le mode faible latence des effets ne s'active que pour Audio
+    Effects, plus pour tout panneau superposé.
+- **Résultat** : vérifié au simulateur (Sound, General, vue Battery,
+  réglage de la capacité). À confirmer sur l'appareil.
+
 ### L'escalier des transitions de niveau est borné et ordonné
 - **Portée** : interface. `apps/shell/shell.c` (`fx_for`).
 - **Constat** (Settings › General ⇄ Language, le plus visible car les

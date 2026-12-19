@@ -216,11 +216,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   Audiobooks : montrer le dernier élément lu ou en cours même sans
   lecture lancée depuis la section, sinon un contenu de remplacement
   (statistiques ou icône).
-- Settings : renommer « General » en « System » ; revoir l'ordre des
-  entrées ; la capacité batterie sous General › Battery, comme Storage
-  (indication sur l'item, détail et réglage dans une vue dédiée). À
-  décider dans la même passe : la place de Sound Check, de Scrolling
-  Text et de Haas dans le nouvel ordre.
+- ~~Settings : revoir l'ordre, batterie dans une vue dédiée, place de
+  Sound Check, Scrolling Text et Haas.~~ Fait le 20/12 : section System
+  dans General (Time & Date, Language, Battery, Storage), vue Battery
+  avec note, Sound Check renommé Normalize Volume ; Scrolling Text reste
+  dans Display, Surround (Haas) dans Audio Effects.
 - Music : entrée « Recent » : dernière file de lecture (confirmation si
   une file est en cours) et éléments écoutés récemment, hors podcasts et
   livres.

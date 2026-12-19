@@ -660,7 +660,10 @@ static const char *soon_ctx, *soon_count;   /* what an empty page says */
 /* settings: the core's categories, each a panel of rows bound to the
    core's own settings, which apply and save at once; links open screens
    only the core has */
-enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO, P_PANEL };
+/* P_NOTE: a short muted text under a panel's rows, not selectable;
+   P_PANEL: a panel over this one, its off the PANEL_ index */
+enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO, P_PANEL, P_NOTE };
+enum { PANEL_FX, PANEL_BATTERY };
 /* what an info row reads, in its off */
 enum { INFO_VERSION, INFO_STORAGE, INFO_BATTERY };
 /* steps: a value SELECT steps through, though the core's setting is one
@@ -672,9 +675,9 @@ struct prow { enum pkind kind; int lang; const char *text; size_t off; bool step
 #define PR_INFO(t, id)  { P_INFO, -1, (t), (id), false }
 static const struct prow sound_rows[] = {
     PR_LINK(LANG_EQUALIZER),
-    { P_PANEL, -1, "Audio Effects", 0, false },
+    { P_PANEL, -1, "Audio Effects", PANEL_FX, false },
     /* ReplayGain in one switch: replaygain_type's row */
-    { P_SETTING, -1, "Sound Check", offsetof(struct user_settings, replaygain_settings.type), false },
+    { P_SETTING, -1, "Normalize Volume", offsetof(struct user_settings, replaygain_settings.type), false },
     PR_HEAD(LANG_HEADPHONES),
     PR_SET(LANG_HEADPHONE_PLUG_RESUME, unplug_resume),
     PR_SET(LANG_VOLUME_LIMIT, volume_limit),
@@ -706,24 +709,36 @@ static const struct prow display_rows[] = {
 };
 static const struct prow general_rows[] = {
     PR_SET(LANG_POWEROFF_IDLE, poweroff),
-#if BATTERY_CAPACITY_INC > 0
-    /* a battery swapped for a bigger one: its level and time left need it */
-    PR_SET(LANG_BATTERY_CAPACITY, battery_capacity),
-#endif
 #ifdef HAVE_HARDWARE_CLICK
     { P_SETTING, LANG_KEYCLICK_HARDWARE, "Wheel Clicks",
       offsetof(struct user_settings, keyclick_hardware), false },
 #endif
+    { P_HEADER, -1, "System", 0, false },
     PR_LINK(LANG_TIME_MENU),
     PR_LINK(LANG_LANGUAGE),
+#if BATTERY_CAPACITY_INC > 0
+    { P_PANEL, -1, "Battery", PANEL_BATTERY, false },
+#else
+    PR_INFO("Battery", INFO_BATTERY),
+#endif
+    PR_INFO("Storage", INFO_STORAGE),
     { P_HEADER, -1, "Music", 0, false },
     PR_SET(LANG_TAGCACHE_AUTOUPDATE, tagcache_autoupdate),
     PR_HEAD(LANG_ABOUT),
     PR_INFO("Version", INFO_VERSION),
-    PR_INFO("Storage", INFO_STORAGE),
-    PR_INFO("Battery", INFO_BATTERY),
     PR_LINK(LANG_LEGAL_NOTICES),
 };
+#if BATTERY_CAPACITY_INC > 0
+/* General's Battery, a panel of its own, its charge under the title: the
+   capacity a swapped battery needs for its level and time left to hold */
+static const struct prow battery_rows[] = {
+    { P_SETTING, LANG_BATTERY_CAPACITY, "Capacity",
+      offsetof(struct user_settings, battery_capacity), false },
+    /* wrap2 takes 63 characters at most */
+    { P_NOTE, -1, "Bigger battery fitted? Set its capacity for truer estimates.",
+      0, false },
+};
+#endif
 /* the core's System screen, in its order: no rows, a core screen */
 static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
     { LANG_SOUND,       sound_rows,   ARRAYLEN(sound_rows) },
@@ -2117,9 +2132,11 @@ static bool panel_slider(const struct column *c, int k)
 /* ---------- rows ---------- */
 static bool row_is_header(const struct column *c, int k)
 {
-    return (c->kind == K_PANEL && c->ps->rows[k].kind == P_HEADER)
+    return (c->kind == K_PANEL && (c->ps->rows[k].kind == P_HEADER
+                                   || c->ps->rows[k].kind == P_NOTE))
            || (c->kind == K_MENU && c->items[k].sort == MA_SEP);
 }
+#define NOTE_H 48           /* a panel's note: two lines of small type */
 
 /* a menu's rows with a value under their label are two lines high */
 static bool menu_tall(const struct column *c, int k)
@@ -2165,7 +2182,8 @@ static int row_sel_k(const struct column *c, int k)
 static int row_h(const struct column *c, int k)
 {
     if (row_is_header(c, k))
-        return c->kind == K_MENU ? MENU_SEP_H : HEADER_H;
+        return c->kind == K_MENU ? MENU_SEP_H
+             : c->ps->rows[k].kind == P_NOTE ? NOTE_H : HEADER_H;
     int o = row_open(c, k);
     int base = menu_tall(c, k) ? ROW2_H : row_base(c);
     int h = base + (row_sel_k(c, k) - base) * o / 256;
@@ -4493,6 +4511,15 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
         text(ox + TEXT_INSET, y + 8, buf, F_CAP, mix(C_BG, C_MUTED, al));
         return;
     }
+    if (p->kind == P_NOTE)
+    {
+        char l[2][64];
+        int n;
+        wrap2(it->name, F_SUB, w - 2 * TEXT_INSET, l, &n, NULL);
+        for (int i = 0; i < n; i++)
+            text(ox + TEXT_INSET, y + 10 + i * 17, l[i], F_SUB, mix(C_BG, C_MUTED, al));
+        return;
+    }
     if (p->kind == P_INFO)
     {
         /* the value on the right; Storage opens a view of its own */
@@ -4530,10 +4557,13 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     if (!s)
     {
         *t++ = (struct row_part){ .kind = RP_TEXT, .gap = 8, .s = ">" };
-        /* the Equalizer's link says the preset it is on */
+        /* the Equalizer's link says the preset it is on, Battery its level */
         if (p->kind == P_LINK && p->lang == LANG_EQUALIZER)
             *t = (struct row_part){ .kind = RP_TEXT, .muted = true, .gap = 8,
                                     .s = eq_name() };
+        else if (p->kind == P_PANEL && p->off == PANEL_BATTERY)
+            *t = (struct row_part){ .kind = RP_TEXT, .muted = true, .gap = 8,
+                                    .s = info_value(INFO_BATTERY, buf, sizeof(buf)) };
     }
     else if (set_is(s, F_BOOL_SETTING))
         *t = (struct row_part){ .kind = RP_SWITCH, .w = 28, .gap = 8,
@@ -8783,7 +8813,12 @@ static void header_for(int d)
     /* a category: its name is in the title */
     if (c->kind == K_PANEL)
     {
-        set_header(d, titled(d) ? "" : cols[d - 1].items[cols[d - 1].sel].name, "", "");
+        const char *sub = "";
+#if BATTERY_CAPACITY_INC > 0
+        if (c->ps->src == battery_rows)     /* the charge, as General's row says it */
+            sub = info_value(INFO_BATTERY, count, sizeof(count));
+#endif
+        set_header(d, titled(d) ? "" : cols[d - 1].items[cols[d - 1].sel].name, "", sub);
         return;
     }
     if (c->kind == K_SOON)
@@ -9062,7 +9097,7 @@ static void lv_set(int v)
     dsp_set_compressor(c);
 }
 
-/* Sound Check: ReplayGain, by album, by track when shuffled, kept from
+/* Normalize Volume: ReplayGain, by album, by track when shuffled, kept from
    clipping; or off */
 static bool sc;
 
@@ -10125,7 +10160,12 @@ static void panel_select(void)
             return;
         struct column *n = &cols[depth + 1];
         reset_column(n, depth + 1);
-        panel_open(n, fx_rows, ARRAYLEN(fx_rows), &pst[1]);
+#if BATTERY_CAPACITY_INC > 0
+        if (p->off == PANEL_BATTERY)
+            panel_open(n, battery_rows, ARRAYLEN(battery_rows), &pst[1]);
+        else
+#endif
+            panel_open(n, fx_rows, ARRAYLEN(fx_rows), &pst[1]);
         header_for(depth + 1);
         start_level(depth + 1, "enter");
         return;
@@ -10279,7 +10319,8 @@ static bool effects_shown(void)
     if (view == V_EQ || (qs_open && qs_page))
         return true;
     const struct column *c = &cols[depth];
-    return !np_open && !home_on && !view && c->kind == K_PANEL && c->ps == &pst[1];
+    return !np_open && !home_on && !view && c->kind == K_PANEL && c->ps == &pst[1]
+           && pst[1].src == fx_rows;
 }
 
 /* ---------- home ---------- */
@@ -11184,7 +11225,7 @@ static void setup(void)
     pcat_names();
     chip_set[0] = rb->find_setting(&rb->global_settings->playlist_shuffle);
     chip_set[1] = rb->find_setting(&rb->global_settings->repeat_mode);
-    /* Sound Check keeps from clipping, settings saved before it too */
+    /* Normalize Volume keeps from clipping, settings saved before it too */
     if (rb->global_settings->replaygain_settings.type != REPLAYGAIN_OFF
         && !rb->global_settings->replaygain_settings.noclip)
         sc_set(true);
