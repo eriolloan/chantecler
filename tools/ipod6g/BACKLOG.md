@@ -153,21 +153,50 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   le 19/12 (`np_resume_open()`).
 - Le curseur de luminosité du quickscreen est très lent quand le
   quickscreen est ouvert par-dessus Now Playing ; normal ailleurs.
-  Pistes : le rythme des images (la pochette est redessinée sous le
-  panneau), ou l'accélération de la molette liée au temps entre
-  événements. À mesurer au simulateur et dans `frames.txt`.
+  **Diagnostiqué le 20/12** : `light_by()` ignore le nombre de crans de
+  l'événement (`wheel_notches()`, qui porte les crans accumulés et
+  l'accélération), contrairement aux autres réglages
+  (`setting_step(…, fast)`) et aux listes (`step * fast`). Dès que les
+  crans arrivent groupés — images plus lourdes sous le panneau sur NP —
+  ils s'écrasent en un seul pas de 2. Correctif : prendre `fast` dans
+  `light_by` (et la ligne Sleep).
 - Mélange des pochettes : les deux albums « Ethnosphere » (Agricantus)
   montrent la bonne pochette en liste mais celle de « Habibi » en haut à
   droite de l'accueil ; deux playlists partagent parfois la même
-  pochette, pas toujours la même. Piste : clé de cache bâtie sur le nom
-  d'album seul, sans artiste ni chemin ; « bonne en liste, mauvaise en
-  haut à droite » suggère deux chemins de recherche selon la taille
-  demandée.
+  pochette, pas toujours la même. **Diagnostiqué le 20/12, reproduit au
+  simulateur** (deux albums homonymes aux pochettes rouge et bleue) : la
+  clé de cache est le nom d'album seul (`name_key(album)`), une seule
+  case de cache par clé. Deux chemins divergent dès qu'une clé est
+  partagée : les listes et Now Playing lisent la case (la pochette du
+  premier album décodé), le héros de l'accueil décode depuis le chemin
+  de la piste en cours — rouge d'un côté, bleue de l'autre, reproduit à
+  l'écran. `art_check` ré-écrit en plus la case avec la source de la
+  dernière ligne dessinée (signature différente), d'où les pochettes qui
+  alternent entre sessions ; les playlists sont clées par l'album de
+  leurs deux premières pistes, mêmes collisions. Correctif : clé
+  album ⊕ albumartist (repli dossier), et les playlists par leur propre
+  fichier ; « Habibi » précisément vient sans doute d'une image de
+  dossier parent trouvée par `search_albumart_files` — à confirmer avec
+  l'arborescence réelle.
 - Transition Settings › General → Language : défauts visuels ; au
   retour, les lignes de langue ne partent qu'après l'arrivée des lignes
-  de la vue qui revient.
+  de la vue qui revient. **Diagnostiqué le 20/12, rafales au ralenti
+  40× au simulateur** : à l'aller, la ligne sélectionnée entrante est
+  dessinée translucide par-dessus le texte sortant encore opaque
+  (collisions de texte, chevrons orphelins) ; au retour, l'escalier de
+  sortie (`fx_for`, `stagger` 30 ms × ligne, « out on the way back up »)
+  fait partir les lignes du haut à ~240 ms d'une transition de 260 ms,
+  après l'arrivée de la vue qui revient, et les lignes sans partenaire
+  traînent à droite. Correctif : au retour, la colonne qui part doit
+  précéder ou accompagner celle qui arrive (escalier borné), et une
+  ligne entrante ne doit pas se mélanger au texte sortant (fondu du
+  sortant avant, ou fond opaque).
 - Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
   lance rien ; la lecture depuis une playlist marche.
+- Au lancement d'une nouvelle piste, il faut parfois quelques secondes
+  avant de pouvoir accéder à Now Playing (constaté le 20/12). Piste : le
+  démarrage de la lecture est synchrone et attendu hors transition
+  (`play_pending`), ou la mise en tampon avec le disque en rotation.
 
 ### Interface
 - Écran « Initialize database » au démarrage : pas au style du shell.
