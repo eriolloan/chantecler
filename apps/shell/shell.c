@@ -5164,14 +5164,17 @@ static bool light_easing(void)
 {
     return light_cur >= 0 && light_cur != rb->global_settings->brightness;
 }
-static void light_step(void)
+static bool light_step(void)
 {
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
     if (!light_easing())
-        return;
+        return false;
     int d = rb->global_settings->brightness - light_cur;
     light_cur += clampi(d, -2, 2);
     rb->backlight_set_brightness(light_cur);
+    return true;    /* a frame shows the gauge's new position */
+#else
+    return false;
 #endif
 }
 
@@ -11336,7 +11339,7 @@ static void run(void)
         dirty |= kb_wheel();
 #endif
         seek_wind();
-        light_step();
+        dirty |= light_step();
         bool kb_held = kb_step();
         if (!anim && !tk_on)
         {

@@ -39,10 +39,13 @@ Le champ **Portée** dit à qui la modification profite :
   Complément : la molette ne déplace plus que la **cible** (le réglage
   sauvé) ; chaque image, l'interface marche la valeur appliquée vers la
   cible (±2 par image, `light_step()`), et la jauge comme le
-  rétro-éclairage traversent les valeurs intermédiaires. La boucle reste
-  éveillée tant que la valeur n'a pas rejoint la cible
-  (`light_easing()` dans la condition `anim`). À confirmer sur
-  l'appareil.
+  rétro-éclairage traversent les valeurs intermédiaires. Première
+  version trop lente (plusieurs secondes de rattrapage, mesure
+  utilisateur) : le pas de lissage ne marquait pas l'image à redessiner,
+  et sur Now Playing au repos la jauge n'était redessinée qu'au rythme
+  du quart de seconde — 8 unités/s. Corrigé : chaque pas marque `dirty`,
+  le dessin cadence le lissage à l'écran (~84 unités/s, jauge complète
+  en 0,75 s). À confirmer sur l'appareil.
 
 ### Les pochettes sont clées par album et artiste
 - **Portée** : interface. `apps/shell/shell.c`.
