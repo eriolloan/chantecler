@@ -5157,10 +5157,11 @@ static struct mp3entry *playing_id3(void)
 }
 
 /* brightness glides: the wheel moves the target (the saved setting), the
-   applied value walks toward it with time — like the duration bar — so
-   grouped notches sweep the gauge and the backlight through the values
-   between, and a stalled frame delays nothing: the next one catches up */
-#define LIGHT_UNIT_US 10000     /* one brightness unit per 10 ms */
+   applied value closes a quarter of the gap each beat — far is fast, near
+   is slow — so the cursor and the backlight follow the hand's pace and
+   settle without trailing, and a stalled frame delays nothing: the next
+   beat catches up */
+#define LIGHT_UNIT_US 10000     /* the pursuit's beat, 10 ms */
 static int light_cur = -1;
 static unsigned long light_t;   /* the sweep's clock, loop time */
 static bool light_sync;         /* easing just began: set the clock first */
@@ -5183,8 +5184,15 @@ static bool light_step(unsigned long t)
     if (units)
     {
         light_t += (unsigned long)units * LIGHT_UNIT_US;
-        light_cur += clampi(rb->global_settings->brightness - light_cur,
-                            -units, units);
+        int tgt = rb->global_settings->brightness;
+        while (units-- && light_cur != tgt)
+        {
+            int d = tgt - light_cur;
+            int mag = (d < 0 ? -d : d) / 4;
+            if (!mag)
+                mag = 1;
+            light_cur += d < 0 ? -mag : mag;
+        }
         rb->backlight_set_brightness(light_cur);
     }
     return true;    /* a frame shows the gauge's position, easing goes on */

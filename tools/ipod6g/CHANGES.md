@@ -49,16 +49,20 @@ Le champ **Portée** dit à qui la modification profite :
   elle qui décide le sommeil de 250 ms (`HZ/4`) du repos NP, resté actif
   à la deuxième tentative, d'où une traîne identique sur NP seulement.
   Restaient des à-coups et jusqu'à 2 s de traîne (observation
-  utilisateur) : le lissage avançait **par image** (±2), donc chaque
-  calage d'images de l'appareil (disque, mise en tampon) calait et
-  retardait la jauge d'autant. Passé au **temps**, comme la barre de
-  durée : une unité par 10 ms depuis la dernière marche (reste conservé,
-  horloge resynchronisée au départ du geste car la boucle a pu dormir) ;
-  une image calée ne retarde plus rien, la suivante rattrape. Jauge
-  complète en ~0,6 s. Le pilote LCD a été mis hors de cause par le
-  relevé `frames-lcdsleep.txt` (42-44 i/s soutenues après le passage au
-  sémaphore) ; les calages eux-mêmes restent visibles dans la section
-  « late frames » du relevé. À confirmer sur l'appareil.
+  utilisateur) : le lissage avançait **par image** (±2), donc en retard
+  à chaque image calée ; passé au **temps** (une unité par 10 ms).
+  Restaient des accélérations-décélérations en retard sur le geste : le
+  relevé `frames-light.txt` écarte les calages (aucune image en retard
+  pendant les essais, deux 57 ms au décodage d'une pochette à
+  l'ouverture) — c'était la **vitesse fixe** elle-même, 100 unités/s,
+  distancée dès que l'accélération de la molette pousse la cible plus
+  vite, puis en traîne constante. Passé en **poursuite proportionnelle**
+  : un quart de l'écart par battement de 10 ms (minimum 1), loin = vite,
+  près = lent ; le curseur suit la cadence du geste, se pose en ~150 ms
+  du plein écart, et une image calée ne retarde rien (le battement
+  suivant rattrape, horloge resynchronisée au départ du geste). Le
+  pilote LCD avait été mis hors de cause par `frames-lcdsleep.txt`
+  (42-44 i/s soutenues). À confirmer sur l'appareil.
 
 ### Les pochettes sont clées par album et artiste
 - **Portée** : interface. `apps/shell/shell.c`.
