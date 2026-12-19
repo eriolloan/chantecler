@@ -240,7 +240,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   que la base soit prête (boot, retour d'USB) et ne relisait jamais ses
   chiffres ; il se met à jour dès qu'elle l'est. Et un livre jamais
   commencé laisse place au dernier ajouté (comme l'épisode le plus
-  récent côté podcasts). À confirmer sur l'appareil.
+  récent côté podcasts). Confirmé sur l'appareil ; suivi le 21/12 :
+  Mark Finished met le panneau à jour (« Finished »).
 - ~~Settings : revoir l'ordre, batterie dans une vue dédiée, place de
   Sound Check, Scrolling Text et Haas.~~ Fait le 20/12 : section System
   dans General (Time & Date, Language, Battery, Storage), vue Battery

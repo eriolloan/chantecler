@@ -5859,7 +5859,10 @@ static void draw_book(int x0, int dy, int a)
             left = bk.left_other + MAX(0, (long)cur->length - (long)cur->elapsed);
         dur_str(d, sizeof(d), left);
         /* a stand-in was never started: its whole length, no countdown */
-        rb->snprintf(buf, sizeof(buf), bk.heard ? "%s left" : "%s", d);
+        if (left <= 0)
+            rb->strlcpy(buf, "Finished", sizeof(buf));
+        else
+            rb->snprintf(buf, sizeof(buf), bk.heard ? "%s left" : "%s", d);
         text(x, y, fitted(buf, fit_len(buf, F_SUB, w)), F_SUB, muted);
     }
     fmt_count(buf, sizeof(buf), bk.count, "book");
@@ -10094,6 +10097,7 @@ static void menu_act(void)
             book_mark(&c->items[k], done);
             tick();
             book_reload();
+            book_scan();    /* home's panel */
             break;
         }
         case MA_ADDPL:

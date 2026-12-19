@@ -485,7 +485,14 @@ Le champ **Portée** dit à qui la modification profite :
   seul quatre secondes plus tard sans quitter l'accueil ; Podcasts
   montre l'émission la plus récente et « 13 unplayed », Audiobooks le
   dernier livre ajouté puis, états d'écoute restaurés, le livre en
-  cours avec son temps restant comme avant.
+  cours avec son temps restant comme avant. Confirmé sur l'appareil.
+- **Suite** (signalée sur l'appareil) : livres marqués « Finished », le
+  panneau gardait « 2 min left ». Mark Finished / Unfinished ne relisait
+  pas le panneau (le marquage d'un épisode, lui, le faisait), et un
+  livre fini y affichait « 0 min left ». Le marquage relit maintenant le
+  panneau, et un livre sans rien à écouter y lit « Finished ». Vérifié
+  au simulateur dans les deux sens : Unfinished sur le dernier livre
+  entendu → le dernier ajouté prend la place ; Finished → « Finished ».
 
 ### Pochettes mélangées : des clés partageaient la même case du cache
 - **Portée** : interface. `apps/shell/shell.c` ; `fsync` ajouté à l'API
