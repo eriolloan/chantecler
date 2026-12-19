@@ -3852,6 +3852,16 @@ static struct fx fx_for(int id, int role, int kind)
                back out, the list only fades, left as it was seen */
             if (role == FX_PAIR)
                 break;
+            /* over Now Playing, a page more: the view pushes Now Playing
+               and Up next out to the left, edge to edge, and back. Nothing
+               fades: Up next lies over the cover, which would show through */
+            if (np_open)
+            {
+                f.fade = 0;
+                f.dur = T_LEVEL;
+                f.dx = k == ND_VIEW ? LCD_WIDTH : -LCD_WIDTH;
+                break;
+            }
             if (k == ND_VIEW)
             {
                 f.dx = 48;
@@ -8585,7 +8595,10 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                of crossing the screen as a grey band */
             op = op * op / 256 * op / 256;
             darken(SB_H, py, 32 - 16 * op / 256);
-            fill(0, py, LCD_WIDTH, LCD_HEIGHT - py, C_BG);
+            /* a view's page over Now Playing slides with nothing under the
+               sheet: its ground would cover the view on its way out */
+            if (!(tk_on && (tkind == TK_VIEW_OPEN || tkind == TK_VIEW_CLOSE)))
+                fill(0, py, LCD_WIDTH, LCD_HEIGHT - py, C_BG);
             cur_py = py;
             break;
         }

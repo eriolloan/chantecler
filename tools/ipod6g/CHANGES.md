@@ -77,6 +77,25 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** (utilisateur, sur l'appareil) : les deux jauges collent
   au geste. Jauge Volume TEMPTEST retirée, Sleep de retour.
 
+### Vues par-dessus Now Playing : une page qui pousse
+- **Portée** : interface, transitions. `apps/shell/shell.c` (`fx_for`,
+  dessin de la feuille).
+- **Constat** (appareil) : Track Info ouvert depuis Up next arrivait par
+  dessus l'écran, qui ne bougeait pas puis disparaissait d'une image à
+  l'autre à la fin.
+- **Cause** : le preset des vues fait glisser la vue de 48 px et fondre
+  l'écran dessous ; Up next et la feuille de Now Playing ignorent
+  l'opacité, donc restaient pleins jusqu'au bout. Un fondu n'irait pas
+  non plus : Up next couvre la pochette, qui transparaîtrait.
+- **Correction** : quand Now Playing est ouvert, une vue (Track Info, le
+  clavier) est une page de plus : elle entre par la droite en poussant
+  Now Playing et Up next vers la gauche, bord à bord, sans fondu, en
+  260 ms ; le retour fait l'inverse. Pendant ces transitions la feuille
+  ne repeint pas son fond, qui couvrait la vue sur le départ.
+- **Résultat** (simulateur, ralenti 40×, code temporaire retiré) : les
+  deux pages se suivent bord à bord à l'aller et au retour, menu d'Up
+  next compris.
+
 ### Up next : Track Info dans le menu des pistes
 - **Portée** : interface. `apps/shell/shell.c` (`qm_open_for`, `qm_act`,
   `scene_build`, gestion des boutons).
