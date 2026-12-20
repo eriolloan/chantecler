@@ -305,12 +305,14 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   longtemps après (leur état attend les parcours de la base) ; les
   amorcer comme la grille et le héros, depuis un instantané disque
   (relevé le 20/12).
-- *PANIC* buflib « invalid handle pin/unpin: 0 » au rebranchement USB,
-  deux occurrences sur des builds différents : course entre une
+- ~~*PANIC* buflib « invalid handle pin/unpin: 0 » au rebranchement
+  USB, deux occurrences sur des builds différents : course entre une
   recherche de la base en RAM (thread pochettes ou UI) et sa
-  libération par le thread tagcache au branchement. Correctif en
-  cours (compteur de lecteurs, la libération attend les recherches
-  ouvertes).
+  libération par le thread tagcache au branchement.~~ Corrigé le
+  20/12 : compteur de lecteurs — la libération coupe d'abord l'accès
+  RAM aux nouvelles recherches puis attend la fin de celles ouvertes.
+  Confirmé sur l'appareil le 20/12 (plusieurs branchements, dont tôt
+  après un démarrage, sans panic).
 - ~~Le processeur ne dort jamais : en attendant l'image suivante,
   l'interface rend la main en boucle au lieu de le mettre en veille. Pas
   de saccade, mais de la batterie perdue.~~ Corrigé le 19/12 : la boucle

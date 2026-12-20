@@ -380,6 +380,12 @@ static inline void tcrc_buffer_unlock(void)
  * after a start). */
 static void free_ramcache(void);
 
+/* Searches open on the RAM copy, on any thread: free_ramcache() waits
+ * them out. A search that began before the free otherwise pinned
+ * handle 0 mid-walk (a panic, plugging USB in while the cover loader
+ * walks the database). */
+static volatile int tcrc_readers;
+
 #else /* ndef HAVE_TC_RAMCACHE */
 
 #define IF_TCRCDC(...)
@@ -1823,6 +1829,7 @@ bool tagcache_search(struct tagcache_search *tcs, int tag)
     tcs->ramsearch = tc_stat.ramcache;
     if (tcs->ramsearch)
     {
+        tcrc_readers++;     /* paired in tagcache_search_finish() */
         tcs->entry_count = tcramcache.hdr->entry_count[tcs->type];
     }
     else
@@ -2130,6 +2137,10 @@ void tagcache_search_finish(struct tagcache_search *tcs)
         }
     }
 
+#ifdef HAVE_TC_RAMCACHE
+    if (tcs->ramsearch)
+        tcrc_readers--;
+#endif
     tcs->ramsearch = false;
     tcs->valid = false;
     tcs->initialized = 0;
@@ -4379,18 +4390,25 @@ static bool allocate_ramcache(void)
 
 static void free_ramcache(void)
 {
-    if (tcramcache.handle > 0)
-    {
-        core_free(tcramcache.handle);
+    if (tcramcache.handle <= 0)
+        return;
 
-        tcramcache.handle = 0;
-        tcramcache.hdr = NULL;
-        tc_stat.ramcache = false;
-        tc_stat.ramcache_used = 0;
-        tc_stat.ramcache_allocated = 0;
+    /* no new reader takes the RAM path from here on */
+    tc_stat.ramcache = false;
 
-        logf("tagcache ram freed");
-    }
+    /* searches already walking the buffer finish first: freeing it
+     * under them left one pinning handle 0 */
+    while (tcrc_readers > 0)
+        sleep(1);
+
+    core_free(tcramcache.handle);
+
+    tcramcache.handle = 0;
+    tcramcache.hdr = NULL;
+    tc_stat.ramcache_used = 0;
+    tc_stat.ramcache_allocated = 0;
+
+    logf("tagcache ram freed");
 }
 
 #ifdef HAVE_EEPROM_SETTINGS

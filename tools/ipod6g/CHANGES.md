@@ -464,6 +464,33 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### *PANIC* buflib au branchement USB (handle 0 épinglé)
+- **Portée** : base de données (`apps/tagcache.c`).
+- **Constat** : au rebranchement USB, panic buflib « invalid handle
+  pin: 0 » (ou « unpin: 0 » selon le build), deux occurrences sur
+  l'appareil.
+- **Cause** : au branchement, le thread tagcache libère la copie RAM
+  de la base. Une recherche déjà ouverte sur un autre thread — le
+  chargeur de pochettes qui marche la base pour le sac de la grille,
+  ou l'UI qui bâtit une liste — garde des pointeurs dans ce tampon et
+  épingle/dés-épingle son handle au fil de la marche : après la
+  libération, le handle vaut 0 → panic. Le correctif du 18/12 (seul
+  le thread tagcache libère) couvrait le chargement ; restait le
+  lecteur engagé avant la libération. Les marches du sac de la grille
+  (toutes les ≤ 5 s) ont élargi la fenêtre, mais la course existait
+  avant la grille.
+- **Correction** : compteur de lecteurs. Toute recherche qui part sur
+  la copie RAM s'enregistre (`tcrc_readers`, apparié dans
+  `tagcache_search_finish`) ; `free_ramcache` coupe d'abord l'accès
+  aux nouvelles recherches (`tc_stat.ramcache = false`) puis attend
+  la fin de celles ouvertes avant de libérer. Les marches durent des
+  millisecondes : l'attente est invisible côté USB, et aucune attente
+  croisée n'est possible (les lecteurs n'attendent jamais le thread
+  tagcache).
+- **Résultat** : plus aucun panic sur plusieurs branchements, dont
+  tôt après un démarrage (la fenêtre la plus large). Confirmé sur
+  l'appareil le 20/12.
+
 ### La pochette 240 px suit le changement de piste
 - **Portée** : interface (`apps/shell/shell.c`).
 - **Constat** : au changement de piste, l'accueil et Now Playing
