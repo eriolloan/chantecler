@@ -10614,7 +10614,7 @@ static void pq_select(void)
     menu_reset(m, menu_items);
     m->ar = &arenas[depth + 1];
     menu_add(m, MA_CANCEL, "Cancel");
-    menu_add(m, MA_PREVQ_OK, "Replace Up next");
+    menu_add(m, MA_PREVQ_OK, "Switch Queues");
     header_for(depth + 1);
     tick();
     start_level(depth + 1, "menu");

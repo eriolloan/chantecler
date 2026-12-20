@@ -357,8 +357,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   d'épisodes d'Up next, comme dans la liste d'une émission. Les gels
   apparus au passage (listes podcasts/livres relues sur toute la base)
   sont corrigés aussi. Confirmé sur l'appareil le 21/12.
-- Libellé « Replace Up next » ambigu : remplace-t-il la suite de la
-  file ou la file entière, piste en cours comprise ? À reformuler.
+- ~~Libellé « Replace Up next » ambigu : remplace-t-il la suite de la
+  file ou la file entière, piste en cours comprise ?~~ Corrigé le
+  21/12 : « Switch Queues », l'action étant un échange complet et sans
+  perte entre la file en cours et la Previous Queue. Confirmé sur
+  l'appareil le 21/12.
 - Petits défauts d'affichage : Legal Notice + quickscreen après un
   passage dans Effects › Equalizer.
 - Incohérence entre l'effet du clic et celui de la molette sur les

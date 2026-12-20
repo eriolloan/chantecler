@@ -464,6 +464,17 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### « Replace Up next » renommé « Switch Queues »
+- **Portée** : interface (`apps/shell/shell.c`).
+- **Constat** : sur la Previous Queue de Recent, le libellé « Replace
+  Up next » laissait croire à un remplacement destructif, sans dire
+  s'il couvrait la piste en cours.
+- **Cause** : l'action est en réalité un échange : la file en cours
+  s'arrête, piste comprise, et devient la Previous Queue ; l'ancienne
+  reprend où elle en était.
+- **Correction** : le libellé devient « Switch Queues ».
+- **Résultat** : confirmé sur l'appareil le 21/12.
+
 ### L'appui sur PLAY gelait l'écran avant de reprendre la lecture
 - **Portée** : interface (`apps/shell/shell.c`).
 - **Constat** : lancer une reprise par PLAY (appui court ou long, rien
