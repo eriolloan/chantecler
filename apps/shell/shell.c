@@ -4263,7 +4263,15 @@ static int scene_build(struct node *out)
        track's info opened from Up next */
     if (view == V_KB || (view == V_INFO && np_open))
     {
-        nd(out, &n, NID(ND_VIEW, 0), false)->band.view = view;
+        /* keyed by the view: a view replacing another (the quick
+           screen's Equalizer over Track Info) must not pair with it */
+        nd(out, &n, NID(ND_VIEW, view), false)->band.view = view;
+        /* the quick screen opens over Track Info as anywhere else */
+        if (view == V_INFO && qs_open)
+        {
+            p = nd(out, &n, NID(ND_QS, 0), false);
+            p->band.rely = LCD_HEIGHT - qs_h();
+        }
         nd(out, &n, NID(ND_SB, 0), false)->sb.w = LCD_WIDTH;
         return n;
     }
@@ -4278,7 +4286,7 @@ static int scene_build(struct node *out)
         home_label_at(hcol.sel, &p->title.x, &p->title.y);
     }
     else if (!np_open && view)
-        nd(out, &n, NID(ND_VIEW, 0), false)->band.view = view;
+        nd(out, &n, NID(ND_VIEW, view), false)->band.view = view;
     else if (!np_open)
     {
         p = nd(out, &n, NID(ND_TITLE, 0), false);
@@ -4455,7 +4463,11 @@ static struct fx fx_for(int id, int role, int kind)
             {
                 f.fade = 0;
                 f.dur = T_LEVEL;
-                f.dx = k == ND_VIEW ? LCD_WIDTH : -LCD_WIDTH;
+                /* the view in the foreground (opening, or leaving as it
+                   closes) passes through the right edge; everything else,
+                   a replaced view included, pushes out to the left */
+                bool fore = (role == FX_IN) == (kind == TK_VIEW_OPEN);
+                f.dx = k == ND_VIEW && fore ? LCD_WIDTH : -LCD_WIDTH;
                 if (k == ND_QS)
                 {
                     /* the quick screen only knows its height: it cannot

@@ -464,6 +464,24 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Les quickscreens manquaient sur Track Info ; poussée unifiée vers l'égaliseur
+- **Portée** : interface (`apps/shell/shell.c`).
+- **Constat** : MENU tenu sur Track Info ouvert au-dessus de Now
+  Playing ne montrait pas le quickscreen (il s'ouvrait, invisible, et
+  avalait les touches) ; et l'égaliseur appelé depuis ce quickscreen
+  arrivait sans la poussée bord à bord, l'écran basculant d'un coup.
+- **Cause** : la sortie anticipée de `scene_build` pour Track Info
+  au-dessus de Now Playing n'émettait que la vue et la barre d'état ;
+  et les nœuds de vue des deux scènes partageaient le même id, donc
+  s'appariaient : le rendu passait de l'une à l'autre sans transition.
+- **Correction** : la sortie anticipée émet aussi le quickscreen ; le
+  nœud de vue est clé par la vue (`NID(ND_VIEW, view)`), et la poussée
+  choisit sa direction selon le rôle — la vue au premier plan passe par
+  le bord droit, le reste pousse à gauche. La même transition vaut
+  partout où le quickscreen appelle l'égaliseur, aller et retour.
+- **Résultat** : confirmé sur l'appareil le 21/12, transitions propres
+  partout.
+
 ### L'égaliseur ne s'ouvrait pas depuis Up next
 - **Portée** : interface (`apps/shell/shell.c`).
 - **Constat** : depuis Up next, SELECT sur Equalizer dans le

@@ -346,6 +346,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   Up next est masqué à l'ouverture et rétabli au retour, et la
   transition pousse l'écran bord à bord (le quickscreen glisse vers le
   bas). Confirmé sur l'appareil le 21/12.
+- ~~Les quickscreens ne s'affichaient pas par-dessus Track Info (relevé
+  le 21/12 en testant l'égaliseur).~~ Corrigé le 21/12 : ils
+  s'ouvraient mais n'étaient pas dessinés sur Track Info au-dessus de
+  Now Playing ; dessinés désormais, et la poussée bord à bord vers
+  l'égaliseur s'applique partout (nœud de vue clé par la vue, direction
+  selon le rôle). Confirmé sur l'appareil le 21/12.
 - « Mark as read » manquant dans le menu Up next des podcasts.
 - Libellé « Replace Up next » ambigu : remplace-t-il la suite de la
   file ou la file entière, piste en cours comprise ? À reformuler.
