@@ -3783,6 +3783,21 @@ long tagcache_increase_serial(void)
 
 void tagcache_update_numeric(int idx_id, int tag, long data)
 {
+#ifdef HAVE_TC_RAMCACHE
+    /* The queued write reaches the index only when the storage reports
+       idle, minutes late on a busy drive: a track played moments ago is
+       missing from anything ranked by play data (Recent on the device).
+       Searches read the RAM copy: patch it now, the disk write keeps
+       its own pace. write_index applies the same value again later. */
+    struct ramcache_header *hdr = tcramcache.hdr;
+    if (tc_stat.ramcache && hdr && TAGCACHE_IS_NUMERIC(tag)
+        && idx_id >= 0 && idx_id < current_tcmh.tch.entry_count)
+    {
+        struct index_entry *idx_ram = &hdr->indices[idx_id];
+        idx_ram->tag_seek[tag] = data;
+        idx_ram->flag |= FLAG_DIRTYNUM;
+    }
+#endif /* HAVE_TC_RAMCACHE */
     queue_command(CMD_UPDATE_NUMERIC, idx_id, tag, data);
 }
 #endif /* !__PCTOOL__ */

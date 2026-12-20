@@ -464,6 +464,26 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Recent n'affichait l'album écouté que plusieurs minutes plus tard
+- **Portée** : cœur (`apps/tagcache.c`), générique.
+- **Constat** : sur l'appareil, un album qu'on venait d'écouter
+  n'apparaissait pas dans Music › Recent ; au sim, tous les scénarios
+  étaient corrects. La base lue directement sur l'iPod était pourtant
+  saine et à jour (lastplayed contigus au serial).
+- **Cause** : les mises à jour numériques de fin de piste (lastplayed,
+  playcount…) sont mises en file d'attente et appliquées au rappel
+  « stockage au repos » — bridé à un par 30 s et conditionné à
+  `ata_sleep_timeout` sans activité disque. Pochettes et tamponnage
+  repoussant ce repos, la base lisible restait en retard de plusieurs
+  pistes. Au sim, le stockage est toujours au repos : flush immédiat,
+  bug invisible.
+- **Correction** : `tagcache_update_numeric` retouche immédiatement la
+  copie RAM de la base (celle que lisent les recherches), l'écriture
+  disque restant différée comme avant. Les états lus/en cours des
+  podcasts se rafraîchissent aussi sans délai.
+- **Résultat** : confirmé sur l'appareil le 21/12 : l'album lancé
+  remonte tout de suite dans Recent.
+
 ### Au boot, le son tardait ~2 s ; corrigé, puis la coupure qu'il cachait
 - **Portée** : cœur (`apps/tagcache.c`) et mesure (`apps/shell/shell.c`).
 - **Constat** : une lecture lancée ou reprise juste après le démarrage

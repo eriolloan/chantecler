@@ -197,10 +197,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   entrées ressuscitent (détail dans CHANGES.md). Correctif : `fsync`
   données avant index, et réparation/compactage de l'index au boot
   (le dernier écrivain d'une case la garde). Vérifié au simulateur sur
-  un index aliasé ; à confirmer sur l'appareil. Reste l'arborescence
+  un index aliasé. Reste l'arborescence
   Agricantus pour « Habibi » : visitée le 21/12, les deux « Alice »
   n'avaient pas d'art embarqué du tout (seul cover.jpg du dossier MP3
-  existe) — cohérent une fois les cases réparées.
+  existe) — cohérent une fois les cases réparées. **Confirmé sur
+  l'appareil le 21/12.** Clos.
 - Transition Settings › General → Language : défauts visuels ; au
   retour, les lignes de langue ne partent qu'après l'arrivée des lignes
   de la vue qui revient. **Diagnostiqué le 20/12, rafales au ralenti
@@ -215,8 +216,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   ligne entrante ne doit pas se mélanger au texte sortant (fondu du
   sortant avant, ou fond opaque). **Corrigé le 20/12** (sens séparés :
   sortie en escalier de 10 ms finie à 240 ms, entrée retardée de 60 ms,
-  escalier 20 ms) ; vérifié en rafales au ralenti au simulateur, à
-  confirmer sur l'appareil.
+  escalier 20 ms) ; vérifié en rafales au ralenti au simulateur.
+  **Confirmé sur l'appareil le 21/12.** Clos.
 - Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
   lance rien ; la lecture depuis une playlist marche.
 - ~~Gels occasionnels de plusieurs secondes, surtout sur Now Playing en
@@ -254,6 +255,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   Corrigé le 21/12 : c'était le re-tamponnage de l'ancienne file quand on
   charge une playlist-fichier en cours de lecture ; la lecture est
   arrêtée avant. Mesuré : 2,7-3,8 s → 27 ms.
+- ~~Music › Recent ne remonte pas tout de suite l'album qu'on vient
+  d'écouter (constaté sur l'appareil, jamais au sim).~~ Corrigé le
+  21/12 : les mises à jour de lecture (`lastplayed`) restaient en file
+  d'attente jusqu'au repos du disque, plusieurs minutes sur l'appareil ;
+  la copie RAM de la base est maintenant retouchée immédiatement,
+  l'écriture disque garde son rythme. Confirmé sur l'appareil le 21/12.
 
 ### Interface
 - ~~Écran « Initialize database » au démarrage : pas au style du shell.~~
@@ -316,8 +323,34 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   fond quand la base n'est pas en mémoire ; limite de 2048 pistes portée
   à 8192 ; la base revient en mémoire après un branchement USB.
 
+### Relevé du 21/12 (suivi perso de l'utilisateur, versé au backlog)
+- SELECT sur l'accueil quand « Resume » existe : bascule vers Now
+  Playing **et** lance la lecture ; bug ou feature, à trancher.
+- Panneau de contenu plus intéressant pour Music (idée claire côté
+  utilisateur, faire des mockups).
+- Panneaux Podcasts et Audiobooks quand les dossiers sont vides :
+  ouvrir un écran expliquant comment en ajouter (où placer les
+  fichiers).
+- Vue Battery : style du texte à revoir ; et exposer la capacité
+  déclarée — soit une ligne booléenne « Bigger battery installed » qui
+  montre/masque le réglage, soit un bouton « reset to stock » (UX :
+  le premier dit « précision », le second « échec/retour en arrière »).
+- Depuis Up next, impossible d'accéder aux courbes de l'égaliseur : le
+  quickscreen s'ouvre, mais SELECT sur le bouton Equalizer n'ouvre
+  rien ; le quickscreen se ferme normalement, on reste sur Up next.
+- « Mark as read » manquant dans le menu Up next des podcasts.
+- Libellé « Replace Up next » ambigu : remplace-t-il la suite de la
+  file ou la file entière, piste en cours comprise ? À reformuler.
+- Petits défauts d'affichage : Legal Notice + quickscreen après un
+  passage dans Effects › Equalizer.
+- Incohérence entre l'effet du clic et celui de la molette sur les
+  boutons du premier quickscreen et du quickscreen des effets audio.
+- Aucun moyen d'ajouter des pistes à une playlist nouvellement créée
+  depuis le menu contextuel.
+
 ### Gros chantiers et questions
 - Sélections multiples pour supprimer ou déplacer dans les playlists.
+- Supprimer les extensions ? Conserver un mécanisme d'apps (jeux…) ?
 - Continuer la lecture pendant le branchement ? L'OS d'origine continue
   sur un simple chargeur et ne s'arrête que pour une connexion de
   données (écran de synchronisation). Proposition : pareil ; en données,
