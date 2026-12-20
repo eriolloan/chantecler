@@ -4456,6 +4456,14 @@ static struct fx fx_for(int id, int role, int kind)
                 f.fade = 0;
                 f.dur = T_LEVEL;
                 f.dx = k == ND_VIEW ? LCD_WIDTH : -LCD_WIDTH;
+                if (k == ND_QS)
+                {
+                    /* the quick screen only knows its height: it cannot
+                       ride the push, it leaves the way it always does */
+                    f.dx = 0;
+                    f.dy = qs_h() + 8;
+                    f.fade = 1;
+                }
                 break;
             }
             if (k == ND_VIEW)
@@ -8782,7 +8790,7 @@ static struct {
     struct tween scroll, sub;   /* the list's offset, px; Custom's share */
     /* opened from the quick screen's Audio Effects: what was under it,
        back as it was when the view closes */
-    bool from_qs, np, home;
+    bool from_qs, np, q, home;
     int view;
 } eq;
 static void makeup_to(int cb);
@@ -8941,6 +8949,7 @@ static void eq_close(void)
         /* back to the quick screen's Audio Effects, over what it was over */
         view = eq.view;
         np_open = eq.np;
+        q_open = eq.q;
         home_on = eq.home;
         qs_open = true;
         qs_page = 1;
@@ -11134,10 +11143,14 @@ static void qs_eq(void)
     scene_capture();
     eq.from_qs = true;
     eq.np = np_open;
+    eq.q = q_open;      /* Up next draws over any view: off while it shows */
     eq.home = home_on;
     eq.view = view;
-    qs_open = np_open = home_on = false;
+    qs_open = np_open = q_open = home_on = false;
     eq_open();
+    /* Up next and the quick screen cannot fade: the view pushes the
+       whole screen out to the left, edge to edge, as Track Info does */
+    view_push = true;
 }
 
 /* an effect being set: heard at once */

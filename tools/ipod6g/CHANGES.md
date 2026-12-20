@@ -464,6 +464,21 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### L'égaliseur ne s'ouvrait pas depuis Up next
+- **Portée** : interface (`apps/shell/shell.c`).
+- **Constat** : depuis Up next, SELECT sur Equalizer dans le
+  quickscreen des effets semblait ne rien ouvrir.
+- **Cause** : la vue s'ouvrait bien, mais sous Up next, qui se dessine
+  par-dessus toutes les vues et restait affiché : `qs_eq` masquait Now
+  Playing mais pas la file.
+- **Correction** : `qs_eq` masque aussi Up next (`q_open`), rétabli par
+  `eq_close` au retour. La transition emprunte la poussée bord à bord
+  de Track Info (`view_push`) — Up next, opaque, ne sait pas
+  s'estomper — et le quickscreen, qui ne connaît que sa hauteur, garde
+  sa sortie habituelle en glissant vers le bas.
+- **Résultat** : confirmé sur l'appareil le 21/12, transitions
+  comprises.
+
 ### Appui long sur PLAY : Now Playing sans lancer la reprise
 - **Portée** : interface (`apps/shell/shell.c`).
 - **Constat** : rien ne jouant, un appui long sur PLAY ouvrait Now

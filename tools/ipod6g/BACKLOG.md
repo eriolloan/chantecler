@@ -339,9 +339,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   déclarée — soit une ligne booléenne « Bigger battery installed » qui
   montre/masque le réglage, soit un bouton « reset to stock » (UX :
   le premier dit « précision », le second « échec/retour en arrière »).
-- Depuis Up next, impossible d'accéder aux courbes de l'égaliseur : le
+- ~~Depuis Up next, impossible d'accéder aux courbes de l'égaliseur : le
   quickscreen s'ouvre, mais SELECT sur le bouton Equalizer n'ouvre
-  rien ; le quickscreen se ferme normalement, on reste sur Up next.
+  rien ; le quickscreen se ferme normalement, on reste sur Up next.~~
+  Corrigé le 21/12 : la vue s'ouvrait sous Up next resté affiché ;
+  Up next est masqué à l'ouverture et rétabli au retour, et la
+  transition pousse l'écran bord à bord (le quickscreen glisse vers le
+  bas). Confirmé sur l'appareil le 21/12.
 - « Mark as read » manquant dans le menu Up next des podcasts.
 - Libellé « Replace Up next » ambigu : remplace-t-il la suite de la
   file ou la file entière, piste en cours comprise ? À reformuler.
