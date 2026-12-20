@@ -148,6 +148,11 @@ static void boost(bool *up, bool on)
 /* ---------- screen ---------- */
 /* what home reads at start: library counts, podcasts, the resume track */
 static unsigned long home_us[3];
+/* walks for the episodes or the books: over every file, over those found */
+static unsigned fw_full, fw_cached;
+/* the panels' walks, their slowest: one entry read, one walk's end
+   (lists read again), and the begin of a walk */
+static unsigned long sw_entry_max, sw_done_max, sw_begin_max;
 
 /* ---------- frame statistics ---------- */
 #define MAX_SESSIONS 80
@@ -615,6 +620,10 @@ static void write_log(void)
     art_log(fd);
     rb->fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms\n",
                  MS(home_us[0]), MS(home_us[1]), MS(home_us[2]));
+    rb->fdprintf(fd, "walks (podcasts, books): %u over every file, %u over those found\n",
+                 fw_full, fw_cached);
+    rb->fdprintf(fd, "walk slowest: entry %lu.%lu ms, end %lu.%lu ms, begin %lu.%lu ms\n",
+                 MS(sw_entry_max), MS(sw_done_max), MS(sw_begin_max));
     rb->close(fd);
 }
 
@@ -714,6 +723,8 @@ static int qm_p;            /* 0..256, how far it is open, linear */
 static int qm_from;
 static unsigned long qm_t0;
 static int qm_k;            /* the Up next row it is for */
+static int qm_ep = -1;      /* its episode's database entry, -1 none */
+static bool qm_ep_done;     /* that episode counts as played */
 /* a row lifted, in Up next, the playlists or a playlist's tracks: the wheel
    moves it among its list's rows from floor on, until dropped */
 static struct {
@@ -1120,6 +1131,130 @@ static void ep_read(struct tagcache_search *tcs, const char *path,
              : rb->tagcache_get_numeric(tcs, tag_playcount) > 0 ? EP_DONE : EP_NEW;
 }
 
+/* the episodes' and the books' database entries and paths, as the last
+   walk over every file found them: their lists, the panels' walks and
+   the menus read just these, off the disk. A filename is the one tag
+   the RAM database leaves on disk: a read an entry, held up to 0.7 s
+   behind the audio buffering on device. Good while the database keeps
+   its size: a scan adding or dropping files changes it, and sends the
+   next walk over every file. */
+enum { FW_EP, FW_BOOK, FW_KINDS };
+#define FW_IDS 1024
+#define FW_POOL (32u << 10)
+struct fwlist {
+    int32_t ids[FW_IDS];
+    uint16_t off[FW_IDS];           /* each path, in pool */
+    char pool[FW_POOL];
+    int n;                          /* entries held */
+    unsigned used;                  /* pool bytes held */
+    bool full;                      /* more than it holds */
+};
+static struct fwcache {
+    struct fwlist l;
+    bool ok;                        /* walked, the database unchanged */
+    int total;                      /* the database's size then */
+} fw_cache[FW_KINDS];
+
+static bool is_book_file(const char *path);
+static bool fw_is(int kind, const char *path)
+{
+    return kind == FW_EP ? is_episode(path) : is_book_file(path);
+}
+
+struct fwalk {
+    struct tagcache_search *tcs;
+    struct fwlist *l;               /* a full walk's finds; the cache's */
+    int kind, i, total;
+    bool cached, done;
+};
+
+/* l: where a walk over every file keeps its finds until it ends, the
+   cache itself unless the walk spans frames (NULL) */
+static bool fw_begin(struct fwalk *w, int kind, struct tagcache_search *tcs, struct fwlist *l)
+{
+    struct fwcache *fc = &fw_cache[kind];
+    if (!rb->tagcache_search(tcs, tag_filename))
+        return false;
+    w->tcs = tcs;
+    w->kind = kind;
+    w->i = 0;
+    w->total = rb->tagcache_get_stat()->total_entries;
+    w->cached = fc->ok && w->total == fc->total;
+    w->done = false;
+    if (w->cached)
+    {
+        fw_cached++;
+        w->l = &fc->l;
+        return true;
+    }
+    fw_full++;
+    w->l = l ? l : &fc->l;
+    if (w->l == &fc->l)
+        fc->ok = false;             /* rewritten as it goes */
+    w->l->n = 0;
+    w->l->used = 0;
+    w->l->full = false;
+    return true;
+}
+
+/* the next file of the kind: its path in tcs_buf, the search on its
+   entry */
+static bool fw_next(struct fwalk *w)
+{
+    struct tagcache_search *tcs = w->tcs;
+    struct fwlist *l = w->l;
+    if (w->cached)
+    {
+        if (w->i >= l->n)
+            return false;
+        rb->strlcpy(tcs_buf, l->pool + l->off[w->i], sizeof(tcs_buf));
+        tcs->idx_id = l->ids[w->i++];
+        return true;
+    }
+    while (rb->tagcache_get_next(tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (!fw_is(w->kind, tcs_buf))
+            continue;
+        size_t len = rb->strlen(tcs_buf) + 1;
+        if (l->n < FW_IDS && l->used + len <= FW_POOL)
+        {
+            l->ids[l->n] = tcs->idx_id;
+            l->off[l->n] = l->used;
+            rb->memcpy(l->pool + l->used, tcs_buf, len);
+            l->used += len;
+            l->n++;
+        }
+        else
+            l->full = true;
+        return true;
+    }
+    w->done = true;
+    return false;
+}
+
+/* the search closed; a walk over every file that ran to its end, the
+   database unchanged meanwhile, stands for the next ones */
+static void fw_end(struct fwalk *w)
+{
+    struct fwcache *fc = &fw_cache[w->kind];
+    struct fwlist *l = w->l;
+    rb->tagcache_search_finish(w->tcs);
+    if (w->cached || !w->done || l->full
+        || rb->tagcache_get_stat()->total_entries != w->total)
+        return;
+    if (l != &fc->l)
+    {
+        rb->memcpy(fc->l.ids, l->ids, l->n * sizeof(int32_t));
+        rb->memcpy(fc->l.off, l->off, l->n * sizeof(uint16_t));
+        rb->memcpy(fc->l.pool, l->pool, l->used);
+        fc->l.n = l->n;
+        fc->l.used = l->used;
+        fc->l.full = false;
+    }
+    fc->ok = true;
+    fc->total = w->total;
+}
+
 /* shows' and episodes' covers are looked for in their own order: keys of
    their own, apart from the albums' */
 static uint32_t pod_key(uint32_t k, uint32_t salt)
@@ -1141,7 +1276,6 @@ static uint32_t ep_show(struct tagcache_search *tcs, const char *path, char *buf
     return pod_key(name_key(dir) ^ 0x80000000u, 1);
 }
 
-static bool is_book_file(const char *path);
 static uint32_t book_of(const char *path, const char *album, char *buf, size_t n);
 
 /* a track's cover key and, for an episode, its show's, which stands in
@@ -1198,18 +1332,17 @@ static bool load_shows(struct column *c)
     struct arena *a = c->ar;
     struct mp3entry *cur = playing_id3();
     char buf[48];
+    struct fwalk w;
     a->items_used = a->str_used = 0;
     c->items = (struct item *)(void *)a->base;
     c->count = 0;
     c->two = true;
-    if (!arena_items(a, 1) || !rb->tagcache_search(&tcs, tag_filename))
+    if (!arena_items(a, 1) || !fw_begin(&w, FW_EP, &tcs, NULL))
         return false;
     int n = 1, prog = 0;            /* row 0: those under way */
     shows_unread = 0;
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (fw_next(&w))
     {
-        if (!is_episode(tcs_buf))
-            continue;
         struct epinfo e;
         ep_read(&tcs, tcs_buf, cur, &e);
         prog += e.state == EP_PROG;
@@ -1247,7 +1380,7 @@ static bool load_shows(struct column *c)
             ip_show = k;
         }
     }
-    rb->tagcache_search_finish(&tcs);
+    fw_end(&w);
     for (int k = 1; k < n; k++)
     {
         struct item *it = &c->items[k];
@@ -1290,16 +1423,15 @@ static bool load_episodes(struct column *c)
     struct arena *a = c->ar;
     struct mp3entry *cur = playing_id3();
     char buf[96];
+    struct fwalk w;
     a->items_used = a->str_used = 0;
     c->items = (struct item *)(void *)a->base;
     c->count = 0;
     c->two = true;
-    if (!rb->tagcache_search(&tcs, tag_filename))
+    if (!fw_begin(&w, FW_EP, &tcs, NULL))
         return false;
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (fw_next(&w))
     {
-        if (!is_episode(tcs_buf))
-            continue;
         struct epinfo e;
         ep_read(&tcs, tcs_buf, cur, &e);
         uint32_t key = ep_show(&tcs, tcs_buf, sub_buf, sizeof(sub_buf));
@@ -1338,7 +1470,7 @@ static bool load_episodes(struct column *c)
         }
         c->count++;
     }
-    rb->tagcache_search_finish(&tcs);
+    fw_end(&w);
     rb->qsort(c->items, c->count, sizeof(struct item), cmp_newest);
     return c->count > 0;
 }
@@ -1428,18 +1560,17 @@ static bool load_books(struct column *c)
 {
     static unsigned char heard[BOOKS_MAX];  /* bit 0: a file heard, 1: one not played */
     struct tagcache_search tcs;
+    struct fwalk w;
     struct arena *a = c->ar;
     struct mp3entry *cur = playing_id3();
     a->items_used = a->str_used = 0;
     c->items = (struct item *)(void *)a->base;
     c->count = 0;
     c->two = true;
-    if (!rb->tagcache_search(&tcs, tag_filename))
+    if (!fw_begin(&w, FW_BOOK, &tcs, NULL))
         return false;
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (fw_next(&w))
     {
-        if (!is_book_file(tcs_buf))
-            continue;
         struct epinfo e;
         ep_read(&tcs, tcs_buf, cur, &e);
         const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
@@ -1476,7 +1607,7 @@ static bool load_books(struct column *c)
         if (e.state != EP_NEW)
             it->seek = MAX(it->seek, clamp32(e.last));
     }
-    rb->tagcache_search_finish(&tcs);
+    fw_end(&w);
     for (int k = 0; k < c->count; k++)
         c->items[k].sort = !(heard[k] & 1) ? EP_NEW : !(heard[k] & 2) ? EP_DONE : EP_PROG;
     rb->qsort(c->items, c->count, sizeof(struct item), cmp_books);
@@ -1527,20 +1658,28 @@ static int cmp_chapters(const void *a, const void *b)
 }
 
 /* a book of one file: the chapters it holds in its row's place, the
-   file's state cut at them. Without two chapters, the row stays. */
+   file's state cut at them. Without two chapters, the row stays. The
+   file's chapters are read once: read again at each walk's end, they
+   held the disk up to 0.7 s behind the audio buffering on device. */
 static void file_chapters(struct column *c)
 {
     static struct mp3entry id3;
     static struct cuesheet cue;
+    static char cue_of[MAX_PATH];   /* the file cue and id3 are of */
+    static bool cue_ok;
     struct cuesheet_file cf;
     struct item one = c->items[0];
-    int fd = rb->open(one.file, O_RDONLY);
-    if (fd < 0)
-        return;
-    bool ok = rb->get_metadata(&id3, fd, one.file);
-    rb->close(fd);
-    if (!ok || !rb->look_for_cuesheet_file(&id3, &cf) || !rb->parse_cuesheet(&cf, &cue)
-        || cue.track_count < 2 || !arena_items(c->ar, cue.track_count - 1))
+    if (rb->strcmp(cue_of, one.file))
+    {
+        int fd = rb->open(one.file, O_RDONLY);
+        if (fd < 0)
+            return;
+        bool ok = rb->get_metadata(&id3, fd, one.file);
+        rb->close(fd);
+        cue_ok = ok && rb->look_for_cuesheet_file(&id3, &cf) && rb->parse_cuesheet(&cf, &cue);
+        rb->strlcpy(cue_of, one.file, sizeof(cue_of));
+    }
+    if (!cue_ok || cue.track_count < 2 || !arena_items(c->ar, cue.track_count - 1))
         return;
     long flen = one.len > 0 ? one.len : (long)id3.length;
     char buf[24];
@@ -1572,6 +1711,7 @@ static void file_chapters(struct column *c)
 static bool load_chapters(struct column *c)
 {
     struct tagcache_search tcs;
+    struct fwalk w;
     struct arena *a = c->ar;
     struct mp3entry *cur = playing_id3();
     char buf[24];
@@ -1580,12 +1720,10 @@ static bool load_chapters(struct column *c)
     c->count = 0;
     c->two = true;
     c->title = c->author = NULL;
-    if (!rb->tagcache_search(&tcs, tag_filename))
+    if (!fw_begin(&w, FW_BOOK, &tcs, NULL))
         return false;
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (fw_next(&w))
     {
-        if (!is_book_file(tcs_buf))
-            continue;
         const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
         if (book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf)) != c->show)
             continue;
@@ -1620,7 +1758,7 @@ static bool load_chapters(struct column *c)
         }
         c->count++;
     }
-    rb->tagcache_search_finish(&tcs);
+    fw_end(&w);
     rb->qsort(c->items, c->count, sizeof(struct item), cmp_chapters);
     for (int i = 0; i < c->count; i++)
         c->items[i].seek = -1;      /* a whole file: no place in it */
@@ -10028,28 +10166,57 @@ static void pod_reload(void)
         start_level(depth - 1, "back");     /* none left under way */
 }
 
-/* an episode's menu, Mark Played: played, or unplayed again. The playing
-   one plays on; the core leaves it no resume point when it ends. */
+/* Mark Played: played, or unplayed again. The playing one plays on; the
+   core leaves it no resume point when it ends. */
+static void ep_set(int idx, const char *file, bool played)
+{
+    int m = ep_mark_find(idx);
+    if (m < 0)
+        m = ep_nmarks++ % EP_MARKS;
+    ep_marks[m].idx = idx;
+    ep_marks[m].played = played;
+    ep_write(idx, played);
+    toast_show(TK_DONE, TI_KIND, played ? "Marked as played" : "Marked as unplayed", NULL);
+    struct mp3entry *cur = playing_id3();
+    if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(file)))
+        rb->tagtree_mark_played(played ? idx : -1);
+    tick();
+    scans_owed |= OWE_POD;      /* home's panel */
+}
+
+/* an episode's menu */
 static void ep_toggle(void)
 {
     struct column *c = &cols[depth];
     if (c->kind != K_EPISODES || c->count == 0)
         return;
     struct item *it = &c->items[c->sel];
-    bool played = it->sort != EP_DONE;
-    int m = ep_mark_find(it->idx);
-    if (m < 0)
-        m = ep_nmarks++ % EP_MARKS;
-    ep_marks[m].idx = it->idx;
-    ep_marks[m].played = played;
-    ep_write(it->idx, played);
-    toast_show(TK_DONE, TI_KIND, played ? "Marked as played" : "Marked as unplayed", NULL);
-    struct mp3entry *cur = playing_id3();
-    if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(it->file)))
-        rb->tagtree_mark_played(played ? it->idx : -1);
-    tick();
+    ep_set(it->idx, it->file, it->sort != EP_DONE);
     pod_reload();
-    scans_owed |= OWE_POD;      /* home's panel */
+}
+
+/* an Up next row's episode: its database entry, -1 when the file is not
+   an episode or not in the database; done says whether it counts as
+   played. Its rows carry neither, the menu looks them up as it opens. */
+static int ep_lookup(const char *file, bool *done)
+{
+    struct tagcache_search tcs;
+    struct fwalk w;
+    int idx = -1;
+    if (!file || !is_episode(file) || !fw_begin(&w, FW_EP, &tcs, NULL))
+        return -1;
+    const char *rel = db_rel(file);
+    while (fw_next(&w))
+        if (!rb->strcasecmp(db_rel(tcs_buf), rel))
+        {
+            struct epinfo e;
+            ep_read(&tcs, tcs_buf, playing_id3(), &e);
+            *done = e.state == EP_DONE;
+            idx = tcs.idx_id;
+            break;
+        }
+    fw_end(&w);
+    return idx;
 }
 
 /* an episode starting, ending or stopping changes what the podcast lists
@@ -10763,12 +10930,11 @@ static int menu_enqueue(const struct column *c, int k, bool next)
 static void book_mark(const struct item *bk_it, bool done)
 {
     struct tagcache_search tcs;
-    if (!rb->tagcache_search(&tcs, tag_filename))
+    struct fwalk w;
+    if (!fw_begin(&w, FW_BOOK, &tcs, NULL))
         return;
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (fw_next(&w))
     {
-        if (!is_book_file(tcs_buf))
-            continue;
         const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
         if (book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf)) != bk_it->key)
             continue;
@@ -10779,7 +10945,7 @@ static void book_mark(const struct item *bk_it, bool done)
         ep_marks[m].played = done;
         ep_write(tcs.idx_id, done);
     }
-    rb->tagcache_search_finish(&tcs);
+    fw_end(&w);
     toast_show(TK_DONE, TI_KIND, done ? "Marked as finished" : "Marked as unfinished", NULL);
 }
 
@@ -10902,6 +11068,10 @@ static void qm_open_for(int k)
         menu_add(&qmcol, MA_MOVE, "Move");
     if (k < qcol.count && qcol.items[k].file)
         menu_add(&qmcol, MA_INFO, q_book ? "Chapter Info" : "Track Info");
+    /* an episode, played or not, as from its show */
+    qm_ep = !q_book && k < qcol.count ? ep_lookup(qcol.items[k].file, &qm_ep_done) : -1;
+    if (qm_ep >= 0)
+        menu_add(&qmcol, MA_PLAYED, qm_ep_done ? "Mark Unplayed" : "Mark Played");
     if (qmcol.count)
         menu_add(&qmcol, MA_SEP, "");
     if (!q_book)
@@ -10950,6 +11120,11 @@ static void qm_act(void)
             break;
         case MA_INFO:
             info_open(&qcol, qm_k);
+            break;
+        case MA_PLAYED:
+            /* the lists under the sheet follow with the panel's walk */
+            ep_set(qm_ep, qcol.items[qm_k].file, !qm_ep_done);
+            qm_show(false);
             break;
         case MA_SAVEPL:
             /* the menu stays under the keyboard, gone once saved */
@@ -11948,9 +12123,10 @@ static int count_unique(int tag)
     return n;
 }
 
-/* the panels' walks over every filename, a slice per pass (sw_step):
-   an entry costs a disk read, a whole walk 0.5-1.5 s on device — never
-   taken in one pass. The pod walk keeps the podcast heard last; the
+/* the panels' walks, a slice per pass (sw_step): over every filename
+   the first time, an entry a disk read, 0.5-1.5 s on device — never
+   taken in one pass; then over the episodes or the books the walk found
+   (fw_cache). The pod walk keeps the podcast heard last; the
    book walk the book heard last, then a second pass sums its files'
    time left. Nothing heard yet: the newest stands in. */
 #define SW_BUDGET 8000ul            /* one pass's slice, in us */
@@ -11960,6 +12136,8 @@ static struct {
     bool searching;
     unsigned run;                   /* the owes this walk serves */
     struct tagcache_search tcs;
+    struct fwalk w;                 /* the episodes or the books only */
+    struct fwlist l;                /* its finds, walking every file */
     struct podpanel p;              /* scratch: committed when done */
     struct bookpanel b;
     uint32_t keys[BOOKS_MAX];
@@ -11986,7 +12164,7 @@ static bool sw_begin(int phase)
         rb->memset(&sw.p, 0, sizeof(sw.p));
     else if (phase == SW_BOOK)
         rb->memset(&sw.b, 0, sizeof(sw.b));
-    sw.searching = rb->tagcache_search(&sw.tcs, tag_filename);
+    sw.searching = fw_begin(&sw.w, phase == SW_POD ? FW_EP : FW_BOOK, &sw.tcs, &sw.l);
     if (!sw.searching)
         sw_stop();
     return sw.searching;
@@ -12154,13 +12332,17 @@ static bool sw_step(void)
             return false;
         sw.run = scans_owed;
         scans_owed = 0;
-        if (!sw_begin(sw.run & OWE_POD ? SW_POD : SW_BOOK))
+        unsigned long tb = NOW_US();
+        bool ok = sw_begin(sw.run & OWE_POD ? SW_POD : SW_BOOK);
+        sw_begin_max = MAX(sw_begin_max, NOW_US() - tb);
+        if (!ok)
             return false;
     }
     unsigned long t0 = NOW_US();
     do
     {
-        if (rb->tagcache_get_next(&sw.tcs, tcs_buf, sizeof(tcs_buf)))
+        unsigned long te = NOW_US();
+        if (fw_next(&sw.w))
         {
             if (sw.phase == SW_POD)
                 sw_pod_one(tcs_buf);
@@ -12168,10 +12350,11 @@ static bool sw_step(void)
                 sw_book_one(tcs_buf);
             else
                 sw_left_one(tcs_buf);
+            sw_entry_max = MAX(sw_entry_max, NOW_US() - te);
             continue;
         }
         /* the walk ran out: this phase is done */
-        rb->tagcache_search_finish(&sw.tcs);
+        fw_end(&sw.w);
         sw.searching = false;
         if (sw.phase == SW_POD)
         {
@@ -12192,6 +12375,7 @@ static bool sw_step(void)
         sw.run = 0;
         if (home_on)
             home_refresh();
+        sw_done_max = MAX(sw_done_max, NOW_US() - te);
         return true;
     } while (NOW_US() - t0 < SW_BUDGET);
     return false;

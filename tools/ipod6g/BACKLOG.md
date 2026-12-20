@@ -352,7 +352,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   Now Playing ; dessinés désormais, et la poussée bord à bord vers
   l'égaliseur s'applique partout (nœud de vue clé par la vue, direction
   selon le rôle). Confirmé sur l'appareil le 21/12.
-- « Mark as read » manquant dans le menu Up next des podcasts.
+- ~~« Mark as read » manquant dans le menu Up next des podcasts.~~
+  Corrigé le 21/12 : « Mark Played » / « Mark Unplayed » sur les lignes
+  d'épisodes d'Up next, comme dans la liste d'une émission. Les gels
+  apparus au passage (listes podcasts/livres relues sur toute la base)
+  sont corrigés aussi. Confirmé sur l'appareil le 21/12.
 - Libellé « Replace Up next » ambigu : remplace-t-il la suite de la
   file ou la file entière, piste en cours comprise ? À reformuler.
 - Petits défauts d'affichage : Legal Notice + quickscreen après un

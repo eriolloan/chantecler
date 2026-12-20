@@ -464,6 +464,32 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### « Mark Played » dans Up next ; listes podcasts et livres sans disque
+- **Portée** : interface (`apps/shell/shell.c`).
+- **Constat** : le menu d'une ligne d'Up next ne permettait pas de
+  marquer un épisode lu. Une fois l'action ajoutée, elle gelait ~3,8 s ;
+  le journal montrait aussi 14 à 24 gels « scans » de 0,5 à 1,7 s par
+  session, ressentis dans les transitions entre vues.
+- **Cause** : chaque liste de podcasts ou de livres, « Mark Finished »
+  et les phases du marcheur de l'accueil parcouraient les 4 400 fichiers
+  de la base pour en garder 107 épisodes ou 38 fichiers de livres. La
+  base est en RAM sauf les noms de fichiers : une lecture sur la carte
+  par entrée, bloquée jusqu'à 0,68 s derrière le tamponnage audio. En
+  fin de parcours, les chapitres d'un livre en un seul fichier (m4b)
+  relisaient aussi métadonnées et cuesheet sur la carte (0,73 s).
+- **Correction** : entrée « Mark Played » / « Mark Unplayed » sur les
+  lignes d'épisodes (`ep_lookup`, `ep_set` partagé avec la liste de
+  l'émission), sans rechargement immédiat. Un premier parcours complet
+  retient identifiants et chemins des épisodes et des livres
+  (`fw_cache`, 32 Ko par catégorie) ; les parcours suivants ne lisent
+  plus la carte, tant que la base garde sa taille. Le cuesheet d'un
+  livre est lu une fois par fichier. Deux lignes permanentes dans
+  frames.txt : `walks` (parcours complets / servis depuis la mémoire)
+  et `walk slowest` (pire entrée, fin, début).
+- **Résultat** : confirmé sur l'appareil le 21/12 : l'action marche,
+  y compris sur l'épisode en cours, et les gels de transition ont
+  disparu ; seul le premier parcours après le boot lit la carte.
+
 ### Les quickscreens manquaient sur Track Info ; poussée unifiée vers l'égaliseur
 - **Portée** : interface (`apps/shell/shell.c`).
 - **Constat** : MENU tenu sur Track Info ouvert au-dessus de Now
