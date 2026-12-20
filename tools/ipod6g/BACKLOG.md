@@ -301,6 +301,16 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   joue), puis les 20 derniers albums écoutés.
 
 ### Performance et batterie
+- Panneaux Podcasts et Audiobooks : vides au démarrage, remplis
+  longtemps après (leur état attend les parcours de la base) ; les
+  amorcer comme la grille et le héros, depuis un instantané disque
+  (relevé le 20/12).
+- *PANIC* buflib « invalid handle pin/unpin: 0 » au rebranchement USB,
+  deux occurrences sur des builds différents : course entre une
+  recherche de la base en RAM (thread pochettes ou UI) et sa
+  libération par le thread tagcache au branchement. Correctif en
+  cours (compteur de lecteurs, la libération attend les recherches
+  ouvertes).
 - ~~Le processeur ne dort jamais : en attendant l'image suivante,
   l'interface rend la main en boucle au lieu de le mettre en veille. Pas
   de saccade, mais de la batterie perdue.~~ Corrigé le 19/12 : la boucle
@@ -308,7 +318,7 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   dort maintenant jusqu'à l'interruption de fin. Confirmé par relevé :
   `main` 99 % → 24 % en défilement (`idle` 74 %), et le pire écart entre
   images en lecture tombe de 50 à 30 ms.
-- La pochette 240×240 de la piste lue devrait entrer au cache dès le
+- ~~La pochette 240×240 de la piste lue devrait entrer au cache dès le
   changement de piste, sans attendre que l'accueil la demande (image
   floue en attendant). Tenté puis retiré le 19/12 : demandée à chaque
   image depuis le dessin, la pochette pleine taille passait devant tout
@@ -316,7 +326,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   même reléguée en dernière priorité (10 s pour Music › by album, non
   reproduit au simulateur). À reprendre autrement : une demande unique,
   déclenchée par le changement de piste côté lecture, et mesurée sur
-  l'appareil.
+  l'appareil.~~ Fait le 20/12 exactement ainsi : l'UI détecte le
+  changement de chemin, calcule la clé comme Now Playing, et le
+  chargeur sert cette unique demande derrière tout le reste ; le
+  décodage réécrit `covers/hero.dat`, donc le boot suivant part net
+  aussi. Confirmé sur l'appareil le 20/12 (pochette nette immédiate,
+  listes inchangées).
 - ~~Playlist de 3000+ pistes : ouverture de la liste très longue ;
   afficher les premiers éléments tout de suite et charger la suite en
   fond.~~ Fait le 20/12 : liste affichée aussitôt, noms complétés en

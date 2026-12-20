@@ -464,6 +464,28 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### La pochette 240 px suit le changement de piste
+- **Portée** : interface (`apps/shell/shell.c`).
+- **Constat** : au changement de piste, l'accueil et Now Playing
+  montraient d'abord la miniature 140 px étirée (floue), le temps que
+  le héros 240 px soit décodé à la première demande de l'écran ; son
+  fichier à clé `covers/hero.dat` ne gardait que la piste précédente.
+  La première tentative (demande à chaque image depuis le dessin)
+  avait ralenti toutes les listes et avait été retirée (backlog du
+  19/12).
+- **Correction** : une demande unique, déclenchée par le changement
+  de piste — l'UI compare le chemin de la piste à chaque passe,
+  calcule la clé comme Now Playing la calcule (morceau, épisode,
+  livre) et dépose la demande ; le chargeur la sert derrière tout ce
+  que l'écran demande (pochettes visibles, grille, revérifications),
+  avec les gardes de `hero_load` (report tant que l'écran bouge,
+  abandon si la clé est en place ou connue sans pochette), et jamais
+  par-dessus un héros affiché d'une autre clé. Le décodage réécrit
+  `hero.dat` : le prochain démarrage sur cette piste part net aussi.
+- **Résultat** : pochette nette immédiatement à l'ouverture de
+  l'accueil ou de Now Playing après un changement d'album ; listes
+  inchangées. Confirmé sur l'appareil le 20/12.
+
 ### La grille du panneau Music montre de vraies pochettes
 - **Portée** : interface (`apps/shell/shell.c`).
 - **Constat** : la grille du panneau Music restait en aplats colorés,

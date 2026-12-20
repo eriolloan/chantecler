@@ -3541,6 +3541,13 @@ static bool hero_load(const struct artwant *w, bool decode)
     return true;
 }
 
+/* the playing track's full-size cover decoded as the track starts, not
+   when home first shows it (blurry upscale meanwhile). One request a
+   track, served after everything the screen asks: the draw-side version
+   re-asked every frame and starved the lists (see the backlog). */
+static struct artwant hero_pre;
+static bool hero_pre_want;      /* set by the UI, cleared by the loader */
+
 /* the Music grid's tile pool (loaded below, drawn by home) */
 static fb_data *hgp_px;
 static unsigned char hgp_state[HGP_SLOTS];
@@ -3899,6 +3906,20 @@ static bool art_job(void)
             return true;
     if (hero_wanted && art_check(&want_hero))
         return true;
+    /* the playing track's hero, once, behind everything else; a hero
+       on view for another key keeps the one buffer to itself */
+    if (hero_pre_want)
+    {
+        if (hero_pre.key == hero.key || hero_pre.key == hero_none
+            || art_known_none(hero_pre.key))
+            hero_pre_want = false;
+        else if (!(hero_wanted && want_hero.key != hero_pre.key)
+                 && (hero_load(&hero_pre, false) || hero_load(&hero_pre, true)))
+        {
+            hero_pre_want = false;
+            return true;
+        }
+    }
     struct column *c = &cols[depth];
     if (cols_busy || np_open || c->kind != K_ALBUMS)
         return false;
@@ -3941,6 +3962,24 @@ static void art_poke(void)
         art_poked = true;
         rb->queue_post(&art_q, 1, 0);
     }
+}
+
+static void hero_prefetch(void)
+{
+    static char last[MAX_PATH];
+    struct mp3entry *id3 = playing_id3();
+    if (!id3 || !id3->path[0] || !rb->strcmp(last, id3->path))
+        return;
+    rb->strlcpy(last, id3->path, sizeof(last));
+    uint32_t key, show;
+    track_cover(id3, &key, &show);
+    if (!key || key == hero.key)
+        return;
+    int how = is_book_file(id3->path) ? AH_SHOW
+            : is_episode(id3->path) ? AH_EPISODE : AH_SETTING;
+    want_set(&hero_pre, key, -1, id3->path, how);
+    hero_pre_want = true;
+    art_poke();
 }
 
 /* a frame starts: what it draws is what the loader works on next */
@@ -12520,6 +12559,7 @@ static bool update(unsigned long now)
     int dt = last ? (int)((now - last) / 1000) : 16;
     last = now;
     bool anim = false;
+    hero_prefetch();
 
     if (tk_on)
     {
