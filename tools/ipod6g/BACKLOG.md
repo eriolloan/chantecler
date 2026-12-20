@@ -362,8 +362,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   21/12 : « Switch Queues », l'action étant un échange complet et sans
   perte entre la file en cours et la Previous Queue. Confirmé sur
   l'appareil le 21/12.
-- Petits défauts d'affichage : Legal Notice + quickscreen après un
-  passage dans Effects › Equalizer.
+- ~~Petits défauts d'affichage : Legal Notice + quickscreen après un
+  passage dans Effects › Equalizer.~~ Plus reproductible le 21/12, ni
+  au simulateur ni sur l'appareil, probablement réglé par la refonte
+  de la poussée vers l'égaliseur du même jour. À rouvrir avec un
+  constat précis si ça revient.
 - Incohérence entre l'effet du clic et celui de la molette sur les
   boutons du premier quickscreen et du quickscreen des effets audio.
 - Aucun moyen d'ajouter des pistes à une playlist nouvellement créée
