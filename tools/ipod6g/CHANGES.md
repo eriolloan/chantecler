@@ -464,6 +464,59 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### La grille du panneau Music montre de vraies pochettes
+- **Portée** : interface (`apps/shell/shell.c`).
+- **Constat** : la grille du panneau Music restait en aplats colorés,
+  faute de miniatures ; le premier branchement sur la base laissait en
+  plus la grille vide plusieurs secondes au démarrage.
+- **Correction** :
+  - le thread pochettes tire un « sac » de 64 albums équiprobables
+    (échantillonnage réservoir sur toute la base) et sert la grille en
+    dernière priorité, derrière tout ce que l'écran demande ; les
+    vignettes 56 px sont réduites depuis le cache commun
+    (`covers/art140.dat`) — une pochette décodée sert aux listes comme
+    à la grille, et réciproquement ;
+  - un album sans pochette est relâché et remplacé par le suivant du
+    sac : aucune case couleur en régime établi, et les faces entrantes
+    des retournements sont toujours de vraies pochettes, préchargées
+    pendant la pause (aucun retournement n'attend le disque) ;
+  - fichier d'amorçage `covers/grid.dat` (~157 Ko) : les vignettes de
+    la grille, réécrites en séance (toutes les 90 s dès 12 vignettes,
+    jamais en forte régression sur le fichier en place) et relues au
+    boot avant tout le reste du chargeur — la grille démarre pleine
+    sans attendre la base, avec le mélange de la session précédente,
+    remplacé au fil des retournements et des colonnes recyclées ;
+  - sac en double tampon : l'un sert pendant que l'autre se re-tire
+    (déclenché dès qu'il reste ≤ 8 entrées ; une marche vide — base
+    occupée — garde l'ancien sac en service) ; au service, premier
+    album absent du tableau — plus de doublons simultanés ; si tout le
+    sac est en doublon (petite bibliothèque), un doublon vaut mieux
+    qu'une case vide.
+- **Trois défauts débusqués sur l'appareil** (le simulateur, décodeur
+  toujours à jour et UI première levée, n'en montrait aucun) :
+  1. course au boot : `hg_seed()` remettait le pool de vignettes à
+     zéro alors que le chargeur avait déjà lu `grid.dat` (sur
+     l'appareil l'UI se réveille après lui) — tuiles effacées, puis
+     slots repartagés entre deux cases : salves de doublons et grille
+     qui se vide. La réinitialisation est supprimée, les états
+     naissent à zéro ;
+  2. la sauvegarde exigeait 25 cases pleines au même instant, fenêtre
+     quasi inexistante en marche réelle : elle est devenue périodique
+     et tolérante ;
+  3. fuite de slots : une colonne sortie de l'écran pendant que sa
+     vignette se chargeait voyait le chargeur re-tamponner « chargé »
+     le slot pourtant libéré — orphelin à vie, pool de 28 slots à sec
+     en quelques minutes, colonnes entrantes en carrés couleur. Le
+     chargeur ne tamponne plus un slot lâché en route, et une
+     balayeuse (1 Hz) rend au pool tout slot chargé que ni une case,
+     ni une série, ni un retournement ne tient.
+- **Résultat** : grille pleine dès l'allumage (0,6 s au sim),
+  remplacement progressif par les tirages de la base, plus de doublons
+  simultanés ni de vagues de carrés colorés (appareil, 10 min de
+  défilement). `frames.txt` journalise `grid:` (tuiles du fichier
+  d'amorçage, sauvegardes, marches du sac, slots balayés). Confirmé
+  sur l'appareil le 20/12.
+
 ### Panneau Music : grille d'artworks animée (prototype)
 - **Portée** : interface (`apps/shell/shell.c`), panneau de l'entrée
   Music sur l'écran d'accueil.
@@ -473,9 +526,8 @@ Le champ **Portée** dit à qui la modification profite :
 - **Correction** : grille 5×5 de tuiles de 56 px qui déborde du
   panneau en haut, à droite et en bas, coupée net à son bord gauche.
   Prototype en aplats colorés (palette de 10, jamais deux voisines
-  identiques), la vraie source — un cache de miniatures de
-  pochettes — viendra avec le chantier « pochette en cache ». Trois
-  mouvements :
+  identiques), la vraie source étant venue juste après (entrée
+  ci-dessus). Trois mouvements :
   - des tuiles se retournent comme des cartes (largeur en cosinus,
     bord proche renflé, face neuve à mi-course, 420 ms) par séries de
     une à trois, départs décalés de 190-310 ms, jamais simultanés,
@@ -493,7 +545,7 @@ Le champ **Portée** dit à qui la modification profite :
   principale (après `update()`) ignorait les retournements : les
   images intermédiaires n'étaient jamais dessinées — `hg_moving()`
   l'y ajoute.
-- **Résultat** : confirmé sur l'appareil le 21/12 : mouvement fluide,
+- **Résultat** : confirmé sur l'appareil le 20/12 : mouvement fluide,
   trapèze et tempo validés.
 
 ### Quickscreens et chips de Now Playing : un seul modèle de bouton
@@ -517,7 +569,7 @@ Le champ **Portée** dit à qui la modification profite :
   valeur suivante en bouclant (Sleep, Repeat, Speed, réglages des
   effets) ; sur Light, seul réglage continu, il ne fait rien. L'ordre
   de Repeat devient Off → One → All.
-- **Résultat** : confirmé sur l'appareil le 21/12 ; ajouter un bouton
+- **Résultat** : confirmé sur l'appareil le 20/12 ; ajouter un bouton
   se résume à une ligne de table.
 
 ### « Replace Up next » renommé « Switch Queues »

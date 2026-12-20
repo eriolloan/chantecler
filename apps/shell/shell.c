@@ -2915,6 +2915,16 @@ static void select_row(struct column *c, int s)
 #define HERO_PX     (HERO_S * HERO_S)
 #define ART_HERO    ART_DIR "/hero.dat"
 #define T_ART_FADE  150     /* ms, a cover that arrives fades in */
+/* home's Music grid: its tiles, pooled; the pool holds every cell and the
+   incoming faces of up to three flips */
+#define HGP_S       56
+#define HGP_PX      (HGP_S * HGP_S)
+#define HGP_SLOTS   28
+#define HG_BAG      64      /* random albums sampled for the grid to show */
+#define HG_COLS     5       /* one spare column: it enters on the right */
+#define HG_ROWS     5
+#define HG_N        (HG_COLS * HG_ROWS)
+enum { HGP_FREE, HGP_WANT, HGP_OK, HGP_NONE };
 
 struct idxhdr { uint32_t magic, version, big, thumb; };
 /* v: slot << 1 | has art; sig: the source the cover came from, its file
@@ -3290,25 +3300,25 @@ static bool art_decode(int s, fb_data *dst, int how)
     return true;
 }
 
-/* box filter, ART_S -> THUMB_S */
-static void art_thumb(const fb_data *src, fb_data *dst)
+/* box filter, an ss square down to a ds square */
+static void box_scale(const fb_data *src, int ss, fb_data *dst, int ds)
 {
-    for (int ty = 0; ty < THUMB_S; ty++)
+    for (int ty = 0; ty < ds; ty++)
     {
-        int y0 = ty * ART_S / THUMB_S, y1 = (ty + 1) * ART_S / THUMB_S;
-        for (int tx = 0; tx < THUMB_S; tx++)
+        int y0 = ty * ss / ds, y1 = (ty + 1) * ss / ds;
+        for (int tx = 0; tx < ds; tx++)
         {
-            int x0 = tx * ART_S / THUMB_S, x1 = (tx + 1) * ART_S / THUMB_S;
+            int x0 = tx * ss / ds, x1 = (tx + 1) * ss / ds;
             unsigned r = 0, g = 0, b = 0, n = (y1 - y0) * (x1 - x0);
             for (int y = y0; y < y1; y++)
                 for (int x = x0; x < x1; x++)
                 {
-                    unsigned c = src[y * ART_S + x];
+                    unsigned c = src[y * ss + x];
                     r += c >> 11;
                     g += (c >> 5) & 63;
                     b += c & 31;
                 }
-            dst[ty * THUMB_S + tx] = (fb_data)((r / n) << 11 | (g / n) << 5 | (b / n));
+            dst[ty * ds + tx] = (fb_data)((r / n) << 11 | (g / n) << 5 | (b / n));
         }
     }
 }
@@ -3433,7 +3443,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     ast.dec_sum += dt;
     ast.dec_max = MAX(ast.dec_max, dt);
 
-    art_thumb(art_tmp, thumb_tmp);
+    box_scale(art_tmp, ART_S, thumb_tmp, THUMB_S);
     int v = slot_victim(thumbs, THUMB_SLOTS, want_th, n_want_th);
     if (v >= 0)
     {
@@ -3531,6 +3541,31 @@ static bool hero_load(const struct artwant *w, bool decode)
     return true;
 }
 
+/* the Music grid's tile pool (loaded below, drawn by home) */
+static fb_data *hgp_px;
+static unsigned char hgp_state[HGP_SLOTS];
+static uint32_t hgp_key[HGP_SLOTS];
+static int32_t hgp_seek[HGP_SLOTS];
+static int32_t hg_bag[2][HG_BAG];       /* one serves while one refills */
+static int hg_bag_a;                    /* the serving bag */
+static int hg_bag_n, hg_bag_used;
+static bool hg_bag_want;
+static int hg_walks, hg_albums;         /* sample walks; the library's albums */
+static unsigned hgp_gen;        /* bumped on arrival: the screen redraws */
+/* the grid's boot file: last session's tiles, raw, read before the
+   database is even up; the grid starts full and the database's draws
+   replace it tile by tile */
+#define ART_GRID    ART_DIR "/grid.dat"
+struct gridhdr { uint32_t magic, size, n; };
+static int hg_boot_n;           /* tiles read into pool slots 0.. */
+static int hg_boot_used;        /* how many the cells adopted */
+static bool hg_boot_tried, hg_save_want;
+static int hg_saved_n, hg_saves;        /* the last save's tiles; how often */
+static int hg_swept;                    /* orphan slots reclaimed */
+/* each cell's pool slot: -1 waits for one; an album without art is let
+   go and the next of the bag is asked, so no tile stays a bare color */
+static signed char hg_slot[HG_N];
+
 static bool art_missing(const struct artslot *s, int n, uint32_t key)
 {
     return key && slot_of(s, n, key) < 0 && !art_known_none(key);
@@ -3553,6 +3588,9 @@ static void art_forget(uint32_t key)
         hero_miss = 0;
     if (scaled_key == key)
         scaled_key = 0;
+    for (int i = 0; i < HGP_SLOTS; i++)
+        if (hgp_state[i] == HGP_OK && hgp_key[i] == key)
+            hgp_state[i] = HGP_WANT;    /* its tile reloads from the new source */
 }
 
 /* a cover read back from the cache, once a session: where it comes from
@@ -3594,7 +3632,7 @@ static bool art_check(const struct artwant *w)
     art_forget(w->key);
     if (ok)
     {
-        art_thumb(art_tmp, thumb_tmp);
+        box_scale(art_tmp, ART_S, thumb_tmp, THUMB_S);
         ok = art_fd_idx >= 0 && art_store(IDX_SLOT(v));
     }
     if (ok)
@@ -3605,6 +3643,206 @@ static bool art_check(const struct artwant *w)
         art_arrival = NOW_US();     /* nothing comes in: the screen redraws for it */
     }
     return true;
+}
+
+/* ---------- the Music grid's covers ---------- */
+/* The grid shows random albums. The UI thread fills a slot's seek and
+   marks it wanted; this side turns the album's seek into its cover key
+   and a track's path, loads the cover through the common cache (so the
+   lists and the grid share entries), and leaves a 56 px tile in the pool.
+   The bag holds the albums' seeks, sampled anew when it runs out. */
+/* the loader's own result buffer: tcs_buf belongs to the UI thread's
+   list builds, and a tagcache read can yield mid-walk */
+static char hg_tcs[TAG_MAXLEN + 32];
+
+/* the boot file read once, first of all the loader's work; later, the
+   session's own grid written back for the next boot. The tiles go
+   through art_scratch in one piece, so a cell changing hands mid-write
+   cannot tear a tile. */
+static bool hg_boot_job(void)
+{
+    if (!hg_boot_tried)
+    {
+        hg_boot_tried = true;
+        struct gridhdr h;
+        int fd = rb->open(ART_GRID, O_RDONLY);
+        if (fd < 0)
+            return false;
+        int bytes = HGP_PX * sizeof(fb_data);
+        if (rb->read(fd, &h, sizeof(h)) == sizeof(h)
+            && h.magic == ART_MAGIC && h.size == HGP_S)
+        {
+            int n = MIN((int)h.n, HG_N);
+            for (int s = 0; s < n; s++)
+            {
+                if (rb->read(fd, hgp_px + s * HGP_PX, bytes) != bytes)
+                    break;
+                hgp_key[s] = 0;
+                hgp_state[s] = HGP_OK;
+                hg_boot_n = s + 1;
+            }
+            hgp_gen++;
+        }
+        rb->close(fd);
+        return true;
+    }
+    if (hg_save_want)
+    {
+        hg_save_want = false;
+        fb_data *buf = (fb_data *)(void *)art_scratch;
+        int n = 0;
+        for (int k = 0; k < HG_N && n < HG_N; k++)
+        {
+            int s = hg_slot[k];
+            if (s >= 0 && hgp_state[s] == HGP_OK)
+                rb->memcpy(buf + n++ * HGP_PX, hgp_px + s * HGP_PX,
+                           HGP_PX * sizeof(fb_data));
+        }
+        if (!n)
+            return true;    /* nothing yet: last session's file stays */
+        struct gridhdr h = { ART_MAGIC, HGP_S, (uint32_t)n };
+        int fd = rb->open(ART_GRID, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (fd >= 0)
+        {
+            if (rb->write(fd, &h, sizeof(h)) != sizeof(h)
+                || rb->write(fd, buf, n * HGP_PX * (int)sizeof(fb_data))
+                   != n * HGP_PX * (int)sizeof(fb_data))
+                h.n = 0;
+            rb->close(fd);
+            if (!h.n)
+                rb->remove(ART_GRID);
+            else
+            {
+                hg_saved_n = n;
+                hg_saves++;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+/* every album's seek has the same chance of a bag slot; the spare bag
+   fills while the other serves, and an empty walk (the database busy)
+   leaves the serving one in place rather than starve the grid */
+static void hg_fill_bag(void)
+{
+    struct tagcache_search tcs;
+    int b = hg_bag_a ^ 1, n = 0, seen = 0;
+    if (rb->tagcache_search(&tcs, tag_album))
+    {
+        while (rb->tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs)))
+        {
+            seen++;
+            if (n < HG_BAG)
+                hg_bag[b][n++] = tcs.result_seek;
+            else
+            {
+                int j = rb->rand() % seen;
+                if (j < HG_BAG)
+                    hg_bag[b][j] = tcs.result_seek;
+            }
+        }
+        rb->tagcache_search_finish(&tcs);
+    }
+    if (n)
+    {
+        hg_bag_a = b;
+        hg_bag_used = 0;
+        hg_bag_n = n;
+        hg_walks++;
+        hg_albums = seen;
+    }
+    hg_bag_want = false;
+}
+
+/* the album's cover key, as the lists key it, and a track of it */
+static uint32_t hg_resolve(int32_t seek)
+{
+    static char alb[TAG_MAXLEN], art[TAG_MAXLEN];
+    struct tagcache_search tcs;
+    if (!rb->tagcache_search(&tcs, tag_title))
+        return 0;
+    rb->tagcache_search_add_filter(&tcs, tag_album, seek);
+    uint32_t key = 0;
+    if (rb->tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs))
+        && rb->tagcache_retrieve(&tcs, tcs.idx_id, tag_filename,
+                                 art_path, sizeof(art_path)))
+    {
+        if (!entry_tag(&tcs, tag_album, alb, sizeof(alb)))
+            alb[0] = '\0';
+        if (!entry_tag(&tcs, tag_albumartist, art, sizeof(art))
+            && !entry_tag(&tcs, tag_artist, art, sizeof(art)))
+            art[0] = '\0';
+        key = album_key(alb, art);
+        if (!key)       /* untagged: its folder's, as track_key does */
+        {
+            char *sl = rb->strrchr(art_path, '/');
+            if (sl)
+            {
+                *sl = '\0';
+                key = name_key(art_path) ^ 0x80000000u;
+                *sl = '/';
+            }
+        }
+    }
+    rb->tagcache_search_finish(&tcs);
+    return key;
+}
+
+static bool art_can(uint32_t key);
+
+/* one wanted grid slot filled; false when none waits or the hold defers */
+static bool hgp_job(void)
+{
+    if (hg_bag_want)
+    {
+        hg_fill_bag();
+        return true;
+    }
+    for (int s = 0; s < HGP_SLOTS; s++)
+    {
+        if (hgp_state[s] != HGP_WANT)
+            continue;
+        uint32_t key = hg_resolve(hgp_seek[s]);
+        if (!key)
+        {
+            if (hgp_state[s] == HGP_WANT)   /* the cell may have let go */
+                hgp_state[s] = HGP_NONE;
+            hgp_gen++;
+            return true;
+        }
+        if (!art_can(key))
+            return false;
+        int i = idx_find(key);
+        if ((i < 0 || !(aidx[i].v & 1)) && !art_known_none(key))
+        {
+            /* through the common path: decoded once, cached for the
+               lists too; art_path survives art_load as the want's path */
+            art_load(key, hgp_seek[s], art_path, AH_SETTING, false);
+            i = idx_find(key);
+        }
+        bool ok = false;
+        if (i >= 0 && (aidx[i].v & 1) && art_fd_big >= 0)
+        {
+            int bytes = ART_PX * sizeof(fb_data);
+            ok = rb->lseek(art_fd_big, (off_t)IDX_SLOT(aidx[i].v) * bytes,
+                           SEEK_SET) >= 0
+                 && rb->read(art_fd_big, art_tmp, bytes) == bytes;
+            if (ok)
+                box_scale(art_tmp, ART_S, hgp_px + s * HGP_PX, HGP_S);
+        }
+        /* a cell freed mid-load (its column left the screen) must not
+           come back loaded and unheld: the slot stays free */
+        if (hgp_state[s] == HGP_WANT)
+        {
+            hgp_key[s] = ok ? key : 0;
+            hgp_state[s] = ok ? HGP_OK : HGP_NONE;
+        }
+        hgp_gen++;
+        return true;
+    }
+    return false;
 }
 
 static bool art_can(uint32_t key)
@@ -3621,6 +3859,10 @@ static bool art_can(uint32_t key)
 static bool art_job(void)
 {
     art_deferred = false;
+    /* the grid's boot file: one read, before anything else, so home's
+       Music panel starts full; its write-back is idle work */
+    if (!hg_boot_tried && hg_boot_job())
+        return true;
     /* home's full-size cover: straight from its file when it is there,
        decoded only once the cache's cover is up */
     bool hw = hero_wanted && want_hero.key != hero.key && want_hero.key != hero_none
@@ -3643,6 +3885,10 @@ static bool art_job(void)
             && art_load(w.key, w.seek, w.path, w.how, false))
             return true;
     }
+    /* the Music grid's tiles: ahead of the once-a-session checks, so the
+       grid fills while home idles, still behind what the screen shows */
+    if (hgp_job() || hg_boot_job())
+        return true;
     /* the covers on screen that came from the cache: still what their
        files hold? */
     for (int i = 0; i < n_want_big; i++)
@@ -3809,6 +4055,7 @@ static void art_carve(char **buf, size_t *size)
     thumb_tmp = (fb_data *)(void *)p;       p += THUMB_PX * sizeof(fb_data);
     scaled_px = (fb_data *)(void *)p;       p += ART_PX * sizeof(fb_data);
     hero_px = (fb_data *)(void *)p;         p += HERO_PX * sizeof(fb_data);
+    hgp_px = (fb_data *)(void *)p;          p += HGP_SLOTS * HGP_PX * sizeof(fb_data);
     p = (char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
     art_scratch = p;                        p += ART_SCRATCH;
     *size -= p - *buf;
@@ -3848,6 +4095,10 @@ static void art_exit(void)
 
 static void art_log(int fd)
 {
+    rb->fdprintf(fd, "grid: %d tiles from the boot file, %d in the last save"
+                     " (%d saves), %d bag walks (%d albums), %d slots swept\n",
+                 hg_boot_n, hg_saved_n, hg_saves, hg_walks, hg_albums,
+                 hg_swept);
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index\n",
                  ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,
@@ -6689,20 +6940,19 @@ static void draw_book(int x0, int dy, int a)
          buf, F_CAP, muted);
 }
 
-/* ---------- home: the Music panel's artwork grid (a prototype) ----------
-   Colored tiles stand in for covers, bleeding off the panel's top, right
-   and bottom, cut on its left edge. Now and then one to three tiles flip
-   like cards to another color: the starts of a series follow one another,
-   never together, and a pause separates the series. */
-#define HG_CELL     56
+/* ---------- home: the Music panel's artwork grid ----------
+   Random albums' covers, bleeding off the panel's top, right and bottom,
+   cut on its left edge; a colored tile stands in while a cover loads or
+   when an album has none. Now and then one to three tiles flip like cards
+   to another album: the starts of a series follow one another, never
+   together, and a pause separates the series; the incoming face is asked
+   of the loader during the pause, so no flip waits on the disk. */
+#define HG_CELL     HGP_S
 #define HG_GAP      2
 #define HG_XREL     (-48)       /* a sliver of the first column shows */
 #define HG_YREL     (-14)
-#define HG_COLS     5           /* one spare: it enters on the right */
-#define HG_ROWS     5
 #define HG_PITCH    (HG_CELL + HG_GAP)
 #define HG_SPEED    7           /* the drift, px/s */
-#define HG_N        (HG_COLS * HG_ROWS)
 #define HG_FLIP_MS  420
 #define HG_LAG_MS   190         /* from one start to the next, plus jitter */
 #define HG_PERSP    48          /* the near edge swells by this /256 */
@@ -6716,13 +6966,56 @@ static const unsigned hg_pal[] = {
 };
 #define HG_NCOL ((int)ARRAYLEN(hg_pal))
 
-static unsigned char hg_tilec[HG_N];    /* each tile's palette entry */
+static unsigned char hg_tilec[HG_N];    /* each tile's fallback color */
 static bool hg_seeded, hg_vis;
-static struct { signed char cell; unsigned char to; unsigned long t0; } hg_fl[3];
+static struct { signed char cell, to_slot; unsigned char to; unsigned long t0; } hg_fl[3];
 static int hg_nfl;
+static signed char hg_in[3];    /* the next series' incoming faces */
+static int hg_nin;
 static long hg_due;                     /* the tick the next series is due */
+static long hg_born;                    /* the seed's tick: the save's clock */
+static long hg_save_due;
+static long hg_bag_retry;
 static long hg_sx;                      /* the drift, 1/256 px */
 static unsigned long hg_t;              /* the drift's last advance */
+
+/* a pool slot asked to load the bag's next album, -1 when neither has
+   room; the color tile stays up until the cover lands. The bag's first
+   album not already on the board is served; a small library may leave
+   only repeats, and then a repeat beats a bare color. */
+static int hg_request(void)
+{
+    int s = -1;
+    for (int t = 0; t < HGP_SLOTS; t++)
+        if (hgp_state[t] == HGP_FREE)
+        {
+            s = t;
+            break;
+        }
+    if (s < 0 || hg_bag_used >= hg_bag_n)
+        return -1;
+    int32_t *bag = hg_bag[hg_bag_a];
+    int pick = hg_bag_used;
+    for (int i = hg_bag_used; i < hg_bag_n; i++)
+    {
+        bool dup = false;
+        for (int t = 0; t < HGP_SLOTS; t++)
+            dup |= hgp_state[t] != HGP_FREE && hgp_state[t] != HGP_NONE
+                   && hgp_seek[t] == bag[i];
+        if (!dup)
+        {
+            pick = i;
+            break;
+        }
+    }
+    int32_t seek = bag[pick];
+    bag[pick] = bag[hg_bag_used];
+    hg_bag_used++;
+    hgp_seek[s] = seek;
+    hgp_state[s] = HGP_WANT;
+    art_poke();
+    return s;
+}
 
 static void hg_seed(void)
 {
@@ -6741,7 +7034,15 @@ static void hg_seed(void)
             c = rb->rand() % HG_NCOL;
         hg_tilec[i] = c;
     }
+    rb->memset(hg_slot, -1, sizeof(hg_slot));
+    /* the pool's states stay as they are: the loader may already have
+       read the boot file's tiles into it while the UI was coming up */
+    hg_bag_want = true;
+    art_poke();
+    hg_bag_retry = *rb->current_tick + HZ / 2;
     hg_due = *rb->current_tick + 2 * HZ;
+    hg_born = *rb->current_tick;
+    hg_save_due = hg_born + 45 * HZ;
     hg_t = NOW_US();
 }
 
@@ -6750,10 +7051,83 @@ static void hg_seed(void)
    on their own time and no new series starts. */
 static bool hg_step(bool visible, bool *dirty)
 {
+    static unsigned seen;
     hg_vis = visible;
-    if (!hg_seeded)
-        return false;
+    hg_seed();      /* from the first pass: the grid fills while home
+                       idles, not from the panel's first showing */
     unsigned long now = NOW_US();
+    /* covers that landed since the last look */
+    if (hgp_gen != seen)
+    {
+        seen = hgp_gen;
+        if (visible)
+            *dirty = true;
+    }
+    /* the bag resamples before it runs dry, so the walk works while the
+       rest still serves — and briskly while it never filled, which is
+       the database still coming up at boot */
+    if (!hg_bag_want && hg_bag_n - hg_bag_used <= HG_BAG / 8
+        && TIME_AFTER(*rb->current_tick, hg_bag_retry))
+    {
+        hg_bag_want = true;
+        hg_bag_retry = *rb->current_tick + (hg_bag_n ? 5 * HZ : HZ / 2);
+        art_poke();
+    }
+    /* cells without a cover ask for one: last session's tiles first,
+       till the database wakes, then the bag; an album without art is
+       dropped and the bag's next tried in its place */
+    for (int k = 0; k < HG_N; k++)
+    {
+        if (hg_slot[k] >= 0 && hgp_state[(int)hg_slot[k]] == HGP_NONE)
+        {
+            hgp_state[(int)hg_slot[k]] = HGP_FREE;
+            hg_slot[k] = -1;
+        }
+        if (hg_slot[k] == -1)
+            hg_slot[k] = hg_boot_used < hg_boot_n ? hg_boot_used++
+                                                  : hg_request();
+    }
+    /* a loaded slot no cell, series, or flip holds goes back to the
+       pool: whatever lets one slip (the stamp race above all), it must
+       not shrink the pool for good. The boot file's tiles still waiting
+       for adoption are the one legitimate unheld kind. */
+    static long hg_sweep_due;
+    if (TIME_AFTER(*rb->current_tick, hg_sweep_due))
+    {
+        hg_sweep_due = *rb->current_tick + HZ;
+        bool held[HGP_SLOTS] = {false};
+        for (int k = 0; k < HG_N; k++)
+            if (hg_slot[k] >= 0)
+                held[(int)hg_slot[k]] = true;
+        for (int i = 0; i < hg_nin; i++)
+            if (hg_in[i] >= 0)
+                held[hg_in[i]] = true;
+        for (int i = 0; i < hg_nfl; i++)
+            if (hg_fl[i].to_slot >= 0)
+                held[(int)hg_fl[i].to_slot] = true;
+        for (int s = 0; s < HGP_SLOTS; s++)
+            if (!held[s] && !(s >= hg_boot_used && s < hg_boot_n)
+                && (hgp_state[s] == HGP_OK || hgp_state[s] == HGP_NONE))
+            {
+                hgp_state[s] = HGP_FREE;
+                hg_swept++;
+            }
+    }
+    /* every so often the grid as it stands becomes the next boot's
+       file; a much sparser grid than the file already holds is not
+       worth a regression, so those passes are let by */
+    if (!hg_save_want && TIME_AFTER(*rb->current_tick, hg_save_due))
+    {
+        int n = 0;
+        for (int k = 0; k < HG_N; k++)
+            n += hg_slot[k] >= 0 && hgp_state[(int)hg_slot[k]] == HGP_OK;
+        if (n >= 12 && n + 4 >= hg_saved_n)
+        {
+            hg_save_want = true;
+            art_poke();
+        }
+        hg_save_due = *rb->current_tick + 90 * HZ;
+    }
     /* the grid drifts left; past a full pitch the columns shift, the one
        off the left edge comes back on the right with fresh colors */
     unsigned long dt = now - hg_t;
@@ -6766,8 +7140,15 @@ static bool hg_step(bool visible, bool *dirty)
         {
             hg_sx -= HG_PITCH * 256L;
             for (int r = 0; r < HG_ROWS; r++)
+            {
+                if (hg_slot[r * HG_COLS] >= 0)
+                    hgp_state[(int)hg_slot[r * HG_COLS]] = HGP_FREE;
                 for (int c = 0; c < HG_COLS - 1; c++)
+                {
                     hg_tilec[r * HG_COLS + c] = hg_tilec[r * HG_COLS + c + 1];
+                    hg_slot[r * HG_COLS + c] = hg_slot[r * HG_COLS + c + 1];
+                }
+            }
             for (int r = 0; r < HG_ROWS; r++)
             {
                 int i = r * HG_COLS + HG_COLS - 1;
@@ -6775,11 +7156,16 @@ static bool hg_step(bool visible, bool *dirty)
                 while (c == hg_tilec[i - 1] || (r && c == hg_tilec[i - HG_COLS]))
                     c = rb->rand() % HG_NCOL;
                 hg_tilec[i] = c;
+                hg_slot[i] = -1;        /* a fresh album, asked for above */
             }
             /* a flip caught on the leaving column goes with it */
             for (int i = 0; i < hg_nfl; )
                 if (hg_fl[i].cell % HG_COLS == 0)
+                {
+                    if (hg_fl[i].to_slot >= 0)
+                        hgp_state[(int)hg_fl[i].to_slot] = HGP_FREE;
                     hg_fl[i] = hg_fl[--hg_nfl];
+                }
                 else
                     hg_fl[i++].cell--;
             if (!hg_nfl)
@@ -6792,7 +7178,11 @@ static bool hg_step(bool visible, bool *dirty)
     {
         if ((long)(now - hg_fl[i].t0) >= HG_FLIP_MS * 1000L)
         {
-            hg_tilec[(int)hg_fl[i].cell] = hg_fl[i].to;
+            int c = hg_fl[i].cell;
+            hg_tilec[c] = hg_fl[i].to;
+            if (hg_slot[c] >= 0)
+                hgp_state[(int)hg_slot[c]] = HGP_FREE;
+            hg_slot[c] = hg_fl[i].to_slot >= 0 ? hg_fl[i].to_slot : -1;
             hg_fl[i] = hg_fl[--hg_nfl];
             if (!hg_nfl)        /* the series is over: a pause */
                 hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
@@ -6804,24 +7194,67 @@ static bool hg_step(bool visible, bool *dirty)
         return false;
     if (!hg_nfl && TIME_AFTER(*rb->current_tick, hg_due))
     {
-        int n = 1 + rb->rand() % 3;
-        unsigned long t0 = now;
-        for (int i = 0; i < n; i++)
+        if (!hg_nin)
         {
-            int cell, dup;
-            do {
-                cell = rb->rand() % HG_N;
-                dup = 0;
-                for (int j = 0; j < i; j++)
-                    dup |= hg_fl[j].cell == cell;
-            } while (dup);
-            hg_fl[i].cell = cell;
-            hg_fl[i].to = (hg_tilec[cell] + 1 + rb->rand() % (HG_NCOL - 1))
+            /* the pause begins the next series' loads; the flips start
+               once every incoming face is a cover in hand */
+            int n = 1 + rb->rand() % 3;
+            for (int i = 0; i < n; i++)
+                hg_in[hg_nin++] = hg_request();
+            hg_due = *rb->current_tick + HZ / 4;
+            return hg_nfl > 0;
+        }
+        for (int i = 0; i < hg_nin; i++)
+        {
+            int in = hg_in[i];
+            if (in >= 0 && hgp_state[in] == HGP_NONE)
+            {
+                /* no art: let it go, try the bag's next */
+                hgp_state[in] = HGP_FREE;
+                hg_in[i] = in = hg_request();
+            }
+            else if (in < 0)
+                hg_in[i] = in = hg_request();
+            if (in >= 0 && hgp_state[in] == HGP_WANT)
+            {
+                hg_due = *rb->current_tick + HZ / 4;
+                return hg_nfl > 0;
+            }
+        }
+        unsigned long t0 = now;
+        int n = 0;
+        for (int i = 0; i < hg_nin; i++)
+        {
+            int in = hg_in[i];
+            if (in < 0 || hgp_state[in] != HGP_OK)
+                continue;       /* the bag ran dry: a smaller series */
+            int cell = -1;
+            for (int tries = 0; tries < 2 * HG_N && cell < 0; tries++)
+            {
+                int c = rb->rand() % HG_N;
+                bool dup = false;
+                for (int j = 0; j < n; j++)
+                    dup |= hg_fl[j].cell == c;
+                if (!dup)
+                    cell = c;
+            }
+            if (cell < 0)
+            {
+                hgp_state[in] = HGP_FREE;
+                continue;
+            }
+            hg_fl[n].cell = cell;
+            hg_fl[n].to_slot = in;
+            hg_fl[n].to = (hg_tilec[cell] + 1 + rb->rand() % (HG_NCOL - 1))
                           % HG_NCOL;
-            hg_fl[i].t0 = t0;
+            hg_fl[n].t0 = t0;
             t0 += (HG_LAG_MS + rb->rand() % 120) * 1000ul;
+            n++;
         }
         hg_nfl = n;
+        hg_nin = 0;
+        if (!n)
+            hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
     }
     return hg_nfl > 0;
 }
@@ -6841,7 +7274,6 @@ static bool hg_moving(void)
 static void hg_tile(long fx8, int y, unsigned col, int p, int a, int xclip)
 {
     unsigned c = mix(C_SURFACE, col, a);
-    unsigned note = mix(c, LCD_RGBPACK(0xff, 0xff, 0xff), 140);
     int x = (int)(fx8 >> 8), frac = (int)(fx8 & 255);
     if (p <= 0 || p >= 256)
     {
@@ -6853,8 +7285,6 @@ static void hg_tile(long fx8, int y, unsigned col, int p, int a, int xclip)
         fill(MAX(xl, xclip), y, w, HG_CELL, c);
         if (frac && x + HG_CELL >= xclip)
             fill_a(x + HG_CELL, y, 1, HG_CELL, c, frac);
-        if (x >= xclip)
-            draw_note(x + (frac >= 128), y, HG_CELL, HG_CELL, note);
         return;
     }
     x += frac >= 128;   /* the flip's own motion hides the pixel step */
@@ -6875,13 +7305,52 @@ static void hg_tile(long fx8, int y, unsigned col, int p, int a, int xclip)
         int hh = hl + (hr - hl) * i / (wv > 1 ? wv - 1 : 1);
         fill(px, cy - hh / 2, 1, hh, c);
     }
-    if (wv > 30 && cx - wv / 2 >= xclip)
-        draw_note(cx - wv / 2, cy - HG_CELL / 2, wv, HG_CELL, note);
+}
+
+/* a cover tile at rest: scale_cover's edge coverage carries the drift's
+   subpixel part, as fill_a does for the color tiles */
+static void hg_tile_cover(const fb_data *src, long fx8, int y, int a, int xclip)
+{
+    int xl = MAX((int)(fx8 >> 8), xclip);
+    int xr = MIN((int)((fx8 + HG_CELL * 256 + 255) >> 8), LCD_WIDTH);
+    int yt = MAX(y, 0), yb = MIN(y + HG_CELL, LCD_HEIGHT);
+    if (xl < xr && yt < yb)
+        scale_cover(src, HGP_S, fb, fb_stride, xl, xr, yt, yb,
+                    (int)fx8, y * 256, HG_CELL * 256, HG_CELL * 256, 65536, a);
+}
+
+/* a cover face mid-flip: the trapezoid's columns sample the tile nearest */
+static void hg_flip_cover(const fb_data *src, long fx8, int y, int p, int a, int xclip)
+{
+    int x = (int)(fx8 >> 8) + ((fx8 & 255) >= 128);
+    int deg = p * 180 / 256;
+    long f = fp14_cos(deg), s = fp14_sin(deg);
+    int wv = (int)(HG_CELL * (f < 0 ? -f : f) >> 14);
+    if (wv < 2)
+        return;
+    int swell = (int)((HG_CELL * HG_PERSP >> 8) * s >> 14);
+    int hl = HG_CELL + (f >= 0 ? swell : -swell);
+    int hr = 2 * HG_CELL - hl;
+    int cx = x + HG_CELL / 2, cy = y + HG_CELL / 2;
+    unsigned a32 = a * 32 / 256;
+    if (!a32)
+        return;
+    for (int i = 0; i < wv; i++)
+    {
+        int px = cx - wv / 2 + i;
+        if (px < xclip || px >= LCD_WIDTH)
+            continue;
+        int hh = hl + (hr - hl) * i / (wv > 1 ? wv - 1 : 1);
+        const fb_data *col = src + i * HG_CELL / wv;
+        int top = cy - hh / 2;
+        for (int r = 0; r < hh; r++)
+            blend_at(px, top + r,
+                     spread(col[MIN(r * HG_CELL / hh, HG_CELL - 1) * HG_CELL]), a32);
+    }
 }
 
 static void draw_hgrid(int x0, int dy, int a)
 {
-    hg_seed();
     unsigned long now = NOW_US();
     for (int k = 0; k < HG_N; k++)
     {
@@ -6891,16 +7360,28 @@ static void draw_hgrid(int x0, int dy, int a)
             continue;
         int p = 0;
         unsigned col = hg_pal[hg_tilec[k]];
+        const fb_data *img = hg_slot[k] >= 0 && hgp_state[(int)hg_slot[k]] == HGP_OK
+                             ? hgp_px + hg_slot[k] * HGP_PX : NULL;
         for (int i = 0; i < hg_nfl; i++)
             if (hg_fl[i].cell == k)
             {
                 long us = (long)(now - hg_fl[i].t0);
                 p = clampi(us / (HG_FLIP_MS * 1000L / 256), 0, 256);
-                if (p >= 128)
+                if (p >= 128)    /* the incoming face */
+                {
                     col = hg_pal[hg_fl[i].to];
+                    int in = hg_fl[i].to_slot;
+                    img = in >= 0 && hgp_state[in] == HGP_OK
+                          ? hgp_px + in * HGP_PX : NULL;
+                }
                 break;
             }
-        hg_tile(fx8, y, col, p, a, x0);
+        if (img && (p <= 0 || p >= 256))
+            hg_tile_cover(img, fx8, y, a, x0);
+        else if (img)
+            hg_flip_cover(img, fx8, y, p, a, x0);
+        else
+            hg_tile(fx8, y, col, p, a, x0);
     }
 }
 

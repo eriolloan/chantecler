@@ -331,12 +331,15 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   la reprise attend en pause, barre au point de reprise, un appui court
   la lance. Confirmé sur l'appareil le 21/12.
 - ~~Panneau de contenu plus intéressant pour Music (idée claire côté
-  utilisateur, faire des mockups).~~ Fait le 21/12 d'après la board
+  utilisateur, faire des mockups).~~ Fait le 20/12 d'après la board
   « HS - Music panel content » : grille d'artworks qui dérive vers la
   gauche (colonnes recyclées), tuiles qui se retournent comme des
-  cartes par séries espacées de pauses. Prototype en aplats colorés ;
-  les vraies pochettes viendront avec le chantier « pochette en
-  cache ». Confirmé sur l'appareil le 21/12.
+  cartes par séries espacées de pauses. Puis vraies pochettes le même
+  jour : albums tirés au hasard dans la base (sac équiprobable,
+  anti-doublons), vignettes 56 px via le cache commun des listes,
+  fichier d'amorçage `covers/grid.dat` pour démarrer plein sans
+  attendre la base. Confirmé sur l'appareil le 20/12 (10 min de
+  défilement sans doublon ni case vide).
 - Panneaux Podcasts et Audiobooks quand les dossiers sont vides :
   ouvrir un écran expliquant comment en ajouter (où placer les
   fichiers).
