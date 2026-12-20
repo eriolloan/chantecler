@@ -183,14 +183,14 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   dossier parent trouvée par `search_albumart_files` — à confirmer avec
   l'arborescence réelle. **Clés corrigées le 20/12** (`album_key`
   album ⊕ artiste partout). **Seconde cause trouvée et corrigée le
-  21/12** après un nouvel échange (« Familiar » d'Agnes Obel sur
+  20/12** après un nouvel échange (« Familiar » d'Agnes Obel sur
   « Adiemus », aléatoire entre redémarrages, persistant en 32/140 px,
   héros 240 px correct) : les demandes du chargeur gardaient des
   pointeurs vers les chaînes des arenas, recyclées par `queue_fill`
   pendant ses E/S ; la mauvaise pochette était écrite au cache disque
   sous la clé d'une autre ligne. Les demandes copient maintenant leur
   chemin (`want_set`), le cache empoisonné se soigne via `art_check`.
-  **Troisième couche, la principale, trouvée et corrigée le 21/12** en
+  **Troisième couche, la principale, trouvée et corrigée le 20/12** en
   lisant le cache de l'iPod : 10 cases de `art.idx` partagées par 23
   clés — après un arrêt non propre, index et fichiers de données se
   désynchronisent, des cases sont réattribuées puis les vieilles
@@ -198,10 +198,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   données avant index, et réparation/compactage de l'index au boot
   (le dernier écrivain d'une case la garde). Vérifié au simulateur sur
   un index aliasé. Reste l'arborescence
-  Agricantus pour « Habibi » : visitée le 21/12, les deux « Alice »
+  Agricantus pour « Habibi » : visitée le 20/12, les deux « Alice »
   n'avaient pas d'art embarqué du tout (seul cover.jpg du dossier MP3
   existe) — cohérent une fois les cases réparées. **Confirmé sur
-  l'appareil le 21/12.** Clos.
+  l'appareil le 20/12.** Clos.
 - Transition Settings › General → Language : défauts visuels ; au
   retour, les lignes de langue ne partent qu'après l'arrivée des lignes
   de la vue qui revient. **Diagnostiqué le 20/12, rafales au ralenti
@@ -217,11 +217,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   sortant avant, ou fond opaque). **Corrigé le 20/12** (sens séparés :
   sortie en escalier de 10 ms finie à 240 ms, entrée retardée de 60 ms,
   escalier 20 ms) ; vérifié en rafales au ralenti au simulateur.
-  **Confirmé sur l'appareil le 21/12.** Clos.
+  **Confirmé sur l'appareil le 20/12.** Clos.
 - Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
   lance rien ; la lecture depuis une playlist marche.
 - ~~Gels occasionnels de plusieurs secondes, surtout sur Now Playing en
-  lecture (boutons mis en attente).~~ Corrigé le 21/12, en deux couches
+  lecture (boutons mis en attente).~~ Corrigé le 20/12, en deux couches
   mesurées par le nouveau journal « freezes » de `frames.txt` :
   `id3_mutex` tenu par le thread audio pendant des E/S disque, que la
   boucle prenait à chaque passage (lecture des tags hors verrou côté
@@ -229,8 +229,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   chargée en RAM avant le scan de MAJ au démarrage au lieu d'après
   (ouvrir un album pendant le scan : 4,5 s mesurées) ; enfin panneaux
   Podcasts/Audiobooks hors des appuis et parcourus par tranches de 8 ms
-  (`sw_step`). Validé le 21/12 sur une session complète : plus aucun gel
-  ressenti. Dernière couche le 21/12 : lancer une lecture pendant une
+  (`sw_step`). Validé le 20/12 sur une session complète : plus aucun gel
+  ressenti. Dernière couche le 20/12 : lancer une lecture pendant une
   autre construisait la nouvelle file derrière le remplissage de
   l'ancienne (0,65-3,05 s) → `audio_stop()` avant la construction,
   validé sur l'appareil (≤ 0,82 s au journal, rien de ressenti).
@@ -240,8 +240,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   pendant une mise à jour de la base (~0,76 s) ; premier dessin d'Up
   next (~0,73 s).
 - ~~Juste après le démarrage, le son d'une lecture lancée ou reprise
-  tarde ~2 s (noté le 21/12 lors des mesures playlists).~~ Corrigé le
-  21/12 : le scan de mise à jour de la base affamait le premier
+  tarde ~2 s (noté le 20/12 lors des mesures playlists).~~ Corrigé le
+  20/12 : le scan de mise à jour de la base affamait le premier
   tamponnage, puis — le son devenu rapide — son vol de mémoire coupait
   brièvement la lecture ; scan en pause pendant un tamponnage,
   auto-scan différé au silence, copie RAM réservée au démarrage du
@@ -252,15 +252,15 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   avant de pouvoir accéder à Now Playing (constaté le 20/12). Piste : le
   démarrage de la lecture est synchrone et attendu hors transition
   (`play_pending`), ou la mise en tampon avec le disque en rotation.~~
-  Corrigé le 21/12 : c'était le re-tamponnage de l'ancienne file quand on
+  Corrigé le 20/12 : c'était le re-tamponnage de l'ancienne file quand on
   charge une playlist-fichier en cours de lecture ; la lecture est
   arrêtée avant. Mesuré : 2,7-3,8 s → 27 ms.
 - ~~Music › Recent ne remonte pas tout de suite l'album qu'on vient
   d'écouter (constaté sur l'appareil, jamais au sim).~~ Corrigé le
-  21/12 : les mises à jour de lecture (`lastplayed`) restaient en file
+  20/12 : les mises à jour de lecture (`lastplayed`) restaient en file
   d'attente jusqu'au repos du disque, plusieurs minutes sur l'appareil ;
   la copie RAM de la base est maintenant retouchée immédiatement,
-  l'écriture disque garde son rythme. Confirmé sur l'appareil le 21/12.
+  l'écriture disque garde son rythme. Confirmé sur l'appareil le 20/12.
 
 ### Interface
 - ~~Écran « Initialize database » au démarrage : pas au style du shell.~~
@@ -274,11 +274,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - ~~Le panneau droit de l'accueil est souvent vide pour Podcasts et
   Audiobooks : montrer le dernier élément lu ou en cours même sans
   lecture lancée depuis la section, sinon un contenu de remplacement
-  (statistiques ou icône).~~ Fait le 21/12 : l'accueil s'ouvrait avant
+  (statistiques ou icône).~~ Fait le 20/12 : l'accueil s'ouvrait avant
   que la base soit prête (boot, retour d'USB) et ne relisait jamais ses
   chiffres ; il se met à jour dès qu'elle l'est. Et un livre jamais
   commencé laisse place au dernier ajouté (comme l'épisode le plus
-  récent côté podcasts). Confirmé sur l'appareil ; suivi le 21/12 :
+  récent côté podcasts). Confirmé sur l'appareil ; suivi le 20/12 :
   Mark Finished met le panneau à jour (« Finished »).
 - ~~Settings : revoir l'ordre, batterie dans une vue dédiée, place de
   Sound Check, Scrolling Text et Haas.~~ Fait le 20/12 : section System
@@ -286,17 +286,17 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   avec note, Sound Check renommé Normalize Volume ; Scrolling Text reste
   dans Display, Surround (Haas) dans Audio Effects.
 - ~~Up next : il manque Move dans le menu contextuel des pistes (signalé
-  le 21/12).~~ Fait le 21/12 : Move existait sur les autres pistes
+  le 20/12).~~ Fait le 20/12 : Move existait sur les autres pistes
   depuis le 16/12, mais pas sur celle en cours, où s'ouvre Up next ; il
   y est maintenant (Remove reste exclu : il couperait la lecture).
 - ~~Pas de Track Info pour les chapitres d'audiobook (menus d'Up next et
   de la bibliothèque) ; à décider : équivalent « Chapter Info » ou info
-  du fichier porteur (signalé le 21/12).~~ Fait le 21/12 : Chapter Info
+  du fichier porteur (signalé le 20/12).~~ Fait le 20/12 : Chapter Info
   réunit les deux (place dans le livre puis fichier porteur) ; Up next
   en mode livre n'offre plus Remove/Move/Reshuffle.
 - ~~Music : entrée « Recent » : dernière file de lecture (confirmation si
   une file est en cours) et éléments écoutés récemment, hors podcasts et
-  livres.~~ Fait le 21/12 : Previous Queue (la dernière file de musique
+  livres.~~ Fait le 20/12 : Previous Queue (la dernière file de musique
   remplacée, échangée avec la file en cours, question si quelque chose
   joue), puis les 20 derniers albums écoutés.
 
@@ -319,17 +319,17 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   l'appareil.
 - ~~Playlist de 3000+ pistes : ouverture de la liste très longue ;
   afficher les premiers éléments tout de suite et charger la suite en
-  fond.~~ Fait le 21/12 : liste affichée aussitôt, noms complétés en
+  fond.~~ Fait le 20/12 : liste affichée aussitôt, noms complétés en
   fond quand la base n'est pas en mémoire ; limite de 2048 pistes portée
   à 8192 ; la base revient en mémoire après un branchement USB.
 
-### Relevé du 21/12 (suivi perso de l'utilisateur, versé au backlog)
+### Relevé du 20/12 (suivi perso de l'utilisateur, versé au backlog)
 - ~~Appui long sur PLAY quand « Resume » existe : bascule vers Now
   Playing **et** lance la lecture (d'abord noté comme SELECT sur
-  l'accueil, qui lui doit lancer).~~ Corrigé le 21/12 : l'appui long
+  l'accueil, qui lui doit lancer).~~ Corrigé le 20/12 : l'appui long
   ouvre Now Playing sans toucher à la lecture, comme partout ailleurs ;
   la reprise attend en pause, barre au point de reprise, un appui court
-  la lance. Confirmé sur l'appareil le 21/12.
+  la lance. Confirmé sur l'appareil le 20/12.
 - ~~Panneau de contenu plus intéressant pour Music (idée claire côté
   utilisateur, faire des mockups).~~ Fait le 20/12 d'après la board
   « HS - Music panel content » : grille d'artworks qui dérive vers la
@@ -350,39 +350,39 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - ~~Depuis Up next, impossible d'accéder aux courbes de l'égaliseur : le
   quickscreen s'ouvre, mais SELECT sur le bouton Equalizer n'ouvre
   rien ; le quickscreen se ferme normalement, on reste sur Up next.~~
-  Corrigé le 21/12 : la vue s'ouvrait sous Up next resté affiché ;
+  Corrigé le 20/12 : la vue s'ouvrait sous Up next resté affiché ;
   Up next est masqué à l'ouverture et rétabli au retour, et la
   transition pousse l'écran bord à bord (le quickscreen glisse vers le
-  bas). Confirmé sur l'appareil le 21/12.
+  bas). Confirmé sur l'appareil le 20/12.
 - ~~Les quickscreens ne s'affichaient pas par-dessus Track Info (relevé
-  le 21/12 en testant l'égaliseur).~~ Corrigé le 21/12 : ils
+  le 20/12 en testant l'égaliseur).~~ Corrigé le 20/12 : ils
   s'ouvraient mais n'étaient pas dessinés sur Track Info au-dessus de
   Now Playing ; dessinés désormais, et la poussée bord à bord vers
   l'égaliseur s'applique partout (nœud de vue clé par la vue, direction
-  selon le rôle). Confirmé sur l'appareil le 21/12.
+  selon le rôle). Confirmé sur l'appareil le 20/12.
 - ~~« Mark as read » manquant dans le menu Up next des podcasts.~~
-  Corrigé le 21/12 : « Mark Played » / « Mark Unplayed » sur les lignes
+  Corrigé le 20/12 : « Mark Played » / « Mark Unplayed » sur les lignes
   d'épisodes d'Up next, comme dans la liste d'une émission. Les gels
   apparus au passage (listes podcasts/livres relues sur toute la base)
-  sont corrigés aussi. Confirmé sur l'appareil le 21/12.
+  sont corrigés aussi. Confirmé sur l'appareil le 20/12.
 - ~~Libellé « Replace Up next » ambigu : remplace-t-il la suite de la
   file ou la file entière, piste en cours comprise ?~~ Corrigé le
-  21/12 : « Switch Queues », l'action étant un échange complet et sans
+  20/12 : « Switch Queues », l'action étant un échange complet et sans
   perte entre la file en cours et la Previous Queue. Confirmé sur
-  l'appareil le 21/12.
+  l'appareil le 20/12.
 - ~~Petits défauts d'affichage : Legal Notice + quickscreen après un
-  passage dans Effects › Equalizer.~~ Plus reproductible le 21/12, ni
+  passage dans Effects › Equalizer.~~ Plus reproductible le 20/12, ni
   au simulateur ni sur l'appareil, probablement réglé par la refonte
   de la poussée vers l'égaliseur du même jour. À rouvrir avec un
   constat précis si ça revient.
 - ~~Incohérence entre l'effet du clic et celui de la molette sur les
   boutons du premier quickscreen et du quickscreen des effets audio.~~
-  Corrigé le 21/12 : partout (quickscreens et chips de Now Playing),
+  Corrigé le 20/12 : partout (quickscreens et chips de Now Playing),
   PREV/NEXT déplacent le focus en bouclant, la molette règle la valeur
   en butée aux extrémités, le clic agit — ouvre (Audio Effects,
   Equalizer) ou passe à la valeur suivante en bouclant. Les boutons
   sont un élément reproductible (`struct qs_btn`) posé sur une grille.
-  Confirmé sur l'appareil le 21/12.
+  Confirmé sur l'appareil le 20/12.
 - Aucun moyen d'ajouter des pistes à une playlist nouvellement créée
   depuis le menu contextuel.
 

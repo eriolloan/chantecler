@@ -581,7 +581,7 @@ Le champ **Portée** dit à qui la modification profite :
   s'arrête, piste comprise, et devient la Previous Queue ; l'ancienne
   reprend où elle en était.
 - **Correction** : le libellé devient « Switch Queues ».
-- **Résultat** : confirmé sur l'appareil le 21/12.
+- **Résultat** : confirmé sur l'appareil le 20/12.
 
 ### L'appui sur PLAY gelait l'écran avant de reprendre la lecture
 - **Portée** : interface (`apps/shell/shell.c`).
@@ -599,7 +599,7 @@ Le champ **Portée** dit à qui la modification profite :
   (`play_pending`). Une playlist illisible déclenche le toast « Can't
   start playback » à ce moment-là. La ligne `home:` du journal détaille
   désormais `resume … (playlist …, tags … worst)`.
-- **Résultat** : confirmé sur l'appareil le 21/12 : plus aucun gel au
+- **Résultat** : confirmé sur l'appareil le 20/12 : plus aucun gel au
   moment de l'appui ; le travail disque restant s'exécute sur un écran
   déjà à jour (Now Playing ouvert, pochette et position affichées).
 
@@ -625,7 +625,7 @@ Le champ **Portée** dit à qui la modification profite :
   livre est lu une fois par fichier. Deux lignes permanentes dans
   frames.txt : `walks` (parcours complets / servis depuis la mémoire)
   et `walk slowest` (pire entrée, fin, début).
-- **Résultat** : confirmé sur l'appareil le 21/12 : l'action marche,
+- **Résultat** : confirmé sur l'appareil le 20/12 : l'action marche,
   y compris sur l'épisode en cours, et les gels de transition ont
   disparu ; seul le premier parcours après le boot lit la carte.
 
@@ -644,7 +644,7 @@ Le champ **Portée** dit à qui la modification profite :
   choisit sa direction selon le rôle — la vue au premier plan passe par
   le bord droit, le reste pousse à gauche. La même transition vaut
   partout où le quickscreen appelle l'égaliseur, aller et retour.
-- **Résultat** : confirmé sur l'appareil le 21/12, transitions propres
+- **Résultat** : confirmé sur l'appareil le 20/12, transitions propres
   partout.
 
 ### L'égaliseur ne s'ouvrait pas depuis Up next
@@ -659,7 +659,7 @@ Le champ **Portée** dit à qui la modification profite :
   de Track Info (`view_push`) — Up next, opaque, ne sait pas
   s'estomper — et le quickscreen, qui ne connaît que sa hauteur, garde
   sa sortie habituelle en glissant vers le bas.
-- **Résultat** : confirmé sur l'appareil le 21/12, transitions
+- **Résultat** : confirmé sur l'appareil le 20/12, transitions
   comprises.
 
 ### Appui long sur PLAY : Now Playing sans lancer la reprise
@@ -673,7 +673,7 @@ Le champ **Portée** dit à qui la modification profite :
   sans la demander ; un appui court la lance. La barre de progression
   de cet état d'attente, devenu durable, se place au point de reprise.
   SELECT sur Resume (une action) lance toujours la lecture.
-- **Résultat** : confirmé sur l'appareil le 21/12.
+- **Résultat** : confirmé sur l'appareil le 20/12.
 
 ### Recent n'affichait l'album écouté que plusieurs minutes plus tard
 - **Portée** : cœur (`apps/tagcache.c`), générique.
@@ -692,7 +692,7 @@ Le champ **Portée** dit à qui la modification profite :
   copie RAM de la base (celle que lisent les recherches), l'écriture
   disque restant différée comme avant. Les états lus/en cours des
   podcasts se rafraîchissent aussi sans délai.
-- **Résultat** : confirmé sur l'appareil le 21/12 : l'album lancé
+- **Résultat** : confirmé sur l'appareil le 20/12 : l'album lancé
   remonte tout de suite dans Recent.
 
 ### Au boot, le son tardait ~2 s ; corrigé, puis la coupure qu'il cachait
