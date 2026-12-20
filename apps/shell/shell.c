@@ -4273,7 +4273,6 @@ struct fx { short delay, dur, dx, dy; unsigned char fade, stagger, off; };
 static bool np_quick;
 static int np_chip;
 #define NCHIPS 3
-static const char *const chip_label[NCHIPS] = { "Shuffle", "Repeat", "Speed" };
 static const struct settings_list *chip_set[2];     /* shuffle, repeat */
 
 /* a track waiting for the first frame of the transition to be on screen */
@@ -6289,6 +6288,24 @@ static void draw_np_prog(int x0, int y, int a)
     text_right(x0 + 304, y + 10, buf, F_CAP, mix(C_BG, C_MUTED, a));
 }
 
+/* a reproducible button: its caption, the value it shows (text, or a
+   gauge when val is NULL), what the wheel does, what the click does.
+   arg picks the setting for the shared handlers. A surface places its
+   buttons on a grid, in reading order; PREV/NEXT walk them, round the
+   end; the wheel and the click always go to the one in focus. The
+   quick screens and Now Playing's bottom row are made of these. */
+struct qs_btn {
+    const char *cap;
+    const char *(*val)(int arg, char *buf, size_t n);
+    int (*gauge)(int arg);          /* 0-256 */
+    void (*step)(int arg, int d);   /* the wheel, d = signed notches */
+    void (*act)(int arg);           /* the click */
+    signed char arg;
+    unsigned char chev;             /* leads to another screen */
+};
+static void qs_cell(int x, int y, int w, const char *cap, const char *val, int fr,
+                    bool chev, bool on, int a);
+
 /* the speed is the core's spoken-word speed: its chip is there only while
    a podcast or an audiobook plays */
 static int np_nchips(void)
@@ -6298,40 +6315,80 @@ static int np_nchips(void)
            && rb->path_matches_autoresume(id3->path) ? NCHIPS : NCHIPS - 1;
 }
 
-static const char *chip_value(int i, char *buf, int n)
+static const char *npb_shuffle_val(int arg, char *buf, size_t n)
 {
-    struct user_settings *gs = rb->global_settings;
-    static const char *const speeds[] = { "1x", "1.25x", "1.5x", "1.75x", "2x" };
-    if (i == 0)
-        return gs->playlist_shuffle ? "On" : "Off";     /* the setting says Yes / No */
-    if (i == 1)
-        return rb->option_get_valuestring(chip_set[1], buf, n, gs->repeat_mode);
-    return speeds[clampi((gs->podcast_speed - 100) / 25, 0, 4)];
+    (void)arg; (void)buf; (void)n;      /* the setting says Yes / No */
+    return rb->global_settings->playlist_shuffle ? "On" : "Off";
 }
-
-/* SELECT on a chip: the next value, applied to what plays and saved */
-static void chip_step(int i)
+static void npb_shuffle_act(int arg)
 {
-    struct user_settings *gs = rb->global_settings;
-    if (i == 0)
-        rb->option_select_next_val(chip_set[0], false, true);
-    else if (i == 1)
-    {
-        /* off, all, one, as the core's quick screen cycles them */
-        int m = gs->repeat_mode == REPEAT_OFF ? REPEAT_ALL
-              : gs->repeat_mode == REPEAT_ALL ? REPEAT_ONE : REPEAT_OFF;
-        gs->repeat_mode = m;
-        if (chip_set[1]->choice_setting->option_callback)
-            chip_set[1]->choice_setting->option_callback(m);
-    }
-    else
-    {
-        int v = gs->podcast_speed + 25;
-        gs->podcast_speed = v > 200 ? 100 : v;
-        rb->dsp_set_timestretch(PITCH_SPEED_100 * gs->podcast_speed / 100);
-    }
+    (void)arg;
+    rb->option_select_next_val(chip_set[0], false, true);
     rb->settings_save();
 }
+/* the wheel stops at the ends: right of On, left of Off, nothing moves */
+static void npb_shuffle_step(int arg, int d)
+{
+    if (rb->global_settings->playlist_shuffle != (d > 0))
+        npb_shuffle_act(arg);
+}
+
+static const char *npb_repeat_val(int arg, char *buf, size_t n)
+{
+    (void)arg;
+    return rb->option_get_valuestring(chip_set[1], buf, n,
+                                      rb->global_settings->repeat_mode);
+}
+/* off, one, all: the wheel widens the repeat as it goes right */
+static const signed char repeat_ring[] = { REPEAT_OFF, REPEAT_ONE, REPEAT_ALL };
+static int npb_repeat_at(void)
+{
+    return rb->global_settings->repeat_mode == REPEAT_OFF ? 0
+         : rb->global_settings->repeat_mode == REPEAT_ONE ? 1 : 2;
+}
+static void npb_repeat_go(int at)
+{
+    int m = repeat_ring[at];
+    if (m == rb->global_settings->repeat_mode)
+        return;
+    rb->global_settings->repeat_mode = m;
+    if (chip_set[1]->choice_setting->option_callback)
+        chip_set[1]->choice_setting->option_callback(m);
+    rb->settings_save();
+}
+/* the wheel stops at the ends; the click goes round */
+static void npb_repeat_step(int arg, int d)
+{ (void)arg; npb_repeat_go(clampi(npb_repeat_at() + (d < 0 ? -1 : 1), 0, 2)); }
+static void npb_repeat_act(int arg)
+{ (void)arg; npb_repeat_go((npb_repeat_at() + 1) % 3); }
+
+static const char *npb_speed_val(int arg, char *buf, size_t n)
+{
+    (void)arg; (void)buf; (void)n;
+    static const char *const speeds[] = { "1x", "1.25x", "1.5x", "1.75x", "2x" };
+    return speeds[clampi((rb->global_settings->podcast_speed - 100) / 25, 0, 4)];
+}
+static void npb_speed_set(int v)
+{
+    rb->global_settings->podcast_speed = v;
+    rb->dsp_set_timestretch(PITCH_SPEED_100 * v / 100);
+    rb->settings_save();
+}
+/* the wheel stops at the ends; the click goes round */
+static void npb_speed_step(int arg, int d)
+{ (void)arg; npb_speed_set(clampi(rb->global_settings->podcast_speed + 25 * d, 100, 200)); }
+static void npb_speed_act(int arg)
+{
+    (void)arg;
+    int v = rb->global_settings->podcast_speed + 25;
+    npb_speed_set(v > 200 ? 100 : v);
+}
+
+static const struct qs_btn np_chip_btns[NCHIPS] = {
+    { "Shuffle", npb_shuffle_val, NULL, npb_shuffle_step, npb_shuffle_act, 0, 0 },
+    { "Repeat", npb_repeat_val, NULL, npb_repeat_step, npb_repeat_act, 0, 0 },
+    { "Speed", npb_speed_val, NULL, npb_speed_step, npb_speed_act, 0, 0 },
+};
 
 static void draw_np_chips(int x0, int y, int a)
 {
@@ -6341,14 +6398,9 @@ static void draw_np_chips(int x0, int y, int a)
     rb->lcd_hline(x0 + 16, x0 + 303, y);
     for (int i = 0; i < n; i++)
     {
-        int x = x0 + 16 + i * cw;
-        bool on = np_quick && i == np_chip;
-        if (on)
-            fill_r(x, y + 2, cw, 48, met->radius, mix(C_BG, C_SEL, a), 256);
-        text(x + 6, y + (on ? 8 : 6), chip_label[i], F_CAP,
-             mix(C_BG, on ? C_ONSEL : C_MUTED, a));
-        text(x + 6, y + (on ? 24 : 22), chip_value(i, buf, sizeof(buf)), F_LIST,
-             mix(C_BG, on ? C_ONSEL : C_FG, a));
+        const struct qs_btn *b = &np_chip_btns[i];
+        qs_cell(x0 + 16 + i * cw, y + 2, cw, b->cap, b->val(b->arg, buf, sizeof(buf)),
+                -1, false, np_quick && i == np_chip, a);
     }
 }
 
@@ -6409,6 +6461,73 @@ static const struct settings_list *qs_fx_set(int i)
     return prow_setting(&fx_rows[i == 1 ? 2 : i == 2 ? 3 : 4]);
 }
 
+/* ---------- the quick screens' buttons ---------- */
+static void qs_eq(void);
+static void qs_page_go(int page);
+static void light_by(int dir);
+static void setting_step(const struct settings_list *s, int dir, int notches);
+
+static int qsb_light_gauge(int arg) { (void)arg; return light_pct() * 256 / 100; }
+static void qsb_light_step(int arg, int d) { (void)arg; light_by(d); }
+
+static const char *qsb_sleep_val(int arg, char *buf, size_t n)
+{
+    (void)arg;
+    int left = rb->get_sleep_timer();
+    if (left <= 0)
+        return "Off";
+    rb->snprintf(buf, n, "%d min", (left + 59) / 60);
+    return buf;
+}
+static void qsb_sleep_set(int idx)
+{
+    sleep_idx = idx;
+    rb->set_sleeptimer_duration(sleep_min[sleep_idx]);
+}
+static void qsb_sleep_step(int arg, int d)
+{ (void)arg; qsb_sleep_set(clampi(sleep_idx + d, 0, (int)ARRAYLEN(sleep_min) - 1)); }
+static void qsb_sleep_act(int arg)
+{ (void)arg; qsb_sleep_set((sleep_idx + 1) % (int)ARRAYLEN(sleep_min)); }
+
+static const char *qsb_fx_val(int arg, char *buf, size_t n)
+{ (void)arg; (void)buf; (void)n; return "Effects"; }
+static void qsb_fx_act(int arg) { (void)arg; qs_page_go(1); }
+
+static const char *qsb_eq_val(int arg, char *buf, size_t n)
+{ (void)arg; (void)buf; (void)n; return eq_name(); }
+static void qsb_eq_act(int arg) { (void)arg; qs_eq(); }
+
+static const char *qsb_set_val(int arg, char *buf, size_t n)
+{
+    const struct settings_list *s = qs_fx_set(arg);
+    return rb->option_get_valuestring(s, buf, n, *(int *)s->setting);
+}
+static void qsb_set_step(int arg, int d)
+{
+    setting_step(qs_fx_set(arg), d < 0 ? -1 : 1, d < 0 ? -d : d);
+    rb->settings_save();
+}
+static void qsb_set_act(int arg)
+{
+    rb->option_select_next_val(qs_fx_set(arg), false, true);
+    rb->settings_save();
+}
+
+static const struct qs_btn qs_main_btns[] = {
+    { "Light", NULL, qsb_light_gauge, qsb_light_step, NULL, 0, 0 },
+    { "Sleep", qsb_sleep_val, NULL, qsb_sleep_step, qsb_sleep_act, 0, 0 },
+    { "Audio", qsb_fx_val, NULL, NULL, qsb_fx_act, 0, 1 },
+};
+static const struct qs_btn qs_fx_btns[] = {
+    { "Equalizer", qsb_eq_val, NULL, NULL, qsb_eq_act, 0, 1 },
+    { "Bass Depth", qsb_set_val, NULL, qsb_set_step, qsb_set_act, 1, 0 },
+    { "Ear Fatigue Reduction", qsb_set_val, NULL, qsb_set_step, qsb_set_act, 2, 0 },
+    { "Volume Leveling", qsb_set_val, NULL, qsb_set_step, qsb_set_act, 3, 0 },
+};
+
+static const struct qs_btn *qs_btn_at(int i)
+{ return qs_page ? &qs_fx_btns[i] : &qs_main_btns[i]; }
+
 /* a cell: its caption, then its value or slider (fr >= 0), a chevron
    where it opens a screen */
 static void qs_cell(int x, int y, int w, const char *cap, const char *val, int fr,
@@ -6428,43 +6547,22 @@ static void qs_cell(int x, int y, int w, const char *cap, const char *val, int f
         text_right(x + w - 8, y + 21, ">", F_LIST, c);
 }
 
-/* the quick screen, over everything: Light and Sleep, then Audio Effects */
+/* the quick screen, over everything: the page's buttons on a grid, up
+   to two to a row on the effects page */
 static void draw_qs(int y, int a)
 {
     char buf[24];
     fill(0, y, LCD_WIDTH, LCD_HEIGHT - y, C_BG);
     rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
     rb->lcd_hline(0, LCD_WIDTH - 1, y);
-    if (qs_page)
+    int n = qs_cells(), cols = qs_page ? 2 : n, w = (LCD_WIDTH - 32) / cols;
+    for (int i = 0; i < n; i++)
     {
-        static const char *const cap[4] = {
-            "Equalizer", "Bass Depth", "Ear Fatigue Reduction", "Volume Leveling",
-        };
-        for (int i = 0; i < 4; i++)
-        {
-            const char *v;
-            if (i)
-            {
-                const struct settings_list *s = qs_fx_set(i);
-                v = rb->option_get_valuestring(s, buf, sizeof(buf), *(int *)s->setting);
-            }
-            else
-                v = eq_name();
-            qs_cell(16 + (i & 1) * 144, y + 8 + (i >> 1) * QS_CELL_H, 144, cap[i], v, -1,
-                    !i, i == qs_sel, a);
-        }
-        return;
+        const struct qs_btn *b = qs_btn_at(i);
+        const char *v = b->val ? b->val(b->arg, buf, sizeof(buf)) : NULL;
+        qs_cell(16 + i % cols * w, y + 8 + i / cols * QS_CELL_H, w, b->cap, v,
+                b->val ? -1 : b->gauge(b->arg), b->chev, i == qs_sel, a);
     }
-    int n = qs_cells(), w = (LCD_WIDTH - 32) / n;
-    int left = rb->get_sleep_timer();
-    if (left > 0)
-        rb->snprintf(buf, sizeof(buf), "%d min", (left + 59) / 60);
-    else
-        rb->strlcpy(buf, "Off", sizeof(buf));
-    qs_cell(16, y + 8, w, "Light", NULL, light_pct() * 256 / 100, false, qs_sel == 0, a);
-    qs_cell(16 + w, y + 8, w, "Sleep", buf, -1, false, qs_sel == 1, a);
-    if (n > 2)
-        qs_cell(16 + 2 * w, y + 8, w, "Audio", "Effects", -1, true, qs_sel == 2, a);
 }
 
 /* ---------- drawing: home ---------- */
@@ -11694,7 +11792,7 @@ static void np_select(void)
     else if (np_quick)
     {
         if (np_chip < np_nchips())      /* the track may have changed */
-            chip_step(np_chip);
+            np_chip_btns[np_chip].act(np_chip_btns[np_chip].arg);
         else
             np_chip = np_nchips() - 1;
     }
@@ -11856,20 +11954,9 @@ static void handle(long b)
         int fast = wheel_notches();
         if (qs_open)
         {
-            if (qs_page)
-            {
-                if (qs_sel)
-                {
-                    setting_step(qs_fx_set(qs_sel), dir, fast);
-                    rb->settings_save();
-                }
-            }
-            else if (qs_sel == 0) light_by(dir * fast);
-            else if (qs_sel == 1)
-            {
-                sleep_idx = clampi(sleep_idx + dir * fast, 0, (int)ARRAYLEN(sleep_min) - 1);
-                rb->set_sleeptimer_duration(sleep_min[sleep_idx]);
-            }
+            const struct qs_btn *qb = qs_btn_at(MIN(qs_sel, qs_cells() - 1));
+            if (qb->step)
+                qb->step(qb->arg, dir * fast);
         }
         else if (np && q_open && lift.c == &qcol)
             lift_step(dir);
@@ -11885,7 +11972,12 @@ static void handle(long b)
         else if (np && q_open)
             move_sel(&qcol, dir);
         else if (np && np_quick)
-            np_chip = clampi(np_chip + dir, 0, np_nchips() - 1);
+        {
+            /* the wheel sets the value, as on the quick screens */
+            const struct qs_btn *qb = &np_chip_btns[MIN(np_chip, np_nchips() - 1)];
+            if (qb->step)
+                qb->step(qb->arg, dir * fast);
+        }
         else if (np && seek_on)
         {
 #ifdef HAVE_WHEEL_POSITION
@@ -11948,19 +12040,16 @@ static void handle(long b)
         case BUTTON_SELECT:
             if (qs_open)
             {
-                /* Light and Sleep take turns; Audio Effects opens; its
-                   Equalizer opens its view, the rest step their value */
+                /* the wheel sets a value, PREV/NEXT move the focus: the
+                   click acts. Audio Effects opens its page, the Equalizer
+                   its view, Sleep and a setting step to their next value;
+                   Light only follows the wheel */
                 if (!rel)
                     break;
                 qs_sel = MIN(qs_sel, qs_cells() - 1);   /* playback may have stopped */
-                if (!qs_page && qs_sel == 2) qs_page_go(1);
-                else if (!qs_page) qs_sel ^= 1;
-                else if (!qs_sel) qs_eq();
-                else
-                {
-                    rb->option_select_next_val(qs_fx_set(qs_sel), false, true);
-                    rb->settings_save();
-                }
+                const struct qs_btn *qb = qs_btn_at(qs_sel);
+                if (qb->act)
+                    qb->act(qb->arg);
                 break;
             }
             if (np && q_open && (qm_open || lift.c == &qcol))
@@ -12073,6 +12162,13 @@ static void handle(long b)
                 if (rel)    /* round the cells, the last one next to the first */
                     qs_sel = (qs_sel + (base == BUTTON_RIGHT ? 1 : qs_cells() - 1))
                              % qs_cells();
+                break;
+            }
+            if (np && !q_open && np_quick)
+            {
+                if (rel)
+                    np_chip = (np_chip + (base == BUTTON_RIGHT ? 1 : np_nchips() - 1))
+                              % np_nchips();
                 break;
             }
             /* tap: previous / next track; hold: wind, jumping on release */

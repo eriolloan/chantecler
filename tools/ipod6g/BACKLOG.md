@@ -367,8 +367,14 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   au simulateur ni sur l'appareil, probablement réglé par la refonte
   de la poussée vers l'égaliseur du même jour. À rouvrir avec un
   constat précis si ça revient.
-- Incohérence entre l'effet du clic et celui de la molette sur les
-  boutons du premier quickscreen et du quickscreen des effets audio.
+- ~~Incohérence entre l'effet du clic et celui de la molette sur les
+  boutons du premier quickscreen et du quickscreen des effets audio.~~
+  Corrigé le 21/12 : partout (quickscreens et chips de Now Playing),
+  PREV/NEXT déplacent le focus en bouclant, la molette règle la valeur
+  en butée aux extrémités, le clic agit — ouvre (Audio Effects,
+  Equalizer) ou passe à la valeur suivante en bouclant. Les boutons
+  sont un élément reproductible (`struct qs_btn`) posé sur une grille.
+  Confirmé sur l'appareil le 21/12.
 - Aucun moyen d'ajouter des pistes à une playlist nouvellement créée
   depuis le menu contextuel.
 

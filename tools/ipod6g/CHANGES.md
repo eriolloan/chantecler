@@ -464,6 +464,30 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Quickscreens et chips de Now Playing : un seul modèle de bouton
+- **Portée** : interface (`apps/shell/shell.c`).
+- **Constat** : trois incohérences entre surfaces à boutons. Sur le
+  premier quickscreen, SELECT déplaçait le focus (Light ⇄ Sleep) alors
+  que la page des effets le déplaçait avec PREV/NEXT ; dans Now
+  Playing, c'était la molette qui déplaçait le focus des chips et
+  SELECT qui changeait la valeur ; Shuffle et Repeat bouclaient à la
+  molette quand Speed s'arrêtait aux bornes.
+- **Cause** : trois implémentations indépendantes (dessin et touches),
+  écrites au fil de l'eau.
+- **Correction** : un élément reproductible, `struct qs_btn` (libellé,
+  valeur ou jauge, molette, clic), posé sur une grille qui place les
+  boutons en ordre de lecture. Trois tables : page principale du
+  quickscreen (Light, Sleep, Audio Effects), page des effets
+  (Equalizer + trois réglages) et chips de Now Playing (Shuffle,
+  Repeat, Speed). Interaction unique : PREV/NEXT déplacent le focus en
+  bouclant ; la molette règle la valeur et s'arrête aux extrémités ;
+  le clic agit — il ouvre (Audio Effects, Equalizer) ou passe à la
+  valeur suivante en bouclant (Sleep, Repeat, Speed, réglages des
+  effets) ; sur Light, seul réglage continu, il ne fait rien. L'ordre
+  de Repeat devient Off → One → All.
+- **Résultat** : confirmé sur l'appareil le 21/12 ; ajouter un bouton
+  se résume à une ligne de table.
+
 ### « Replace Up next » renommé « Switch Queues »
 - **Portée** : interface (`apps/shell/shell.c`).
 - **Constat** : sur la Previous Queue de Recent, le libellé « Replace
