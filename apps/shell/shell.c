@@ -6689,6 +6689,221 @@ static void draw_book(int x0, int dy, int a)
          buf, F_CAP, muted);
 }
 
+/* ---------- home: the Music panel's artwork grid (a prototype) ----------
+   Colored tiles stand in for covers, bleeding off the panel's top, right
+   and bottom, cut on its left edge. Now and then one to three tiles flip
+   like cards to another color: the starts of a series follow one another,
+   never together, and a pause separates the series. */
+#define HG_CELL     56
+#define HG_GAP      2
+#define HG_XREL     (-48)       /* a sliver of the first column shows */
+#define HG_YREL     (-14)
+#define HG_COLS     5           /* one spare: it enters on the right */
+#define HG_ROWS     5
+#define HG_PITCH    (HG_CELL + HG_GAP)
+#define HG_SPEED    7           /* the drift, px/s */
+#define HG_N        (HG_COLS * HG_ROWS)
+#define HG_FLIP_MS  420
+#define HG_LAG_MS   190         /* from one start to the next, plus jitter */
+#define HG_PERSP    48          /* the near edge swells by this /256 */
+
+static const unsigned hg_pal[] = {
+    LCD_RGBPACK(0x4a, 0x7a, 0xb8), LCD_RGBPACK(0xe2, 0xcf, 0x3a),
+    LCD_RGBPACK(0xc2, 0x56, 0x9c), LCD_RGBPACK(0x55, 0xb0, 0x77),
+    LCD_RGBPACK(0xaa, 0xb3, 0x4c), LCD_RGBPACK(0xdf, 0x7d, 0xe4),
+    LCD_RGBPACK(0x5c, 0xc4, 0xbd), LCD_RGBPACK(0xd3, 0x94, 0x2c),
+    LCD_RGBPACK(0x7a, 0x72, 0xd9), LCD_RGBPACK(0xd0, 0x54, 0x60),
+};
+#define HG_NCOL ((int)ARRAYLEN(hg_pal))
+
+static unsigned char hg_tilec[HG_N];    /* each tile's palette entry */
+static bool hg_seeded, hg_vis;
+static struct { signed char cell; unsigned char to; unsigned long t0; } hg_fl[3];
+static int hg_nfl;
+static long hg_due;                     /* the tick the next series is due */
+static long hg_sx;                      /* the drift, 1/256 px */
+static unsigned long hg_t;              /* the drift's last advance */
+
+static void hg_seed(void)
+{
+    if (hg_seeded)
+        return;
+    hg_seeded = true;
+    struct tm *tm = rb->get_time();
+    rb->srand(*rb->current_tick
+              ^ (tm ? (tm->tm_hour * 60 + tm->tm_min) * 60 + tm->tm_sec : 0));
+    for (int i = 0; i < HG_N; i++)
+    {
+        int c = rb->rand() % HG_NCOL;
+        /* not the tile to the left nor the one above */
+        while ((i % HG_COLS && c == hg_tilec[i - 1])
+               || (i >= HG_COLS && c == hg_tilec[i - HG_COLS]))
+            c = rb->rand() % HG_NCOL;
+        hg_tilec[i] = c;
+    }
+    hg_due = *rb->current_tick + 2 * HZ;
+    hg_t = NOW_US();
+}
+
+/* run the series' clock; true while a flip wants frames on the screen.
+   visible: home is up, Music selected, the light on — off it, flips end
+   on their own time and no new series starts. */
+static bool hg_step(bool visible, bool *dirty)
+{
+    hg_vis = visible;
+    if (!hg_seeded)
+        return false;
+    unsigned long now = NOW_US();
+    /* the grid drifts left; past a full pitch the columns shift, the one
+       off the left edge comes back on the right with fresh colors */
+    unsigned long dt = now - hg_t;
+    hg_t = now;
+    if (visible)
+    {
+        long last = hg_sx;
+        hg_sx += (long)MIN(dt, 200000ul) * HG_SPEED * 256 / 1000000;
+        if (hg_sx >= HG_PITCH * 256L)
+        {
+            hg_sx -= HG_PITCH * 256L;
+            for (int r = 0; r < HG_ROWS; r++)
+                for (int c = 0; c < HG_COLS - 1; c++)
+                    hg_tilec[r * HG_COLS + c] = hg_tilec[r * HG_COLS + c + 1];
+            for (int r = 0; r < HG_ROWS; r++)
+            {
+                int i = r * HG_COLS + HG_COLS - 1;
+                int c = rb->rand() % HG_NCOL;
+                while (c == hg_tilec[i - 1] || (r && c == hg_tilec[i - HG_COLS]))
+                    c = rb->rand() % HG_NCOL;
+                hg_tilec[i] = c;
+            }
+            /* a flip caught on the leaving column goes with it */
+            for (int i = 0; i < hg_nfl; )
+                if (hg_fl[i].cell % HG_COLS == 0)
+                    hg_fl[i] = hg_fl[--hg_nfl];
+                else
+                    hg_fl[i++].cell--;
+            if (!hg_nfl)
+                hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
+        }
+        if (hg_sx != last)
+            *dirty = true;
+    }
+    for (int i = 0; i < hg_nfl; )
+    {
+        if ((long)(now - hg_fl[i].t0) >= HG_FLIP_MS * 1000L)
+        {
+            hg_tilec[(int)hg_fl[i].cell] = hg_fl[i].to;
+            hg_fl[i] = hg_fl[--hg_nfl];
+            if (!hg_nfl)        /* the series is over: a pause */
+                hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
+        }
+        else
+            i++;
+    }
+    if (!visible)
+        return false;
+    if (!hg_nfl && TIME_AFTER(*rb->current_tick, hg_due))
+    {
+        int n = 1 + rb->rand() % 3;
+        unsigned long t0 = now;
+        for (int i = 0; i < n; i++)
+        {
+            int cell, dup;
+            do {
+                cell = rb->rand() % HG_N;
+                dup = 0;
+                for (int j = 0; j < i; j++)
+                    dup |= hg_fl[j].cell == cell;
+            } while (dup);
+            hg_fl[i].cell = cell;
+            hg_fl[i].to = (hg_tilec[cell] + 1 + rb->rand() % (HG_NCOL - 1))
+                          % HG_NCOL;
+            hg_fl[i].t0 = t0;
+            t0 += (HG_LAG_MS + rb->rand() % 120) * 1000ul;
+        }
+        hg_nfl = n;
+    }
+    return hg_nfl > 0;
+}
+
+/* a flip on view wants the next frame too: the loop's second look at anim,
+   past update(), would drop it and show only the flip's two ends */
+static bool hg_moving(void)
+{
+    return hg_nfl > 0 && hg_vis;
+}
+
+/* one tile at fx8, 1/256 px; p 0..256 turns it: the width follows the
+   cosine, front to the half, back after, and the edge coming near swells.
+   xclip cuts what crosses the panel's left edge. A still tile blends its
+   vertical edges by the subpixel part: the drift moves less than a pixel
+   between frames, and whole-pixel steps would tick. */
+static void hg_tile(long fx8, int y, unsigned col, int p, int a, int xclip)
+{
+    unsigned c = mix(C_SURFACE, col, a);
+    unsigned note = mix(c, LCD_RGBPACK(0xff, 0xff, 0xff), 140);
+    int x = (int)(fx8 >> 8), frac = (int)(fx8 & 255);
+    if (p <= 0 || p >= 256)
+    {
+        int xl = frac ? x + 1 : x;      /* the first pixel fully covered */
+        int w = HG_CELL - (frac != 0);
+        if (frac && x >= xclip)
+            fill_a(x, y, 1, HG_CELL, c, 256 - frac);
+        w -= MAX(xclip - xl, 0);
+        fill(MAX(xl, xclip), y, w, HG_CELL, c);
+        if (frac && x + HG_CELL >= xclip)
+            fill_a(x + HG_CELL, y, 1, HG_CELL, c, frac);
+        if (x >= xclip)
+            draw_note(x + (frac >= 128), y, HG_CELL, HG_CELL, note);
+        return;
+    }
+    x += frac >= 128;   /* the flip's own motion hides the pixel step */
+    int deg = p * 180 / 256;
+    long f = fp14_cos(deg), s = fp14_sin(deg);
+    int wv = (int)(HG_CELL * (f < 0 ? -f : f) >> 14);
+    if (wv < 2)
+        return;
+    int swell = (int)((HG_CELL * HG_PERSP >> 8) * s >> 14);
+    int hl = HG_CELL + (f >= 0 ? swell : -swell);
+    int hr = 2 * HG_CELL - hl;
+    int cx = x + HG_CELL / 2, cy = y + HG_CELL / 2;
+    for (int i = 0; i < wv; i++)
+    {
+        int px = cx - wv / 2 + i;
+        if (px < xclip)
+            continue;
+        int hh = hl + (hr - hl) * i / (wv > 1 ? wv - 1 : 1);
+        fill(px, cy - hh / 2, 1, hh, c);
+    }
+    if (wv > 30 && cx - wv / 2 >= xclip)
+        draw_note(cx - wv / 2, cy - HG_CELL / 2, wv, HG_CELL, note);
+}
+
+static void draw_hgrid(int x0, int dy, int a)
+{
+    hg_seed();
+    unsigned long now = NOW_US();
+    for (int k = 0; k < HG_N; k++)
+    {
+        long fx8 = 256L * (x0 + HG_XREL + (k % HG_COLS) * HG_PITCH) - hg_sx;
+        int y = HG_YREL + (k / HG_COLS) * HG_PITCH + dy;
+        if ((int)(fx8 >> 8) + HG_CELL <= x0)
+            continue;
+        int p = 0;
+        unsigned col = hg_pal[hg_tilec[k]];
+        for (int i = 0; i < hg_nfl; i++)
+            if (hg_fl[i].cell == k)
+            {
+                long us = (long)(now - hg_fl[i].t0);
+                p = clampi(us / (HG_FLIP_MS * 1000L / 256), 0, 256);
+                if (p >= 128)
+                    col = hg_pal[hg_fl[i].to];
+                break;
+            }
+        hg_tile(fx8, y, col, p, a, x0);
+    }
+}
+
 /* what entry e shows on the panel; Now Playing's cover is a node of its own */
 static void draw_hcontent(int e, int x0, int dy, int a)
 {
@@ -6698,16 +6913,7 @@ static void draw_hcontent(int e, int x0, int dy, int a)
     switch (e)
     {
         case H_MUSIC:
-            if (!lib_tracks)
-                break;
-            fmt_count(buf, sizeof(buf), lib_albums, "album");
-            text(x, y, buf, F_LISTB, muted);
-            y += 24;
-            fmt_count(buf, sizeof(buf), lib_artists, "artist");
-            text(x, y, buf, F_SUB, muted);
-            y += 17;
-            fmt_count(buf, sizeof(buf), lib_tracks, "track");
-            text(x, y, buf, F_SUB, muted);
+            draw_hgrid(x0, dy, a);
             break;
         case H_PODCASTS:
             if (pod.any)
@@ -12678,6 +12884,9 @@ static void run(void)
             anim |= col_moving(&cols[i]);
         if (home_on)
             anim |= col_moving(&hcol);
+        anim |= hg_step(home_on && !tk_on && hcol.count
+                        && home_ent[hcol.sel] == H_MUSIC
+                        && rb->is_backlight_on(true), &dirty);
         boost(&ui_up, anim);
         if (!anim)
             session_end();      /* idle: the next movement is a new animation */
@@ -12689,6 +12898,8 @@ static void run(void)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
         if (plf.on)
             tmo = 1;            /* a playlist's tracks being named */
+        if (hg_vis)
+            tmo = MIN(tmo, HZ / 25);    /* the drift: subpixel edges at 25 Hz */
         if (sw.phase || scans_owed)
             tmo = MIN(tmo, HZ / 25);    /* the panels' walk under way */
         if (toast_on && !anim)  /* up again when it starts fading out */
@@ -12773,7 +12984,8 @@ static void run(void)
         bool moving = update(t_up);
         if (moving || tk_on)
             ui_move_us = t_up;
-        anim = moving || art_fading() || toast_moving(t_up) || clk_moving() || eq_moving()
+        anim = moving || hg_moving()
+               || art_fading() || toast_moving(t_up) || clk_moving() || eq_moving()
                || seek_on       /* the playhead follows the wheel or a held key */
                || kb_held       /* a held button fills its mark */
                || light_easing() /* brightness glides between frames too */

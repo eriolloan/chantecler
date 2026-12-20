@@ -464,6 +464,38 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Panneau Music : grille d'artworks animée (prototype)
+- **Portée** : interface (`apps/shell/shell.c`), panneau de l'entrée
+  Music sur l'écran d'accueil.
+- **Constat** : le panneau Music n'affichait que des compteurs
+  (albums, artistes, pistes). La maquette « HS - Music panel content »
+  prévoit une grille de pochettes vivante.
+- **Correction** : grille 5×5 de tuiles de 56 px qui déborde du
+  panneau en haut, à droite et en bas, coupée net à son bord gauche.
+  Prototype en aplats colorés (palette de 10, jamais deux voisines
+  identiques), la vraie source — un cache de miniatures de
+  pochettes — viendra avec le chantier « pochette en cache ». Trois
+  mouvements :
+  - des tuiles se retournent comme des cartes (largeur en cosinus,
+    bord proche renflé, face neuve à mi-course, 420 ms) par séries de
+    une à trois, départs décalés de 190-310 ms, jamais simultanés,
+    avec 2 à 5 s de pause entre les séries ;
+  - la grille entière dérive vers la gauche à 7 px/s : la colonne
+    sortie à gauche est recyclée à droite avec des couleurs neuves à
+    chaque pas complet ;
+  - la dérive est lissée en sous-pixel : les arêtes verticales des
+    tuiles portent la fraction de couverture (`fill_a`), redessin à
+    25 Hz — sans quoi le saut d'un pixel toutes les 143 ms se voyait.
+- **Économie** : rien ne tourne si l'accueil n'est pas affiché, si la
+  sélection n'est pas Music ou si le rétroéclairage est éteint ; un
+  retournement en cours finit hors écran sur son propre temps, sans
+  demander d'images. Le deuxième calcul de `anim` dans la boucle
+  principale (après `update()`) ignorait les retournements : les
+  images intermédiaires n'étaient jamais dessinées — `hg_moving()`
+  l'y ajoute.
+- **Résultat** : confirmé sur l'appareil le 21/12 : mouvement fluide,
+  trapèze et tempo validés.
+
 ### Quickscreens et chips de Now Playing : un seul modèle de bouton
 - **Portée** : interface (`apps/shell/shell.c`).
 - **Constat** : trois incohérences entre surfaces à boutons. Sur le

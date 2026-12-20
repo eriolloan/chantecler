@@ -330,8 +330,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   ouvre Now Playing sans toucher à la lecture, comme partout ailleurs ;
   la reprise attend en pause, barre au point de reprise, un appui court
   la lance. Confirmé sur l'appareil le 21/12.
-- Panneau de contenu plus intéressant pour Music (idée claire côté
-  utilisateur, faire des mockups).
+- ~~Panneau de contenu plus intéressant pour Music (idée claire côté
+  utilisateur, faire des mockups).~~ Fait le 21/12 d'après la board
+  « HS - Music panel content » : grille d'artworks qui dérive vers la
+  gauche (colonnes recyclées), tuiles qui se retournent comme des
+  cartes par séries espacées de pauses. Prototype en aplats colorés ;
+  les vraies pochettes viendront avec le chantier « pochette en
+  cache ». Confirmé sur l'appareil le 21/12.
 - Panneaux Podcasts et Audiobooks quand les dossiers sont vides :
   ouvrir un écran expliquant comment en ajouter (où placer les
   fichiers).
