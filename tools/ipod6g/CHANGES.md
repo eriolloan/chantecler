@@ -464,6 +464,19 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Appui long sur PLAY : Now Playing sans lancer la reprise
+- **Portée** : interface (`apps/shell/shell.c`).
+- **Constat** : rien ne jouant, un appui long sur PLAY ouvrait Now
+  Playing et lançait la reprise, alors que partout ailleurs il mène à
+  Now Playing sans changer l'état de lecture.
+- **Cause** : l'appui long demandait la reprise (`resume_pending`)
+  comme l'appui court et l'entrée Resume de l'accueil.
+- **Correction** : l'appui long cherche la reprise (pour l'afficher)
+  sans la demander ; un appui court la lance. La barre de progression
+  de cet état d'attente, devenu durable, se place au point de reprise.
+  SELECT sur Resume (une action) lance toujours la lecture.
+- **Résultat** : confirmé sur l'appareil le 21/12.
+
 ### Recent n'affichait l'album écouté que plusieurs minutes plus tard
 - **Portée** : cœur (`apps/tagcache.c`), générique.
 - **Constat** : sur l'appareil, un album qu'on venait d'écouter

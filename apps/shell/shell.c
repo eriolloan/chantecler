@@ -6096,6 +6096,13 @@ static void draw_np_prog(int x0, int y, int a)
     struct mp3entry *id3 = playing_id3();
     char buf[32];
     unsigned long el = id3 ? id3->elapsed : 0, len = id3 ? id3->length : 0;
+    if (!id3 && resume_ok)
+    {
+        /* a resume shown before PLAY starts it: the bar stands where
+           playback will pick up */
+        el = rb->global_status->resume_elapsed;
+        len = resume_id3.length;
+    }
     if (seek_on)
         el = seek_ms;
     /* a chapter of a file: its own part of it */
@@ -11823,17 +11830,16 @@ static void handle(long b)
                 sel_long = true;    /* the release belongs to this press */
             break;
         case BUTTON_PLAY:
-            /* nothing loaded (after a restart, at a playlist's end): PLAY
-               starts where playback stopped, as Home's Resume does, once
-               the next frame is out */
+            /* nothing loaded (after a restart, at a playlist's end): a
+               press starts where playback stopped, as Home's Resume does,
+               once the next frame is out. Held, PLAY only shows Now
+               Playing, as everywhere else: the resume waits there, paused,
+               for a press. */
             if (rep && !play_long)
             {
                 play_long = true;
                 if (!playing_id3() && !resume_pending)
-                {
                     resume_find();
-                    resume_pending = resume_ok;
-                }
                 if (!np) np_toggle(true);
                 else if (playing_id3()) queue_show(!q_open);
             }

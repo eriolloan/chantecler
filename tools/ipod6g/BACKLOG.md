@@ -324,8 +324,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   à 8192 ; la base revient en mémoire après un branchement USB.
 
 ### Relevé du 21/12 (suivi perso de l'utilisateur, versé au backlog)
-- SELECT sur l'accueil quand « Resume » existe : bascule vers Now
-  Playing **et** lance la lecture ; bug ou feature, à trancher.
+- ~~Appui long sur PLAY quand « Resume » existe : bascule vers Now
+  Playing **et** lance la lecture (d'abord noté comme SELECT sur
+  l'accueil, qui lui doit lancer).~~ Corrigé le 21/12 : l'appui long
+  ouvre Now Playing sans toucher à la lecture, comme partout ailleurs ;
+  la reprise attend en pause, barre au point de reprise, un appui court
+  la lance. Confirmé sur l'appareil le 21/12.
 - Panneau de contenu plus intéressant pour Music (idée claire côté
   utilisateur, faire des mockups).
 - Panneaux Podcasts et Audiobooks quand les dossiers sont vides :
