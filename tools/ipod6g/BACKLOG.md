@@ -301,10 +301,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   joue), puis les 20 derniers albums écoutés.
 
 ### Performance et batterie
-- Panneaux Podcasts et Audiobooks : vides au démarrage, remplis
+- ~~Panneaux Podcasts et Audiobooks : vides au démarrage, remplis
   longtemps après (leur état attend les parcours de la base) ; les
   amorcer comme la grille et le héros, depuis un instantané disque
-  (relevé le 20/12).
+  (relevé le 20/12).~~ Corrigé le 20/12 : instantané
+  `covers/panels.dat` relu au démarrage, réécrit quand un parcours
+  change le panneau. Confirmé sur l'appareil le 20/12 (panneaux
+  pleins dès le second démarrage).
 - ~~*PANIC* buflib « invalid handle pin/unpin: 0 » au rebranchement
   USB, deux occurrences sur des builds différents : course entre une
   recherche de la base en RAM (thread pochettes ou UI) et sa

@@ -464,6 +464,28 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Les panneaux Podcasts et Audiobooks démarrent pleins
+- **Portée** : panneaux de l'accueil (`apps/shell/shell.c`).
+- **Constat** : au démarrage, les panneaux Podcasts et Audiobooks
+  restaient vides et ne se remplissaient que longtemps après.
+- **Cause** : leur état (`pod`, `bk`) n'existe qu'après les parcours
+  de la base, qui lisent chaque fichier (0,5-1,5 s pièce sur
+  l'appareil) et n'osent partir qu'une fois la base en RAM, jusqu'à
+  une minute après le démarrage.
+- **Correction** : instantané `covers/panels.dat` (les deux panneaux
+  tels que commités, clés des pochettes comprises), relu d'une seule
+  lecture au démarrage de l'UI ; les pochettes viennent du cache
+  140 px par ces clés. Les parcours tournent toujours et le corrigent
+  (synchro USB, écoute ailleurs). À chaque commit de parcours, le
+  panneau est comparé à l'instantané en mémoire et, s'il diffère,
+  réécrit par le thread pochettes derrière tout ce que l'écran
+  demande, d'un seul tenant. Journal : ligne `panels: restored at
+  boot, N saves`.
+- **Résultat** : au sim, panneaux identiques 0,4 s après l'arrivée
+  sur la ligne en seconde session, sans réécriture inutile
+  (`0 saves`). Confirmé sur l'appareil le 20/12 : panneaux pleins dès
+  le second démarrage (le premier écrit le fichier).
+
 ### *PANIC* buflib au branchement USB (handle 0 épinglé)
 - **Portée** : base de données (`apps/tagcache.c`).
 - **Constat** : au rebranchement USB, panic buflib « invalid handle

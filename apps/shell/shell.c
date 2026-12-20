@@ -3573,6 +3573,82 @@ static int hg_swept;                    /* orphan slots reclaimed */
    go and the next of the bag is asked, so no tile stays a bare color */
 static signed char hg_slot[HG_N];
 
+/* the panels' boot file: the Podcasts and Audiobooks panels as last
+   committed, read back at start so neither sits empty while the
+   database comes up (behind the RAM copy, up to a minute) and the
+   walks run. The walks correct it; a library changed over USB shows
+   last session's panel only until then. The covers themselves come
+   from the 140 px cache by the snapshot's keys, so they are up at
+   once too. */
+#define ART_PANELS  ART_DIR "/panels.dat"
+struct panelsnap {
+    uint32_t magic, size;
+    struct podpanel p;
+    struct bookpanel b;
+};
+static struct panelsnap pp_snap;    /* what the loader writes out */
+static unsigned pp_gen;             /* UI bumps; the loader copies stable */
+static bool pp_save_want;
+static int pp_boot;                 /* 1: restored; journal */
+static int pp_saves;
+
+/* a walk committed: the panels differ from the file? write them back
+   (from the loader thread, behind everything the screen asks) */
+static void pp_mark(void)
+{
+    if (pp_snap.magic
+        && !rb->memcmp(&pp_snap.p, &pod, sizeof(pod))
+        && !rb->memcmp(&pp_snap.b, &bk, sizeof(bk)))
+        return;
+    pp_snap.magic = ART_MAGIC;
+    pp_snap.size = sizeof(pp_snap);
+    pp_snap.p = pod;
+    pp_snap.b = bk;
+    pp_gen++;
+    pp_save_want = true;
+}
+
+/* at start, once, on the UI thread: one short read */
+static void panels_restore(void)
+{
+    int fd = rb->open(ART_PANELS, O_RDONLY);
+    if (fd < 0)
+        return;
+    if (rb->read(fd, &pp_snap, sizeof(pp_snap)) == (ssize_t)sizeof(pp_snap)
+        && pp_snap.magic == ART_MAGIC && pp_snap.size == sizeof(pp_snap))
+    {
+        pod = pp_snap.p;
+        bk = pp_snap.b;
+        pp_boot = 1;
+    }
+    else
+        rb->memset(&pp_snap, 0, sizeof(pp_snap));
+    rb->close(fd);
+}
+
+/* the loader's turn: write the snapshot whole, never a torn one */
+static bool pp_job(void)
+{
+    if (!pp_save_want)
+        return false;
+    unsigned g = pp_gen;
+    struct panelsnap *s = (struct panelsnap *)(void *)art_scratch;
+    rb->memcpy(s, &pp_snap, sizeof(*s));
+    if (g != pp_gen)
+        return true;        /* changed under the copy: next pass */
+    pp_save_want = false;
+    int fd = rb->open(ART_PANELS, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0)
+    {
+        if (rb->write(fd, s, sizeof(*s)) != (ssize_t)sizeof(*s))
+            rb->remove(ART_PANELS);
+        else
+            pp_saves++;
+        rb->close(fd);
+    }
+    return true;
+}
+
 static bool art_missing(const struct artslot *s, int n, uint32_t key)
 {
     return key && slot_of(s, n, key) < 0 && !art_known_none(key);
@@ -3894,7 +3970,7 @@ static bool art_job(void)
     }
     /* the Music grid's tiles: ahead of the once-a-session checks, so the
        grid fills while home idles, still behind what the screen shows */
-    if (hgp_job() || hg_boot_job())
+    if (hgp_job() || hg_boot_job() || pp_job())
         return true;
     /* the covers on screen that came from the cache: still what their
        files hold? */
@@ -4138,6 +4214,8 @@ static void art_log(int fd)
                      " (%d saves), %d bag walks (%d albums), %d slots swept\n",
                  hg_boot_n, hg_saved_n, hg_saves, hg_walks, hg_albums,
                  hg_swept);
+    rb->fdprintf(fd, "panels: %srestored at boot, %d saves\n",
+                 pp_boot ? "" : "not ", pp_saves);
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index\n",
                  ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,
@@ -13113,6 +13191,7 @@ static bool home_watch(void)
 static void sw_pod_done(void)
 {
     pod = sw.p;
+    pp_mark();
     if (!home_on && section == H_PODCASTS
         && (cols[depth].kind == K_SHOWS || cols[depth].kind == K_EPISODES))
         pod_reload();
@@ -13122,6 +13201,7 @@ static void sw_pod_done(void)
 static void sw_book_done(void)
 {
     bk = sw.b;
+    pp_mark();
     struct mp3entry *cur = playing_id3();
     bool is = cur && is_book_file(cur->path);
     if (is)
@@ -13241,6 +13321,7 @@ static void setup(void)
     load_fonts();
     ring_init();
     pcat_names();
+    panels_restore();
     /* the entry's fixed address, taken while nothing contends for it */
     if (!(rb->audio_status() & AUDIO_STATUS_PLAY))
         live_id3 = rb->audio_current_track();
