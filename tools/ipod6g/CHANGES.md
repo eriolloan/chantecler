@@ -464,6 +464,28 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Plus de rémanence entre les panneaux de l'accueil
+- **Portée** : panneaux de l'accueil (`apps/shell/shell.c`).
+- **Constat** : pendant le passage d'une entrée à l'autre, les textes
+  et la pochette 140 px du panneau sortant restaient incrustés sur le
+  suivant ; de Resume à Music, le carré de fond sous la pochette
+  masquait le haut de la grille.
+- **Cause** : le contenu des panneaux était dessiné en couleurs
+  opaques éclaircies vers la surface, non en transparence : le second
+  contenu dessiné estampait le premier (carré gris d'attente du livre
+  sur la pochette du podcast, par exemple). La pochette de Resume
+  passe par `draw_art`, qui posait un fond opaque dessous pendant le
+  fondu.
+- **Correction** : textes, fond d'attente, note et cases de couleur
+  de la grille en vraie transparence (`text_a`, `fill_a`) ; la note
+  en morceaux disjoints (pas de double fondu). Dans `draw_art`, sur
+  le panneau de l'accueil seulement, carré de fond et note en
+  transparence ; Now Playing garde son fond opaque. À opacité pleine,
+  dessin opaque ordinaire : aucun coût hors transition.
+- **Résultat** : au sim, au ralenti, les contenus se mélangent dans
+  les deux sens et la grille apparaît à travers la pochette de
+  Resume. Confirmé sur l'appareil le 21/12.
+
 ### Les panneaux Podcasts et Audiobooks démarrent pleins
 - **Portée** : panneaux de l'accueil (`apps/shell/shell.c`).
 - **Constat** : au démarrage, les panneaux Podcasts et Audiobooks

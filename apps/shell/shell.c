@@ -6153,12 +6153,14 @@ static void draw_column(struct column *c, const struct slotpos *sa,
 }
 
 /* ---------- drawing: chrome ---------- */
-static void draw_note(int x, int y, int w, int h, unsigned col)
+/* at an opacity: the parts never overlap, so none is blended twice */
+static void draw_note(int x, int y, int w, int h, unsigned col, int a)
 {
     int cx = x + w / 2, cy = y + h / 2;
-    fill(cx - 2, cy - 16, 4, 26, col);          /* stem */
-    fill(cx - 2, cy - 16, 14, 7, col);          /* flag */
-    fill(cx - 11, cy + 4, 11, 9, col);          /* head */
+    fill_a(cx - 2, cy - 16, 4, 26, col, a);     /* stem */
+    fill_a(cx + 2, cy - 16, 10, 7, col, a);     /* flag */
+    fill_a(cx - 11, cy + 4, 9, 9, col, a);      /* head */
+    fill_a(cx - 2, cy + 10, 2, 3, col, a);      /* head, under the stem */
 }
 
 static void draw_statusbar(int w)
@@ -6501,7 +6503,10 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
 {
     int vv = vol_vis();
     int cov = a * (256 - vv / 2) / 256;
-    unsigned bg = mix(na->rect.panel && nb->rect.panel ? C_SURFACE : C_BG, C_SURFACE, cov);
+    /* on home's panel the cover crosses the other entries' contents:
+       its square and note go at their opacity over them */
+    bool pan = na->rect.panel && nb->rect.panel;
+    unsigned bg = mix(pan ? C_SURFACE : C_BG, C_SURFACE, cov);
     int ia = a * (256 - vv) / 256;          /* the cover gives way to the ring */
     bool two = na->rect.key != nb->rect.key;
     struct cover ca = { 0 }, cb;
@@ -6526,7 +6531,11 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     int top = MAX(y, y_cut), left = MAX(x, x_cut);
     if (y + h <= top || x + w <= left)
         return;
-    if (!solid)
+    if (solid)
+        ;
+    else if (pan)
+        fill_a(left, top, x + w - left, y + h - top, C_SURFACE, cov);
+    else
         fill(left, top, x + w - left, y + h - top, bg);
     int sx0 = bl_x0, sy0 = bl_y0;
     bl_x0 = MAX(bl_x0, x_cut);
@@ -6552,7 +6561,7 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
     /* no cover at all: the note, on the part in view */
     if (mixp >= 128 ? noneb : nonea)
         draw_note(left, MAX(top, 0), MIN(x + w, LCD_WIDTH) - left, y + h - MAX(top, 0),
-                  mix(bg, C_MUTED, ia));
+                  pan ? C_MUTED : mix(bg, C_MUTED, ia), pan ? ia : 256);
     if (!vv)
         return;
     w_volume(x + w / 2, y + 50, vol_pct(rb->global_status->volume),
@@ -6978,27 +6987,28 @@ static void fmt_count(char *buf, size_t n, int v, const char *noun)
 }
 
 /* the podcast heard last: its cover, its episode under way, and how many
-   episodes are waiting overall */
+   episodes are waiting overall. The panels' contents draw at their
+   opacity over what is under them: two crossing in a move blend, where
+   inks mixed towards the surface would stamp one over the other. */
 static void draw_pod(int x0, int dy, int a)
 {
     char buf[32];
-    unsigned ink = mix(C_SURFACE, C_FG, a), muted = mix(C_SURFACE, C_MUTED, a);
     int x = x0 + 24, y = 20 + dy, s = 112, w = 112;
     int fade = 256;
     bool none;
     const fb_data *px = art_get(pod.key, 0, pod.path, AH_SHOW, true, &fade, &none);
     if (!px || fade < 256)
-        fill(x, y, s, s, mix(C_SURFACE, C_SEP, a));
+        fill_a(x, y, s, s, C_SEP, a);
     if (px)
         blit_cover(px, ART_S, pod.key, x * 256, y * 256, s * 256, s * 256, a * fade / 256);
     else if (none)
-        draw_note(x, y, s, s, muted);
+        draw_note(x, y, s, s, C_MUTED, a);
     y += s + 10;
-    text(x, y, fitted(pod.show, fit_len(pod.show, F_LISTB, w)), F_LISTB, ink);
+    text_a(x, y, fitted(pod.show, fit_len(pod.show, F_LISTB, w)), F_LISTB, C_FG, a);
     y += lead(F_LISTB);
     if (pod.in_prog)
     {
-        text(x, y, fitted(pod.ep, fit_len(pod.ep, F_SUB, w)), F_SUB, ink);
+        text_a(x, y, fitted(pod.ep, fit_len(pod.ep, F_SUB, w)), F_SUB, C_FG, a);
         y += lead(F_SUB);
         /* the one playing counts down */
         struct mp3entry *cur = playing_id3();
@@ -7006,19 +7016,18 @@ static void draw_pod(int x0, int dy, int a)
         if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(pod.path)))
             left = (int)((MAX(0, (long)cur->length - (long)cur->elapsed) + 59999) / 60000);
         rb->snprintf(buf, sizeof(buf), "%d min left", left);
-        text(x, y, buf, F_SUB, muted);
+        text_a(x, y, buf, F_SUB, C_MUTED, a);
     }
     rb->snprintf(buf, sizeof(buf), "%d unplayed", pod.unread);
     if (pod.unread)     /* centred in the panel, under the cover */
-        text(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
-             buf, F_CAP, muted);
+        text_a(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
+               buf, F_CAP, C_MUTED, a);
 }
 
 /* the book heard last: its cover, title, author and time left */
 static void draw_book(int x0, int dy, int a)
 {
     char buf[32], d[24];
-    unsigned ink = mix(C_SURFACE, C_FG, a), muted = mix(C_SURFACE, C_MUTED, a);
     int x = x0 + 24, y = 20 + dy, s = 112, w = 112;
     if (bk.path[0])
     {
@@ -7026,17 +7035,17 @@ static void draw_book(int x0, int dy, int a)
         bool none;
         const fb_data *px = art_get(bk.key, 0, bk.path, AH_SHOW, true, &fade, &none);
         if (!px || fade < 256)
-            fill(x, y, s, s, mix(C_SURFACE, C_SEP, a));
+            fill_a(x, y, s, s, C_SEP, a);
         if (px)
             blit_cover(px, ART_S, bk.key, x * 256, y * 256, s * 256, s * 256, a * fade / 256);
         else if (none)
-            draw_note(x, y, s, s, muted);
+            draw_note(x, y, s, s, C_MUTED, a);
         y += s + 10;
-        text(x, y, fitted(bk.title, fit_len(bk.title, F_LISTB, w)), F_LISTB, ink);
+        text_a(x, y, fitted(bk.title, fit_len(bk.title, F_LISTB, w)), F_LISTB, C_FG, a);
         y += lead(F_LISTB);
         if (bk.author[0])
         {
-            text(x, y, fitted(bk.author, fit_len(bk.author, F_SUB, w)), F_SUB, ink);
+            text_a(x, y, fitted(bk.author, fit_len(bk.author, F_SUB, w)), F_SUB, C_FG, a);
             y += lead(F_SUB);
         }
         /* the file playing counts down */
@@ -7050,11 +7059,11 @@ static void draw_book(int x0, int dy, int a)
             rb->strlcpy(buf, "Finished", sizeof(buf));
         else
             rb->snprintf(buf, sizeof(buf), bk.heard ? "%s left" : "%s", d);
-        text(x, y, fitted(buf, fit_len(buf, F_SUB, w)), F_SUB, muted);
+        text_a(x, y, fitted(buf, fit_len(buf, F_SUB, w)), F_SUB, C_MUTED, a);
     }
     fmt_count(buf, sizeof(buf), bk.count, "book");
-    text(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
-         buf, F_CAP, muted);
+    text_a(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
+           buf, F_CAP, C_MUTED, a);
 }
 
 /* ---------- home: the Music panel's artwork grid ----------
@@ -7390,18 +7399,17 @@ static bool hg_moving(void)
    between frames, and whole-pixel steps would tick. */
 static void hg_tile(long fx8, int y, unsigned col, int p, int a, int xclip)
 {
-    unsigned c = mix(C_SURFACE, col, a);
     int x = (int)(fx8 >> 8), frac = (int)(fx8 & 255);
     if (p <= 0 || p >= 256)
     {
         int xl = frac ? x + 1 : x;      /* the first pixel fully covered */
         int w = HG_CELL - (frac != 0);
         if (frac && x >= xclip)
-            fill_a(x, y, 1, HG_CELL, c, 256 - frac);
+            fill_a(x, y, 1, HG_CELL, col, a * (256 - frac) / 256);
         w -= MAX(xclip - xl, 0);
-        fill(MAX(xl, xclip), y, w, HG_CELL, c);
+        fill_a(MAX(xl, xclip), y, w, HG_CELL, col, a);
         if (frac && x + HG_CELL >= xclip)
-            fill_a(x + HG_CELL, y, 1, HG_CELL, c, frac);
+            fill_a(x + HG_CELL, y, 1, HG_CELL, col, a * frac / 256);
         return;
     }
     x += frac >= 128;   /* the flip's own motion hides the pixel step */
@@ -7420,7 +7428,7 @@ static void hg_tile(long fx8, int y, unsigned col, int p, int a, int xclip)
         if (px < xclip)
             continue;
         int hh = hl + (hr - hl) * i / (wv > 1 ? wv - 1 : 1);
-        fill(px, cy - hh / 2, 1, hh, c);
+        fill_a(px, cy - hh / 2, 1, hh, col, a);
     }
 }
 
@@ -7506,7 +7514,6 @@ static void draw_hgrid(int x0, int dy, int a)
 static void draw_hcontent(int e, int x0, int dy, int a)
 {
     char buf[32];
-    unsigned muted = mix(C_SURFACE, C_MUTED, a);
     int x = x0 + 28, y = 54 + dy;
     switch (e)
     {
@@ -7525,7 +7532,7 @@ static void draw_hcontent(int e, int x0, int dy, int a)
             if (!n_playlists)
                 break;
             fmt_count(buf, sizeof(buf), n_playlists, "playlist");
-            text(x, y, buf, F_LISTB, muted);
+            text_a(x, y, buf, F_LISTB, C_MUTED, a);
             break;
         default:
             break;      /* Settings: nothing to show */
