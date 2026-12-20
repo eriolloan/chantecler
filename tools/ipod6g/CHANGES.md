@@ -464,6 +464,26 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### L'appui sur PLAY gelait l'écran avant de reprendre la lecture
+- **Portée** : interface (`apps/shell/shell.c`).
+- **Constat** : lancer une reprise par PLAY (appui court ou long, rien
+  en cours de lecture) gelait l'interface 0,6 à 1 s pendant l'appui,
+  avant toute réaction visible.
+- **Cause** : `resume_find()` tournait dans le gestionnaire de
+  boutons : chargement de la playlist sauvée depuis la carte
+  (`playlist_resume`), puis lecture des tags du fichier de reprise
+  (`get_metadata`). Relevé appareil : 308 ms au total, dont 276 ms pour
+  la playlist.
+- **Correction** : l'appui ne pose plus qu'un drapeau ; la lecture de
+  la playlist et des tags se fait après la sortie de l'image, une fois
+  la transition finie, comme le démarrage de lecture existant
+  (`play_pending`). Une playlist illisible déclenche le toast « Can't
+  start playback » à ce moment-là. La ligne `home:` du journal détaille
+  désormais `resume … (playlist …, tags … worst)`.
+- **Résultat** : confirmé sur l'appareil le 21/12 : plus aucun gel au
+  moment de l'appui ; le travail disque restant s'exécute sur un écran
+  déjà à jour (Now Playing ouvert, pochette et position affichées).
+
 ### « Mark Played » dans Up next ; listes podcasts et livres sans disque
 - **Portée** : interface (`apps/shell/shell.c`).
 - **Constat** : le menu d'une ligne d'Up next ne permettait pas de

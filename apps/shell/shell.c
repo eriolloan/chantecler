@@ -148,6 +148,7 @@ static void boost(bool *up, bool on)
 /* ---------- screen ---------- */
 /* what home reads at start: library counts, podcasts, the resume track */
 static unsigned long home_us[3];
+static unsigned long resume_us[2];  /* resume_find worst: playlist, tags */
 /* walks for the episodes or the books: over every file, over those found */
 static unsigned fw_full, fw_cached;
 /* the panels' walks, their slowest: one entry read, one walk's end
@@ -618,8 +619,9 @@ static void write_log(void)
         rb->fdprintf(fd, "\n");
     }
     art_log(fd);
-    rb->fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms\n",
-                 MS(home_us[0]), MS(home_us[1]), MS(home_us[2]));
+    rb->fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms (playlist %lu.%lu, tags %lu.%lu worst)\n",
+                 MS(home_us[0]), MS(home_us[1]), MS(home_us[2]),
+                 MS(resume_us[0]), MS(resume_us[1]));
     rb->fdprintf(fd, "walks (podcasts, books): %u over every file, %u over those found\n",
                  fw_full, fw_cached);
     rb->fdprintf(fd, "walk slowest: entry %lu.%lu ms, end %lu.%lu ms, begin %lu.%lu ms\n",
@@ -746,7 +748,7 @@ static int home_ent[H_COUNT];           /* row -> entry: Now Playing drops out
                                            when nothing plays nor can resume */
 static bool home_on;                    /* home is the screen, target state */
 static int section = H_MUSIC;           /* what the browser shows */
-static bool resume_ok, resume_pending;
+static bool resume_ok, resume_pending, resume_scan;
 static char resume_path[MAX_PATH];
 static uint32_t resume_key, resume_show;
 static struct mp3entry resume_id3;     /* its tags, valid with resume_ok */
@@ -11367,8 +11369,12 @@ static void resume_find(void)
     unsigned long t0 = NOW_US();
     resume_ok = false;
     struct playlist_track_info info;
-    if ((rb->playlist_amount() > 0 || rb->playlist_resume() != -1)
-        && rb->playlist_get_track_info(NULL, gs->resume_index, &info) >= 0)
+    bool have = (rb->playlist_amount() > 0 || rb->playlist_resume() != -1)
+                && rb->playlist_get_track_info(NULL, gs->resume_index, &info) >= 0;
+    unsigned long t1 = NOW_US();
+    if (t1 - t0 > resume_us[0])
+        resume_us[0] = t1 - t0;
+    if (have)
     {
         rb->strlcpy(resume_path, info.filename, sizeof(resume_path));
         resume_key = resume_show = 0;
@@ -11383,6 +11389,8 @@ static void resume_find(void)
         resume_crc = gs->resume_crc32;
         resume_ok = true;
     }
+    if (NOW_US() - t1 > resume_us[1])
+        resume_us[1] = NOW_US() - t1;
     home_us[2] = NOW_US() - t0;
 }
 
@@ -11393,8 +11401,9 @@ static void np_resume_open(void)
 {
     if (!playing_id3())
     {
-        resume_find();
-        if (!resume_ok)
+        /* resume_find reads the card and would freeze the press: the
+           start after the transition runs it and reports a failure */
+        if (!resume_ok && rb->global_status->resume_index < 0)
             return;
         resume_pending = true;
     }
@@ -12039,7 +12048,7 @@ static void handle(long b)
             {
                 play_long = true;
                 if (!playing_id3() && !resume_pending)
-                    resume_find();
+                    resume_scan = true;
                 if (!np) np_toggle(true);
                 else if (playing_id3()) queue_show(!q_open);
             }
@@ -12051,10 +12060,8 @@ static void handle(long b)
                     else rb->audio_pause();
                 }
                 else if (!play_long && !resume_pending)
-                {
-                    resume_find();
-                    resume_pending = resume_ok;
-                }
+                    resume_pending = resume_ok
+                                     || rb->global_status->resume_index >= 0;
                 play_long = false;
             }
             break;
@@ -12765,14 +12772,28 @@ static void run(void)
         if (!tk_on && resume_pending)
         {
             struct system_status *gs = rb->global_status;
-            if (!snd_req
-                && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
-                snd_req = *rb->current_tick;
-            rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
-                                      gs->resume_elapsed, gs->resume_offset);
             resume_pending = false;
+            resume_find();          /* the disk, kept out of the press */
+            if (!resume_ok)
+                play_failed(true);
+            else
+            {
+                if (!snd_req
+                    && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
+                    snd_req = *rb->current_tick;
+                rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
+                                          gs->resume_elapsed, gs->resume_offset);
+            }
             if (home_on && !np_open)
                 home_refresh();     /* Resume is Now Playing now */
+        }
+        /* a long PLAY with nothing loaded: Now Playing opened empty; the
+           resume's track and cover are read once the slide is over */
+        if (!tk_on && resume_scan)
+        {
+            resume_scan = false;
+            if (!playing_id3() && !resume_pending)
+                resume_find();
         }
         t_end = NOW_US();
         seg_prev.after = t2 ? t_end - t2 : 0;
