@@ -463,6 +463,24 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Accueil : pochettes nettes dès le retour depuis Now Playing
+- **Portée** : `apps/shell/shell.c` (`hero_prefetch`, cache `covers/art240.dat`,
+  remplissage en fond, signature des pochettes embarquées).
+- **Constat** : après le lancement d'une piste, le panneau de l'accueil
+  montrait la pochette floue un bon moment, parfois un carré vide d'abord.
+- **Cause** : décoder une pochette 240 px au lancement prend 2 à 2,6 s,
+  en concurrence avec la lecture qui démarre, alors que le retour à l'accueil
+  se fait en 1,9 à 2,3 s. L'écriture de `hero.dat` bloquait ensuite le
+  chargeur jusqu'à 8,7 s. La signature d'une pochette embarquée contenait le
+  chemin de la piste : une autre piste du même album la redécodait.
+- **Correction** : pochettes 240 px conservées dans `covers/art240.dat`
+  (remplace `hero.dat`) et relues au lancement ; remplissage en fond de tous
+  les albums, de l'épisode et du livre des panneaux après 5 s sans touche,
+  repris là où il s'est arrêté ; pochette de la piste en cours gardée en
+  mémoire, l'accueil montre au pire la version floue ; signature d'une
+  pochette embarquée réduite à la taille de l'image.
+- **Résultat** : après le remplissage (environ 30 min), les pochettes sont
+  nettes dès l'arrivée sur l'accueil. Confirmé sur l'appareil le 21/12.
 
 ### Accueil : le panneau Audiobooks suit le livre joué sans attendre
 - **Portée** : `apps/shell/shell.c` (`bk_from_id3`, `book_watch`).

@@ -2968,15 +2968,22 @@ static void select_row(struct column *c, int s)
 #define ART_VERSION 2
 #define IDX_MAX     4096
 #define THUMB_SLOTS 96
-#define BIG_SLOTS   3
+#define BIG_SLOTS   4       /* two on screen, the playing track's, one spare */
 #define WANT_THUMBS 12
 #define PREFETCH    40      /* rows each side of the selection; < THUMB_SLOTS / 2 */
 #define ART_SCRATCH (256 * 1024)
-/* home's cover fills the panel's height: one cover at that size, the
-   playing track's, decoded on its own and kept in a one-entry file */
+/* home's cover fills the panel's height. Decoding one at that size takes
+   a second at rest and two to four as a track starts, when the disk and
+   the CPU are the playback's (measured on device): longer than the way
+   back to home. So the covers are kept at that size too, in a cache of
+   their own; a track starting reads its cover back, and the loader fills
+   the cache ahead, album by album, while nothing is pressed. */
 #define HERO_S      LCD_HEIGHT
 #define HERO_PX     (HERO_S * HERO_S)
-#define ART_HERO    ART_DIR "/hero.dat"
+#define ART_HBIG    ART_DIR "/art240.dat"
+#define ART_HIDX    ART_DIR "/art240.idx"
+#define HERO_SLOTS  2048    /* 115 KB each */
+#define HX_IDLE     5000000ul   /* us without a press before the filling */
 #define T_ART_FADE  150     /* ms, a cover that arrives fades in */
 /* home's Music grid: its tiles, pooled; the pool holds every cell and the
    incoming faces of up to three flips */
@@ -3023,7 +3030,23 @@ static fb_data *thumb_px, *big_px, *art_tmp, *thumb_tmp;
 static fb_data *scaled_px;      /* the last cover scaled at rest */
 static uint32_t scaled_key;     /* whose */
 static fb_data *hero_px;
+static fb_data *hero_tmp;       /* a cover decoded for the cache alone */
 static struct artslot hero;             /* key 0: nothing in hero_px */
+/* the full-size cache's index: slot i of the data is key i, 0 for none.
+   A cover whose source changed is dropped with art_forget, as its 140 px
+   one is decoded anew. done: the albums the filling went through to the
+   end. */
+struct hxhdr { uint32_t magic, size, done; };
+static uint32_t *hx;
+static int hx_n;
+static uint32_t hx_done;
+static struct {
+    int rd, dec, st, st_bad;
+    unsigned long rd_max, dec_max, st_max;
+} hst;
+/* the playing track's cover, never let go of by the cache's covers in
+   RAM: home shows it at once, whatever the lists read in meanwhile */
+static uint32_t art_pin;
 static struct artwant want_hero;
 static bool hero_wanted;
 static uint32_t hero_none;              /* the last key that had no cover */
@@ -3041,7 +3064,7 @@ static int art_fd_idx = -1, art_fd_big = -1, art_fd_th = -1;
 static struct mp3entry art_id3;
 static char art_path[MAX_PATH], art_img[MAX_PATH];
 static struct {
-    int dec, none, rd;
+    int dec, none, rd, again;
     unsigned long dec_max, dec_sum, rd_max, rd_sum;
 } ast;
 
@@ -3157,6 +3180,7 @@ static void art_open(void)
         || h.big != ART_S || h.thumb != THUMB_S)
     {
         art_close();
+        rb->remove(ART_HIDX);   /* the full-size covers go with the cache */
         art_fd_idx = rb->open(ART_IDX, O_RDWR | O_CREAT | O_TRUNC, 0666);
         art_fd_big = rb->open(ART_BIG, O_RDWR | O_CREAT | O_TRUNC, 0666);
         art_fd_th = rb->open(ART_THUMB, O_RDWR | O_CREAT | O_TRUNC, 0666);
@@ -3283,8 +3307,13 @@ static bool art_first_embedded(void)
 
 /* the source art_decode came to first, 0: none. A cover replaced has
    another size, nearly always: the file's for an image, the picture's for
-   one embedded, which moves the audio after it too. */
-static uint32_t art_sig;
+   one embedded. An embedded picture's size is all of its signature: any
+   track of the album gives the same one, where the track's path in it had
+   a cover checked from another track (the one playing, not the list's)
+   decoded again, and dropped at full size, once a session.
+   art_sig_was: that older signature, still in the cache's index; equal,
+   the source is the same and the entry is rewritten. */
+static uint32_t art_sig, art_sig_was;
 
 static uint32_t src_sig(const char *path, uint32_t a, uint32_t b)
 {
@@ -3299,7 +3328,7 @@ static uint32_t src_sig(const char *path, uint32_t a, uint32_t b)
    AH_EPISODE: see their enum */
 static bool art_decode(int s, fb_data *dst, int how)
 {
-    art_sig = 0;
+    art_sig = art_sig_was = 0;
     if (!rb->get_metadata(&art_id3, -1, art_path))
         return false;
     int pref = how == AH_SHOW ? AA_PREFER_IMAGE_FILE
@@ -3323,7 +3352,11 @@ static bool art_decode(int s, fb_data *dst, int how)
             if (!emb || pref != (pass == 0 ? AA_PREFER_EMBEDDED : AA_PREFER_IMAGE_FILE))
                 continue;
             if (!art_sig)
-                art_sig = src_sig(art_path, art_id3.albumart.pos, art_id3.albumart.size);
+            {
+                art_sig = src_sig("", art_id3.albumart.size, 0);
+                art_sig_was = src_sig(art_path, art_id3.albumart.pos,
+                                      art_id3.albumart.size);
+            }
             if (!dst)
                 return true;
             int fd = rb->open(art_path, O_RDONLY);
@@ -3404,6 +3437,8 @@ static int slot_victim(struct artslot *s, int n, const struct artwant *keep, int
     for (int i = 0; i < n; i++)
     {
         if (s[i].key && s[i].used + 1 >= art_frame)
+            continue;
+        if (s == bigs && s[i].key && s[i].key == art_pin)
             continue;
         bool kept = false;
         for (int j = 0; j < nkeep && !kept; j++)
@@ -3538,40 +3573,156 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
    back from the cache, and decoding waits until it has been still a while */
 #define T_ART_HOLD  200     /* ms */
 static unsigned long ui_move_us;
+static unsigned long ui_input_us;       /* the last press or wheel notch */
 static bool art_deferred;
 
-/* home's cover at full size: from its file when it holds this key, else,
-   with decode, decoded and written there. False when there was nothing to
-   do: not in the file and no decode, or the screen moves and decoding waits */
-/* sig: the source, as the cache's index has it; another there, the
-   cover is decoded again */
-struct herohdr { uint32_t magic, key, size, sig; };
-static uint32_t hero_miss;              /* a key the file was found not to hold */
-static bool hero_load(const struct artwant *w, bool decode)
+/* the full-size cache's index in RAM. Its files are opened for each read
+   and write: the core's open files are few, and playback's come first. */
+static void hx_open(void)
 {
-    struct herohdr h;
+    struct hxhdr h;
     int bytes = HERO_PX * sizeof(fb_data);
-    if (hero_miss != w->key)
+    hx_n = 0;
+    hx_done = 0;
+    int fd = rb->open(ART_HIDX, O_RDONLY);
+    if (fd >= 0)
+    {
+        if (rb->read(fd, &h, sizeof(h)) == sizeof(h)
+            && h.magic == ART_MAGIC && h.size == HERO_S)
+        {
+            int n = rb->read(fd, hx, HERO_SLOTS * sizeof(hx[0]));
+            hx_n = MAX(n, 0) / (int)sizeof(hx[0]);
+            hx_done = h.done;
+        }
+        rb->close(fd);
+    }
+    /* an entry is written after its pixels: one past the data's end
+       names nothing */
+    fd = rb->open(ART_HBIG, O_RDONLY);
+    if (fd >= 0)
+    {
+        hx_n = MIN(hx_n, (int)(rb->lseek(fd, 0, SEEK_END) / bytes));
+        rb->close(fd);
+    }
+    else
+        hx_n = 0;
+    if (!hx_n)      /* the one-cover file this cache replaces */
+        rb->remove(ART_DIR "/hero.dat");
+}
+
+static int hx_find(uint32_t key)
+{
+    for (int i = 0; i < hx_n; i++)
+        if (hx[i] == key)
+            return i;
+    return -1;
+}
+
+static bool hx_read(int slot, fb_data *dst)
+{
+    int bytes = HERO_PX * sizeof(fb_data);
+    unsigned long t0 = NOW_US();
+    int fd = rb->open(ART_HBIG, O_RDONLY);
+    bool ok = fd >= 0 && rb->lseek(fd, (off_t)slot * bytes, SEEK_SET) >= 0
+              && rb->read(fd, dst, bytes) == bytes;
+    if (fd >= 0)
+        rb->close(fd);
+    hst.rd++;
+    hst.rd_max = MAX(hst.rd_max, NOW_US() - t0);
+    return ok;
+}
+
+/* the index's header, with what the filling has been through */
+static bool hx_head(int fi)
+{
+    struct hxhdr h = { ART_MAGIC, HERO_S, hx_done };
+    return rb->lseek(fi, 0, SEEK_SET) >= 0 && rb->write(fi, &h, sizeof(h)) == sizeof(h);
+}
+
+/* slot's key, in RAM and in the open index */
+static bool hx_name(int fi, int slot, uint32_t key)
+{
+    hx[slot] = key;
+    return rb->lseek(fi, sizeof(struct hxhdr) + (off_t)slot * sizeof(key), SEEK_SET) >= 0
+           && rb->write(fi, &key, sizeof(key)) == sizeof(key) && rb->fsync(fi) >= 0;
+}
+
+/* key's cover is another now: its slot is free */
+static void hx_drop(uint32_t key)
+{
+    int slot = hx_find(key);
+    if (slot < 0)
+        return;
+    int fi = rb->open(ART_HIDX, O_RDWR);
+    if (fi >= 0)
+    {
+        hx_name(fi, slot, 0);
+        rb->close(fi);
+    }
+    hx[slot] = 0;
+}
+
+/* px into the cache as key's: over its old slot or a free one, else after
+   the last, else, the cache full, over any. The pixels are on the disk
+   before the key that names them, and a slot changing hands is named by
+   none meanwhile. */
+static bool hx_store(uint32_t key, const fb_data *px)
+{
+    int bytes = HERO_PX * sizeof(fb_data);
+    unsigned long t0 = NOW_US();
+    int slot = hx_find(key);
+    if (slot < 0)
+        slot = hx_find(0);
+    if (slot < 0)
+        slot = hx_n < HERO_SLOTS ? hx_n : rb->rand() % HERO_SLOTS;
+    /* empty: whatever the files held is another layout's */
+    int fl = O_RDWR | O_CREAT | (hx_n ? 0 : O_TRUNC);
+    int fi = rb->open(ART_HIDX, fl, 0666);
+    int fd = rb->open(ART_HBIG, fl, 0666);
+    bool ok = fi >= 0 && fd >= 0 && (hx_n || hx_head(fi))
+              && (slot == hx_n || hx_name(fi, slot, 0))
+              && rb->lseek(fd, (off_t)slot * bytes, SEEK_SET) >= 0
+              && rb->write(fd, px, bytes) == bytes && rb->fsync(fd) >= 0
+              && hx_name(fi, slot, key);
+    if (fi >= 0)
+        rb->close(fi);
+    if (fd >= 0)
+        rb->close(fd);
+    if (ok)
+    {
+        hx_n = MAX(hx_n, slot + 1);
+        hst.st++;
+        hst.st_max = MAX(hst.st_max, NOW_US() - t0);
+    }
+    else
+    {
+        if (slot < hx_n)
+            hx[slot] = 0;
+        hst.st_bad++;
+    }
+    return ok;
+}
+
+/* home's cover at full size: read back from its cache, else, with decode,
+   decoded and added to it. False when there was nothing to do: not in the
+   cache and no decode, or the screen moves and decoding waits, unless
+   moving says it must not */
+static bool hero_load(const struct artwant *w, bool decode, bool moving)
+{
+    int slot = hx_find(w->key);
+    if (slot >= 0)
     {
         hero.key = 0;
-        int i = idx_find(w->key);
-        int fd = rb->open(ART_HERO, O_RDONLY);
-        bool ok = fd >= 0 && rb->read(fd, &h, sizeof(h)) == sizeof(h)
-                  && h.magic == ART_MAGIC && h.key == w->key && h.size == HERO_S
-                  && (i < 0 || aidx[i].sig == h.sig)
-                  && rb->read(fd, hero_px, bytes) == bytes;
-        if (fd >= 0)
-            rb->close(fd);
-        if (ok)
+        if (hx_read(slot, hero_px))
         {
             art_publish(&hero, w->key);
             return true;
         }
-        hero_miss = w->key;
+        hx[slot] = 0;           /* unreadable: decoded again, into a free slot */
     }
     if (!decode)
         return false;
-    if (NOW_US() - ui_move_us < T_ART_HOLD * 1000ul)
+    if (!moving && NOW_US() - ui_move_us < T_ART_HOLD * 1000ul)
     {
         art_deferred = true;
         return false;
@@ -3580,6 +3731,7 @@ static bool hero_load(const struct artwant *w, bool decode)
     if (w->path[0])
         rb->strlcpy(art_path, w->path, sizeof(art_path));
     static bool dec_up;
+    unsigned long t0 = NOW_US();
     boost(&dec_up, true);
     art_decoding = true;
     bool ok = (w->path[0] || art_track(w->seek)) && art_decode(HERO_S, hero_px, w->how);
@@ -3590,27 +3742,23 @@ static bool hero_load(const struct artwant *w, bool decode)
         hero_none = w->key;
         return true;
     }
-    h = (struct herohdr){ ART_MAGIC, w->key, HERO_S, art_sig };
-    int fd = rb->open(ART_HERO, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd >= 0)
-    {
-        if (rb->write(fd, &h, sizeof(h)) != sizeof(h)
-            || rb->write(fd, hero_px, bytes) != bytes)
-            h.key = 0;
-        rb->close(fd);
-        if (!h.key)
-            rb->remove(ART_HERO);
-    }
-    hero_miss = h.key ? 0 : w->key;
+    hst.dec++;
+    hst.dec_max = MAX(hst.dec_max, NOW_US() - t0);
+    /* on screen before it is written: the disk is the playback's just
+       after a launch */
     art_publish(&hero, w->key);
+    hx_store(w->key, hero_px);
     return true;
 }
 
 /* the playing track's full-size cover decoded as the track starts, not
    when home first shows it (blurry upscale meanwhile). One request a
    track, served after everything the screen asks: the draw-side version
-   re-asked every frame and starved the lists (see the backlog). */
+   re-asked every frame and starved the lists (see the backlog). It does
+   not wait for a still screen: the way back to home after a launch is
+   all moves, and the cover has to be there on arrival. */
 static struct artwant hero_pre;
+static uint32_t hero_pre_show;  /* an episode's show: its cover, the episode having none */
 static bool hero_pre_want;      /* set by the UI, cleared by the loader */
 
 /* the Music grid's tile pool (loaded below, drawn by home) */
@@ -3738,8 +3886,7 @@ static void art_forget(uint32_t key)
         hero.key = 0;
     if (hero_none == key)
         hero_none = 0;
-    if (hero_miss == key)
-        hero_miss = 0;
+    hx_drop(key);
     if (scaled_key == key)
         scaled_key = 0;
     for (int i = 0; i < HGP_SLOTS; i++)
@@ -3773,12 +3920,15 @@ static bool art_check(const struct artwant *w)
     boost(&dec_up, true);
     art_decoding = true;
     bool ok = art_decode(0, NULL, w->how);
-    if (ok && art_sig == was)
+    if (ok && (art_sig == was || (art_sig_was && art_sig_was == was)))
     {
         art_decoding = false;
         boost(&dec_up, false);
+        if (art_sig != was)
+            idx_put(w->key, v, art_sig, true);
         return true;
     }
+    ast.again++;
     rb->strlcpy(art_path, from, sizeof(art_path));
     ok = ok && art_decode(ART_S, art_tmp, w->how);
     art_decoding = false;
@@ -4007,6 +4157,138 @@ static bool art_can(uint32_t key)
     return false;
 }
 
+/* ---------- the full-size covers, ahead of their playing ---------- */
+/* The albums' seeks, walked once a session and again when the database
+   changes; each album in turn has its cover decoded at full size into the
+   cache, off screen. A walk gone through to the end is remembered by the
+   seeks' hash in the cache's header, so a later session does not look
+   every album up again. */
+static int32_t hf_seek[HERO_SLOTS];
+static int hf_n, hf_i, hf_gen;
+static bool hf_walked, hf_off;
+static uint32_t hf_hash;
+static long hf_retry;
+static uint32_t hf_failed[8];   /* keys that gave nothing this session */
+static int hf_nfail;
+static int hf_filled;           /* covers added by the filling, for the log */
+static bool sw_busy(void);
+
+/* key's cover into the full-size cache; its 140 px one first when the
+   covers' cache has none. False when there is nothing to do for it. */
+static bool hx_fill(uint32_t key, int32_t seek, const char *path, int how)
+{
+    if (!key || art_known_none(key))
+        return false;
+    for (int i = 0; i < (int)ARRAYLEN(hf_failed); i++)
+        if (hf_failed[i] == key)
+            return false;
+    if (idx_find(key) < 0)
+        return art_load(key, seek, path, how, false);
+    /* its 140 px one looked at first, the full-size one there or not: a
+       source that changed has both decoded anew now, rather than the
+       full-size one dropped as it comes on screen */
+    static struct artwant w;    /* the loader's stack is small */
+    want_set(&w, key, seek, path, how);
+    if (art_check(&w))
+        return true;
+    if (hx_find(key) >= 0)
+        return false;
+    rb->strlcpy(art_path, w.path, sizeof(art_path));
+    static bool dec_up;
+    unsigned long t0 = NOW_US();
+    boost(&dec_up, true);
+    art_decoding = true;
+    bool ok = art_decode(HERO_S, hero_tmp, how);
+    art_decoding = false;
+    boost(&dec_up, false);
+    if (ok)
+    {
+        hst.dec++;
+        hst.dec_max = MAX(hst.dec_max, NOW_US() - t0);
+        /* a cache that cannot be written is not decoded for again */
+        if (hx_store(key, hero_tmp))
+            hf_filled++;
+        else
+            hf_off = true;
+    }
+    else
+        hf_failed[hf_nfail++ % ARRAYLEN(hf_failed)] = key;
+    return true;
+}
+
+/* one cover more in the full-size cache, while nothing is pressed and no
+   panel's walk waits for a quiet disk. First what home's panels would
+   start, the episode and the book they show; then the albums. */
+static bool hx_fill_job(void)
+{
+    static char path[MAX_PATH];
+    if (hf_off || NOW_US() - ui_input_us < HX_IDLE || sw_busy())
+        return false;
+    if (pod.path[0])
+    {
+        uint32_t show = pod.key, ep = ep_key(pod.path);
+        rb->strlcpy(path, pod.path, sizeof(path));
+        if (hx_fill(ep, -1, path, AH_EPISODE)
+            || (art_known_none(ep) && hx_fill(show, -1, path, AH_SHOW)))
+            return true;
+    }
+    if (bk.path[0])
+    {
+        uint32_t key = bk.key;
+        rb->strlcpy(path, bk.path, sizeof(path));
+        if (hx_fill(key, -1, path, AH_SHOW))
+            return true;
+    }
+    /* the albums only into free slots: full, the filling would turn the
+       cache over for ever */
+    struct tagcache_stat *st = rb->tagcache_get_stat();
+    if (!st || !st->ready || hx_n >= HERO_SLOTS)
+        return false;
+    if (!hf_walked || hf_gen != st->generation)
+    {
+        if (TIME_BEFORE(*rb->current_tick, hf_retry))
+            return false;
+        hf_retry = *rb->current_tick + 30 * HZ;
+        struct tagcache_search tcs;
+        int n = 0;
+        uint32_t h = 2166136261u;
+        if (rb->tagcache_search(&tcs, tag_album))
+        {
+            while (n < HERO_SLOTS && rb->tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs)))
+            {
+                hf_seek[n++] = tcs.result_seek;
+                h = (h ^ (uint32_t)tcs.result_seek) * 16777619u;
+            }
+            rb->tagcache_search_finish(&tcs);
+        }
+        if (!n)
+            return false;       /* the database busy: later */
+        hf_n = n;
+        hf_hash = h ? h : 1;
+        hf_gen = st->generation;
+        hf_walked = true;
+        hf_i = hf_hash == hx_done ? n : 0;
+        return true;
+    }
+    for (int looked = 0; hf_i < hf_n && looked < 16; looked++)
+    {
+        uint32_t key = hg_resolve(hf_seek[hf_i]);
+        if (hx_fill(key, hf_seek[hf_i], art_path, AH_SETTING))
+            return true;
+        if (++hf_i == hf_n && !hf_off && hx_done != hf_hash)
+        {
+            hx_done = hf_hash;
+            int fi = hx_n ? rb->open(ART_HIDX, O_RDWR) : -1;
+            if (fi >= 0)
+            {
+                hx_head(fi);
+                rb->close(fi);
+            }
+        }
+    }
+    return hf_i < hf_n;
+}
+
 /* the next piece of work, most urgent first: the covers on screen, the
    thumbnails on screen, then the album list around its selection, unless
    Now Playing hides it */
@@ -4021,7 +4303,7 @@ static bool art_job(void)
        decoded only once the cache's cover is up */
     bool hw = hero_wanted && want_hero.key != hero.key && want_hero.key != hero_none
               && !art_known_none(want_hero.key);
-    if (hw && hero_load(&want_hero, false))
+    if (hw && hero_load(&want_hero, false, false))
         return true;
     for (int i = 0; i < n_want_big; i++)
     {
@@ -4030,7 +4312,7 @@ static bool art_job(void)
             && art_load(w.key, w.seek, w.path, w.how, true))
             return true;
     }
-    if (hw && hero_load(&want_hero, true))
+    if (hw && hero_load(&want_hero, true, false))
         return true;
     for (int i = 0; i < n_want_th; i++)
     {
@@ -4057,32 +4339,52 @@ static bool art_job(void)
        on view for another key keeps the one buffer to itself */
     if (hero_pre_want)
     {
-        if (hero_pre.key == hero.key || hero_pre.key == hero_none
-            || art_known_none(hero_pre.key))
-            hero_pre_want = false;
-        else if (!(hero_wanted && want_hero.key != hero_pre.key)
-                 && (hero_load(&hero_pre, false) || hero_load(&hero_pre, true)))
+        /* its own copy: the UI sets the next track's during the disk's
+           waits, and the load must end on the key it began with */
+        struct artwant w = hero_pre;
+        if (w.key == hero_none || art_known_none(w.key))
         {
-            hero_pre_want = false;
+            /* an episode without a cover: its show's, as home draws it */
+            if (hero_pre_show)
+            {
+                art_pin = hero_pre.key = hero_pre_show;
+                hero_pre.how = AH_SHOW;
+                hero_pre_show = 0;
+            }
+            else
+                hero_pre_want = false;
             return true;
+        }
+        /* the cache's cover first, held by art_pin: home shows that one
+           until the full-size one is in, never an empty panel behind a
+           decode */
+        if (art_missing(bigs, BIG_SLOTS, w.key)
+            && art_load(w.key, w.seek, w.path, w.how, true))
+            return true;
+        if (w.key == hero.key)
+            hero_pre_want = false;
+        else if (!hero_wanted || want_hero.key == w.key)
+        {
+            if (!hero_load(&w, false, true))
+                hero_load(&w, true, true);
+            return true;        /* the next pass sees what came of it */
         }
     }
     struct column *c = &cols[depth];
-    if (cols_busy || np_open || c->kind != K_ALBUMS)
-        return false;
-    for (int d = 1; d <= PREFETCH; d++)
-        for (int sg = 1; sg >= -1; sg -= 2)
-        {
-            int k = c->sel + sg * d;
-            if (k < 0 || k >= c->count)
-                continue;
-            uint32_t key = c->items[k].key;
-            int32_t seek = c->items[k].seek;
-            if (art_missing(thumbs, THUMB_SLOTS, key) && art_can(key)
-                && art_load(key, seek, c->items[k].file, AH_SETTING, false))
-                return true;
-        }
-    return false;
+    if (!cols_busy && !np_open && c->kind == K_ALBUMS)
+        for (int d = 1; d <= PREFETCH; d++)
+            for (int sg = 1; sg >= -1; sg -= 2)
+            {
+                int k = c->sel + sg * d;
+                if (k < 0 || k >= c->count)
+                    continue;
+                uint32_t key = c->items[k].key;
+                int32_t seek = c->items[k].seek;
+                if (art_missing(thumbs, THUMB_SLOTS, key) && art_can(key)
+                    && art_load(key, seek, c->items[k].file, AH_SETTING, false))
+                    return true;
+            }
+    return hx_fill_job();
 }
 
 static void art_thread(void)
@@ -4120,11 +4422,15 @@ static void hero_prefetch(void)
     rb->strlcpy(last, id3->path, sizeof(last));
     uint32_t key, show;
     track_cover(id3, &key, &show);
-    if (!key || key == hero.key)
+    if (!key)
+        return;
+    art_pin = key;
+    if (key == hero.key)
         return;
     int how = is_book_file(id3->path) ? AH_SHOW
             : is_episode(id3->path) ? AH_EPISODE : AH_SETTING;
     want_set(&hero_pre, key, -1, id3->path, how);
+    hero_pre_show = show;
     hero_pre_want = true;
     art_poke();
 }
@@ -4235,12 +4541,14 @@ static void art_carve(char **buf, size_t *size)
 {
     char *p = *buf;
     aidx = (struct idxent *)(void *)p;      p += IDX_MAX * sizeof(struct idxent);
+    hx = (uint32_t *)(void *)p;             p += HERO_SLOTS * sizeof(uint32_t);
     thumb_px = (fb_data *)(void *)p;        p += THUMB_SLOTS * THUMB_PX * sizeof(fb_data);
     big_px = (fb_data *)(void *)p;          p += BIG_SLOTS * ART_PX * sizeof(fb_data);
     art_tmp = (fb_data *)(void *)p;         p += ART_PX * sizeof(fb_data);
     thumb_tmp = (fb_data *)(void *)p;       p += THUMB_PX * sizeof(fb_data);
     scaled_px = (fb_data *)(void *)p;       p += ART_PX * sizeof(fb_data);
     hero_px = (fb_data *)(void *)p;         p += HERO_PX * sizeof(fb_data);
+    hero_tmp = (fb_data *)(void *)p;        p += HERO_PX * sizeof(fb_data);
     hgp_px = (fb_data *)(void *)p;          p += HGP_SLOTS * HGP_PX * sizeof(fb_data);
     p = (char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
     art_scratch = p;                        p += ART_SCRATCH;
@@ -4256,6 +4564,8 @@ static void art_start(void)
         return;
     art_quit = art_poked = false;
     art_open();
+    hx_open();
+    ui_input_us = NOW_US();
     rb->queue_init(&art_q, false);
     art_tid = rb->create_thread(art_thread, art_stack, sizeof(art_stack), 0,
                                 "covers" IF_PRIO(, PRIORITY_BACKGROUND)
@@ -4287,6 +4597,12 @@ static void art_log(int fd)
                  hg_swept);
     rb->fdprintf(fd, "panels: %srestored at boot, %d saves\n",
                  pp_boot ? "" : "not ", pp_saves);
+    rb->fdprintf(fd, "full-size covers: %d in the cache, %d added by the filling"
+                     " (album %d of %d%s), %d read (max %lu.%lu ms), %d decoded"
+                     " (max %lu.%lu ms), %d written (max %lu.%lu ms), %d not\n",
+                 hx_n, hf_filled, hf_i, hf_n, hf_off ? ", stopped" : "",
+                 hst.rd, MS(hst.rd_max), hst.dec, MS(hst.dec_max),
+                 hst.st, MS(hst.st_max), hst.st_bad);
     struct tagcache_stat *ts = rb->tagcache_get_stat();
     static const char *const commits[] = {
         "none yet", "written", "nothing new", "no buffer, next boot",
@@ -4336,9 +4652,11 @@ static void art_log(int fd)
                  ts->ram_loads, rams[ts->ram_result], ts->ram_wanted / 1024,
                  ts->ram_free / 1024);
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
-                     "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index\n",
+                     "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index, "
+                     "%d found changed at their source\n",
                  ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,
-                 ast.rd, MS(ast.rd_max), MS(ast.rd ? ast.rd_sum / ast.rd : 0), aidx_n);
+                 ast.rd, MS(ast.rd_max), MS(ast.rd ? ast.rd_sum / ast.rd : 0), aidx_n,
+                 ast.again);
     if (snd_n)
         rb->fdprintf(fd, "sound: %d starts from silence, last %lu ms, max %lu ms\n",
                      snd_n, snd_last_ms, snd_max_ms);
@@ -13629,6 +13947,12 @@ static void sw_book_done(void)
         book_reload();
 }
 
+/* a panel's walk owed or under way: it waits for a quiet disk */
+static bool sw_busy(void)
+{
+    return scans_owed || sw.phase != SW_IDLE;
+}
+
 /* a slice of the walks owed; true when a panel changed */
 static bool sw_step(void)
 {
@@ -13700,7 +14024,7 @@ static bool sw_step(void)
 }
 
 /* ---------- in and out ---------- */
-#define SHELL_MEM   (2u << 20)
+#define SHELL_MEM   ((2u << 20) + (176u << 10))     /* the last: the full-size cache's */
 /* level 1's more: a playlist's tracks, some 160 bytes each */
 #define PLTRACKS_MEM (1u << 20)
 static char shell_mem[SHELL_MEM + PLTRACKS_MEM] __attribute__((aligned(16)));
@@ -13953,6 +14277,8 @@ static void run(void)
             tmo = clampi(scr_ms * HZ / 1000 + 1, 1, tmo);
         long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(tmo);
         unsigned long t_in = NOW_US();
+        if (b != BUTTON_NONE)
+            ui_input_us = t_in;
         wd_ww_name = NULL;
         wd_ww_us = 0;
         long wd_b = 0;
