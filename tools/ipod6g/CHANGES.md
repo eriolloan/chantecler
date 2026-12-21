@@ -464,6 +464,27 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Podcasts et Audiobooks : fichiers posés à plat, sans sous-dossier
+- **Portée** : `apps/shell/shell.c` (regroupement en émissions et en
+  livres, pochettes).
+- **Constat** : à la racine de /Podcasts, un épisode sans tag Album
+  tombait dans une émission « Podcasts » ; à la racine de /Audiobooks,
+  chaque fichier sans Album formait son propre livre, même quand les
+  chapitres partageaient un titre. Une émission ou un livre sans image
+  prenait la pochette du premier fichier voisin, à la racine celle
+  d'une autre émission ou d'un autre livre.
+- **Correction** : `ep_untagged` (listes et Now Playing) : épisode à la
+  racine sans Album → émission de son Artist, sinon « Other episodes ».
+  `entry_book` / `id3_book_tag` : livre à la racine sans Album (hors
+  `.m4b`) → nommé et regroupé par son Title ; des chapitres aux titres
+  distincts restent des livres d'un fichier. `loose_file` coupe
+  l'emprunt de pochette intégrée pour les fichiers de la racine.
+- **Résultat** : au sim, « Loose Artist », « Other episodes », « Flat
+  Book », un livre de 3 fichiers de même titre (« Chapter 1 of 3 »)
+  et un chapitre isolé distinct, sans pochette empruntée. Confirmé sur
+  l'appareil le 21/12 (podcasts à plat, chapitres de Conan à la
+  racine).
+
 ### Panneaux Podcasts et Audiobooks vides : illustrations, mise en page centrée, SELECT inactif
 - **Portée** : accueil (`apps/shell/shell.c`), masques
   (`apps/shell/widgets.c`, `apps/shell/toast_art.h`,

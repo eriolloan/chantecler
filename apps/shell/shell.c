@@ -1266,19 +1266,39 @@ static uint32_t pod_key(uint32_t k, uint32_t salt)
 }
 static uint32_t ep_key(const char *path) { return pod_key(name_key(db_rel(path)), 2); }
 
+/* an episode without an album tag: its folder's show, or, loose in
+   /Podcasts, its artist's, else the one show of the rest */
+#define LOOSE_SHOW "Other episodes"
+static uint32_t ep_untagged(const char *path, const char *artist, char *buf, size_t n)
+{
+    char dir[MAX_PATH];
+    rb->strlcpy(dir, db_rel(path), sizeof(dir));
+    *rb->strrchr(dir, '/') = '\0';
+    bool loose = !rb->strcasecmp(dir, "/podcasts");
+    if (loose && artist && artist[0] && artist[0] != '<')
+    {
+        if (buf)
+            rb->strlcpy(buf, artist, n);
+        return pod_key(name_key(artist) ^ 0x40000000u, 1);
+    }
+    if (buf)
+        rb->strlcpy(buf, loose ? LOOSE_SHOW : rb->strrchr(dir, '/') + 1, n);
+    return pod_key(name_key(dir) ^ 0x80000000u, 1);
+}
+
 /* the show's name in buf; its key, which is its cover's too */
 static uint32_t ep_show(struct tagcache_search *tcs, const char *path, char *buf, size_t n)
 {
     if (entry_tag(tcs, tag_album, buf, n))
         return pod_key(name_key(buf), 1);
-    char dir[MAX_PATH];
-    rb->strlcpy(dir, db_rel(path), sizeof(dir));
-    *rb->strrchr(dir, '/') = '\0';
-    rb->strlcpy(buf, rb->strrchr(dir, '/') + 1, n);
-    return pod_key(name_key(dir) ^ 0x80000000u, 1);
+    char artist[MAX_PATH];
+    if (!entry_tag(tcs, tag_artist, artist, sizeof(artist)))
+        artist[0] = '\0';
+    return ep_untagged(path, artist, buf, n);
 }
 
 static uint32_t book_of(const char *path, const char *album, char *buf, size_t n);
+static const char *id3_book_tag(const struct mp3entry *id3);
 
 /* a track's cover key and, for an episode, its show's, which stands in
    when the episode embeds none; a book's file, its book's, as the books'
@@ -1289,7 +1309,7 @@ static void track_cover(const struct mp3entry *id3, uint32_t *key, uint32_t *sho
     if (is_book_file(id3->path))
     {
         char title[8];
-        *key = book_of(id3->path, id3->album, title, sizeof(title));
+        *key = book_of(id3->path, id3_book_tag(id3), title, sizeof(title));
         return;
     }
     if (!is_episode(id3->path))
@@ -1304,12 +1324,7 @@ static void track_cover(const struct mp3entry *id3, uint32_t *key, uint32_t *sho
         *show = pod_key(k, 1);
         return;
     }
-    char dir[MAX_PATH];
-    rb->strlcpy(dir, db_rel(id3->path), sizeof(dir));
-    char *sl = rb->strrchr(dir, '/');
-    if (sl)
-        *sl = '\0';
-    *show = pod_key(name_key(dir) ^ 0x80000000u, 1);
+    *show = ep_untagged(id3->path, id3->artist, NULL, 0);
 }
 
 /* newest first: shows by their latest episode, episodes by date or, those
@@ -1498,13 +1513,24 @@ static bool is_book_file(const char *path)
     return !rb->strncasecmp(db_rel(path), "/audiobooks/", 12);
 }
 
+/* a file straight in /Podcasts or /Audiobooks, in no folder of its own */
+static bool loose_file(const char *path)
+{
+    path = db_rel(path);
+    const char *sl = rb->strrchr(path, '/');
+    int n = sl - path;
+    return (n == 9 && !rb->strncasecmp(path, "/podcasts", 9))
+        || (n == 11 && !rb->strncasecmp(path, "/audiobooks", 11));
+}
+
 static bool is_m4b(const char *path)
 {
     const char *dot = rb->strrchr(path, '.');
     return dot && !rb->strcasecmp(dot, ".m4b");
 }
 
-/* a file's book: its key, which is its cover's too, and its title in buf */
+/* a file's book: its key, which is its cover's too, and its title in buf;
+   album is the tag that names it (entry_book, id3_book_tag) */
 static uint32_t book_of(const char *path, const char *album, char *buf, size_t n)
 {
     char dir[MAX_PATH];
@@ -1530,6 +1556,31 @@ static uint32_t book_of(const char *path, const char *album, char *buf, size_t n
     if (tagged)
         return pod_key(name_key(album), 3);
     return pod_key(name_key(dir) ^ 0x80000000u, 3);
+}
+
+/* a book file loose in /Audiobooks without an album tag is named by its
+   title, which the chapters of one book share: they come together, and
+   chapters titled each their own stay books of one file */
+static bool book_by_title(const char *path)
+{
+    return loose_file(path) && !is_m4b(path);
+}
+
+static const char *id3_book_tag(const struct mp3entry *id3)
+{
+    if (id3->album && id3->album[0])
+        return id3->album;
+    return book_by_title(id3->path) ? id3->title : NULL;
+}
+
+/* book_of for the entry under tcs; the tag is read into sub_buf */
+static uint32_t entry_book(struct tagcache_search *tcs, const char *path,
+                           char *buf, size_t n)
+{
+    bool named = entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf))
+        || (book_by_title(path)
+            && entry_tag(tcs, tag_title, sub_buf, sizeof(sub_buf)));
+    return book_of(path, named ? sub_buf : NULL, buf, n);
 }
 
 /* "3 h 22 min", "3 h", "45 min": minutes rounded up */
@@ -1575,8 +1626,7 @@ static bool load_books(struct column *c)
     {
         struct epinfo e;
         ep_read(&tcs, tcs_buf, cur, &e);
-        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
-        uint32_t key = book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf));
+        uint32_t key = entry_book(&tcs, tcs_buf, fn_buf, sizeof(fn_buf));
         int k = 0;
         while (k < c->count && c->items[k].key != key)
             k++;
@@ -1726,8 +1776,7 @@ static bool load_chapters(struct column *c)
         return false;
     while (fw_next(&w))
     {
-        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
-        if (book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf)) != c->show)
+        if (entry_book(&tcs, tcs_buf, fn_buf, sizeof(fn_buf)) != c->show)
             continue;
         if (!c->title)
         {
@@ -3249,8 +3298,10 @@ static bool art_decode(int s, fb_data *dst, int how)
     {
         bm.width = bm.height = s;
         bm.data = (unsigned char *)art_scratch;
-        /* a show without an image file: the first episode that embeds one */
-        if (pass == 2 && how == AH_SHOW && !emb)
+        /* a show without an image file: the first episode beside it that
+           embeds one, unless the files are loose in /Podcasts or
+           /Audiobooks, where the files beside are other shows and books */
+        if (pass == 2 && how == AH_SHOW && !emb && !loose_file(art_path))
             emb = art_first_embedded();
         if (pass != 1)
         {
@@ -11882,8 +11933,7 @@ static void book_mark(const struct item *bk_it, bool done)
         return;
     while (fw_next(&w))
     {
-        const char *alb = entry_tag(&tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
-        if (book_of(tcs_buf, alb, fn_buf, sizeof(fn_buf)) != bk_it->key)
+        if (entry_book(&tcs, tcs_buf, fn_buf, sizeof(fn_buf)) != bk_it->key)
             continue;
         int m = ep_mark_find(tcs.idx_id);
         if (m < 0)
@@ -13151,8 +13201,7 @@ static void sw_book_one(const char *path)
         return;
     struct epinfo e;
     ep_read(&sw.tcs, path, playing_id3(), &e);
-    const char *alb = entry_tag(&sw.tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
-    uint32_t key = book_of(path, alb, fn_buf, sizeof(fn_buf));
+    uint32_t key = entry_book(&sw.tcs, path, fn_buf, sizeof(fn_buf));
     int k = 0;
     while (k < sw.b.count && sw.keys[k] != key)
         k++;
@@ -13181,8 +13230,7 @@ static void sw_left_one(const char *path)
 {
     if (!is_book_file(path))
         return;
-    const char *alb = entry_tag(&sw.tcs, tag_album, sub_buf, sizeof(sub_buf)) ? sub_buf : NULL;
-    if (book_of(path, alb, fn_buf, sizeof(fn_buf)) != sw.b.key)
+    if (entry_book(&sw.tcs, path, fn_buf, sizeof(fn_buf)) != sw.b.key)
         return;
     struct epinfo e;
     ep_read(&sw.tcs, path, playing_id3(), &e);
@@ -13281,7 +13329,7 @@ static void sw_book_done(void)
     if (is)
     {
         char title[8];
-        bcol_load(book_of(cur->path, cur->album, title, sizeof(title)));
+        bcol_load(book_of(cur->path, id3_book_tag(cur), title, sizeof(title)));
     }
     if (q_open && q_book)
     {

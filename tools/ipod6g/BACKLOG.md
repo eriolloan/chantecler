@@ -366,10 +366,33 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   fois le vide établi ; la base signale désormais ses changements au
   shell, qui relit les panneaux après un scan. Confirmé sur l'appareil
   le 21/12 (dossiers renommés).
-- Podcasts et Audiobooks : ne plus imposer un sous-dossier par émission
+- ~~Podcasts et Audiobooks : ne plus imposer un sous-dossier par émission
   ou par livre ; accepter aussi des fichiers posés à plat dans
   /Podcasts et /Audiobooks, au choix de l'utilisateur (regroupement à
-  revoir dans le shell).
+  revoir dans le shell).~~ Corrigé le 21/12 : à la racine, épisodes sans
+  album regroupés par artiste (sinon « Other episodes »), livres sans
+  album par titre ; pas de pochette empruntée aux voisins. Confirmé sur
+  l'appareil le 21/12.
+- Mise à jour de la base lente et muette après un ajout de fichiers :
+  /Podcasts et /Audiobooks remis en place, les panneaux restent sur
+  « No Podcasts » / « No Audiobooks » à travers un redémarrage ; les
+  fichiers n'apparaissent qu'après un second redémarrage (une piste
+  lancée entre les deux), avec un long délai. De quoi inquiéter.
+  Constaté au sim le 21/12 : le scan trouve les nouveaux fichiers, mais
+  `commit()` laisse `database_tmp.tcd` et l'ajout n'entre dans la base
+  qu'au démarrage suivant. Probablement faute de mémoire de travail une
+  fois le système lancé (la copie RAM de la base ne peut être empruntée
+  pendant qu'elle sert, le tampon audio occupe le reste), à confirmer
+  par une ligne de journal. Les suppressions, marquées sur place,
+  passent tout de suite. Autres pistes : le scan attend que la lecture
+  soit arrêtée, et une pause
+  suffit à le bloquer (`AUDIO_STATUS_PLAY` reste levé en pause, test
+  dans `tagcache_thread`) alors que le shell n'offre que la pause ; un
+  redémarrage interrompt le scan en cours, qui repart de zéro ; rien à
+  l'écran ne dit qu'une mise à jour est en cours. À faire : journaliser
+  début, fin, durée et interruptions du scan ; le laisser tourner en
+  pause ; afficher « Updating library… » dans les panneaux pendant le
+  scan au lieu de l'écran d'aide.
 - Vue Battery : style du texte à revoir ; et exposer la capacité
   déclarée — soit une ligne booléenne « Bigger battery installed » qui
   montre/masque le réglage, soit un bouton « reset to stock » (UX :
