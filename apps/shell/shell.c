@@ -7517,19 +7517,27 @@ static void draw_hgrid(int x0, int dy, int a)
 }
 
 /* a panel with nothing to show, once a walk or the boot file says so:
-   the cover's empty square, then how to fill it */
-static void draw_empty_help(int x0, int dy, int a, const char *title,
-                            const char *l1, const char *l2, const char *l3)
+   its illustration at a quarter strength, then where the files go, all
+   centred on the panel; lines are placed by their middles, from the
+   illustration's top as in the mock-up */
+static void draw_empty_help(int x0, int dy, int a, const unsigned char *art,
+                            const char *title, const char *how,
+                            const char *folder)
 {
-    int x = x0 + 24, y = 20 + dy, s = 112;
-    fill_a(x, y, s, s, C_SEP, a);
-    draw_note(x, y, s, s, C_MUTED, a);
-    y += s + 10;
-    text_a(x, y, title, F_LISTB, C_FG, a);
-    y += lead(F_LISTB);
-    const char *l[3] = { l1, l2, l3 };
-    for (int i = 0; i < 3; i++, y += lead(F_SUB))
-        text_a(x, y, l[i], F_SUB, C_MUTED, a);
+    int cx = x0 + (LCD_WIDTH - HPANEL_X) / 2, y = 26 + dy;
+    paint_mask(cx - ART_PANEL_W / 2, y, ART_PANEL_W, ART_PANEL_H, art,
+               C_FG, a / 4);
+    text_a(cx - text_w(title, F_LISTB) / 2, y + 120 - font_h[F_LISTB] / 2,
+           title, F_LISTB, C_MUTED, a);
+    text_a(cx - text_w(how, F_SUB) / 2, y + 161 - font_h[F_SUB] / 2,
+           how, F_SUB, C_MUTED, a);
+    /* the folder's mark, a gap, its name: the pair centred */
+    int fw = text_w(folder, F_SUB), gap = 4;
+    int fx = cx - (ART_FOLDER_W + gap + fw) / 2, my = y + 179;
+    paint_mask(fx, my - ART_FOLDER_H / 2, ART_FOLDER_W, ART_FOLDER_H,
+               art_folder, C_MUTED, a);
+    text_a(fx + ART_FOLDER_W + gap, my - font_h[F_SUB] / 2, folder, F_SUB,
+           C_MUTED, a);
 }
 
 /* what entry e shows on the panel; Now Playing's cover is a node of its own */
@@ -7546,15 +7554,15 @@ static void draw_hcontent(int e, int x0, int dy, int a)
             if (pod.any)
                 draw_pod(x0, dy, a);
             else if (pod_known)
-                draw_empty_help(x0, dy, a, "No podcasts", "Copy shows to",
-                                "/Podcasts, one", "folder per show.");
+                draw_empty_help(x0, dy, a, art_podcasts, "No Podcasts",
+                                "Copy shows to", "Podcasts");
             break;
         case H_BOOKS:
             if (bk.count)
                 draw_book(x0, dy, a);
             else if (bk_known)
-                draw_empty_help(x0, dy, a, "No audiobooks", "Copy books to",
-                                "/Audiobooks, one", "folder per book.");
+                draw_empty_help(x0, dy, a, art_audiobooks, "No Audiobooks",
+                                "Copy books to", "Audiobooks");
             break;
         case H_PLAYLISTS:
             if (!n_playlists)
@@ -12390,6 +12398,10 @@ static void home_select(void)
         np_resume_open();
         return;
     }
+    /* the panel already says all there is: nothing to open */
+    if ((e == H_PODCASTS && !pod.any && pod_known)
+        || (e == H_BOOKS && !bk.count && bk_known))
+        return;
     struct column *c = &cols[0];
     reset_column(c, 0);
     if (e == H_MUSIC)

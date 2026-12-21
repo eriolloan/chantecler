@@ -93,6 +93,14 @@ PNGS = [
     ("batt_full", "battery_full.png", "R", 0x04),       # the accent
 ]
 
+# the empty Podcasts and Audiobooks panels' illustrations, drawn in
+# Inkscape black on white, 108x108 (tools/ipod6g/art/)
+PANEL = 108
+SVGS = [
+    ("podcasts", "podcasts.svg"),
+    ("audiobooks", "audiobooks.svg"),
+]
+
 # the charged tick, 4 px wide, round joint, square-cut ends
 TICK = [(31, 26), (39, 34), (54, 18)]
 TICK_HALF = 2
@@ -108,6 +116,16 @@ def raster(w, h, body):
         input=svg.encode(), capture_output=True, check=True).stdout
     assert len(out) == w * h, (w, h, len(out))
     return out
+
+
+def from_svg(path, size):
+    out = subprocess.run(
+        ["magick", "-density", "384", path, "-background", "white",
+         "-flatten", "-filter", "box", "-resize", f"{size}x{size}!",
+         "-colorspace", "gray", "-depth", "8", "gray:-"],
+        capture_output=True, check=True).stdout
+    assert len(out) == size * size, (path, len(out))
+    return bytes(255 - v for v in out)
 
 
 def from_png(path, channel, ink):
@@ -174,6 +192,12 @@ for name, w, h, body in MASKS:
     emit(name, w, h, raster(w, h, body))
 for name, png, channel, ink in PNGS:
     emit(name, *from_png(os.path.join(ART, png), channel, ink))
+print(f"#define ART_PANEL_W {PANEL}")
+print(f"#define ART_PANEL_H {PANEL}")
+for name, svg in SVGS:
+    emit(name, PANEL, PANEL, from_svg(os.path.join(ART, svg), PANEL))
+# the folder's mark before a folder's name, 12x12
+emit("folder", 12, 12, from_svg(os.path.join(ART, "folder.svg"), 12))
 bolts = [raster(96, 52, body) for _, body in BOLT_MASKS]
 on = [(i % 96, i // 96) for i, v in enumerate(bolts[0]) if v]
 bx, by = min(p[0] for p in on), min(p[1] for p in on)

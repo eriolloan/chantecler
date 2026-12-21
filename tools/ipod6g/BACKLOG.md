@@ -366,6 +366,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   fois le vide établi ; la base signale désormais ses changements au
   shell, qui relit les panneaux après un scan. Confirmé sur l'appareil
   le 21/12 (dossiers renommés).
+- Podcasts et Audiobooks : ne plus imposer un sous-dossier par émission
+  ou par livre ; accepter aussi des fichiers posés à plat dans
+  /Podcasts et /Audiobooks, au choix de l'utilisateur (regroupement à
+  revoir dans le shell).
 - Vue Battery : style du texte à revoir ; et exposer la capacité
   déclarée — soit une ligne booléenne « Bigger battery installed » qui
   montre/masque le réglage, soit un bouton « reset to stock » (UX :

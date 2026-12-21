@@ -464,6 +464,28 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Panneaux Podcasts et Audiobooks vides : illustrations, mise en page centrée, SELECT inactif
+- **Portée** : accueil (`apps/shell/shell.c`), masques
+  (`apps/shell/widgets.c`, `apps/shell/toast_art.h`,
+  `tools/ipod6g/toast_art.py`, `tools/ipod6g/art/`).
+- **Constat** : l'aide des panneaux vides reprenait le carré gris et la
+  note des pochettes absentes, alignée à gauche, avec une consigne
+  « one folder per show » sur trois lignes. SELECT ouvrait une vue
+  dédiée qui ne disait rien de plus.
+- **Correction** : illustrations dessinées dans Inkscape
+  (`podcasts.svg`, `audiobooks.svg`, `folder.svg`), converties par
+  `toast_art.py` en masques de 108×108 et 12×12. Panneau centré
+  d'après la maquette : illustration à 25 % de la couleur du texte,
+  « No Podcasts » / « No Audiobooks », « Copy shows/books to » puis
+  l'icône de dossier et son nom, en `C_MUTED` comme « N playlists ».
+  `paint_mask` coupe ce qui sort de l'écran à gauche ou à droite (le
+  panneau glisse depuis le bord). `home_select` ne fait rien quand
+  l'aide est affichée ; les vues « No podcasts » restent pour un SELECT
+  avant que le vide soit établi.
+- **Résultat** : conforme à la maquette au sim et sur l'appareil ;
+  SELECT inactif sur les panneaux vides, les autres entrées s'ouvrent.
+  Confirmé sur l'appareil le 21/12.
+
 ### Panneaux Podcasts et Audiobooks vides : écran d'aide, et la base relue après un scan
 - **Portée** : accueil (`apps/shell/shell.c`), base de données
   (`apps/tagcache.c`, `apps/tagcache.h`).

@@ -759,16 +759,17 @@ void draw_stars(int x, int y, int v, unsigned on, unsigned off)
 }
 
 /* ---------- drawing: masks and veils ---------- */
-/* a coverage mask painted in c, vis 0..256 */
+/* a coverage mask painted in c, vis 0..256, cut to the screen */
 void paint_mask(int x, int y, int w, int h, const unsigned char *m,
                        unsigned c, int vis)
 {
+    int i0 = MAX(0, -x), i1 = MIN(w, LCD_WIDTH - x);
     for (int j = 0; j < h; j++, m += w)
     {
         if ((unsigned)(y + j) >= LCD_HEIGHT)
             continue;
         fb_data *d = fb + (y + j) * fb_stride + x;
-        for (int i = 0; i < w; i++)
+        for (int i = i0; i < i1; i++)
             if (m[i])
                 d[i] = mix(d[i], c, (m[i] + (m[i] >> 7)) * vis >> 8);
     }
