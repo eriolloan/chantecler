@@ -464,6 +464,17 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Battery : en-tête mis à jour pendant qu'on règle la capacité
+- **Portée** : `apps/shell/shell.c` (`batt_hdr_watch`).
+- **Constat** : le temps restant de l'en-tête ne changeait pas quand on
+  réglait la capacité ; il fallait quitter la vue et y revenir.
+- **Cause** : l'en-tête n'était écrit qu'à l'ouverture de la vue.
+- **Correction** : vue ouverte, le pourcentage et le temps restant sont
+  relus à chaque tour de boucle sans animation ; l'en-tête n'est
+  réécrit que si le texte change.
+- **Résultat** : confirmé sur l'appareil le 21/12 ; le temps restant
+  suit la nouvelle capacité en quelques secondes.
+
 ### Battery : interrupteur « Bigger Battery Installed »
 - **Portée** : `apps/shell/shell.c` (vue Battery, lignes sur deux
   lignes dans les panneaux, cadre de sélection).

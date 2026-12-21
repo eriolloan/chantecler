@@ -13702,6 +13702,31 @@ static bool batt_watch(void)
     return true;
 }
 
+#if BATTERY_CAPACITY_INC > 0
+/* Battery's header, its charge and time left, written again when they
+   change: a capacity stepped moves the time left within a few seconds */
+static bool batt_hdr_watch(void)
+{
+    static char seen[40];
+    char now[40];
+    const struct column *c = &cols[depth];
+    if (home_on || c->kind != K_PANEL || c->ps->src != battery_rows)
+    {
+        seen[0] = '\0';
+        return false;
+    }
+    info_value(INFO_BATTERY, now, sizeof(now));
+    if (!rb->strcmp(now, seen))
+        return false;
+    bool first = !seen[0];
+    rb->strlcpy(seen, now, sizeof(seen));
+    if (first)
+        return false;       /* header_for wrote it on the way in */
+    header_for(depth);
+    return true;
+}
+#endif
+
 /* the database at work, ten times a second while a header shows it
    (Music's, the shows', the books'): its bar, and the header again once
    it starts or ends. A list it kept from opening opens once it is done. */
@@ -13849,6 +13874,9 @@ static void run(void)
                 wd_watch("live rows", &ww);
             }
             dirty |= batt_watch();
+#if BATTERY_CAPACITY_INC > 0
+            dirty |= batt_hdr_watch();
+#endif
             dirty |= db_watch(NOW_US());
             wd_watch("db", &ww);
             dirty |= charge_watch();
