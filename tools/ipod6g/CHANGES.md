@@ -464,6 +464,19 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Accueil : le panneau Audiobooks suit le livre joué sans attendre
+- **Portée** : `apps/shell/shell.c` (`bk_from_id3`, `book_watch`).
+- **Constat** : comme pour les podcasts, un livre lancé n'apparaissait
+  dans le panneau qu'après le parcours des livres, jusqu'à une minute.
+- **Cause** : même attente du parcours derrière le remplissage du tampon.
+- **Correction** : le fichier qui démarre remplit le panneau (titre,
+  pochette) à partir de ses tags ; dans le même livre, son temps est
+  retiré du reste ; un autre livre montre son fichier seul jusqu'au
+  parcours. Arrêté ou quitté, il garde son temps ; une pause l'écrit
+  dans `panels.dat`.
+- **Résultat** : confirmé sur l'appareil le 21/12 ; affichage immédiat,
+  y compris après un Restart.
+
 ### Accueil : le panneau Podcasts suit l'épisode joué sans attendre
 - **Portée** : `apps/shell/shell.c` (`pod_from_id3`, `pod_watch`).
 - **Constat** : un épisode lancé ou mis en pause n'apparaissait dans le

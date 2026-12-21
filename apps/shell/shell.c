@@ -11467,26 +11467,74 @@ static void book_reload(void)
     header_for(depth);
 }
 
+/* the playing file's book, home's panel's at once, as the walk would
+   find it. The same book's next file takes its time out of the rest;
+   another book's rest is the walk's to sum, its file alone until then */
+static void bk_from_id3(const struct mp3entry *id3)
+{
+    long left = MAX(0, (long)id3->length - (long)id3->elapsed);
+    uint32_t key = book_of(id3->path, id3_book_tag(id3), bk.title, sizeof(bk.title));
+    bk.left_other = key == bk.key ? MAX(0, bk.left_other - left) : 0;
+    bk.left_file = left;
+    bk.key = key;
+    bk.heard = true;
+    bk.count = MAX(bk.count, 1);
+    rb->strlcpy(bk.path, id3->path, sizeof(bk.path));
+}
+
 /* a book's file starting, ending or stopping: bcol follows the book
    playing, and the books' lists read the database again. Called while
-   the screen is still. True when the screen changed. */
+   the screen is still. The walk waits out the buffering: home's panel
+   takes the playing book at once, keeps the file stopped or left with
+   its time left, and a pause writes it to the boot file. True when the
+   screen changed. */
 static bool book_watch(void)
 {
     static char last[MAX_PATH];
-    static bool was, primed;
+    static bool was, primed, was_paused;
+    static long left_ms;            /* the playing file's, last seen */
     struct mp3entry *cur = playing_id3();
     const char *now = cur ? cur->path : "";
-    if (primed && !rb->strcmp(now, last))
-        return false;
     bool is = cur && is_book_file(now);
+    bool paused = rb->audio_status() & AUDIO_STATUS_PAUSE;
+    if (primed && !rb->strcmp(now, last))
+    {
+        if (!is)
+            return false;
+        left_ms = MAX(0, (long)cur->length - (long)cur->elapsed);
+        if (paused != was_paused)
+        {
+            was_paused = paused;
+            if (paused && !rb->strcasecmp(db_rel(now), db_rel(bk.path)))
+            {
+                bk.left_file = left_ms;
+                pp_mark();
+            }
+        }
+        return false;
+    }
+    was_paused = paused;
+    bool changed = false;
+    if (was && !rb->strcasecmp(db_rel(last), db_rel(bk.path)))
+    {
+        bk.left_file = left_ms;
+        changed = true;
+    }
+    if (is)
+    {
+        bk_from_id3(cur);
+        left_ms = bk.left_file;
+        changed = true;
+    }
+    if (changed)
+        pp_mark();
     bool hit = primed && (was || is);
     primed = true;
     was = is;
     rb->strlcpy(last, now, sizeof(last));
-    if (!hit && !is)
-        return false;
-    scans_owed |= OWE_BOOK;
-    return false;
+    if (hit || is)
+        scans_owed |= OWE_BOOK;
+    return changed && home_on;
 }
 
 /* between reads, the playing book's rows follow playback: its chapters'
