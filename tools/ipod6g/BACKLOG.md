@@ -373,7 +373,7 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   album regroupés par artiste (sinon « Other episodes »), livres sans
   album par titre ; pas de pochette empruntée aux voisins. Confirmé sur
   l'appareil le 21/12.
-- Mise à jour de la base lente et muette après un ajout de fichiers :
+- ~~Mise à jour de la base lente et muette après un ajout de fichiers :
   /Podcasts et /Audiobooks remis en place, les panneaux restent sur
   « No Podcasts » / « No Audiobooks » à travers un redémarrage ; les
   fichiers n'apparaissent qu'après un second redémarrage (une piste
@@ -392,7 +392,17 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   l'écran ne dit qu'une mise à jour est en cours. À faire : journaliser
   début, fin, durée et interruptions du scan ; le laisser tourner en
   pause ; afficher « Updating library… » dans les panneaux pendant le
-  scan au lieu de l'écran d'aide.
+  scan au lieu de l'écran d'aide.~~
+  Corrigé le 21/12 : l'enregistrement prend le tampon audio lecture
+  arrêtée, sinon la seule mémoire libre, et se retente à l'arrêt de la
+  lecture ; le scan tourne en lecture comme en pause ; « Updating
+  library » partout, les listes ouvertes pendant le scan se remplissent
+  seules. Confirmé sur l'appareil le 21/12 (journal : 1 redone).
+- La copie RAM de la base ne revient pas après un scan sur l'appareil
+  (journal du 21/12 : « RAM copy not loaded ») : les listes sont lues
+  sur le disque jusqu'au redémarrage suivant, plus lentes. Probablement
+  faute de mémoire libre une fois le système lancé ; à mesurer (taille
+  voulue, place libre) avant de choisir où la reprendre.
 - Vue Battery : style du texte à revoir ; et exposer la capacité
   déclarée — soit une ligne booléenne « Bigger battery installed » qui
   montre/masque le réglage, soit un bouton « reset to stock » (UX :

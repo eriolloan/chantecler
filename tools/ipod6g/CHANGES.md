@@ -464,6 +464,47 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Base : nouveaux fichiers pris en compte sans redémarrage, mise à jour signalée
+- **Portée** : `apps/tagcache.c`, `apps/tagcache.h` (enregistrement,
+  scan, journal), `apps/shell/shell.c` (en-têtes, panneaux, listes en
+  attente, relecture après un scan, plantage de Now Playing).
+- **Constat** : des fichiers copiés dans /Podcasts ou /Audiobooks
+  n'apparaissaient qu'après un second redémarrage, avec un long délai,
+  sans rien à l'écran ; SELECT pendant la mise à jour menait à « No
+  podcasts » / « No audiobooks ».
+- **Cause** : le scan trouvait les fichiers, mais `commit()` ne trouvait
+  pas de mémoire de travail une fois le système lancé (le tampon audio
+  la tient) et laissait `database_tmp.tcd` au démarrage suivant. Le scan
+  attendait l'arrêt de la lecture, et une pause compte comme lecture.
+  Pendant l'enregistrement, la base refuse toute lecture : le shell
+  prenait la liste vide pour une absence de fichiers. Enfin, après un
+  scan, le shell attendait le retour de la copie RAM, qui sur l'appareil
+  ne revient pas : la relecture n'avait jamais lieu.
+- **Correction** :
+  - l'enregistrement emprunte le tampon audio quand la lecture est
+    arrêtée, sinon la seule mémoire libre ; s'il en manque, il se
+    retente dès que la lecture s'arrête ;
+  - le scan tourne pendant la lecture et la pause ;
+  - « Updating library » et sa barre dans les en-têtes de Music, des
+    émissions et des livres, en bas des panneaux de l'accueil, et sur
+    l'écran de démarrage ;
+  - une liste Podcasts ou Audiobooks ouverte pendant la mise à jour
+    attend, puis se remplit seule ;
+  - le shell relit la base dès que la génération change, sans attendre
+    la copie RAM (le cœur ne la change qu'après sa tentative de
+    rechargement) ;
+  - un re-parcours des panneaux refusé par la base reste dû au lieu
+    d'être perdu ;
+  - Now Playing ne plante plus sur une piste dont le chemin est encore
+    vide (`leaf_name()`) ;
+  - journal : `database: … scans, last X ms; commit written / nothing
+    new / no buffer…, buffer K KB [beside playback]`, et l'état de la
+    copie RAM.
+- **Résultat** : confirmé sur l'appareil le 21/12 : fichiers ajoutés
+  visibles sans redémarrage, « Updating library » pendant le scan,
+  liste remplie seule à la fin (journal : 1 redone, RAM copy not
+  loaded, ce dernier point reporté au BACKLOG).
+
 ### Podcasts et Audiobooks : fichiers posés à plat, sans sous-dossier
 - **Portée** : `apps/shell/shell.c` (regroupement en émissions et en
   livres, pochettes).

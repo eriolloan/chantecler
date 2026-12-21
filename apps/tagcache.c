@@ -268,6 +268,9 @@ char *itoa_buf(char *buf, size_t bufsz, long int i)
 static struct tagcache_stat tc_stat;
 /* entries were added or removed since the last generation bump */
 static bool db_changed;
+/* a commit beside playback found too little free memory: its entries
+   wait in the temp file for playback to stop, not for the next boot */
+static bool commit_waiting;
 
 /* Queue commands. */
 enum tagcache_queue {
@@ -815,6 +818,25 @@ static void allocate_tempbuf(void)
 #endif /* __PCTOOL__ */
 
 }
+
+#ifndef __PCTOOL__
+/* the largest block free as it is: no allocation is made to shrink,
+   unlike core_alloc_maximum, which takes the audio buffer's */
+static void allocate_tempbuf_unheld(void)
+{
+    tempbuf_size = 0;
+    size_t size = core_allocatable();
+    if (size <= 8192)
+        return;
+    size = (size - 4096) & ~0x03;   /* room for the handle */
+    tempbuf_handle = core_alloc_ex(size, &buflib_ops_locked);
+    if (tempbuf_handle > 0)
+    {
+        tempbuf = core_get_data(tempbuf_handle);
+        tempbuf_size = size;
+    }
+}
+#endif /* __PCTOOL__ */
 
 static void free_tempbuf(void)
 {
@@ -2990,6 +3012,8 @@ static int build_index(int index_type, struct tagcache_header *h, int tmpfd)
     if (tempbuf_left - TAGFILE_ENTRY_AVG_LENGTH * commit_entry_count < 0)
     {
         logf("Buffer way too small!");
+        tc_stat.commit_needed = tempbuf_pos + 8
+            + TAGFILE_ENTRY_AVG_LENGTH * commit_entry_count;
         close(fd);
         return 0;
     }
@@ -3413,6 +3437,7 @@ static bool commit(void)
 #ifdef HAVE_TC_RAMCACHE
     bool ramcache_buffer_stolen = false;
 #endif
+    bool tempbuf_borrowed = false;
     logf("committing tagcache");
 
     while (write_lock)
@@ -3462,8 +3487,12 @@ static bool commit(void)
         close(tmpfd);
         remove_db_file(TAGCACHE_FILE_TEMP);
         tagcache_commit_finalize();
+        tc_stat.commit_result = TC_COMMIT_NOTHING;
         return true;
     }
+    tc_stat.commit_result = TC_COMMIT_FAILED;
+    tc_stat.commit_needed = 0;
+    tc_stat.commit_playing = false;
 
     /* Fully initialize existing headers (if any) before going further. */
     tc_stat.ready = check_all_headers();
@@ -3482,7 +3511,26 @@ static bool commit(void)
     read_lock++;
 
     /* Try to steal every buffer we can :) */
+#if !defined(PLUGIN) && !defined(__PCTOOL__)
+    if (tempbuf_size == 0)
+    {
 #ifdef HAVE_DIRCACHE
+        /* Suspend dircache to free its allocation. */
+        dircache_free_buffer();
+        dircache_buffer_stolen = true;
+#endif /* HAVE_DIRCACHE */
+        /* Stopped, the audio buffer gives way too. Playing or paused,
+         * only memory nobody holds (the RAM copy freed above, the
+         * dircache's): shrinking the audio buffer stops playback, an
+         * audible cut, or a pause lost */
+        tc_stat.commit_playing = audio_status() & AUDIO_STATUS_PLAY;
+        if (tc_stat.commit_playing)
+            allocate_tempbuf_unheld();
+        else
+            allocate_tempbuf();
+        tempbuf_borrowed = true;
+    }
+#elif defined(HAVE_DIRCACHE)
     if (tempbuf_size == 0)
     {
         /* Suspend dircache to free its allocation. */
@@ -3490,8 +3538,9 @@ static bool commit(void)
         dircache_buffer_stolen = true;
 
         allocate_tempbuf();
+        tempbuf_borrowed = true;
     }
-#endif /* HAVE_DIRCACHE */
+#endif
 
 #ifdef HAVE_TC_RAMCACHE
     /* never steal the buffer while the cache is live in it: the commit
@@ -3514,11 +3563,14 @@ static bool commit(void)
     }
 #endif /*defined(PLUGIN)*/
 
+    tc_stat.commit_buffer = tempbuf_size;
     /* And finally fail if there are no buffers available. */
     if (tempbuf_size == 0)
     {
         logf("delaying commit until next boot");
+        tc_stat.commit_result = TC_COMMIT_NOBUF;
         tc_stat.commit_delayed = true;
+        commit_waiting = tc_stat.commit_playing;
         close(tmpfd);
         goto commit_error;
     }
@@ -3548,7 +3600,12 @@ static bool commit(void)
             close(tmpfd);
             logf("tagcache failed init");
             if (ret == 0)
+            {
+                tc_stat.commit_result = tc_stat.commit_needed
+                    ? TC_COMMIT_SMALLBUF : TC_COMMIT_CANCELLED;
                 tc_stat.commit_delayed = true;
+                commit_waiting = tc_stat.commit_needed && tc_stat.commit_playing;
+            }
 
             goto commit_error;
         }
@@ -3586,6 +3643,7 @@ static bool commit(void)
 
         logf("tagcache committed");
         tagcache_commit_finalize();
+        tc_stat.commit_result = TC_COMMIT_OK;
         if (tch.entry_count > 0)
             db_changed = true;
 
@@ -3618,13 +3676,12 @@ commit_error:
 
     read_lock--;
 
+    if (tempbuf_borrowed)
+        free_tempbuf();
 #ifdef HAVE_DIRCACHE
     /* Resume the dircache, if we stole the buffer. */
     if (dircache_buffer_stolen)
-    {
-        free_tempbuf();
         dircache_resume();
-    }
 #endif /* HAVE_DIRCACHE */
 
     /* only now: the step stays up while the buffer is still held, so a
@@ -5426,6 +5483,7 @@ static void tagcache_thread(void)
              */
             case Q_REBUILD:
             case Q_UPDATE:
+                tc_stat.updating = true;
 #ifdef HAVE_TC_RAMCACHE
                 free_ramcache();
 #endif
@@ -5445,12 +5503,24 @@ static void tagcache_thread(void)
                     load_ramcache();
                 }
 #endif
+                tc_stat.updating = false;
                 break;
 
             case Q_START_SCAN:
                 check_done = false;
                 /* fallthrough */
             case SYS_TIMEOUT:
+#ifndef __PCTOOL__
+                /* the scan again once playback stops: it commits the
+                   waiting entries first, with the audio buffer's room */
+                if (check_done && commit_waiting
+                    && !(audio_status() & AUDIO_STATUS_PLAY))
+                {
+                    commit_waiting = false;
+                    tc_stat.commit_delayed = false;
+                    check_done = false;
+                }
+#endif
                 if (check_done || !tc_stat.ready)
                     break ;
 
@@ -5463,22 +5533,17 @@ static void tagcache_thread(void)
                 if (global_settings.tagcache_ram)
                     load_ramcache();
 #endif /* HAVE_RC_RAMCACHE */
-#ifndef __PCTOOL__
-                /* The build borrows every free byte for its working
-                 * buffer (core_alloc_maximum): mid-playback the audio
-                 * buffer is shrunk under the codec and playback
-                 * restarts, an audible cut (heard at boot resume once
-                 * the first buffering stopped being starved by this
-                 * very scan). Files only change over USB, which stops
-                 * playback anyway: wait for silence, retry each tick. */
-                if ((audio_status() & AUDIO_STATUS_PLAY)
-                    && global_settings.tagcache_autoupdate)
-                    break ;
-#endif
+                /* Playing or paused, the scan runs all the same: its
+                 * commit borrows only memory nobody holds then, never
+                 * the audio buffer (see commit) */
                 if (global_settings.tagcache_autoupdate)
                 {
+                    long t0 = current_tick;
+                    tc_stat.updating = true;
                     check_deleted_file_refs();
                     tagcache_build();
+                    tc_stat.scans++;
+                    tc_stat.scan_ticks = current_tick - t0;
 #ifdef HAVE_TC_RAMCACHE
                     /* reload what the scan changed */
                     free_ramcache();
@@ -5490,6 +5555,9 @@ static void tagcache_thread(void)
                     load_ramcache();
                 }
 #endif /* HAVE_RC_RAMCACHE */
+                /* the generation, bumped right below, comes with it:
+                   no reader sees the one without the other */
+                tc_stat.updating = false;
 
                 logf("tagcache check done");
 

@@ -99,8 +99,26 @@ struct tagcache_stat {
     int  generation;         /* Bumped once a scan has added or removed
                                 entries and the RAM copy is back: readers
                                 holding lists of the database redo them */
+    volatile bool updating;  /* an update scan is running */
+    /* the update scans since boot, for the shell's journal */
+    int  scans;              /* scans run */
+    long scan_ticks;         /* the last one's length */
+    int  commit_result;      /* the last commit's, enum tc_commit */
+    long commit_buffer;      /* bytes it could borrow */
+    bool commit_playing;     /* borrowed beside playback, unheld only */
+    long commit_needed;      /* bytes an index wanted, when too few */
 
     //const char *uimessage;   /* Pending error message. Implement soon. */
+};
+
+enum tc_commit {
+    TC_COMMIT_NONE,          /* no commit yet */
+    TC_COMMIT_OK,            /* new entries written */
+    TC_COMMIT_NOTHING,       /* the scan found no new file */
+    TC_COMMIT_NOBUF,         /* no buffer to borrow: next boot */
+    TC_COMMIT_SMALLBUF,      /* a buffer too small: next boot */
+    TC_COMMIT_CANCELLED,     /* stopped or postponed */
+    TC_COMMIT_FAILED,        /* a file error */
 };
 
 enum source_type {source_constant, 

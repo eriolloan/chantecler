@@ -251,6 +251,16 @@ static unsigned long node_worst_us;
 static int node_worst_kind;
 static const char *kind_name(int k);
 static struct mp3entry *playing_id3(void);
+
+/* a path's last part; the whole of it without a slash: a track being
+   loaded has an empty path for a moment (a NULL + 1 crashed Now Playing
+   in the simulator) */
+static const char *leaf_name(const char *path)
+{
+    const char *sl = rb->strrchr(path, '/');
+    return sl ? sl + 1 : path;
+}
+
 /* the pod/book panels walk every filename in the database: disk reads
    entry by entry even with the database in RAM, seconds when the drive
    is busy behind the streaming queue (3-6 s measured on device). Owed
@@ -772,6 +782,7 @@ struct bookpanel {
 static struct bookpanel bk;
 static char pod_art_path[MAX_PATH];     /* an episode of the show listed */
 static const char *soon_ctx, *soon_count;   /* what an empty page says */
+static bool soon_db;    /* Podcasts' or Audiobooks' list waits on the database */
 
 /* settings: the core's categories, each a panel of rows bound to the
    core's own settings, which apply and save at once; links open screens
@@ -2636,7 +2647,7 @@ static bool pq_capture(struct pqinfo *q)
             break;
     }
     rb->strlcpy(q->path, path, sizeof(q->path));
-    rb->strlcpy(q->title, id3->title ? id3->title : rb->strrchr(path, '/') + 1,
+    rb->strlcpy(q->title, id3->title ? id3->title : leaf_name(path),
                 sizeof(q->title));
     return true;
 }
@@ -3643,6 +3654,9 @@ static bool pp_save_want;
 static int pp_boot;                 /* 1: restored; journal */
 static bool pod_known, bk_known;    /* restored or walked: empty is empty */
 static int db_regens;   /* times a scan's changes had the lists redone */
+static bool db_updating;    /* an update scan runs: empty panels say so */
+static int db_checked;      /* its files so far */
+static int db_gen_seen;     /* the database's changes the lists took in */
 static int pp_saves;
 
 /* a walk committed: the panels differ from the file? write them back
@@ -4270,9 +4284,22 @@ static void art_log(int fd)
                  hg_swept);
     rb->fdprintf(fd, "panels: %srestored at boot, %d saves\n",
                  pp_boot ? "" : "not ", pp_saves);
-    rb->fdprintf(fd, "database: auto update %s, %d scans changed it, %d redone\n",
+    struct tagcache_stat *ts = rb->tagcache_get_stat();
+    static const char *const commits[] = {
+        "none yet", "written", "nothing new", "no buffer, next boot",
+        "buffer too small, next boot", "cancelled", "failed" };
+    rb->fdprintf(fd, "database: auto update %s, %d scans changed it, %d redone, "
+                 "RAM copy %s\n",
                  rb->global_settings->tagcache_autoupdate ? "on" : "off",
-                 rb->tagcache_get_stat()->generation, db_regens);
+                 ts->generation, db_regens,
+                 !rb->global_settings->tagcache_ram ? "off"
+                 : rb->tagcache_is_in_ram() ? "loaded" : "not loaded");
+    rb->fdprintf(fd, "database: %d scans, last %ld ms; commit %s, "
+                 "buffer %ld KB%s (%ld KB wanted)\n",
+                 ts->scans, ts->scan_ticks * (1000 / HZ),
+                 commits[ts->commit_result], ts->commit_buffer / 1024,
+                 ts->commit_playing ? " beside playback" : "",
+                 ts->commit_needed / 1024);
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index\n",
                  ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,
@@ -6354,6 +6381,34 @@ static int db_progress(void)
     return st->progress >= 0 ? st->progress * 256 / 100 : BAR_UNKNOWN;
 }
 
+/* the same, an update scan included: it counts no files ahead */
+static int db_wait(void)
+{
+    int w = db_progress();
+    struct tagcache_stat *st = rb->tagcache_get_stat();
+    return w == -1 && st && st->updating ? BAR_UNKNOWN : w;
+}
+
+/* the database at work, or its last changes not yet taken in: a list
+   read now could miss them */
+static bool db_pending(void)
+{
+    struct tagcache_stat *st = rb->tagcache_get_stat();
+    return db_wait() != -1 || (st && st->generation != db_gen_seen);
+}
+
+/* Music's, the shows' and the books' headers: while the database works,
+   their count line says so, its bar after it */
+static void hdr_db(int d)
+{
+    int w = db_wait();
+    if (w == -1)
+        return;
+    rb->strlcpy(hdrs[d].count, "Updating library", sizeof(hdrs[d].count));
+    hdrs[d].busy = true;
+    hdrs[d].wait = w;
+}
+
 static void draw_title(int x, int d, int alpha)
 {
     const char *pre, *name;
@@ -6639,8 +6694,8 @@ static void draw_np_meta(int x0, int y, int a)
     int ch = id3 && !waiting ? book_live_at(&bcol, id3) : -1;
     const char *title = ch >= 0 ? bcol.items[ch].name
                       : id3 && id3->title ? id3->title
-                      : waiting ? rb->strrchr(resume_path, '/') + 1
-                      : id3 ? rb->strrchr(id3->path, '/') + 1 : "Nothing playing";
+                      : waiting ? leaf_name(resume_path)
+                      : id3 ? leaf_name(id3->path) : "Nothing playing";
     int rest;
     wrap2(title, F_HEAD, 164, l, &lines, &rest);
     /* the cut line scrolls, on Now Playing at rest */
@@ -7075,8 +7130,11 @@ static void draw_pod(int x0, int dy, int a)
         rb->snprintf(buf, sizeof(buf), "%d min left", left);
         text_a(x, y, buf, F_SUB, C_MUTED, a);
     }
-    rb->snprintf(buf, sizeof(buf), "%d unplayed", pod.unread);
-    if (pod.unread)     /* centred in the panel, under the cover */
+    if (db_updating)
+        rb->strlcpy(buf, "Updating library", sizeof(buf));
+    else
+        rb->snprintf(buf, sizeof(buf), "%d unplayed", pod.unread);
+    if (pod.unread || db_updating)  /* centred in the panel, under the cover */
         text_a(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
                buf, F_CAP, C_MUTED, a);
 }
@@ -7118,7 +7176,10 @@ static void draw_book(int x0, int dy, int a)
             rb->snprintf(buf, sizeof(buf), bk.heard ? "%s left" : "%s", d);
         text_a(x, y, fitted(buf, fit_len(buf, F_SUB, w)), F_SUB, C_MUTED, a);
     }
-    fmt_count(buf, sizeof(buf), bk.count, "book");
+    if (db_updating)
+        rb->strlcpy(buf, "Updating library", sizeof(buf));
+    else
+        fmt_count(buf, sizeof(buf), bk.count, "book");
     text_a(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
            buf, F_CAP, C_MUTED, a);
 }
@@ -7578,10 +7639,21 @@ static void draw_empty_help(int x0, int dy, int a, const unsigned char *art,
     int cx = x0 + (LCD_WIDTH - HPANEL_X) / 2, y = 26 + dy;
     paint_mask(cx - ART_PANEL_W / 2, y, ART_PANEL_W, ART_PANEL_H, art,
                C_FG, a / 4);
+    /* a scan may yet find some: say so rather than how to add them */
+    char seen[24];
+    if (db_updating)
+    {
+        title = "Updating Library";
+        rb->snprintf(seen, sizeof(seen), "%d files checked", db_checked);
+        how = seen;
+        folder = NULL;
+    }
     text_a(cx - text_w(title, F_LISTB) / 2, y + 120 - font_h[F_LISTB] / 2,
            title, F_LISTB, C_MUTED, a);
     text_a(cx - text_w(how, F_SUB) / 2, y + 161 - font_h[F_SUB] / 2,
            how, F_SUB, C_MUTED, a);
+    if (!folder)
+        return;
     /* the folder's mark, a gap, its name: the pair centred */
     int fw = text_w(folder, F_SUB), gap = 4;
     int fx = cx - (ART_FOLDER_W + gap + fw) / 2, my = y + 179;
@@ -10649,16 +10721,12 @@ static void header_for(int d)
     if (c->kind == K_ROOT)
     {
         struct tagcache_stat *st = rb->tagcache_get_stat();
-        int w = db_progress();
-        if (w != -1)
-            rb->strlcpy(count, "Updating database", sizeof(count));
-        else if (st && st->ready)
+        if (st && st->ready)
             rb->snprintf(count, sizeof(count), "%d tracks", st->total_entries);
         else
             rb->strlcpy(count, "Database not ready", sizeof(count));
         set_header(d, fonts_missing ? "Fonts missing: UI font" : "All music", "", count);
-        hdrs[d].busy = w != -1;
-        hdrs[d].wait = w;
+        hdr_db(d);
         return;
     }
     if (c->kind == K_SETS)
@@ -10701,6 +10769,8 @@ static void header_for(int d)
     if (c->kind == K_SOON)
     {
         set_header(d, titled(d) && section == H_SETTINGS ? "" : soon_ctx, "", soon_count);
+        if (soon_db)
+            hdr_db(d);
         return;
     }
     if (c->kind == K_SHOWS || c->kind == K_EPISODES)
@@ -10716,6 +10786,8 @@ static void header_for(int d)
             rb->snprintf(count, sizeof(count), "%d episode%s", c->count, c->count == 1 ? "" : "s");
         set_header(d, c->kind == K_SHOWS ? "All shows" : cols[d - 1].items[cols[d - 1].sel].name,
                    "", count);
+        if (c->kind == K_SHOWS)
+            hdr_db(d);
         return;
     }
     if (c->kind == K_BOOKS)
@@ -10728,6 +10800,7 @@ static void header_for(int d)
         else
             rb->snprintf(count, sizeof(count), "%d book%s", c->count, c->count == 1 ? "" : "s");
         set_header(d, "All books", "", count);
+        hdr_db(d);
         return;
     }
     if (c->kind == K_CHAPTERS)
@@ -12437,6 +12510,46 @@ static void home_refresh(void)
     }
 }
 
+/* Podcasts' or Audiobooks' list in c, or what stands in for it: the
+   database at work (the list opens once it is done), or none there */
+static void section_list(struct column *c, int e)
+{
+    c->kind = e == H_PODCASTS ? K_SHOWS : K_BOOKS;
+    soon_db = false;
+    if (load_column(c))
+        return;
+    reset_column(c, 0);
+    c->kind = K_SOON;
+    if (db_pending())
+    {
+        soon_db = true;
+        soon_ctx = e == H_PODCASTS ? "All shows" : "All books";
+        soon_count = "";
+    }
+    else if (e == H_PODCASTS)
+    {
+        soon_ctx = "No podcasts";
+        soon_count = "Episodes go in /Podcasts";
+    }
+    else
+    {
+        /* files there that the database has not taken in */
+        bool files = false;
+        DIR *dir = rb->opendir("/Audiobooks");
+        if (dir)
+        {
+            struct dirent *de;
+            while (!files && (de = rb->readdir(dir)))
+                files = de->d_name[0] != '.';
+            rb->closedir(dir);
+        }
+        soon_ctx = files ? "Not in the library yet" : "No audiobooks";
+        soon_count = !files ? "Books go in /Audiobooks"
+                   : rb->global_settings->tagcache_autoupdate ? "Added at the next restart"
+                   : "Turn on Auto Update in Settings";
+    }
+}
+
 /* SELECT on home: Now Playing opens over it (a resume starts once it has
    opened); a section takes the screen, its title growing
    out of the entry */
@@ -12454,6 +12567,7 @@ static void home_select(void)
         return;
     struct column *c = &cols[0];
     reset_column(c, 0);
+    soon_db = false;
     if (e == H_MUSIC)
     {
         c->kind = K_ROOT;
@@ -12466,17 +12580,8 @@ static void home_select(void)
         c->items = pcat_items;
         c->count = NPCATS;
     }
-    else if (e == H_PODCASTS)
-    {
-        c->kind = K_SHOWS;
-        if (!load_column(c))
-        {
-            reset_column(c, 0);
-            c->kind = K_SOON;
-            soon_ctx = "No podcasts";
-            soon_count = "Episodes go in /Podcasts";
-        }
-    }
+    else if (e == H_PODCASTS || e == H_BOOKS)
+        section_list(c, e);
     else if (e == H_PLAYLISTS)
     {
         c->kind = K_PLAYLISTS;
@@ -12490,28 +12595,6 @@ static void home_select(void)
             c->kind = K_SOON;
             soon_ctx = "No playlists";
             soon_count = where;
-        }
-    }
-    else    /* H_BOOKS */
-    {
-        c->kind = K_BOOKS;
-        if (!load_column(c))
-        {
-            /* files there that the database has not taken in yet */
-            bool files = false;
-            DIR *dir = rb->opendir("/Audiobooks");
-            if (dir)
-            {
-                struct dirent *de;
-                while (!files && (de = rb->readdir(dir)))
-                    files = de->d_name[0] != '.';
-                rb->closedir(dir);
-            }
-            reset_column(c, 0);
-            c->kind = K_SOON;
-            soon_ctx = files ? "Not in the database yet" : "No audiobooks";
-            soon_count = files ? "It takes new files in after a restart"
-                               : "Books go in /Audiobooks";
         }
     }
     scene_capture();
@@ -13286,7 +13369,6 @@ static bool home_watch(void)
    kept of the database is redone, the panels walk again and the grid
    draws a new bag. Deletions leave the entry count alone, so the walks'
    memory cannot tell by itself. */
-static int db_gen_seen;
 static bool db_gen_watch(void)
 {
     static long due;
@@ -13294,10 +13376,16 @@ static bool db_gen_watch(void)
         return false;
     due = *rb->current_tick + HZ / 2;
     struct tagcache_stat *st = rb->tagcache_get_stat();
+    /* the empty panels follow the scan */
+    bool was = db_updating;
+    int checked = db_checked;
+    db_updating = st && st->updating;
+    db_checked = db_updating ? st->processed_entries : 0;
+    bool moved = home_on && (db_updating != was || db_checked != checked);
+    /* the core bumps the generation once its RAM copy is back, or
+       could not come back: the lists read from disk then */
     if (!st || !st->ready || st->generation == db_gen_seen)
-        return false;
-    if (rb->global_settings->tagcache_ram && !rb->tagcache_is_in_ram())
-        return false;                   /* the RAM copy is on its way */
+        return moved;
     db_gen_seen = st->generation;
     db_regens++;
     for (int k = 0; k < FW_KINDS; k++)
@@ -13368,7 +13456,11 @@ static bool sw_step(void)
         bool ok = sw_begin(sw.run & OWE_POD ? SW_POD : SW_BOOK);
         sw_begin_max = MAX(sw_begin_max, NOW_US() - tb);
         if (!ok)
+        {
+            scans_owed |= sw.run;   /* the database busy: owed still */
+            sw.run = 0;
             return false;
+        }
     }
     unsigned long t0 = NOW_US();
     do
@@ -13545,8 +13637,9 @@ static bool batt_watch(void)
     return true;
 }
 
-/* the database at work, ten times a second while Music's header shows
-   it: its bar, and the header again once it starts or ends */
+/* the database at work, ten times a second while a header shows it
+   (Music's, the shows', the books'): its bar, and the header again once
+   it starts or ends. A list it kept from opening opens once it is done. */
 static unsigned long db_seen_us;
 static bool db_watch(unsigned long now)
 {
@@ -13554,11 +13647,19 @@ static bool db_watch(unsigned long now)
         return false;
     db_seen_us = now;
     bool changed = false;
+    if (soon_db && depth == 0 && cols[0].kind == K_SOON && !db_pending())
+    {
+        reset_column(&cols[0], 0);
+        section_list(&cols[0], section);
+        header_for(0);
+        changed = true;
+    }
+    int w = db_wait();
     for (int i = 0; i <= depth; i++)
     {
-        if (cols[i].kind != K_ROOT)
+        int k = cols[i].kind;
+        if (k != K_ROOT && k != K_SHOWS && k != K_BOOKS && !(k == K_SOON && soon_db))
             continue;
-        int w = db_progress();
         if (hdrs[i].busy != (w != -1))
             header_for(i);
         else if (!hdrs[i].busy || (w == hdrs[i].wait && w != BAR_UNKNOWN))
@@ -14655,7 +14756,7 @@ static void boot_status(const char *s, int bar)
     char t[64];
     const char *commit = (const char *)rb->str(LANG_TAGCACHE_INIT);
     if (!rb->strncmp(s, commit, rb->strlen(commit)))
-        s = "Updating database";
+        s = "Updating library";
     rb->strlcpy(t, s, sizeof(t));
     for (char *p = t; *p; p++)
         if (*p == '[' || *p == '\n' || !rb->strncmp(p, "...", 3))
