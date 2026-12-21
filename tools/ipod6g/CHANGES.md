@@ -464,6 +464,22 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Accueil : texte centré dans les panneaux Podcasts, Audiobooks, Playlists
+- **Portée** : `apps/shell/shell.c` (`hp_line`, `hp_title`, `draw_pod`,
+  `draw_book`, `draw_hcontent`, `struct bookpanel`).
+- **Constat** : sous la pochette, le texte était calé à gauche et le
+  titre coupé sur une ligne ; le temps restant collait à la ligne du
+  dessus.
+- **Cause** : choix de mise en page initial.
+- **Correction** : texte centré sur la largeur de la pochette ; titre
+  sur 2 lignes pour un podcast (l'épisode en cours et son temps restant
+  suivent), 3 pour un livre, dont l'auteur n'est plus affiché ni lu
+  par le parcours ; temps restant 4 px plus bas ; compteur de
+  Playlists centré. `panels.dat` change de taille : l'ancien est ignoré,
+  les panneaux attendent le parcours une fois.
+- **Résultat** : confirmé sur l'appareil le 21/12 ; panneaux immédiats
+  dès le redémarrage suivant.
+
 ### Battery : en-tête mis à jour pendant qu'on règle la capacité
 - **Portée** : `apps/shell/shell.c` (`batt_hdr_watch`).
 - **Constat** : le temps restant de l'en-tête ne changeait pas quand on

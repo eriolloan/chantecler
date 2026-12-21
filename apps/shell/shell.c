@@ -775,7 +775,7 @@ static struct podpanel pod;
 struct bookpanel {
     bool heard;
     int count;
-    char title[52], author[52], path[MAX_PATH];
+    char title[52], path[MAX_PATH];
     uint32_t key;
     long left_other, left_file;
 };
@@ -7126,6 +7126,44 @@ static void fmt_count(char *buf, size_t n, int v, const char *noun)
         rb->snprintf(buf, n, "%d %s%s", v, noun, pl);
 }
 
+/* the podcast and book panels' text, centred under the cover: a line
+   cut to w, and the title over up to n lines, the last one cut */
+#define HP_META_GAP 4   /* the time left, set a little apart */
+static int hp_line(int x, int y, int w, const char *s, int f, unsigned c, int a)
+{
+    const char *t = fitted(s, fit_len(s, f, w));
+    text_a(x + (w - text_w(t, f)) / 2, y, t, f, c, a);
+    return y + lead(f);
+}
+
+static int hp_title(int x, int y, int w, const char *s, int n, int a)
+{
+    char tmp[64];
+    rb->strlcpy(tmp, s, sizeof(tmp));
+    char *p = tmp;
+    for (int k = 1; *p && k < n && text_w(p, F_LISTB) > w; k++)
+    {
+        int cut = -1;
+        for (int i = 0; p[i]; i++)
+        {
+            if (p[i] != ' ')
+                continue;
+            p[i] = '\0';
+            bool fits = text_w(p, F_LISTB) <= w;
+            p[i] = ' ';
+            if (!fits)
+                break;
+            cut = i;
+        }
+        if (cut < 0)
+            break;      /* one long word: cut it here */
+        p[cut] = '\0';
+        y = hp_line(x, y, w, p, F_LISTB, C_FG, a);
+        p += cut + 1;
+    }
+    return *p ? hp_line(x, y, w, p, F_LISTB, C_FG, a) : y;
+}
+
 /* the podcast heard last: its cover, its episode under way, and how many
    episodes are waiting overall. The panels' contents draw at their
    opacity over what is under them: two crossing in a move blend, where
@@ -7144,19 +7182,17 @@ static void draw_pod(int x0, int dy, int a)
     else if (none)
         draw_note(x, y, s, s, C_MUTED, a);
     y += s + 10;
-    text_a(x, y, fitted(pod.show, fit_len(pod.show, F_LISTB, w)), F_LISTB, C_FG, a);
-    y += lead(F_LISTB);
+    y = hp_title(x, y, w, pod.show, 2, a);
     if (pod.in_prog)
     {
-        text_a(x, y, fitted(pod.ep, fit_len(pod.ep, F_SUB, w)), F_SUB, C_FG, a);
-        y += lead(F_SUB);
+        y = hp_line(x, y, w, pod.ep, F_SUB, C_FG, a) + HP_META_GAP;
         /* the one playing counts down */
         struct mp3entry *cur = playing_id3();
         int left = pod.left_min;
         if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(pod.path)))
             left = (int)((MAX(0, (long)cur->length - (long)cur->elapsed) + 59999) / 60000);
         rb->snprintf(buf, sizeof(buf), "%d min left", left);
-        text_a(x, y, buf, F_SUB, C_MUTED, a);
+        hp_line(x, y, w, buf, F_SUB, C_MUTED, a);
     }
     if (db_updating)
         rb->strlcpy(buf, "Updating library", sizeof(buf));
@@ -7184,13 +7220,7 @@ static void draw_book(int x0, int dy, int a)
         else if (none)
             draw_note(x, y, s, s, C_MUTED, a);
         y += s + 10;
-        text_a(x, y, fitted(bk.title, fit_len(bk.title, F_LISTB, w)), F_LISTB, C_FG, a);
-        y += lead(F_LISTB);
-        if (bk.author[0])
-        {
-            text_a(x, y, fitted(bk.author, fit_len(bk.author, F_SUB, w)), F_SUB, C_FG, a);
-            y += lead(F_SUB);
-        }
+        y = hp_title(x, y, w, bk.title, 3, a) + HP_META_GAP;
         /* the file playing counts down */
         struct mp3entry *cur = playing_id3();
         long left = bk.left_other + bk.left_file;
@@ -7202,7 +7232,7 @@ static void draw_book(int x0, int dy, int a)
             rb->strlcpy(buf, "Finished", sizeof(buf));
         else
             rb->snprintf(buf, sizeof(buf), bk.heard ? "%s left" : "%s", d);
-        text_a(x, y, fitted(buf, fit_len(buf, F_SUB, w)), F_SUB, C_MUTED, a);
+        hp_line(x, y, w, buf, F_SUB, C_MUTED, a);
     }
     if (db_updating)
         rb->strlcpy(buf, "Updating library", sizeof(buf));
@@ -7695,7 +7725,7 @@ static void draw_empty_help(int x0, int dy, int a, const unsigned char *art,
 static void draw_hcontent(int e, int x0, int dy, int a)
 {
     char buf[32];
-    int x = x0 + 28, y = 54 + dy;
+    int y = 54 + dy;
     switch (e)
     {
         case H_MUSIC:
@@ -7719,7 +7749,8 @@ static void draw_hcontent(int e, int x0, int dy, int a)
             if (!n_playlists)
                 break;
             fmt_count(buf, sizeof(buf), n_playlists, "playlist");
-            text_a(x, y, buf, F_LISTB, C_MUTED, a);
+            text_a(x0 + (LCD_WIDTH - HPANEL_X - text_w(buf, F_LISTB)) / 2, y, buf,
+                   F_LISTB, C_MUTED, a);
             break;
         default:
             break;      /* Settings: nothing to show */
@@ -13369,9 +13400,6 @@ static void sw_book_one(const char *path)
     sw.b.key = key;
     rb->strlcpy(sw.b.title, fn_buf, sizeof(sw.b.title));
     rb->strlcpy(sw.b.path, path, sizeof(sw.b.path));
-    if (!entry_tag(&sw.tcs, tag_albumartist, sw.b.author, sizeof(sw.b.author))
-        && !entry_tag(&sw.tcs, tag_artist, sw.b.author, sizeof(sw.b.author)))
-        sw.b.author[0] = '\0';
 }
 
 static void sw_left_one(const char *path)
