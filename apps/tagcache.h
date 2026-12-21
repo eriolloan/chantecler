@@ -96,6 +96,9 @@ struct tagcache_stat {
     int  processed_entries;  /* Scanned disk entries so far */
     int  total_entries;      /* Total entries in tagcache */
     int  queue_length;       /* Command queue length */
+    int  generation;         /* Bumped once a scan has added or removed
+                                entries and the RAM copy is back: readers
+                                holding lists of the database redo them */
 
     //const char *uimessage;   /* Pending error message. Implement soon. */
 };

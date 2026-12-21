@@ -266,6 +266,8 @@ char *itoa_buf(char *buf, size_t bufsz, long int i)
 
 /* Status information of the tagcache. */
 static struct tagcache_stat tc_stat;
+/* entries were added or removed since the last generation bump */
+static bool db_changed;
 
 /* Queue commands. */
 enum tagcache_queue {
@@ -3584,6 +3586,8 @@ static bool commit(void)
 
         logf("tagcache committed");
         tagcache_commit_finalize();
+        if (tch.entry_count > 0)
+            db_changed = true;
 
 #if defined(HAVE_TC_RAMCACHE)
         if (ramcache_buffer_stolen)
@@ -4290,6 +4294,7 @@ static bool delete_entry(long idx_id)
     }
 
     close(masterfd);
+    db_changed = true;
 
     return true;
 
@@ -5510,6 +5515,14 @@ static void tagcache_thread(void)
                    cache back in ram */
                 check_done = false;
                 break ;
+        }
+
+        /* whatever the scan changed is on disk and, the branches above
+           having reloaded it, in the RAM copy too */
+        if (db_changed && tc_stat.ready)
+        {
+            db_changed = false;
+            tc_stat.generation++;
         }
     }
 }

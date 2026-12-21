@@ -464,6 +464,31 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Panneaux Podcasts et Audiobooks vides : écran d'aide, et la base relue après un scan
+- **Portée** : accueil (`apps/shell/shell.c`), base de données
+  (`apps/tagcache.c`, `apps/tagcache.h`).
+- **Constat** : aucun écran quand l'appareil n'a ni podcast ni livre.
+  Après avoir renommé les dossiers, panneaux et Collections gardaient
+  les anciennes entrées (sans pochette, illisibles), même après
+  redémarrage.
+- **Cause** : les panneaux n'étaient parcourus qu'une fois, quand la
+  base devient disponible, donc avant la fin du scan de mise à jour,
+  et le résultat périmé partait dans `panels.dat`. Les listes de
+  fichiers gardées en mémoire se fiaient au nombre d'entrées, que les
+  suppressions ne changent pas.
+- **Correction** : `tagcache_stat.generation`, incrémenté par le
+  thread tagcache quand un scan a ajouté ou supprimé des entrées et que
+  la copie RAM est rechargée. Le shell (`db_gen_watch`) invalide alors
+  les listes gardées, recompte la bibliothèque, relance les parcours
+  des panneaux et retire le sac de la grille. Écran d'aide « No
+  podcasts » / « No audiobooks » (où copier les fichiers), affiché
+  seulement une fois le vide établi par un parcours ou `panels.dat`.
+  Journal : ligne `database: auto update …, N scans changed it,
+  M redone`.
+- **Résultat** : au sim, `/Audiobooks` renommé → écran d'aide après le
+  scan, `1 scans changed it, 1 redone`. Confirmé sur l'appareil le
+  21/12.
+
 ### Plus de rémanence entre les panneaux de l'accueil
 - **Portée** : panneaux de l'accueil (`apps/shell/shell.c`).
 - **Constat** : pendant le passage d'une entrée à l'autre, les textes

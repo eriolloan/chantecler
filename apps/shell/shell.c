@@ -3590,6 +3590,8 @@ static struct panelsnap pp_snap;    /* what the loader writes out */
 static unsigned pp_gen;             /* UI bumps; the loader copies stable */
 static bool pp_save_want;
 static int pp_boot;                 /* 1: restored; journal */
+static bool pod_known, bk_known;    /* restored or walked: empty is empty */
+static int db_regens;   /* times a scan's changes had the lists redone */
 static int pp_saves;
 
 /* a walk committed: the panels differ from the file? write them back
@@ -3620,6 +3622,7 @@ static void panels_restore(void)
         pod = pp_snap.p;
         bk = pp_snap.b;
         pp_boot = 1;
+        pod_known = bk_known = true;
     }
     else
         rb->memset(&pp_snap, 0, sizeof(pp_snap));
@@ -4216,6 +4219,9 @@ static void art_log(int fd)
                  hg_swept);
     rb->fdprintf(fd, "panels: %srestored at boot, %d saves\n",
                  pp_boot ? "" : "not ", pp_saves);
+    rb->fdprintf(fd, "database: auto update %s, %d scans changed it, %d redone\n",
+                 rb->global_settings->tagcache_autoupdate ? "on" : "off",
+                 rb->tagcache_get_stat()->generation, db_regens);
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index\n",
                  ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,
@@ -7510,6 +7516,22 @@ static void draw_hgrid(int x0, int dy, int a)
     }
 }
 
+/* a panel with nothing to show, once a walk or the boot file says so:
+   the cover's empty square, then how to fill it */
+static void draw_empty_help(int x0, int dy, int a, const char *title,
+                            const char *l1, const char *l2, const char *l3)
+{
+    int x = x0 + 24, y = 20 + dy, s = 112;
+    fill_a(x, y, s, s, C_SEP, a);
+    draw_note(x, y, s, s, C_MUTED, a);
+    y += s + 10;
+    text_a(x, y, title, F_LISTB, C_FG, a);
+    y += lead(F_LISTB);
+    const char *l[3] = { l1, l2, l3 };
+    for (int i = 0; i < 3; i++, y += lead(F_SUB))
+        text_a(x, y, l[i], F_SUB, C_MUTED, a);
+}
+
 /* what entry e shows on the panel; Now Playing's cover is a node of its own */
 static void draw_hcontent(int e, int x0, int dy, int a)
 {
@@ -7523,10 +7545,16 @@ static void draw_hcontent(int e, int x0, int dy, int a)
         case H_PODCASTS:
             if (pod.any)
                 draw_pod(x0, dy, a);
+            else if (pod_known)
+                draw_empty_help(x0, dy, a, "No podcasts", "Copy shows to",
+                                "/Podcasts, one", "folder per show.");
             break;
         case H_BOOKS:
             if (bk.count)
                 draw_book(x0, dy, a);
+            else if (bk_known)
+                draw_empty_help(x0, dy, a, "No audiobooks", "Copy books to",
+                                "/Audiobooks, one", "folder per book.");
             break;
         case H_PLAYLISTS:
             if (!n_playlists)
@@ -13194,10 +13222,36 @@ static bool home_watch(void)
     return true;
 }
 
+/* a scan added or removed files (renamed over USB, say): every list
+   kept of the database is redone, the panels walk again and the grid
+   draws a new bag. Deletions leave the entry count alone, so the walks'
+   memory cannot tell by itself. */
+static int db_gen_seen;
+static bool db_gen_watch(void)
+{
+    static long due;
+    if (!TIME_AFTER(*rb->current_tick, due))
+        return false;
+    due = *rb->current_tick + HZ / 2;
+    struct tagcache_stat *st = rb->tagcache_get_stat();
+    if (!st || !st->ready || st->generation == db_gen_seen)
+        return false;
+    if (rb->global_settings->tagcache_ram && !rb->tagcache_is_in_ram())
+        return false;                   /* the RAM copy is on its way */
+    db_gen_seen = st->generation;
+    db_regens++;
+    for (int k = 0; k < FW_KINDS; k++)
+        fw_cache[k].ok = false;
+    hg_bag_want = true;
+    home_scan();
+    return true;
+}
+
 /* a pod walk committed: the panel and the lists under it */
 static void sw_pod_done(void)
 {
     pod = sw.p;
+    pod_known = true;
     pp_mark();
     if (!home_on && section == H_PODCASTS
         && (cols[depth].kind == K_SHOWS || cols[depth].kind == K_EPISODES))
@@ -13208,6 +13262,7 @@ static void sw_pod_done(void)
 static void sw_book_done(void)
 {
     bk = sw.b;
+    bk_known = true;
     pp_mark();
     struct mp3entry *cur = playing_id3();
     bool is = cur && is_book_file(cur->path);
@@ -13552,6 +13607,7 @@ static void run(void)
         {
             unsigned long ww = NOW_US();
             dirty |= home_watch();
+            dirty |= db_gen_watch();
             wd_watch("home", &ww);
             if (pod_watch())
                 dirty = true;

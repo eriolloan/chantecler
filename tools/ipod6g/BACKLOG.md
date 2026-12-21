@@ -360,9 +360,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   fichier d'amorçage `covers/grid.dat` pour démarrer plein sans
   attendre la base. Confirmé sur l'appareil le 20/12 (10 min de
   défilement sans doublon ni case vide).
-- Panneaux Podcasts et Audiobooks quand les dossiers sont vides :
+- ~~Panneaux Podcasts et Audiobooks quand les dossiers sont vides :
   ouvrir un écran expliquant comment en ajouter (où placer les
-  fichiers).
+  fichiers).~~ Corrigé le 21/12 : écran d'aide dans le panneau, une
+  fois le vide établi ; la base signale désormais ses changements au
+  shell, qui relit les panneaux après un scan. Confirmé sur l'appareil
+  le 21/12 (dossiers renommés).
 - Vue Battery : style du texte à revoir ; et exposer la capacité
   déclarée — soit une ligne booléenne « Bigger battery installed » qui
   montre/masque le réglage, soit un bouton « reset to stock » (UX :
