@@ -787,15 +787,18 @@ static bool soon_db;    /* Podcasts' or Audiobooks' list waits on the database *
 /* settings: the core's categories, each a panel of rows bound to the
    core's own settings, which apply and save at once; links open screens
    only the core has */
-/* P_NOTE: a short muted text under a panel's rows, not selectable;
-   P_PANEL: a panel over this one, its off the PANEL_ index */
-enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO, P_PANEL, P_NOTE };
+/* P_PANEL: a panel over this one, its off the PANEL_ index */
+enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO, P_PANEL };
 enum { PANEL_FX, PANEL_BATTERY };
 /* what an info row reads, in its off */
 enum { INFO_VERSION, INFO_STORAGE, INFO_BATTERY };
 /* steps: a value SELECT steps through, though the core's setting is one
    that would slide */
 struct prow { enum pkind kind; int lang; const char *text; size_t off; bool steps; };
+/* Battery's switch, a setting of the shell's own with no field: the
+   capacity set apart from the stock one */
+#define OFF_BIG_BATT sizeof(struct user_settings)
+#define BIG_BATT_SUB "Set its capacity for truer estimates"
 #define PR_HEAD(l)      { P_HEADER, (l), NULL, 0, false }
 #define PR_SET(l, f)    { P_SETTING, (l), NULL, offsetof(struct user_settings, f), false }
 #define PR_LINK(l)      { P_LINK, (l), NULL, 0, false }
@@ -857,14 +860,14 @@ static const struct prow general_rows[] = {
 };
 #if BATTERY_CAPACITY_INC > 0
 /* General's Battery, a panel of its own, its charge under the title: the
-   capacity a swapped battery needs for its level and time left to hold */
+   capacity a swapped battery needs for its level and time left to hold,
+   shown once the switch says one is in */
 static const struct prow battery_rows[] = {
+    { P_SETTING, -1, "Bigger Battery Installed", OFF_BIG_BATT, false },
     { P_SETTING, LANG_BATTERY_CAPACITY, "Capacity",
       offsetof(struct user_settings, battery_capacity), false },
-    /* wrap2 takes 63 characters at most */
-    { P_NOTE, -1, "Bigger battery fitted? Set its capacity for truer estimates.",
-      0, false },
 };
+static bool big_batt;   /* the switch, read from the capacity on the way in */
 #endif
 /* the core's System screen, in its order: no rows, a core screen */
 static const struct { int lang; const struct prow *rows; int n; } pcats[] = {
@@ -2858,15 +2861,16 @@ static bool panel_slider(const struct column *c, int k)
 /* ---------- rows ---------- */
 static bool row_is_header(const struct column *c, int k)
 {
-    return (c->kind == K_PANEL && (c->ps->rows[k].kind == P_HEADER
-                                   || c->ps->rows[k].kind == P_NOTE))
+    return (c->kind == K_PANEL && c->ps->rows[k].kind == P_HEADER)
            || (c->kind == K_MENU && c->items[k].sort == MA_SEP);
 }
-#define NOTE_H 48           /* a panel's note: two lines of small type */
 
-/* a menu's rows with a value under their label are two lines high */
-static bool menu_tall(const struct column *c, int k)
+/* rows with a line under their label are two lines high: a menu's with
+   a value, Battery's switch with what it is for */
+static bool row_tall(const struct column *c, int k)
 {
+    if (c->kind == K_PANEL)
+        return c->ps->rows[k].kind == P_SETTING && c->ps->rows[k].off == OFF_BIG_BATT;
     return c->kind == K_MENU && (c->items[k].sort == MA_PAUSE || c->items[k].sort == MA_RATING);
 }
 
@@ -2903,7 +2907,7 @@ static int row_sel(const struct column *c) { return tall_rows(c) ? ROW2_SEL_H : 
 /* the selected height of row k */
 static int row_sel_k(const struct column *c, int k)
 {
-    return menu_tall(c, k) ? ROW2_SEL_H : row_sel(c);
+    return row_tall(c, k) ? ROW2_SEL_H : row_sel(c);
 }
 
 /* Recent: the previous queue's row ends on a gap, a rule midway, that
@@ -2918,10 +2922,9 @@ static int pq_gap(const struct column *c, int k)
 static int row_h(const struct column *c, int k)
 {
     if (row_is_header(c, k))
-        return c->kind == K_MENU ? MENU_SEP_H
-             : c->ps->rows[k].kind == P_NOTE ? NOTE_H : HEADER_H;
+        return c->kind == K_MENU ? MENU_SEP_H : HEADER_H;
     int o = row_open(c, k);
-    int base = menu_tall(c, k) ? ROW2_H : row_base(c);
+    int base = row_tall(c, k) ? ROW2_H : row_base(c);
     int h = base + (row_sel_k(c, k) - base) * o / 256;
     if (k == c->sel && panel_slider(c, k))
         h += (ROW_EDIT_H - ROW_SEL_H) * edit_p / 256;
@@ -5768,7 +5771,10 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     struct row r = {
         .c = c, .k = k, .it = it, .x0 = lx, .xr = xr, .y = y, .h = h,
         .cover = cover, .al = al, .fnt = on ? F_LISTB : F_LIST, .ink = C_FG,
+        .two = row_tall(c, k), .sub_fit = true,
     };
+    if (r.two)
+        r.sub = (struct row_part){ .kind = RP_TEXT, .s = BIG_BATT_SUB };
 
     if (p->kind == P_HEADER)
     {
@@ -5777,15 +5783,6 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
             if (buf[i] >= 'a' && buf[i] <= 'z')
                 buf[i] -= 'a' - 'A';
         text(ox + TEXT_INSET, y + 8, buf, F_CAP, mix(C_BG, C_MUTED, al));
-        return;
-    }
-    if (p->kind == P_NOTE)
-    {
-        char l[2][64];
-        int n;
-        wrap2(it->name, F_SUB, w - 2 * TEXT_INSET, l, &n, NULL);
-        for (int i = 0; i < n; i++)
-            text(ox + TEXT_INSET, y + 10 + i * 17, l[i], F_SUB, mix(C_BG, C_MUTED, al));
         return;
     }
     if (p->kind == P_INFO)
@@ -6032,7 +6029,7 @@ static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
         .c = c, .k = k, .it = it, .x0 = x + TEXT_INSET + SEL_INDENT * open / 256,
         .xr = x + w - 8, .y = y, .h = h, .cover = cover, .al = a,
         .fnt = cover > 128 ? F_LISTB : F_LIST, .ink = C_FG,
-        .two = menu_tall(c, k), .scrolls = true,
+        .two = row_tall(c, k), .scrolls = true,
     };
     if (it->sort == MA_CHAPTERS)
         r.trail[0] = (struct row_part){ .kind = RP_TEXT, .gap = 8, .s = ">" };
@@ -6149,12 +6146,11 @@ static void draw_column(struct column *c, const struct slotpos *sa,
     }
     bool cut = y < 0;           /* a row runs up past the cut edge */
 
-    /* the selection box slides from row to row, always one row high */
-    int bh = row_sel(c);
+    /* the selection box slides from row to row, one row high: the height
+       of the rows it is between */
+    int bh = lerp(row_sel_k(c, a), row_sel_k(c, MIN(a + 1, c->count - 1)), f);
     if (a == c->sel && panel_slider(c, a) && edit_p)
         bh = row_h(c, a);
-    if (c->kind == K_MENU)
-        bh = lerp(row_sel_k(c, a), row_sel_k(c, MIN(a + 1, c->count - 1)), f);
     int by = row_is_header(c, a) ? top_a + ha : top_a + f * ha / 256;
     /* rows arrive from a short offset but leave for good: they travel to
        the right edge, clearing the slot the column behind slides into */
@@ -11101,6 +11097,21 @@ static void sc_set(bool on)
     replaygain_update();
 }
 
+#if BATTERY_CAPACITY_INC > 0
+/* the switch off: the stock battery's capacity again, applied as its own
+   row would */
+static void big_batt_set(bool on)
+{
+    if (on)
+        return;
+    struct user_settings *gs = rb->global_settings;
+    const struct settings_list *s = rb->find_setting(&gs->battery_capacity);
+    gs->battery_capacity = BATTERY_CAPACITY_DEFAULT;
+    if (s && s->int_setting->option_callback)
+        s->int_setting->option_callback(gs->battery_capacity);
+}
+#endif
+
 /* a row's setting: the core's, or one of those above */
 static const struct settings_list *prow_setting(const struct prow *p)
 {
@@ -11118,6 +11129,17 @@ static const struct settings_list *prow_setting(const struct prow *p)
         lv = lv_current();
         return own_int(&ss[2], &si[2], &lv, LV_OFF, LV_STRONG, 1, lv_format, lv_set);
     }
+#if BATTERY_CAPACITY_INC > 0
+    if (p->off == OFF_BIG_BATT)
+    {
+        static struct settings_list s;
+        static struct bool_setting b = { big_batt_set, LANG_ON, LANG_OFF, NULL };
+        s.flags = F_BOOL_SETTING | F_T_BOOL;
+        s.bool_setting = &b;
+        s.setting = &big_batt;
+        return &s;
+    }
+#endif
     if (p->off == offsetof(struct user_settings, replaygain_settings.type))
     {
         static struct settings_list s;
@@ -11171,6 +11193,10 @@ static bool prow_wanted(const struct prow *p)
         return gs->shell_theme == TH_AFFICHE;
     if (p->off == offsetof(struct user_settings, shell_ludique_cw))
         return gs->shell_theme == TH_LUDIQUE;
+#if BATTERY_CAPACITY_INC > 0
+    if (p->off == offsetof(struct user_settings, battery_capacity))
+        return big_batt;
+#endif
     return true;
 }
 
@@ -12287,7 +12313,10 @@ static void panel_select(void)
         reset_column(n, depth + 1);
 #if BATTERY_CAPACITY_INC > 0
         if (p->off == PANEL_BATTERY)
+        {
+            big_batt = rb->global_settings->battery_capacity != BATTERY_CAPACITY_DEFAULT;
             panel_open(n, battery_rows, ARRAYLEN(battery_rows), &pst[1]);
+        }
         else
 #endif
             panel_open(n, fx_rows, ARRAYLEN(fx_rows), &pst[1]);
@@ -12345,7 +12374,11 @@ static void panel_select(void)
     pal_apply();
     load_fonts();
     if (s->setting == &rb->global_settings->shell_appearance
-        || s->setting == &rb->global_settings->shell_theme)
+        || s->setting == &rb->global_settings->shell_theme
+#if BATTERY_CAPACITY_INC > 0
+        || s->setting == &big_batt
+#endif
+        )
     {
         /* rows come and go below it: the row stays where it is */
         struct column keep = *c;

@@ -407,10 +407,14 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   scan pendant la lecture passe de 155 s à 30 s (vérification des
   fichiers supprimés limitée à ceux que le parcours n'a pas retrouvés).
   Confirmé sur l'appareil le 21/12.
-- Vue Battery : style du texte à revoir ; et exposer la capacité
+- ~~Vue Battery : style du texte à revoir ; et exposer la capacité
   déclarée — soit une ligne booléenne « Bigger battery installed » qui
   montre/masque le réglage, soit un bouton « reset to stock » (UX :
-  le premier dit « précision », le second « échec/retour en arrière »).
+  le premier dit « précision », le second « échec/retour en arrière »).~~
+  Corrigé le 21/12 : interrupteur « Bigger Battery Installed » avec un
+  sous-titre à la place de la note, Capacity affichée seulement s'il
+  est actif, retour à 550 mAh en le désactivant. Confirmé sur
+  l'appareil le 21/12.
 - ~~Depuis Up next, impossible d'accéder aux courbes de l'égaliseur : le
   quickscreen s'ouvre, mais SELECT sur le bouton Equalizer n'ouvre
   rien ; le quickscreen se ferme normalement, on reste sur Up next.~~

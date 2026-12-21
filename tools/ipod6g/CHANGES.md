@@ -464,6 +464,26 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Battery : interrupteur « Bigger Battery Installed »
+- **Portée** : `apps/shell/shell.c` (vue Battery, lignes sur deux
+  lignes dans les panneaux, cadre de sélection).
+- **Constat** : la capacité restait toujours affichée, suivie d'une
+  note isolée sous les lignes, sans retour simple à la batterie
+  d'origine.
+- **Cause** : la vue n'avait qu'une ligne de réglage et une note
+  `P_NOTE`.
+- **Correction** :
+  - interrupteur « Bigger Battery Installed », sous-titre « Set its
+    capacity for truer estimates » en 14 px grisé ; la note et le type
+    `P_NOTE` disparaissent ;
+  - Capacity n'apparaît que si l'interrupteur est actif ; il l'est à
+    l'ouverture dès que la capacité diffère de 550 mAh, sans nouveau
+    réglage ; le désactiver remet 550 mAh et l'applique ;
+  - le cadre de sélection prend la hauteur des lignes sur deux lignes
+    dans les panneaux aussi.
+- **Résultat** : confirmé sur l'appareil le 21/12 ; capacité conservée
+  après Restart.
+
 ### Base : copie RAM qui revient après un scan, scan de mise à jour cinq fois plus court
 - **Portée** : `apps/tagcache.c`, `apps/tagcache.h` (copie RAM,
   enregistrement, scan, journal), `apps/shell/shell.c` (journal).
