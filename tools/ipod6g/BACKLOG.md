@@ -398,11 +398,15 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   lecture ; le scan tourne en lecture comme en pause ; « Updating
   library » partout, les listes ouvertes pendant le scan se remplissent
   seules. Confirmé sur l'appareil le 21/12 (journal : 1 redone).
-- La copie RAM de la base ne revient pas après un scan sur l'appareil
+- ~~La copie RAM de la base ne revient pas après un scan sur l'appareil
   (journal du 21/12 : « RAM copy not loaded ») : les listes sont lues
   sur le disque jusqu'au redémarrage suivant, plus lentes. Probablement
   faute de mémoire libre une fois le système lancé ; à mesurer (taille
-  voulue, place libre) avant de choisir où la reprendre.
+  voulue, place libre) avant de choisir où la reprendre.~~ Corrigé le
+  21/12 : la copie garde son bloc pendant le scan et s'y recharge ; le
+  scan pendant la lecture passe de 155 s à 30 s (vérification des
+  fichiers supprimés limitée à ceux que le parcours n'a pas retrouvés).
+  Confirmé sur l'appareil le 21/12.
 - Vue Battery : style du texte à revoir ; et exposer la capacité
   déclarée — soit une ligne booléenne « Bigger battery installed » qui
   montre/masque le réglage, soit un bouton « reset to stock » (UX :

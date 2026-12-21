@@ -107,6 +107,29 @@ struct tagcache_stat {
     long commit_buffer;      /* bytes it could borrow */
     bool commit_playing;     /* borrowed beside playback, unheld only */
     long commit_needed;      /* bytes an index wanted, when too few */
+    bool commit_ram;         /* borrowed the RAM copy's block */
+    /* the RAM copy's last load, for the shell's journal */
+    int  ram_result;         /* enum tc_ram */
+    int  ram_loads;          /* loads tried since boot */
+    long ram_wanted;         /* bytes the copy asked for */
+    long ram_free;           /* bytes free then, when it got none */
+    /* where the database thread is, since when, and how long each of
+       its phases took last (enum tc_phase), for the shell's journal */
+    int  phase;
+    long phase_tick;
+    long phase_ticks[9];
+    int audio_holds;         /* the scan's holds behind the audio buffer */
+    int deleted_lookups;     /* files the check for gone ones looked up */
+    /* the same for the last update that ran to its end: the log is
+       written on USB, which often meets a scan just restarted */
+    long last_ticks[9];
+    int last_holds;
+    /* the last update scan's files: already in, changed (re-added), new,
+       and those it could not look up, the database not ready */
+    int  scan_same, scan_changed, scan_new, scan_unready;
+    /* the database's readiness dropped: how often, the last time why
+       (enum tc_unready) and on which tag file, and the open() result */
+    int  unready_count, unready_why, unready_tag, unready_rc;
 
     //const char *uimessage;   /* Pending error message. Implement soon. */
 };
@@ -119,6 +142,34 @@ enum tc_commit {
     TC_COMMIT_SMALLBUF,      /* a buffer too small: next boot */
     TC_COMMIT_CANCELLED,     /* stopped or postponed */
     TC_COMMIT_FAILED,        /* a file error */
+};
+
+enum tc_phase {
+    TC_PH_IDLE,
+    TC_PH_BOOT_COMMIT,       /* entries a previous boot left to commit */
+    TC_PH_DELETED,           /* the update scan's check for gone files */
+    TC_PH_SCAN,              /* its walk for new ones */
+    TC_PH_COMMIT,
+    TC_PH_READERS,           /* waiting for searches on the RAM copy */
+    TC_PH_DIRCACHE,          /* waiting for the dircache's build */
+    TC_PH_RAM_LOAD,          /* reading the RAM copy in */
+    TC_PH_AUDIO,             /* the scan held while the audio buffer fills */
+};
+
+enum tc_unready {
+    TC_UNREADY_NONE,
+    TC_UNREADY_TAG_OPEN,     /* a tag file would not open */
+    TC_UNREADY_TAG_HEADER,   /* nor read its header */
+    TC_UNREADY_MASTER_OPEN,  /* the master index would not open */
+    TC_UNREADY_RAM_LOAD,     /* the RAM copy failed to load */
+    TC_UNREADY_REMOVED,      /* the database removed for a rebuild */
+};
+
+enum tc_ram {
+    TC_RAM_NONE,             /* no load tried */
+    TC_RAM_LOADED,           /* in RAM */
+    TC_RAM_NOMEM,            /* its allocation failed */
+    TC_RAM_NOREAD,           /* reading it in failed */
 };
 
 enum source_type {source_constant, 

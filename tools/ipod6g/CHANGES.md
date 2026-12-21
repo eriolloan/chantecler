@@ -464,6 +464,45 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Base : copie RAM qui revient après un scan, scan de mise à jour cinq fois plus court
+- **Portée** : `apps/tagcache.c`, `apps/tagcache.h` (copie RAM,
+  enregistrement, scan, journal), `apps/shell/shell.c` (journal).
+- **Constat** : après un scan, la copie RAM de la base ne revenait pas
+  (« RAM copy not loaded ») et les listes restaient lues sur le disque
+  jusqu'au redémarrage. Le scan de mise à jour durait 149 à 155 s
+  pendant la lecture, contre 14 s sans lecture. Une base retrouvée à
+  35 835 entrées pour 4 438 fichiers (chaque morceau 8 fois).
+- **Cause** : la copie RAM libérait son bloc avant l'enregistrement et
+  n'en retrouvait pas de nouveau pendant la lecture (le tampon audio
+  occupe le reste). Le scan vérifiait d'abord, fichier par fichier, que
+  chacune des 4 451 entrées existait encore : 137 s pendant la lecture,
+  environ 30 ms par recherche, alors que le parcours qui suit retrouve
+  déjà chaque fichier. La pause derrière le tampon audio réagissait à
+  toute variation de `buf_used()`, qui bouge sans cesse pendant la
+  lecture. Les doublons ne se sont pas reproduits sur une base
+  reconstruite, y compris avec des scans pendant la lecture.
+- **Correction** :
+  - la copie RAM garde son bloc pendant le scan, avec une marge d'un
+    huitième, et s'y recharge tant que la base y tient ; sinon elle
+    attend l'arrêt de la lecture ;
+  - l'enregistrement vérifie que chaque index tient dans le tampon avant
+    d'en écrire un seul, pour ne pas laisser une base à moitié réécrite ;
+  - le parcours passe en premier et marque chaque entrée retrouvée
+    (tableau statique de 8 Ko, 65 536 entrées) ; la vérification des
+    fichiers supprimés ne recherche que les entrées non marquées. Retour
+    à la vérification complète si le parcours est interrompu, si une
+    recherche a échoué ou si la base est plus grande ;
+  - la pause du scan ne vaut que pendant que le tampon audio grossit,
+    plafonnée à 10 s ;
+  - journal : durée de chaque étape du dernier scan complet (dont pause
+    audio et attente du dircache), fichiers identiques, changés,
+    nouveaux, non recherchés, vérifiés pour suppression, causes de perte
+    de la marque « prête », état de la copie RAM.
+- **Résultat** : sur l'appareil, pendant la lecture, scan de 30 s au
+  lieu de 155 s (parcours 14,8 s, vérification 6,7 s sans aucune
+  recherche, pause audio 8,8 s) ; 4 438 fichiers identiques, 0 nouveau ;
+  copie RAM rechargée ; aucun saut de son.
+
 ### Base : nouveaux fichiers pris en compte sans redémarrage, mise à jour signalée
 - **Portée** : `apps/tagcache.c`, `apps/tagcache.h` (enregistrement,
   scan, journal), `apps/shell/shell.c` (en-têtes, panneaux, listes en

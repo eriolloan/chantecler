@@ -4288,18 +4288,50 @@ static void art_log(int fd)
     static const char *const commits[] = {
         "none yet", "written", "nothing new", "no buffer, next boot",
         "buffer too small, next boot", "cancelled", "failed" };
-    rb->fdprintf(fd, "database: auto update %s, %d scans changed it, %d redone, "
-                 "RAM copy %s\n",
+    rb->fdprintf(fd, "database: auto update %s, %d scans changed it, %d redone\n",
                  rb->global_settings->tagcache_autoupdate ? "on" : "off",
-                 ts->generation, db_regens,
-                 !rb->global_settings->tagcache_ram ? "off"
-                 : rb->tagcache_is_in_ram() ? "loaded" : "not loaded");
+                 ts->generation, db_regens);
     rb->fdprintf(fd, "database: %d scans, last %ld ms; commit %s, "
-                 "buffer %ld KB%s (%ld KB wanted)\n",
+                 "buffer %ld KB%s%s (%ld KB wanted)\n",
                  ts->scans, ts->scan_ticks * (1000 / HZ),
                  commits[ts->commit_result], ts->commit_buffer / 1024,
                  ts->commit_playing ? " beside playback" : "",
+                 ts->commit_ram ? ", the RAM copy's" : "",
                  ts->commit_needed / 1024);
+    /* the last load's outcome, not whether the copy is in RAM now: the
+       log is written on USB, which the database has often seen first,
+       freeing the copy for the files to change */
+    static const char *const phases[] = {
+        "idle", "boot commit", "deleted check", "scan", "commit",
+        "searches wait", "dircache wait", "RAM load", "audio hold" };
+    rb->fdprintf(fd, "database: now %s for %ld s (commit step %d/%d); "
+                 "last full scan ms: boot commit %ld, deleted check %ld, scan %ld, commit %ld, "
+                 "searches wait %ld, dircache wait %ld, RAM load %ld, "
+                 "audio hold %ld (%d holds)\n",
+                 phases[ts->phase], (*rb->current_tick - ts->phase_tick) / HZ,
+                 ts->commit_step, tagcache_get_max_commit_step(),
+                 ts->last_ticks[1] * (1000 / HZ), ts->last_ticks[2] * (1000 / HZ),
+                 ts->last_ticks[3] * (1000 / HZ), ts->last_ticks[4] * (1000 / HZ),
+                 ts->last_ticks[5] * (1000 / HZ), ts->last_ticks[6] * (1000 / HZ),
+                 ts->last_ticks[7] * (1000 / HZ),
+                 ts->last_ticks[8] * (1000 / HZ), ts->last_holds);
+    static const char *const unready[] = {
+        "never", "tag file open", "tag header", "master open", "RAM load",
+        "removed" };
+    rb->fdprintf(fd, "database: last scan %d same, %d changed, %d new, %d not "
+                 "looked up (not ready), %d checked for removal; ready dropped "
+                 "%d times, last: %s (tag %d, rc %d), ready now %s\n",
+                 ts->scan_same, ts->scan_changed, ts->scan_new, ts->scan_unready,
+                 ts->deleted_lookups,
+                 ts->unready_count, unready[ts->unready_why], ts->unready_tag,
+                 ts->unready_rc, ts->ready ? "yes" : "no");
+    static const char *const rams[] = {
+        "none tried", "loaded", "no memory", "read failed" };
+    rb->fdprintf(fd, "database: RAM copy %s, %d loads, last %s, %ld KB wanted, "
+                 "%ld KB free\n",
+                 rb->global_settings->tagcache_ram ? "on" : "off",
+                 ts->ram_loads, rams[ts->ram_result], ts->ram_wanted / 1024,
+                 ts->ram_free / 1024);
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index\n",
                  ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,

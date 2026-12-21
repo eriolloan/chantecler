@@ -272,6 +272,22 @@ static bool db_changed;
    wait in the temp file for playback to stop, not for the next boot */
 static bool commit_waiting;
 
+/* the thread's phase, the time in the one it leaves added up (nested
+   phases split it); returns that one, for a nested phase to restore */
+static int tc_phase(int phase)
+{
+    int was = tc_stat.phase;
+    tc_stat.phase_ticks[was] += current_tick - tc_stat.phase_tick;
+    tc_stat.phase = phase;
+    tc_stat.phase_tick = current_tick;
+    return was;
+}
+#ifdef HAVE_TC_RAMCACHE
+/* the RAM copy found too little free memory beside playback: it loads
+   once playback stops, the lists read from disk meanwhile */
+static bool ram_waiting;
+#endif
+
 /* Queue commands. */
 enum tagcache_queue {
     Q_STOP_SCAN = 0,
@@ -384,6 +400,7 @@ static inline void tcrc_buffer_unlock(void)
  * left the loader unpinning handle 0 (a panic, plugging USB in soon
  * after a start). */
 static void free_ramcache(void);
+static void unload_ramcache(void);
 
 /* Searches open on the RAM copy, on any thread: free_ramcache() waits
  * them out. A search that began before the free otherwise pinned
@@ -626,6 +643,17 @@ static int NO_INLINE remove_db_file(const char* filename)
     return remove(buf);
 }
 
+/* the database unusable from here on, the cause kept for the journal */
+static void tc_unready(int why, int tag, int rc)
+{
+    if (tc_stat.ready)
+        tc_stat.unready_count++;
+    tc_stat.ready = false;
+    tc_stat.unready_why = why;
+    tc_stat.unready_tag = tag;
+    tc_stat.unready_rc = rc;
+}
+
 static int open_tag_fd(struct tagcache_header *hdr, int tag, bool write)
 {
     int fd;
@@ -641,7 +669,7 @@ static int open_tag_fd(struct tagcache_header *hdr, int tag, bool write)
     {
         logf("%s failed: tag=%d write=%d file= " TAGCACHE_FILE_INDEX,
              __func__, tag, write, tag);
-        tc_stat.ready = false;
+        tc_unready(TC_UNREADY_TAG_OPEN, tag, fd);
         return fd;
     }
 
@@ -650,7 +678,7 @@ static int open_tag_fd(struct tagcache_header *hdr, int tag, bool write)
         hdr->magic != TAGCACHE_MAGIC)
     {
         logf("header error");
-        tc_stat.ready = false;
+        tc_unready(TC_UNREADY_TAG_HEADER, tag, 0);
         close(fd);
         return -2;
     }
@@ -667,7 +695,7 @@ static int open_master_fd(struct master_header *hdr, bool write)
     if (fd < 0)
     {
         logf("master file open failed for R/W");
-        tc_stat.ready = false;
+        tc_unready(TC_UNREADY_MASTER_OPEN, -1, fd);
         return fd;
     }
 
@@ -708,7 +736,7 @@ static void remove_files(void)
     const int bufsz = sizeof(buf);
     logf("%s", __func__);
 
-    tc_stat.ready = false;
+    tc_unready(TC_UNREADY_REMOVED, -1, 0);
     tc_stat.ramcache = false;
     tc_stat.econ = false;
     remove_db_file(TAGCACHE_FILE_MASTER);
@@ -2313,6 +2341,27 @@ static void db_log(const char *prefix, const char *msg)
 }
 #endif
 
+/* The update's walk marks, by index, every file it finds already in;
+   the check for gone files then looks up only the others, not the whole
+   library again (its 4.4k lookups beside playback took 137 s on device).
+   Static, not allocated: an allocation beside playback can shrink the
+   audio buffer. A larger database falls back to looking up everything. */
+#define SCAN_SEEN_MAX (8192 * 8)
+static unsigned char scan_seen[SCAN_SEEN_MAX / 8];
+static int scan_seen_n;      /* entries the walk can mark; 0: not marking */
+static bool walk_done;       /* the last walk visited every root */
+
+static void scan_seen_mark(long idx_id)
+{
+    if (idx_id >= 0 && idx_id < scan_seen_n)
+        scan_seen[idx_id >> 3] |= 1 << (idx_id & 7);
+}
+
+static bool scan_seen_has(long idx_id)
+{
+    return idx_id < scan_seen_n && (scan_seen[idx_id >> 3] & (1 << (idx_id & 7)));
+}
+
 /* GCC 3.4.6 for Coldfire can choose to inline this function. Not a good
  * idea, as it uses lots of stack and is called from a recursive function
  * (check_dir).
@@ -2362,14 +2411,15 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime)
     /* Be sure the entry doesn't exist. */
     if (filenametag_fd >= 0 && idx_id < 0)
         idx_id = find_entry_disk(path, false);
+    if (idx_id == -2)
+        tc_stat.scan_unready++;
 
     /* Check if file has been modified. */
     if (idx_id >= 0)
     {
         struct index_entry idx;
 
-        /* TODO: Mark that the index exists (for fast reverse scan) */
-        //found_idx[idx_id/8] |= idx_id%8;
+        scan_seen_mark(idx_id);
 
         if (!get_index(-1, idx_id, &idx, true))
         {
@@ -2381,8 +2431,10 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime)
         if ((unsigned long)idx.tag_seek[tag_mtime] == mtime)
         {
             /* No changes to file. */
+            tc_stat.scan_same++;
             return ;
         }
+        tc_stat.scan_changed++;
 
         /* Metadata might have been changed. Delete the entry. */
         logf("Re-adding: %s", path);
@@ -2394,6 +2446,9 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime)
             return ;
         }
     }
+
+    else
+        tc_stat.scan_new++;
 
     /*memset(&id3, 0, sizeof(struct mp3entry)); -- get_metadata does this for us */
     memset(&entry, 0, sizeof(struct temp_file_entry));
@@ -3424,6 +3479,50 @@ static int build_index(int index_type, struct tagcache_header *h, int tmpfd)
     return 1;
 }
 
+/* The most any one index of this commit can ask of the buffer, bounded
+ * from above: build_index's own estimate, or the strings it loads (those
+ * on disk for a sorted tag, every new one) with a list node per entry
+ * for the unique tags, whichever is more. Checked before the first
+ * index is written:
+ * one failing halfway leaves the earlier ones rewritten and the database
+ * dirty, unreadable (its RAM copy too) until the next boot commits
+ * again. */
+static long commit_need(const struct tagcache_header *h)
+{
+    struct master_header tcmh;
+    long count = h->entry_count + 1;
+    int fd = open_master_fd(&tcmh, false);
+    if (fd >= 0)
+    {
+        count += tcmh.tch.entry_count;
+        close(fd);
+    }
+
+    long need = 0;
+    for (int tag = 0; tag < TAG_COUNT; tag++)
+    {
+        if (TAGCACHE_IS_NUMERIC(tag))
+            continue;
+        struct tagcache_header tch;
+        long datasize = 0;
+        fd = open_tag_fd(&tch, tag, false);
+        if (fd >= 0)
+        {
+            datasize = tch.datasize;
+            close(fd);
+        }
+        long strings = (TAGCACHE_IS_SORTED(tag) ? datasize : 0) + h->datasize
+            + (TAGCACHE_IS_UNIQUE(tag)
+               ? count * (long)sizeof(struct tempbuf_id_list) : 0);
+        long n = count * (long)sizeof(struct tempbuf_searchidx)
+            + (1 + count + datasize / TAGFILE_ENTRY_CHUNK_LENGTH)
+              * (long)sizeof(void **)
+            + 8 + MAX(TAGFILE_ENTRY_AVG_LENGTH * count, strings);
+        need = MAX(need, n);
+    }
+    return need;
+}
+
 static bool commit(void)
 {
     struct tagcache_header tch;
@@ -3493,6 +3592,8 @@ static bool commit(void)
     tc_stat.commit_result = TC_COMMIT_FAILED;
     tc_stat.commit_needed = 0;
     tc_stat.commit_playing = false;
+    tc_stat.commit_ram = false;
+    int was_phase = tc_phase(TC_PH_COMMIT);
 
     /* Fully initialize existing headers (if any) before going further. */
     tc_stat.ready = check_all_headers();
@@ -3501,9 +3602,11 @@ static bool commit(void)
     remove_db_file(TAGCACHE_STATEFILE);
 #endif
 
-    /* At first be sure to unload the ramcache! */
+    /* At first be sure to unload the ramcache! Its block stays, for the
+       commit to borrow below; the callers reload it after (the update
+       scan in it while it fits, see reuse_ramcache) */
 #ifdef HAVE_TC_RAMCACHE
-    free_ramcache();
+    unload_ramcache();
 #endif
 
     /* Beyond here, jump to commit_error to undo locks and restore dircache */
@@ -3543,15 +3646,27 @@ static bool commit(void)
 #endif
 
 #ifdef HAVE_TC_RAMCACHE
-    /* never steal the buffer while the cache is live in it: the commit
-       is delayed instead, and the UI keeps its fast lists */
-    if (tempbuf_size == 0 && tc_stat.ramcache_allocated > 0 && !tc_stat.ramcache)
+    /* The RAM copy's block, unloaded above, when it beats what was
+       borrowed: beside playback, free memory is a few hundred KB where
+       the copy holds megabytes (442 KB against 3.2 MB on device) */
+    if (tc_stat.ramcache_allocated > 0 && !tc_stat.ramcache
+        && (tempbuf_size == 0 || tempbuf_borrowed))
     {
-        tcrc_buffer_lock();
-        tempbuf = (char *)(tcramcache.hdr + 1);
-        tempbuf_size = tc_stat.ramcache_allocated - sizeof(struct ramcache_header) - 128;
-        tempbuf_size &= ~0x03;
-        ramcache_buffer_stolen = true;
+        size_t room = (tc_stat.ramcache_allocated
+                       - sizeof(struct ramcache_header) - 128) & ~0x03;
+        if (room > tempbuf_size)
+        {
+            if (tempbuf_borrowed)
+            {
+                free_tempbuf();
+                tempbuf_borrowed = false;
+            }
+            tcrc_buffer_lock();
+            tempbuf = (char *)(tcramcache.hdr + 1);
+            tempbuf_size = room;
+            ramcache_buffer_stolen = true;
+            tc_stat.commit_ram = true;
+        }
     }
 #endif /* HAVE_TC_RAMCACHE */
 
@@ -3569,6 +3684,19 @@ static bool commit(void)
     {
         logf("delaying commit until next boot");
         tc_stat.commit_result = TC_COMMIT_NOBUF;
+        tc_stat.commit_delayed = true;
+        commit_waiting = tc_stat.commit_playing;
+        close(tmpfd);
+        goto commit_error;
+    }
+
+    /* every index fits, or none is written (see commit_need) */
+    long need = commit_need(&tch);
+    if ((long)tempbuf_size < need)
+    {
+        logf("delaying commit: %ld bytes for %ld", (long)tempbuf_size, need);
+        tc_stat.commit_needed = need;
+        tc_stat.commit_result = TC_COMMIT_SMALLBUF;
         tc_stat.commit_delayed = true;
         commit_waiting = tc_stat.commit_playing;
         close(tmpfd);
@@ -3655,10 +3783,7 @@ static bool commit(void)
             ramcache_buffer_stolen = false;
             tcrc_buffer_unlock();
         }
-
-        /* Reload tagcache only if we committed new entries */
-        if (tc_stat.ramcache_allocated > 0 && tch.entry_count > 0)
-            tagcache_start_scan();
+        /* no scan again for the RAM copy: every caller reloads it */
 #endif /* HAVE_TC_RAMCACHE */
 
         rc = true;
@@ -3687,6 +3812,7 @@ commit_error:
     /* only now: the step stays up while the buffer is still held, so a
      * progress display doesn't fall back to empty before the end */
     tc_stat.commit_step = 0;
+    tc_phase(was_phase);
     return rc;
 }
 
@@ -4411,33 +4537,59 @@ static struct buflib_callbacks ops = {
     .shrink_callback = NULL,
 };
 
+/* the RAM copy's size for the database on disk (its header in tcmh),
+ * plus some extra space for alignment fixes; 0 without a database */
+static size_t ramcache_size(struct master_header *tcmh)
+{
+    int fd = open_master_fd(tcmh, false);
+    if (fd < 0)
+        return 0;
+    close(fd);
+
+    size_t size = tcmh->tch.datasize + 256 + TAGCACHE_RESERVE +
+        sizeof(struct ramcache_header) + TAG_COUNT*sizeof(void *);
+#ifdef HAVE_DIRCACHE
+    size += tcmh->tch.entry_count*sizeof(struct dircache_fileref);
+#endif
+    return size;
+}
+
 static bool allocate_ramcache(void)
 {
     tc_stat.ramcache_allocated = 0;
     tcramcache.handle = 0;
     tcramcache.hdr = NULL;
 
-    /* Load the header. */
     struct master_header tcmh;
-    int fd = open_master_fd(&tcmh, false);
-    if (fd < 0)
+    size_t alloc_size = ramcache_size(&tcmh);
+    if (!alloc_size)
         return false;
+    /* Room to grow: an update scan reloads the copy in the block it has
+     * while it fits there (see reuse_ramcache), and beside playback a
+     * bigger one finds no memory free until playback stops. An eighth
+     * holds some 1500 new files on a 3 MB database. */
+    alloc_size += alloc_size / 8;
 
-    close(fd);
-
-    /**
-     * Now calculate the required cache size plus
-     * some extra space for alignment fixes.
-     */
-    size_t alloc_size = tcmh.tch.datasize + 256 + TAGCACHE_RESERVE +
-        sizeof(struct ramcache_header) + TAG_COUNT*sizeof(void *);
-#ifdef HAVE_DIRCACHE
-    alloc_size += tcmh.tch.entry_count*sizeof(struct dircache_fileref);
-#endif
-
+    tc_stat.ram_wanted = alloc_size;
+    tc_stat.ram_free = 0;
+    /* Playing or paused, free memory only: taking the rest from the
+       audio buffer stops playback, an audible cut or a pause lost. A
+       commit grows the copy past its old block, which it no longer
+       fits. */
+    if ((audio_status() & AUDIO_STATUS_PLAY) && core_allocatable() < alloc_size)
+    {
+        tc_stat.ram_free = core_allocatable();
+        tc_stat.ram_result = TC_RAM_NOMEM;
+        ram_waiting = true;
+        return false;
+    }
     int handle = core_alloc_ex(alloc_size, &ops);
     if (handle <= 0)
+    {
+        tc_stat.ram_free = core_allocatable();
+        tc_stat.ram_result = TC_RAM_NOMEM;
         return false;
+    }
 
     tcramcache.handle = handle;
     tcramcache.hdr = core_get_data(handle);
@@ -4450,18 +4602,45 @@ static bool allocate_ramcache(void)
     return true;
 }
 
-static void free_ramcache(void)
+/* Before reloading what the scan changed: the copy out of use, its block
+ * kept while the database still fits there, freed otherwise for
+ * load_ramcache to allocate anew. A block freed beside playback is not
+ * regained: what follows it, the audio buffer, would have to shrink. */
+static void reuse_ramcache(void)
 {
     if (tcramcache.handle <= 0)
         return;
+    struct master_header tcmh;
+    size_t size = ramcache_size(&tcmh);
+    if (size && size <= (size_t)tc_stat.ramcache_allocated)
+    {
+        unload_ramcache();
+        tc_stat.ram_wanted = size;
+    }
+    else
+        free_ramcache();
+}
 
+/* the RAM copy out of use, its block kept */
+static void unload_ramcache(void)
+{
     /* no new reader takes the RAM path from here on */
     tc_stat.ramcache = false;
 
     /* searches already walking the buffer finish first: freeing it
      * under them left one pinning handle 0 */
+    int was_phase = tc_phase(TC_PH_READERS);
     while (tcrc_readers > 0)
         sleep(1);
+    tc_phase(was_phase);
+}
+
+static void free_ramcache(void)
+{
+    if (tcramcache.handle <= 0)
+        return;
+
+    unload_ramcache();
 
     core_free(tcramcache.handle);
 
@@ -4575,10 +4754,12 @@ static bool do_load_ramcache(void)
     ssize_t bytesleft = tc_stat.ramcache_allocated - sizeof(struct ramcache_header);
     int fd;
 
+    int was_phase = tc_phase(TC_PH_DIRCACHE);
 #ifdef HAVE_DIRCACHE
     /* Wait for any in-progress dircache build to complete */
     dircache_wait();
 #endif /* HAVE_DIRCACHE */
+    tc_phase(TC_PH_RAM_LOAD);
 
     logf("loading tagcache to ram...");
 
@@ -4793,6 +4974,7 @@ failure:
         close(fd);
 
     tcrc_buffer_unlock();
+    tc_phase(was_phase);
     return ok;
 }
 #endif /* HAVE_TC_RAMCACHE */
@@ -4803,26 +4985,37 @@ failure:
 /* The update scan and a playback's first buffering fight for the disk:
    a track launched right after boot sounded ~2 s late behind the scan's
    reads (measured on device). While the audio buffer is taking data,
-   hold the walk; two samples alike mean the fill is over. Steady
-   playback never moves the buffer, so a quiet pass costs two reads. */
+   hold the walk; a sample that did not grow means the fill is over.
+   Only growth counts: steady playback frees consumed data and shrinks
+   the used span all the time, and holding on any change kept the
+   deleted check parked for 120 s per hold on device. A hold is capped
+   at 10 s so a stream that refills forever cannot stall the scan. */
 static size_t scan_buf_last;
 static void scan_quiet_audio(void)
 {
     if (!(audio_status() & AUDIO_STATUS_PLAY))
         return;
     size_t used = buf_used();
-    for (int i = 0; i < 600 && used != scan_buf_last; i++)
+    if (used > scan_buf_last)
     {
-        scan_buf_last = used;
-        sleep(HZ / 5);
-        used = buf_used();
+        int was_phase = tc_phase(TC_PH_AUDIO);
+        tc_stat.audio_holds++;
+        for (int i = 0; i < 50 && used > scan_buf_last; i++)
+        {
+            scan_buf_last = used;
+            sleep(HZ / 5);
+            used = buf_used();
+        }
+        tc_phase(was_phase);
     }
     scan_buf_last = used;
 }
 #endif
 
-/* Presumed to have ramcache brought down before calling this */
-static bool check_deleted_file_refs(void)
+/* Presumed to have ramcache brought down before calling this. With
+   only_unseen, the walk just ran in full and marked what it found: the
+   entries it marked, and those it added, are known to exist. */
+static bool check_deleted_file_refs(bool only_unseen)
 {
     int fd;
     bool ret = true;
@@ -4871,11 +5064,17 @@ static bool check_deleted_file_refs(void)
 
         int idx_id = tfe.idx_id; /* dircache reference clobbers *tfe */
 
+        if (only_unseen && (idx_id >= scan_seen_n || scan_seen_has(idx_id)))
+            continue;
+        tc_stat.deleted_lookups++;
+
 #if defined(HAVE_DIRCACHE)
         if (global_settings.dircache)
         {
             /* Wait for any in-progress dircache build to complete */
+            int was_phase = tc_phase(TC_PH_DIRCACHE);
             dircache_wait();
+            tc_phase(was_phase);
 
             int rc_cache = dircache_search(DCS_STORAGE_PATH, NULL, buf);
             logf("dircache search returned: %d", rc_cache);
@@ -5157,8 +5356,12 @@ void do_tagcache_build(const char *path[])
     total_entry_count = 0;
     processed_dir_count = 0;
 
+    walk_done = false;
+
 #ifdef HAVE_DIRCACHE
+    int was_phase = tc_phase(TC_PH_DIRCACHE);
     dircache_wait();
+    tc_phase(was_phase);
 #endif
 
     logf("updating tagcache");
@@ -5286,6 +5489,7 @@ void do_tagcache_build(const char *path[])
         }
     }
     free_search_roots(&roots_ll[0]);
+    walk_done = ret;
 
 commit:
     /* Write the header. */
@@ -5352,6 +5556,8 @@ void tagcache_build(void)
  * Checks to make sure we do not double-allocate. */
 static void load_ramcache(void)
 {
+    if (!tc_stat.ramcache)
+        tc_stat.ram_loads++;
     // attempt to allocate if needed
     if (!tc_stat.ramcache_allocated)
         allocate_ramcache();
@@ -5369,12 +5575,13 @@ static void load_ramcache(void)
 
     /* At first we should load the cache (if exists). */
     tc_stat.ramcache = do_load_ramcache();
+    tc_stat.ram_result = tc_stat.ramcache ? TC_RAM_LOADED : TC_RAM_NOREAD;
 
     if (!tc_stat.ramcache)
     {
         /* If loading failed, it must indicate some problem with the db
          * so disable it entirely to prevent further issues. */
-        tc_stat.ready = false;
+        tc_unready(TC_UNREADY_RAM_LOAD, -1, 0);
         tcramcache.hdr = NULL;
         int handle = tcramcache.handle;
         tcramcache.handle = 0;
@@ -5400,6 +5607,35 @@ static bool NO_INLINE db_file_exists(const char* filename)
     return file_exists(buf);
 }
 
+/* An update: the walk for new and changed files, marking those already
+   in, then the check for gone ones, only among the unmarked when the
+   walk covered every root and could look every file up */
+static void update_scan(void)
+{
+    struct master_header mh;
+    int fd = open_master_fd(&mh, false);
+    scan_seen_n = 0;
+    if (fd >= 0)
+    {
+        close(fd);
+        if (mh.tch.entry_count > 0 && mh.tch.entry_count <= SCAN_SEEN_MAX)
+        {
+            memset(scan_seen, 0, (mh.tch.entry_count + 7) / 8);
+            scan_seen_n = mh.tch.entry_count;
+        }
+    }
+    tc_stat.deleted_lookups = 0;
+    tc_stat.scan_same = tc_stat.scan_changed = 0;
+    tc_stat.scan_new = tc_stat.scan_unready = 0;
+    tc_phase(TC_PH_SCAN);
+    tagcache_build();
+    tc_phase(TC_PH_DELETED);
+    check_deleted_file_refs(scan_seen_n > 0 && walk_done
+                            && tc_stat.scan_unready == 0);
+    scan_seen_n = 0;
+    tc_phase(TC_PH_IDLE);
+}
+
 static void tagcache_thread(void)
 {
     struct queue_event ev;
@@ -5418,9 +5654,11 @@ static void tagcache_thread(void)
                                     &message, NULL, NULL) == YESNO_YES)
 #endif
         {
+            tc_phase(TC_PH_BOOT_COMMIT);
             allocate_tempbuf();
             commit();
             free_tempbuf();
+            tc_phase(TC_PH_IDLE);
         }
     }
 
@@ -5494,9 +5732,10 @@ static void tagcache_thread(void)
                 }
                 else /* Q_UPDATE */
                 {
-                    check_deleted_file_refs();
+                    update_scan();
                 }
-                tagcache_build();
+                if (ev.id == Q_REBUILD)
+                    tagcache_build();
 #ifdef HAVE_TC_RAMCACHE
                 if (global_settings.tagcache_ram)
                 {
@@ -5521,6 +5760,16 @@ static void tagcache_thread(void)
                     check_done = false;
                 }
 #endif
+#ifdef HAVE_TC_RAMCACHE
+                /* the RAM copy put off by playback, now it stopped */
+                if (ram_waiting && tc_stat.ready
+                    && !(audio_status() & AUDIO_STATUS_PLAY))
+                {
+                    ram_waiting = false;
+                    if (global_settings.tagcache_ram)
+                        load_ramcache();
+                }
+#endif
                 if (check_done || !tc_stat.ready)
                     break ;
 
@@ -5540,14 +5789,20 @@ static void tagcache_thread(void)
                 {
                     long t0 = current_tick;
                     tc_stat.updating = true;
-                    check_deleted_file_refs();
-                    tagcache_build();
+                    /* this update's times; the boot's commit stays */
+                    for (int i = TC_PH_DELETED; i <= TC_PH_AUDIO; i++)
+                        tc_stat.phase_ticks[i] = 0;
+                    tc_stat.audio_holds = 0;
+                    update_scan();
                     tc_stat.scans++;
                     tc_stat.scan_ticks = current_tick - t0;
 #ifdef HAVE_TC_RAMCACHE
                     /* reload what the scan changed */
-                    free_ramcache();
+                    reuse_ramcache();
 #endif /* HAVE_RC_RAMCACHE */
+                    memcpy(tc_stat.last_ticks, tc_stat.phase_ticks,
+                           sizeof tc_stat.last_ticks);
+                    tc_stat.last_holds = tc_stat.audio_holds;
                 }
 #ifdef HAVE_TC_RAMCACHE
                 if (global_settings.tagcache_ram)
@@ -5722,7 +5977,7 @@ void tagcache_init(void)
 void tagcache_reverse_scan(void)
 {
     logf("Checking for deleted files");
-    check_deleted_file_refs();
+    check_deleted_file_refs(false);
 }
 #endif
 
