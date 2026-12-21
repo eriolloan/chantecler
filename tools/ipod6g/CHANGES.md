@@ -464,6 +464,20 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Accueil : le panneau Podcasts suit l'épisode joué sans attendre
+- **Portée** : `apps/shell/shell.c` (`pod_from_id3`, `pod_watch`).
+- **Constat** : un épisode lancé ou mis en pause n'apparaissait dans le
+  panneau (nom, « N min left ») qu'au bout d'une minute environ.
+- **Cause** : le panneau n'était rempli que par le parcours des
+  podcasts, qui attend la fin du remplissage du tampon et un disque au
+  repos (un seul parcours, à 41 s du démarrage, dans le journal).
+- **Correction** : l'épisode qui démarre remplit le panneau à partir
+  de ses tags ; arrêté ou quitté, il reste avec le temps qu'il lui
+  restait ; une pause écrit ce temps dans `panels.dat`. Le parcours
+  passe toujours ensuite, pour le reste (non lus).
+- **Résultat** : confirmé sur l'appareil le 21/12 ; affichage immédiat,
+  y compris après un Restart.
+
 ### Accueil : texte centré dans les panneaux Podcasts, Audiobooks, Playlists
 - **Portée** : `apps/shell/shell.c` (`hp_line`, `hp_title`, `draw_pod`,
   `draw_book`, `draw_hcontent`, `struct bookpanel`).

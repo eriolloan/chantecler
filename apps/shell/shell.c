@@ -11379,27 +11379,80 @@ static int ep_lookup(const char *file, bool *done)
     return idx;
 }
 
+/* the playing episode, home's panel's at once, as the walk would find
+   it (ep_show's show and key, from the track's tags) */
+static void pod_from_id3(const struct mp3entry *id3)
+{
+    pod.any = pod.in_prog = true;
+    pod.left_min = (int)((MAX(0, (long)id3->length - (long)id3->elapsed) + 59999) / 60000);
+    rb->strlcpy(pod.path, id3->path, sizeof(pod.path));
+    rb->strlcpy(pod.ep, id3->title && id3->title[0] ? id3->title : leaf_name(id3->path),
+                sizeof(pod.ep));
+    if (id3->album && id3->album[0] && id3->album[0] != '<')
+    {
+        rb->strlcpy(pod.show, id3->album, sizeof(pod.show));
+        pod.key = pod_key(name_key(pod.show), 1);
+    }
+    else
+        pod.key = ep_untagged(id3->path, id3->artist, pod.show, sizeof(pod.show));
+}
+
 /* an episode starting, ending or stopping changes what the podcast lists
    and home's panel say: they read the database again. Called while the
-   screen is still; music coming and going leaves them be. True when the
-   screen changed. */
+   screen is still; music coming and going leaves them be. The walk
+   waits out the buffering, up to a minute on device: home's panel takes
+   the playing episode at once, and keeps the one stopped or left with
+   the minutes it had left; a pause writes them to the boot file, for a
+   restart to show. True when the screen changed. */
 static bool pod_watch(void)
 {
     static char last[MAX_PATH];
     static bool was_ep, primed;     /* the start read them already */
+    static bool was_paused;
+    static long left_ms;            /* the playing episode's, last seen */
     struct mp3entry *cur = playing_id3();
     const char *now = cur ? cur->path : "";
-    if (primed && !rb->strcmp(now, last))
-        return false;
     bool is_ep = cur && is_episode(now);
+    bool paused = rb->audio_status() & AUDIO_STATUS_PAUSE;
+    if (primed && !rb->strcmp(now, last))
+    {
+        if (!is_ep)
+            return false;
+        left_ms = MAX(0, (long)cur->length - (long)cur->elapsed);
+        if (paused != was_paused)
+        {
+            was_paused = paused;
+            if (paused && !rb->strcasecmp(db_rel(now), db_rel(pod.path)))
+            {
+                pod.left_min = (int)((left_ms + 59999) / 60000);
+                pp_mark();
+            }
+        }
+        return false;
+    }
+    was_paused = paused;
+    bool changed = false;
+    if (was_ep && !rb->strcasecmp(db_rel(last), db_rel(pod.path)))
+    {
+        pod.in_prog = left_ms > 2000;   /* run out: played */
+        pod.left_min = (int)((left_ms + 59999) / 60000);
+        changed = true;
+    }
+    if (is_ep)
+    {
+        pod_from_id3(cur);
+        left_ms = MAX(0, (long)cur->length - (long)cur->elapsed);
+        changed = true;
+    }
+    if (changed)
+        pp_mark();
     bool hit = primed && (was_ep || is_ep);
     primed = true;
     was_ep = is_ep;
     rb->strlcpy(last, now, sizeof(last));
-    if (!hit)
-        return false;
-    scans_owed |= OWE_POD;
-    return false;
+    if (hit)
+        scans_owed |= OWE_POD;
+    return changed && home_on;
 }
 
 /* the books' columns read again */
