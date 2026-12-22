@@ -141,6 +141,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   active pendant la lecture.
 - **Interface vocale**.
 - **iAP Auth Bypass**.
+- **Optimisations possibles plus tard** (gels secondaires mesurés le
+  22/12, jugés acceptables) : ajout à la file d'attente ~0,65 s, reprise
+  de playlist 276 ms, premier dessin d'Up next ~0,73 s.
 
 ## Relevé du 19/12 (sur l'iPod)
 
