@@ -2702,6 +2702,23 @@ static bool idx_tag(struct tagcache_search *tcs, int idx, int tag, char *buf, lo
     return rb->tagcache_retrieve(tcs, idx, tag, buf, n) && buf[0] && buf[0] != '<';
 }
 
+/* an episode's saved spot, read fresh at launch: handed to the core
+   before the buffering, which then starts at the resume byte instead of
+   the file's first. The core's autoresume learns the spot only after the
+   track is buffered from byte 0, and the codec's hunt for it against a
+   buffer still filling took 2.2 s on device (opus, DIAG snd). */
+static void ep_spot(int idx, long *el, long *off)
+{
+    *el = *off = 0;
+    struct tagcache_search tcs;
+    if (idx < 0 || !rb->tagcache_search(&tcs, tag_filename))
+        return;
+    tcs.idx_id = idx;
+    *el = MAX(0, rb->tagcache_get_numeric(&tcs, tag_lastelapsed));
+    *off = MAX(0, rb->tagcache_get_numeric(&tcs, tag_lastoffset));
+    rb->tagcache_search_finish(&tcs);
+}
+
 /* an album heard, unless it is listed already from first on */
 static void recent_add(struct column *c, int first, const char *album,
                        const char *artist, const char *file)
@@ -4336,8 +4353,10 @@ static bool art_job(void)
     if (hero_wanted && art_check(&want_hero))
         return true;
     /* the playing track's hero, once, behind everything else; a hero
-       on view for another key keeps the one buffer to itself */
-    if (hero_pre_want)
+       on view for another key keeps the one buffer to itself. A start
+       from silence goes first: its decode stole the disk from the first
+       buffering and the sound came 2-3 s late (DIAG snd on device) */
+    if (hero_pre_want && !snd_req)
     {
         /* its own copy: the UI sets the next track's during the disk's
            waits, and the load must end on the key it began with */
@@ -4357,17 +4376,25 @@ static bool art_job(void)
         }
         /* the cache's cover first, held by art_pin: home shows that one
            until the full-size one is in, never an empty panel behind a
-           decode */
+           decode. Cached covers come at once; a decode cannot be
+           interrupted and waits for a calm wheel, like the filling: one
+           that overlapped the next start from silence held the disk,
+           the sound 1.5-2 s late and the panel bare (DIAG snd on
+           device) */
+        bool calm = NOW_US() - ui_input_us >= HX_IDLE;
         if (art_missing(bigs, BIG_SLOTS, w.key)
+            && (calm || idx_find(w.key) >= 0)
             && art_load(w.key, w.seek, w.path, w.how, true))
             return true;
         if (w.key == hero.key)
             hero_pre_want = false;
         else if (!hero_wanted || want_hero.key == w.key)
         {
-            if (!hero_load(&w, false, true))
-                hero_load(&w, true, true);
-            return true;        /* the next pass sees what came of it */
+            if (hero_load(&w, false, true))
+                return true;
+            if (calm && hero_load(&w, true, true))
+                return true;    /* the next pass sees what came of it */
+            /* no decode yet: a later pass, once the wheel is calm */
         }
     }
     struct column *c = &cols[depth];
@@ -11916,14 +11943,16 @@ static bool pod_live(void)
 
 static void np_toggle(bool open);
 
-/* the playlist made, its track idx plays from el ms (0: where the core
-   resumes it) once Now Playing has opened: the core's start is
-   synchronous (660 ms seen) and would freeze the opening */
-static long play_el;
-static void np_play(int idx, long el)
+/* the playlist made, its track idx plays from el ms and byte off
+   (0, 0: where the core resumes it) once Now Playing has opened: the
+   core's start is synchronous (660 ms seen) and would freeze the
+   opening */
+static long play_el, play_off;
+static void np_play(int idx, long el, long off)
 {
     play_pending = idx;
     play_el = el;
+    play_off = off;
     art_rides = false;      /* the cover flies in, it does not ride */
     scene_capture();
     np_open = true;
@@ -11970,7 +11999,7 @@ static void book_start(int k, bool anim)
     if (in_file && !el)
         el = 1;     /* from its start, not where the core would resume it */
     if (anim)
-        np_play(in_file ? 0 : k, el);
+        np_play(in_file ? 0 : k, el, 0);
     else
         rb->playlist_start(in_file ? 0 : k, el, 0);
 }
@@ -12259,7 +12288,15 @@ static void enter(void)
             }
         }
         if (ok)
-            np_play(c->sel, 0);
+        {
+            /* an episode under way resumes from its saved spot, as its
+               row promises; handed over here, the buffering starts at
+               the right byte */
+            long el = 0, off = 0;
+            if (c->kind == K_EPISODES && c->items[c->sel].sort == EP_PROG)
+                ep_spot(c->items[c->sel].idx, &el, &off);
+            np_play(c->sel, el, off);
+        }
         else
             play_failed(c->kind == K_PLTRACKS);
         return;
@@ -14339,7 +14376,10 @@ static void run(void)
             wd_watch("scans", &ww);
         }
         if (snd_req && TIME_AFTER(*rb->current_tick, snd_req + 30 * HZ))
+        {
             snd_req = 0;        /* a build no play followed */
+            art_poke();         /* the hero's decode waited on the start */
+        }
         if (snd_req
             && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING)
         {
@@ -14348,6 +14388,7 @@ static void run(void)
                 snd_max_ms = snd_last_ms;
             snd_n++;
             snd_req = 0;
+            art_poke();         /* the hero's decode waited on the start */
         }
         dirty |= wait_shown;    /* a wait left over the frame goes */
         wait_shown = false;
@@ -14448,7 +14489,7 @@ static void run(void)
             if (!snd_req
                 && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
                 snd_req = *rb->current_tick;
-            rb->playlist_start(play_pending, play_el, 0);
+            rb->playlist_start(play_pending, play_el, play_off);
             play_pending = -1;
         }
         if (!tk_on && resume_pending)

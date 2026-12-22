@@ -463,6 +463,31 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Le son part en ~1 s depuis le silence, épisodes compris
+- **Portée** : `apps/shell/shell.c` (`ep_spot`, `np_play`, chargeur de
+  pochettes).
+- **Constat** : la ligne `sound:` du journal montrait des départs du
+  silence jusqu'à 3,5 s, surtout pour les épisodes de podcast ; un
+  lancement pouvait aussi laisser le panneau de l'accueil sans pochette
+  quelques secondes.
+- **Cause** : deux concurrents du premier tamponnage, décomposés par une
+  sonde temporaire. 1) Un épisode était lancé sans position : l'autoresume
+  du cœur ne la restaure qu'après le tamponnage depuis l'octet 0, et le
+  codec cherchait la reprise dans un gros Opus contre un tampon en cours
+  de remplissage (2,2 s). 2) Le décodage de la pochette plein format au
+  lancement (image embarquée de l'épisode, jamais en cache) tenait le
+  disque 2 à 2,6 s ; relâché au premier son, il pouvait encore courir au
+  lancement suivant et retarder aussi la lecture du cache (panneau vide).
+- **Correction** : au lancement d'un épisode en cours, le shell lit
+  `lastelapsed`/`lastoffset` frais dans la base en RAM et les passe à
+  `playlist_start` : le tamponnage démarre à l'octet de reprise, comme
+  Resume Playback. Et un décodage de pochette n'a plus le droit de partir
+  que 5 s après le dernier appui, comme le remplissage ; les lectures de
+  cache restent immédiates.
+- **Résultat** : `sound: 7 starts from silence, last 600 ms, max 2680 ms`
+  au journal ; départs ressentis rapides, panneau plus jamais vide.
+  Confirmé sur l'appareil le 22/12.
+
 ### Accueil : pochettes nettes dès le retour depuis Now Playing
 - **Portée** : `apps/shell/shell.c` (`hero_prefetch`, cache `covers/art240.dat`,
   remplissage en fond, signature des pochettes embarquées).
