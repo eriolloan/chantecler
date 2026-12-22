@@ -141,6 +141,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   active pendant la lecture.
 - **Interface vocale**.
 - **iAP Auth Bypass**.
+- ~~**Base de données : aucune commande manuelle**, et une base absente
+  n'est jamais reconstruite par le shell.~~ Corrigé le 22/12 : Update
+  Library et Rebuild Library dans Settings › General (la reconstruction
+  garde compteurs, notes et positions), base absente construite d'office
+  au démarrage ; marge de la copie RAM portée à 256 Ko au moins.
+  Confirmé sur l'appareil le 22/12 (Update Library, et Rebuild Library
+  qui garde « In Progress »).
 - **Optimisations possibles plus tard** (gels secondaires mesurés le
   22/12, jugés acceptables) : ajout à la file d'attente ~0,65 s, reprise
   de playlist 276 ms, premier dessin d'Up next ~0,73 s.

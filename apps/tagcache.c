@@ -127,6 +127,9 @@
 /* How much to allocate extra space for ramcache. */
 #define TAGCACHE_RESERVE 32768
 
+/* The RAM copy's least room to grow: some 1400 files added in one go */
+#define RAMCACHE_ROOM (256 * 1024)
+
 /*
  * Define how long one entry must be at least (longer -> less memory at commit).
  * Must be at least 4 bytes in length for correct alignment.
@@ -156,6 +159,7 @@
 
 /* ASCII dumpfile of the DB contents. */
 #define TAGCACHE_FILE_CHANGELOG  "database_changelog.txt"
+#define TAGCACHE_FILE_CHANGELOG_DONE "database_changelog.done.txt"
 
 /* Serialized DB. */
 #define TAGCACHE_STATEFILE       "database_state.tcd"
@@ -4000,38 +4004,34 @@ void tagcache_update_numeric(int idx_id, int tag, long data)
 }
 #endif /* !__PCTOOL__ */
 
+/* One tag="value" of a changelog line, the value cut to what the buffer
+ * holds. A line break is written escaped, read_tag undoing it: raw, it
+ * ends the line for the reader. (This used to repeat the first newline
+ * to the end of the buffer, and then could close the value with a NUL
+ * byte, at which the import stopped reading the whole file: every play
+ * count after a multi-line comment was lost.) */
 static bool write_tag(int fd, const char *tagstr, const char *datastr)
 {
     char buf[512];
-    const int bufsz = sizeof(buf);
-    int i;
+    int i = snprintf(buf, sizeof(buf), "%s=\"", tagstr);
 
-    snprintf(buf, bufsz, "%s=\"", tagstr);
-
-    for (i = strlen(buf); i < (long)sizeof(buf)-4; i++)
+    /* room kept for an escaped character, the quote and the space */
+    for (; *datastr != '\0' && i < (int)sizeof(buf) - 4; datastr++)
     {
-        if (*datastr == '\0')
-            break;
-
-        if (*datastr == '"' || *datastr == '\\')
-            buf[i++] = '\\';
-
-        else if (*datastr == '\n')
+        char c = *datastr;
+        if (c == '\n' || c == '\r')
         {
             buf[i++] = '\\';
-            buf[i] = 'n';
-            continue;
+            c = c == '\n' ? 'n' : 'r';
         }
-
-        buf[i] = *(datastr++);
+        else if (c == '"' || c == '\\')
+            buf[i++] = '\\';
+        buf[i++] = c;
     }
+    buf[i++] = '"';
+    buf[i++] = ' ';
 
-    str_setlen(buf, bufsz - 1);
-    strmemccpy(&buf[i], "\" ", (bufsz - i - 1));
-
-    write(fd, buf, i + 2);
-
-    return true;
+    return write(fd, buf, i) == i;
 }
 
 #ifndef __PCTOOL__
@@ -4085,6 +4085,8 @@ static bool read_tag(char *dest, long size,
                 src++;
                 if (*src == 'n')
                     dest[pos] = '\n';
+                else if (*src == 'r')
+                    dest[pos] = '\r';
                 else
                     dest[pos] = *src;
 
@@ -4294,19 +4296,22 @@ bool tagcache_create_changelog(struct tagcache_search *tcs)
         if (idx.flag & FLAG_DELETED)
             continue;
 
-        /* Now retrieve all tags. */
+        /* The file's name, which the import finds the entry by, and the
+         * numbers: nothing else is read back. The other tags made lines
+         * past what the import's line buffer holds, where it stops. */
         for (j = 0; j < TAG_COUNT; j++)
         {
             if (TAGCACHE_IS_NUMERIC(j))
             {
                 itoa_buf(temp, sizeof temp, (int)idx.tag_seek[j]);
                 write_tag(clfd, tagcache_tag_to_str(j), temp);
-                continue;
             }
-
-            tcs->type = j;
-            tagcache_retrieve(tcs, i, tcs->type, buf, bufsz);
-            write_tag(clfd, tagcache_tag_to_str(j), buf);
+            else if (j == tag_filename)
+            {
+                tcs->type = j;
+                tagcache_retrieve(tcs, i, tcs->type, buf, bufsz);
+                write_tag(clfd, tagcache_tag_to_str(j), buf);
+            }
         }
 
         write(clfd, "\n", 1);
@@ -4561,16 +4566,18 @@ static bool allocate_ramcache(void)
     tcramcache.hdr = NULL;
 
     struct master_header tcmh;
-    size_t alloc_size = ramcache_size(&tcmh);
-    if (!alloc_size)
+    size_t need = ramcache_size(&tcmh);
+    if (!need)
         return false;
     /* Room to grow: an update scan reloads the copy in the block it has
      * while it fits there (see reuse_ramcache), and beside playback a
-     * bigger one finds no memory free until playback stops. An eighth
-     * holds some 1500 new files on a 3 MB database. */
-    alloc_size += alloc_size / 8;
+     * bigger one finds no memory free until playback stops. An eighth,
+     * and no less than RAMCACHE_ROOM: what is added at once does not
+     * shrink with the database, and a file takes some 180 bytes. */
+    size_t alloc_size = need + MAX(need / 8, RAMCACHE_ROOM);
 
-    tc_stat.ram_wanted = alloc_size;
+    tc_stat.ram_wanted = need;
+    tc_stat.ram_block = 0;
     tc_stat.ram_free = 0;
     /* Playing or paused, free memory only: taking the rest from the
        audio buffer stops playback, an audible cut or a pause lost. A
@@ -4594,6 +4601,7 @@ static bool allocate_ramcache(void)
     tcramcache.handle = handle;
     tcramcache.hdr = core_get_data(handle);
     tc_stat.ramcache_allocated = alloc_size;
+    tc_stat.ram_block = alloc_size;
 
     memset(tcramcache.hdr, 0, sizeof(struct ramcache_header));
     memcpy(&current_tcmh, &tcmh, sizeof current_tcmh);
@@ -5525,14 +5533,8 @@ commit:
     free_tempbuf();
 #endif
 
-#ifdef HAVE_TC_RAMCACHE
-    if (tcramcache.hdr)
-    {
-        /* Import runtime statistics if we just initialized the db. */
-        if (current_tcmh.serial == 0)
-            queue_post(&tagcache_queue, Q_IMPORT_CHANGELOG, 0);
-    }
-#endif
+    /* the statistics a rebuild saved come back with changelog_take, the
+       walk known complete and the RAM copy left where it is */
 
     cpu_boost(false);
 }
@@ -5636,10 +5638,75 @@ static void update_scan(void)
     tc_phase(TC_PH_IDLE);
 }
 
+/* Play counts, ratings and positions a rebuild saved, put back once a
+ * walk has been through every root: before that their files may not be
+ * in yet. Lines already taken in are skipped (FLAG_DIRTYNUM), so the
+ * pass that follows an interrupted one loses nothing. */
+static void changelog_take(void)
+{
+    if (!tc_stat.ready || !walk_done
+        || !db_file_exists(TAGCACHE_FILE_CHANGELOG))
+        return;
+    if (tagcache_import_changelog())
+    {
+        /* taken in; the last one stays beside the database, the only
+           other copy of what it holds */
+        static char from[MAX_PATH], to[MAX_PATH];
+        snprintf(from, sizeof(from), "%s/" TAGCACHE_FILE_CHANGELOG,
+                 tc_stat.db_path);
+        snprintf(to, sizeof(to), "%s/" TAGCACHE_FILE_CHANGELOG_DONE,
+                 tc_stat.db_path);
+        remove(to);
+        rename(from, to);
+    }
+}
+
+/* The database built where there is none */
+static void build_db(void)
+{
+    tc_stat.updating = true;
+    tc_stat.scan_same = tc_stat.scan_changed = 0;
+    tc_stat.scan_new = tc_stat.scan_unready = 0;
+    tc_phase(TC_PH_SCAN);
+    tagcache_build();
+    tc_phase(TC_PH_IDLE);
+#ifdef HAVE_TC_RAMCACHE
+    if (global_settings.tagcache_ram)
+        load_ramcache();
+#endif
+    changelog_take();
+    tc_stat.updating = false;
+}
+
+/* The database removed and built anew. What only it holds, the play
+ * counts, ratings and positions, is saved first when it can still be
+ * read, for changelog_take; a save still waiting from an interrupted
+ * rebuild is the fuller one, and stays. */
+static void rebuild_db(void)
+{
+    static struct tagcache_search tcs;
+    tc_stat.updating = true;
+    if (tc_stat.ready && !db_file_exists(TAGCACHE_FILE_CHANGELOG))
+    {
+        /* what the queue still holds first: the track just stopped
+           wrote its position there */
+        run_command_queue(true);
+        tagcache_create_changelog(&tcs);
+    }
+#ifdef HAVE_TC_RAMCACHE
+    free_ramcache();
+#endif
+    remove_files();
+    remove_db_file(TAGCACHE_FILE_TEMP);
+    build_db();
+    tc_stat.rebuilds++;
+}
+
 static void tagcache_thread(void)
 {
     struct queue_event ev;
     bool check_done = false;
+    bool scan_asked = false;    /* Q_UPDATE: Auto Update on or not */
     cpu_boost(true);
     /* If the previous cache build/update was interrupted, commit
      * the changes first in foreground. */
@@ -5715,36 +5782,17 @@ static void tagcache_thread(void)
 #endif
                 break;
 
-            /* Rebuild and Update are identical except for
-             * either removing db files or checking for deleted
-             * entries
-             */
             case Q_REBUILD:
-            case Q_UPDATE:
-                tc_stat.updating = true;
-#ifdef HAVE_TC_RAMCACHE
-                free_ramcache();
-#endif
-                if (ev.id == Q_REBUILD)
-                {
-                    remove_files();
-                    remove_db_file(TAGCACHE_FILE_TEMP);
-                }
-                else /* Q_UPDATE */
-                {
-                    update_scan();
-                }
-                if (ev.id == Q_REBUILD)
-                    tagcache_build();
-#ifdef HAVE_TC_RAMCACHE
-                if (global_settings.tagcache_ram)
-                {
-                    load_ramcache();
-                }
-#endif
-                tc_stat.updating = false;
+                rebuild_db();
                 break;
 
+            /* An update asked for is the automatic one, run whatever
+             * the setting: the RAM copy serves the lists meanwhile and
+             * keeps its block, which freed beside playback would not
+             * come back before playback stops. */
+            case Q_UPDATE:
+                scan_asked = true;
+                /* fallthrough */
             case Q_START_SCAN:
                 check_done = false;
                 /* fallthrough */
@@ -5770,8 +5818,28 @@ static void tagcache_thread(void)
                         load_ramcache();
                 }
 #endif
-                if (check_done || !tc_stat.ready)
+                if (check_done)
                     break ;
+                if (!tc_stat.ready)
+                {
+                    scan_asked = false;
+#ifdef HAVE_SHELL
+                    /* No database at all, a first start or its files
+                     * deleted: built without asking, the shell having
+                     * no question for it and nothing to show without
+                     * one. A commit put off by playback leaves its
+                     * entries waiting, taken in here once it stops.
+                     * One that is there but unusable is left alone:
+                     * removing it is the user's call, Rebuild Library. */
+                    if (tc_stat.readyvalid
+                        && !db_file_exists(TAGCACHE_FILE_MASTER))
+                    {
+                        build_db();
+                        check_done = true;
+                    }
+#endif
+                    break ;
+                }
 
 #ifdef HAVE_TC_RAMCACHE
                 /* The lists stay on disk, slow and contended, for as
@@ -5785,9 +5853,10 @@ static void tagcache_thread(void)
                 /* Playing or paused, the scan runs all the same: its
                  * commit borrows only memory nobody holds then, never
                  * the audio buffer (see commit) */
-                if (global_settings.tagcache_autoupdate)
+                if (global_settings.tagcache_autoupdate || scan_asked)
                 {
                     long t0 = current_tick;
+                    scan_asked = false;
                     tc_stat.updating = true;
                     /* this update's times; the boot's commit stays */
                     for (int i = TC_PH_DELETED; i <= TC_PH_AUDIO; i++)
@@ -5810,6 +5879,7 @@ static void tagcache_thread(void)
                     load_ramcache();
                 }
 #endif /* HAVE_RC_RAMCACHE */
+                changelog_take();
                 /* the generation, bumped right below, comes with it:
                    no reader sees the one without the other */
                 tc_stat.updating = false;

@@ -724,7 +724,7 @@ static const char *const root_ctx[] = { "by artist", "by album", "by genre",
 enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
        MA_REMOVE, MA_MOVE, MA_RESHUFFLE, MA_PAUSE, MA_RATING, MA_ADDPL, MA_RENAME,
        MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL, MA_PLREMOVE,
-       MA_PLREMOVE_OK, MA_REMOVE_OK, MA_PREVQ_OK };
+       MA_PLREMOVE_OK, MA_REMOVE_OK, MA_PREVQ_OK, MA_REBUILD_OK };
 #define MENU_MAX    8
 #define MENU_SEP_H  9
 static struct item menu_items[MENU_MAX];    /* the browser's menu */
@@ -788,7 +788,9 @@ static bool soon_db;    /* Podcasts' or Audiobooks' list waits on the database *
    core's own settings, which apply and save at once; links open screens
    only the core has */
 /* P_PANEL: a panel over this one, its off the PANEL_ index */
-enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO, P_PANEL };
+enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO, P_PANEL, P_ACTION };
+/* P_ACTION's, in off: the database scanned now, or removed and built anew */
+enum { ACT_UPDATE, ACT_REBUILD };
 enum { PANEL_FX, PANEL_BATTERY };
 /* what an info row reads, in its off */
 enum { INFO_VERSION, INFO_STORAGE, INFO_BATTERY };
@@ -845,6 +847,8 @@ static const struct prow general_rows[] = {
 #endif
     { P_HEADER, -1, "Collections", 0, false },
     PR_SET(LANG_TAGCACHE_AUTOUPDATE, tagcache_autoupdate),
+    { P_ACTION, -1, "Update Library", ACT_UPDATE, false },
+    { P_ACTION, -1, "Rebuild Library", ACT_REBUILD, false },
     { P_HEADER, -1, "System", 0, false },
     PR_LINK(LANG_TIME_MENU),
     PR_LINK(LANG_LANGUAGE),
@@ -3824,6 +3828,10 @@ static bool pod_known, bk_known;    /* restored or walked: empty is empty */
 static int db_regens;   /* times a scan's changes had the lists redone */
 static bool db_updating;    /* an update scan runs: empty panels say so */
 static int db_checked;      /* its files so far */
+/* General's Update Library was pressed, the scan count then: its end is
+   told in a toast */
+static bool lib_asked;
+static int lib_scans;
 static int db_gen_seen;     /* the database's changes the lists took in */
 static int pp_saves;
 
@@ -4634,9 +4642,10 @@ static void art_log(int fd)
     static const char *const commits[] = {
         "none yet", "written", "nothing new", "no buffer, next boot",
         "buffer too small, next boot", "cancelled", "failed" };
-    rb->fdprintf(fd, "database: auto update %s, %d scans changed it, %d redone\n",
+    rb->fdprintf(fd, "database: auto update %s, %d scans changed it, %d redone, "
+                 "%d rebuilds\n",
                  rb->global_settings->tagcache_autoupdate ? "on" : "off",
-                 ts->generation, db_regens);
+                 ts->generation, db_regens, ts->rebuilds);
     rb->fdprintf(fd, "database: %d scans, last %ld ms; commit %s, "
                  "buffer %ld KB%s%s (%ld KB wanted)\n",
                  ts->scans, ts->scan_ticks * (1000 / HZ),
@@ -4673,11 +4682,20 @@ static void art_log(int fd)
                  ts->unready_rc, ts->ready ? "yes" : "no");
     static const char *const rams[] = {
         "none tried", "loaded", "no memory", "read failed" };
-    rb->fdprintf(fd, "database: RAM copy %s, %d loads, last %s, %ld KB wanted, "
-                 "%ld KB free\n",
+    /* the block is the last one given, kept or not since: what it left
+       the database to grow by is the difference */
+    rb->fdprintf(fd, "database: RAM copy %s, %d loads, last %s; it takes %ld KB",
                  rb->global_settings->tagcache_ram ? "on" : "off",
-                 ts->ram_loads, rams[ts->ram_result], ts->ram_wanted / 1024,
-                 ts->ram_free / 1024);
+                 ts->ram_loads, rams[ts->ram_result], ts->ram_wanted / 1024);
+    if (ts->ram_block)
+        rb->fdprintf(fd, ", in a %ld KB block (%ld KB to grow)\n",
+                     ts->ram_block / 1024,
+                     (ts->ram_block - ts->ram_wanted) / 1024);
+    else if (ts->ram_result == TC_RAM_NOMEM)
+        rb->fdprintf(fd, ", got no block (%ld KB free then)\n",
+                     ts->ram_free / 1024);
+    else
+        rb->fdprintf(fd, "\n");
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index, "
                      "%d found changed at their source\n",
@@ -6128,6 +6146,26 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
             if (buf[i] >= 'a' && buf[i] <= 'z')
                 buf[i] -= 'a' - 'A';
         text(ox + TEXT_INSET, y + 8, buf, F_CAP, mix(C_BG, C_MUTED, al));
+        return;
+    }
+    if (p->kind == P_ACTION)
+    {
+        /* Rebuild asks first; Update says how far its scan is */
+        struct tagcache_stat *st = rb->tagcache_get_stat();
+        const char *v = ">";
+        if (p->off == ACT_UPDATE)
+        {
+            v = st->ready ? "" : "Not ready";
+            if (st->updating)
+            {
+                rb->snprintf(buf, sizeof(buf), "%d files", st->processed_entries);
+                v = buf;
+            }
+        }
+        if (v[0])
+            r.trail[0] = (struct row_part){ .kind = RP_TEXT, .gap = 8, .s = v,
+                                            .muted = p->off == ACT_UPDATE };
+        w_row(&r);
         return;
     }
     if (p->kind == P_INFO)
@@ -11144,7 +11182,12 @@ static void header_for(int d)
         const struct column *up = &cols[d - 1];
         const struct item *it = &up->items[up->sel];
         char sb[96];
-        const char *sub = row_sub(up, it, sb, sizeof(sb));
+        /* Rebuild Library's question: what it costs. The play counts,
+           ratings and positions live in the database alone, and are
+           carried over only from one that can still be read. */
+        const char *sub = up->kind != K_PANEL ? row_sub(up, it, sb, sizeof(sb))
+                          : tagcache_is_usable() ? "Playback stops. Play counts are kept."
+                          : "Playback stops. Play counts are lost.";
         if (!sub || !sub[0])
             sub = up->kind == K_TRACKS || up->kind == K_EPISODES || up->kind == K_PLTRACKS
                   ? hdrs[d - 1].ctx[0] : "";
@@ -12564,6 +12607,7 @@ static void book_mark(const struct item *bk_it, bool done)
     toast_show(TK_DONE, TI_KIND, done ? "Marked as finished" : "Marked as unfinished", NULL);
 }
 
+static void lib_rebuild(void);
 static void menu_act(void)
 {
     struct column *m = &cols[depth];
@@ -12617,6 +12661,10 @@ static void menu_act(void)
             break;
         case MA_CANCEL:
             start_level(depth - 1, "back");
+            break;
+        case MA_REBUILD_OK:
+            start_level(depth - 1, "back");
+            lib_rebuild();
             break;
         case MA_PLREMOVE_OK:
             pl_track_remove();
@@ -12809,6 +12857,33 @@ static void panel_select(void)
             panel_open(n, fx_rows, ARRAYLEN(fx_rows), &pst[1]);
         header_for(depth + 1);
         start_level(depth + 1, "enter");
+        return;
+    }
+    if (p->kind == P_ACTION && p->off == ACT_UPDATE)
+    {
+        /* one at a time; nothing to scan against without a database,
+           which builds itself when there is none */
+        struct tagcache_stat *st = rb->tagcache_get_stat();
+        if (!st->ready || st->updating)
+            return;
+        lib_asked = true;
+        lib_scans = st->scans;
+        tagcache_update();
+        tick();
+        return;
+    }
+    if (p->kind == P_ACTION)    /* ACT_REBUILD: asked first */
+    {
+        if (depth >= MAX_LEVELS - 1)
+            return;
+        struct column *m = &cols[depth + 1];
+        menu_reset(m, menu_items);
+        m->ar = &arenas[depth + 1];
+        menu_add(m, MA_CANCEL, "Cancel");
+        menu_add(m, MA_REBUILD_OK, "Rebuild Library");
+        header_for(depth + 1);
+        tick();
+        start_level(depth + 1, "menu");
         return;
     }
     if (p->kind == P_LINK && p->lang == LANG_TIME_MENU)
@@ -13930,7 +14005,22 @@ static bool db_gen_watch(void)
     int checked = db_checked;
     db_updating = st && st->updating;
     db_checked = db_updating ? st->processed_entries : 0;
-    bool moved = home_on && (db_updating != was || db_checked != checked);
+    /* General's Update Library row counts along */
+    bool moved = (home_on || cols[depth].kind == K_PANEL)
+                 && (db_updating != was || db_checked != checked);
+    if (lib_asked && st && st->scans != lib_scans && !st->updating)
+    {
+        char d[40] = "Nothing new";
+        if (st->scan_new && st->scan_changed)
+            rb->snprintf(d, sizeof(d), "%d added, %d changed", st->scan_new,
+                         st->scan_changed);
+        else if (st->scan_new || st->scan_changed)
+            rb->snprintf(d, sizeof(d), "%d %s", st->scan_new + st->scan_changed,
+                         st->scan_new ? "added" : "changed");
+        toast_show(TK_DONE, TI_KIND, "Library updated", d);
+        lib_asked = false;
+        moved = true;
+    }
     /* the core bumps the generation once its RAM copy is back, or
        could not come back: the lists read from disk then */
     if (!st || !st->ready || st->generation == db_gen_seen)
@@ -14840,6 +14930,62 @@ static void UNUSED_ATTR upd_progress(int step)
     w_bar(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, 4, met->radius ? 2 : 0, step + 1, 4,
           C_SURFACE, C_ACCENT);
     rb->lcd_update();
+}
+
+/* General's Rebuild Library: playback stops, for the commit's memory and
+   because nothing it plays from will be left, and the core removes the
+   database and builds it anew. The screen is held meanwhile: there is no
+   library to show. Its stages: the play counts saved and the old files
+   removed, the walk (the first half of the bar, when the files can be
+   counted ahead), the commit (the second), the play counts put back.
+   Plugged in on the way, the walk gives up and the core starts over
+   once out. */
+static void lib_rebuild(void)
+{
+    enum { PREPARING, WALKING, SAVING, FINISHING };
+    struct tagcache_stat *st = rb->tagcache_get_stat();
+    int n0 = st->rebuilds, stage = PREPARING;
+    rb->audio_stop();
+    tagcache_rebuild();
+    rb->button_clear_queue();
+    while ((st = rb->tagcache_get_stat())->rebuilds == n0)
+    {
+        /* the walk is the core at work with no database left: a scan
+           this waits behind still has one */
+        if (st->commit_step > 0)
+            stage = SAVING;
+        else if (stage == SAVING)
+            stage = FINISHING;
+        else if (stage == PREPARING && !st->ready && st->phase != TC_PH_IDLE
+                 && st->phase != TC_PH_READERS)
+            stage = WALKING;
+        char sub[32];
+        int bar = stage == FINISHING ? 256 : 0;
+        rb->strlcpy(sub, stage == PREPARING ? "Preparing" : stage == SAVING ? "Saving"
+                         : "Finishing", sizeof(sub));
+        if (stage == WALKING)
+        {
+            rb->snprintf(sub, sizeof(sub), "%d files", st->processed_entries);
+            bar = st->progress >= 0 ? st->progress * 128 / 100 : BAR_UNKNOWN;
+        }
+        else if (stage == SAVING)
+            bar = 128 + (st->commit_step - 1) * 128
+                        / MAX(1, tagcache_get_max_commit_step());
+        upd_screen("Rebuilding Library", sub, UPD_BAR_Y - 18);
+        w_bar(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, 4, met->radius ? 2 : 0,
+              bar, 256, C_SURFACE, C_ACCENT);
+        rb->lcd_update();
+        rb->reset_poweroff_timer();
+        long b = rb->button_get_w_tmo(HZ / 10);
+        if (b & SYS_EVENT)
+            rb->default_event_handler(b);
+    }
+    if (st->ready)
+    {
+        char n[24];
+        rb->snprintf(n, sizeof(n), "%d tracks", st->total_entries);
+        toast_show(TK_DONE, TI_KIND, "Library rebuilt", n);
+    }
 }
 
 /* -1: the interface is not up, the core asks; 0: later; 1: restart, the

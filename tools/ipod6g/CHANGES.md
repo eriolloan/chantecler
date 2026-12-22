@@ -463,6 +463,64 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Update Library et Rebuild Library dans Settings › General
+- **Portée** : `apps/tagcache.c` (`rebuild_db`, `build_db`,
+  `changelog_take`, `Q_UPDATE`), `apps/shell/shell.c` (lignes `P_ACTION`,
+  `lib_rebuild`).
+- **Constat** : aucune commande manuelle sur la base. Tout reposait sur
+  Auto Update, et une base abîmée ne se réparait qu'en supprimant ses
+  fichiers depuis l'ordinateur — après quoi rien ne la reconstruisait :
+  c'est le menu d'origine, absent du shell, qui proposait
+  l'initialisation (« Database not ready » indéfiniment, vérifié au
+  simulateur).
+- **Cause** : fonctions du cœur jamais câblées dans le shell. Celles du
+  cœur avaient en outre deux défauts : la mise à jour manuelle libérait la
+  copie RAM avant de scanner (pendant la lecture, elle ne revenait qu'à
+  l'arrêt), et la reconstruction perdait compteurs de lecture, notes et
+  positions des podcasts et livres, qui ne vivent que dans la base.
+- **Correction** : deux lignes sous Collections. **Update Library** lance
+  le scan automatique quel que soit le réglage Auto Update (copie RAM
+  conservée), compte les fichiers sur sa ligne et annonce le résultat
+  dans un toast. **Rebuild Library** demande confirmation, arrête la
+  lecture, puis tient l'écran (« Rebuilding Library », barre : parcours
+  puis enregistrement). Le cœur sauve d'abord les données de lecture
+  (file d'écritures vidée, puis changelog), supprime et reconstruit la
+  base, les réimporte une fois un parcours complet terminé, puis efface
+  le changelog ; un parcours interrompu (USB) reprend seul et l'import
+  attend le suivant. Le changelog du cœur était défectueux (premier essai
+  sur l'appareil : positions de podcasts perdues) : `write_tag` répétait
+  le premier saut de ligne d'un tag jusqu'au bout de son tampon, puis
+  pouvait fermer la valeur par un octet nul, où l'import cessait de lire
+  tout le fichier. `write_tag` est réécrit, la ligne ne porte plus que le
+  nom du fichier et les nombres (tout ce que l'import relit), et le
+  changelog importé est gardé en `database_changelog.done.txt` au lieu
+  d'être effacé. La question dit « Play counts are kept » ou « are
+  lost » selon que l'ancienne base est lisible. Enfin une base absente
+  est construite d'office au démarrage ; une base présente mais
+  illisible n'est jamais effacée sans Rebuild Library.
+- **Résultat** : au simulateur, reconstruction 273 entrées (dont 162
+  supprimées) → 111, données de lecture identiques sur les 39 fichiers
+  qui en portaient, position de la piste en cours comprise, et sur deux
+  fichiers au commentaire de plusieurs lignes (perdues avant le
+  correctif) ; base corrompue reconstruite ; base absente construite au
+  démarrage.
+
+### Copie RAM de la base : marge d'au moins 256 Ko, journal lisible
+- **Portée** : `apps/tagcache.c` (`allocate_ramcache`), ligne
+  `database: RAM copy` du journal.
+- **Constat** : le journal affichait `833 KB wanted, 0 KB free`, lu comme
+  une marge épuisée.
+- **Cause** : affichage trompeur. « free » n'était renseigné qu'en cas
+  d'échec, et « wanted » valait la taille avec marge au premier
+  chargement, sans marge aux suivants. La marge réelle était d'environ
+  107 Ko : un huitième d'une base passée de 3,2 Mo à 0,85 Mo depuis sa
+  reconstruction, soit ~580 fichiers au lieu de ~1 500.
+- **Correction** : marge d'un huitième, jamais moins de 256 Ko (~1 400
+  fichiers ajoutés d'un coup) ; le journal donne la taille de la base en
+  RAM, celle du bloc et la marge, ou la mémoire libre lors d'un refus.
+- **Résultat** : au simulateur, `it takes 50 KB, in a 306 KB block
+  (256 KB to grow)`.
+
 ### Le son part en ~1 s depuis le silence, épisodes compris
 - **Portée** : `apps/shell/shell.c` (`ep_spot`, `np_play`, chargeur de
   pochettes).

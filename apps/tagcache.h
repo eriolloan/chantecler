@@ -111,7 +111,9 @@ struct tagcache_stat {
     /* the RAM copy's last load, for the shell's journal */
     int  ram_result;         /* enum tc_ram */
     int  ram_loads;          /* loads tried since boot */
-    long ram_wanted;         /* bytes the copy asked for */
+    long ram_wanted;         /* bytes the database takes in RAM */
+    long ram_block;          /* bytes of the block it got, its room to
+                                grow included; 0 when it got none */
     long ram_free;           /* bytes free then, when it got none */
     /* where the database thread is, since when, and how long each of
        its phases took last (enum tc_phase), for the shell's journal */
@@ -127,6 +129,7 @@ struct tagcache_stat {
     /* the last update scan's files: already in, changed (re-added), new,
        and those it could not look up, the database not ready */
     int  scan_same, scan_changed, scan_new, scan_unready;
+    int  rebuilds;           /* rebuilds asked for and run since boot */
     /* the database's readiness dropped: how often, the last time why
        (enum tc_unready) and on which tag file, and the open() result */
     int  unready_count, unready_why, unready_tag, unready_rc;
