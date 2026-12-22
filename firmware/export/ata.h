@@ -164,6 +164,11 @@ int ata_num_drives(int first_drive);
 
 long ata_last_disk_activity(void);
 int ata_spinup_time(void); /* ticks */
+/* iPod 6G: power-ups and error resets since boot, for the shell's journal */
+int ata_wake_count(void);
+int ata_reset_count(void);
+void ata_command_stats(unsigned long *n, unsigned long *avg_us, unsigned long *max_us,
+                       unsigned long *yields);
 
 /* Returns 1 if drive is solid-state */
 static inline int ata_disk_isssd(void)

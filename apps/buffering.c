@@ -1577,6 +1577,14 @@ size_t buf_used(void)
     return used;
 }
 
+/* The same without the lock, for a UI that polls it: the lock is held
+   across a bitmap's decode and a rebuffer's read, and a figure that is
+   off for one look costs a heuristic nothing */
+size_t buf_used_peek(void)
+{
+    return bytes_used();
+}
+
 void buf_set_watermark(size_t bytes)
 {
     conf_watermark = bytes;

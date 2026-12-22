@@ -107,6 +107,7 @@ bool buf_signal_handle(int handle_id, bool signal);
 
 size_t buf_length(void);
 size_t buf_used(void);
+size_t buf_used_peek(void);
 
 /* Settings */
 void buf_set_base_handle(int handle_id);

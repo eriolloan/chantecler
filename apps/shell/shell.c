@@ -152,8 +152,9 @@ static unsigned long resume_us[2];  /* resume_find worst: playlist, tags */
 /* walks for the episodes or the books: over every file, over those found */
 static unsigned fw_full, fw_cached;
 /* the panels' walks, their slowest: one entry read, one walk's end
-   (lists read again), and the begin of a walk */
-static unsigned long sw_entry_max, sw_done_max, sw_begin_max;
+   (lists read again), the begin of a walk, and a slice's reads past
+   the other kinds' files */
+static unsigned long sw_entry_max, sw_done_max, sw_begin_max, sw_skip_max;
 
 /* ---------- frame statistics ---------- */
 #define MAX_SESSIONS 80
@@ -225,8 +226,10 @@ static struct wd {
     const char *watch;          /* the slowest watcher of the pass */
     unsigned long watch_us;
     long btn;                   /* the last button the pass handled */
+    bool woke;                  /* the drive, down as the pass began */
 } wds[WD_N];
 static int wd_count;
+static bool wd_disk0;           /* the drive was powered as the pass began */
 /* the slowest watcher of the pass under way */
 static const char *wd_ww_name;
 static unsigned long wd_ww_us;
@@ -264,11 +267,16 @@ static const char *leaf_name(const char *path)
 /* the pod/book panels walk every filename in the database: disk reads
    entry by entry even with the database in RAM, seconds when the drive
    is busy behind the streaming queue (3-6 s measured on device). Owed
-   walks wait for a quiet drive instead; this target's drive is a card,
-   waking it costs nothing. */
+   walks go a slice per pass (sw_step). */
 #define OWE_POD  1u
 #define OWE_BOOK 2u
 static unsigned scans_owed;
+/* the drive asked of the loader thread (disk_up), and how often since
+   boot; the simulator's has no power state */
+#ifndef SIMULATOR
+static bool disk_wake_want;
+#endif
+static int disk_wakes;
 /* from building a queue in silence to hearing it: the first buffering
    competes with whatever holds the disk (the boot update scan held it
    ~2 s on device before it learnt to pause) */
@@ -459,7 +467,7 @@ static void session_frame(unsigned long start_us, unsigned long draw_us)
             h->dec = dec_prev;
             struct mp3entry *id3 = playing_id3();
             h->elapsed = id3 ? id3->elapsed : 0;
-            h->buf_kb = buf_used() / 1024;
+            h->buf_kb = buf_used_peek() / 1024;
             h->disk = storage_disk_is_active();
 #ifdef HAVE_THREAD_CPU_TIME
             cpu_thief(h);
@@ -508,8 +516,9 @@ static void wd_note(unsigned long work_us, unsigned long handle_us,
     w->np = np;
     w->tk = tk;
     w->disk = storage_disk_is_active();
+    w->woke = w->disk && !wd_disk0;
     w->dec = art_decoding;
-    w->buf_kb = buf_used() / 1024;
+    w->buf_kb = buf_used_peek() / 1024;
     w->s = seg_cur;
     w->s.draw = seg_prev.draw;
     w->s.lcd = seg_prev.lcd;
@@ -617,7 +626,8 @@ static void write_log(void)
                      w->up_s, MS(w->work_us), w->what, w->view,
                      w->np ? ", NP" : "", w->tk ? ", transition" : "",
                      w->audio, w->buf_kb / 1024,
-                     w->disk ? ", drive on" : "", w->dec ? ", decoding" : "");
+                     w->woke ? ", drive woken by the pass" : w->disk ? ", drive on" : "",
+                     w->dec ? ", decoding" : "");
         rb->fdprintf(fd, "    handle %lu.%lu, steps %lu.%lu, update %lu.%lu, clock %lu.%lu, draw %lu.%lu, lcd %lu.%lu, after %lu.%lu",
                      MS(w->handle_us), MS(w->s.input - w->handle_us),
                      MS(w->s.update), MS(w->s.clock),
@@ -636,6 +646,20 @@ static void write_log(void)
                  fw_full, fw_cached);
     rb->fdprintf(fd, "walk slowest: entry %lu.%lu ms, end %lu.%lu ms, begin %lu.%lu ms\n",
                  MS(sw_entry_max), MS(sw_done_max), MS(sw_begin_max));
+    unsigned long cmds = 0, cmd_avg = 0, cmd_max = 0, cmd_yields = 0;
+#ifdef SIMULATOR
+    int wakes = 0, resets = 0;
+#else
+    int wakes = ata_wake_count(), resets = ata_reset_count();
+    ata_command_stats(&cmds, &cmd_avg, &cmd_max, &cmd_yields);
+#endif
+    rb->fdprintf(fd, "walk slowest read past other files: %lu.%lu ms\n", MS(sw_skip_max));
+    rb->fdprintf(fd, "drive: %d wakes since boot (%d by the loader for the loop), last %d ms; "
+                 "%d error resets\n",
+                 wakes, disk_wakes, (int)(storage_spinup_time() * (1000 / HZ)), resets);
+    rb->fdprintf(fd, "drive commands: %lu, %lu.%lu ms each on average, %lu.%lu ms at most; "
+                 "%lu yields waiting for the drive past the 2 ms polled on the spot\n",
+                 cmds, MS(cmd_avg), MS(cmd_max), cmd_yields);
     rb->close(fd);
 }
 
@@ -1218,8 +1242,12 @@ static bool fw_begin(struct fwalk *w, int kind, struct tagcache_search *tcs, str
 }
 
 /* the next file of the kind: its path in tcs_buf, the search on its
-   entry */
-static bool fw_next(struct fwalk *w)
+   entry. A walk over every file reads past those of the other kinds, a
+   whole music library between two episodes: with later, it stops there
+   once budget_us have passed since t0, says so, and the next call takes
+   up from that file. */
+static bool fw_next_in(struct fwalk *w, unsigned long t0, unsigned long budget_us,
+                       bool *later)
 {
     struct tagcache_search *tcs = w->tcs;
     struct fwlist *l = w->l;
@@ -1234,7 +1262,14 @@ static bool fw_next(struct fwalk *w)
     while (rb->tagcache_get_next(tcs, tcs_buf, sizeof(tcs_buf)))
     {
         if (!fw_is(w->kind, tcs_buf))
+        {
+            if (later && NOW_US() - t0 >= budget_us)
+            {
+                *later = true;
+                return false;
+            }
             continue;
+        }
         size_t len = rb->strlen(tcs_buf) + 1;
         if (l->n < FW_IDS && l->used + len <= FW_POOL)
         {
@@ -1250,6 +1285,11 @@ static bool fw_next(struct fwalk *w)
     }
     w->done = true;
     return false;
+}
+
+static bool fw_next(struct fwalk *w)
+{
+    return fw_next_in(w, 0, 0, NULL);
 }
 
 /* the search closed; a walk over every file that ran to its end, the
@@ -2708,9 +2748,8 @@ static bool idx_tag(struct tagcache_search *tcs, int idx, int tag, char *buf, lo
 
 /* an episode's saved spot, read fresh at launch: handed to the core
    before the buffering, which then starts at the resume byte instead of
-   the file's first. The core's autoresume learns the spot only after the
-   track is buffered from byte 0, and the codec's hunt for it against a
-   buffer still filling took 2.2 s on device (opus, DIAG snd). */
+   the file's first. The core's autoresume learns the spot only once the
+   track is being buffered from byte 0. */
 static void ep_spot(int idx, long *el, long *off)
 {
     *el = *off = 0;
@@ -3080,12 +3119,31 @@ static int n_want_big, n_want_th;
 static bool art_idle, art_poked, art_quit;
 static struct event_queue art_q;
 static unsigned int art_tid;
+
+/* a cover the screen waits for, read back from its cache: the read is
+   made at the interface's priority. At the loader's own, the lowest, a
+   thread that yields waiting for the drive is passed over sixteen times
+   for each turn it takes while the interface has work (the scheduler's
+   rule for a lower priority), and the cover comes that much later. */
+static void art_urgent(bool on)
+{
+#ifdef HAVE_PRIORITY_SCHEDULING
+    if (art_tid)
+        rb->thread_set_priority(art_tid, on ? PRIORITY_USER_INTERFACE : PRIORITY_BACKGROUND);
+#else
+    (void)on;
+#endif
+}
+
 static long art_stack[0x4000 / sizeof(long)];
 static int art_fd_idx = -1, art_fd_big = -1, art_fd_th = -1;
 static struct mp3entry art_id3;
 static char art_path[MAX_PATH], art_img[MAX_PATH];
 static struct {
     int dec, none, rd, again;
+    int kept, same, redo;       /* "no cover" answers of earlier sessions */
+    int probed;                 /* files read looking for an embedded picture */
+    unsigned long none_max;     /* the longest lookup that found none */
     unsigned long dec_max, dec_sum, rd_max, rd_sum;
 } ast;
 
@@ -3233,8 +3291,16 @@ static void art_open(void)
         int slot = IDX_SLOT(e.v);
         if (!(e.v & 1))
         {
-            idx_drop(e.key);
-            stale = true;
+            /* no cover: with what that was read off (none_sig), it
+               stands until the loader finds that changed; without, it
+               was a cover's end and is looked for again */
+            if (e.sig)
+                idx_set(e.key, 0, e.sig);
+            else
+            {
+                idx_drop(e.key);
+                stale = true;
+            }
         }
         else if (slot < nown)
         {
@@ -3245,8 +3311,10 @@ static void art_open(void)
         else
             stale = true;
     }
+    for (int i = 0; i < aidx_n; i++)
+        ast.kept += !(aidx[i].v & 1);
     for (int i = aidx_n - 1; i >= 0; i--)
-        if (owner[IDX_SLOT(aidx[i].v)] != aidx[i].key)
+        if ((aidx[i].v & 1) && owner[IDX_SLOT(aidx[i].v)] != aidx[i].key)
         {
             aidx_n--;
             rb->memmove(&aidx[i], &aidx[i + 1], (aidx_n - i) * sizeof(aidx[0]));
@@ -3300,8 +3368,11 @@ static bool art_embeds(void)
 }
 
 /* the first file beside art_path that embeds a cover, into art_path and
-   art_id3 */
+   art_id3. Three files with a picture the decoder does not take (PNG)
+   end the search: the rest of the show has the same, and reading a file's
+   tags goes through the whole picture, over a megabyte each. */
 #define EMB_SCAN 64
+#define EMB_OTHER 3
 static bool art_first_embedded(void)
 {
     char *sl = rb->strrchr(art_path, '/');
@@ -3314,13 +3385,17 @@ static bool art_first_embedded(void)
         return false;
     size_t dl = sl + 1 - art_path;
     bool ok = false;
+    int other = 0;
     struct dirent *de;
-    for (int n = 0; !ok && n < EMB_SCAN && (de = rb->readdir(dir)); n++)
+    for (int n = 0; !ok && other < EMB_OTHER && n < EMB_SCAN && (de = rb->readdir(dir)); n++)
     {
         if (de->d_name[0] == '.' || (rb->dir_get_info(dir, de).attribute & ATTR_DIRECTORY))
             continue;
         rb->strlcpy(art_path + dl, (const char *)de->d_name, sizeof(art_path) - dl);
-        ok = rb->get_metadata(&art_id3, -1, art_path) && art_embeds();
+        bool read = rb->get_metadata(&art_id3, -1, art_path);
+        ast.probed++;
+        ok = read && art_embeds();
+        other += read && !ok && art_id3.has_embedded_albumart;
     }
     rb->closedir(dir);
     return ok;
@@ -3335,10 +3410,54 @@ static bool art_first_embedded(void)
    art_sig_was: that older signature, still in the cache's index; equal,
    the source is the same and the entry is rewritten. */
 static uint32_t art_sig, art_sig_was;
+/* art_decode's false is an answer: it looked and there is no cover. Not
+   so when it could not look (the file's tags unread) or when a picture
+   it found would not decode. */
+static bool art_none;
 
 static uint32_t src_sig(const char *path, uint32_t a, uint32_t b)
 {
     uint32_t h = name_key(path) ^ a * 2654435761u ^ b * 40503u;
+    return h ? h : 1;
+}
+
+/* what "no cover" was read off, as a number: an episode's own file, or
+   all that its show's folder holds, names and sizes. While that stays,
+   the answer stands and is not looked for again: a show whose episodes
+   carry a PNG picture had its 23 files read for one every session, 25 s
+   of the loader in which no other cover came (on device). 0: not kept,
+   as for an album, whose lookup is one file's. */
+static uint32_t none_sig(const char *path, int how)
+{
+    if (how == AH_EPISODE)
+    {
+        int fd = rb->open(path, O_RDONLY);
+        if (fd < 0)
+            return 0;
+        uint32_t size = (uint32_t)rb->ffilesize(fd);
+        rb->close(fd);
+        return src_sig(path, size, 1);
+    }
+    if (how != AH_SHOW)
+        return 0;
+    static char dir[MAX_PATH];
+    rb->strlcpy(dir, path, sizeof(dir));
+    char *sl = rb->strrchr(dir, '/');
+    if (!sl)
+        return 0;
+    *sl = '\0';
+    DIR *d = rb->opendir(dir[0] ? dir : "/");
+    if (!d)
+        return 0;
+    uint32_t h = 2166136261u;
+    struct dirent *de;
+    while ((de = rb->readdir(d)))
+    {
+        for (const char *s = (const char *)de->d_name; *s; s++)
+            h = (h ^ (unsigned char)*s) * 16777619u;
+        h = (h ^ (uint32_t)rb->dir_get_info(d, de).size) * 16777619u;
+    }
+    rb->closedir(d);
     return h ? h : 1;
 }
 
@@ -3350,6 +3469,7 @@ static uint32_t src_sig(const char *path, uint32_t a, uint32_t b)
 static bool art_decode(int s, fb_data *dst, int how)
 {
     art_sig = art_sig_was = 0;
+    art_none = false;
     if (!rb->get_metadata(&art_id3, -1, art_path))
         return false;
     int pref = how == AH_SHOW ? AA_PREFER_IMAGE_FILE
@@ -3362,11 +3482,27 @@ static bool art_decode(int s, fb_data *dst, int how)
     {
         bm.width = bm.height = s;
         bm.data = (unsigned char *)art_scratch;
-        /* a show without an image file: the first episode beside it that
-           embeds one, unless the files are loose in /Podcasts or
-           /Audiobooks, where the files beside are other shows and books */
-        if (pass == 2 && how == AH_SHOW && !emb && !loose_file(art_path))
-            emb = art_first_embedded();
+        /* a show without an image file: the first file of its folder
+           that embeds one, whichever episode asks. The cache holds one
+           cover a show, and the asking episode's own had it found
+           changed, and decoded anew, each time another episode asked:
+           an Ogg picture's size is its span in the file, page headers
+           and all, bytes apart between files that carry the same one.
+           Loose in /Podcasts or /Audiobooks, the files beside are other
+           shows and books: the file's own. */
+        if (pass == 2 && how == AH_SHOW && !loose_file(art_path))
+        {
+            static char asked[MAX_PATH];
+            rb->strlcpy(asked, art_path, sizeof(asked));
+            if (art_first_embedded())
+                emb = true;
+            else
+            {
+                /* none within reach: the asking file's, if it has one */
+                rb->strlcpy(art_path, asked, sizeof(art_path));
+                emb = emb && rb->get_metadata(&art_id3, -1, art_path) && art_embeds();
+            }
+        }
         if (pass != 1)
         {
             /* embedded: first when preferred, last when files are */
@@ -3408,7 +3544,10 @@ static bool art_decode(int s, fb_data *dst, int how)
         }
     }
     if (!dst || ret <= 0 || bm.width <= 0 || bm.height <= 0)
+    {
+        art_none = !art_sig;    /* every place looked in, no picture */
         return false;
+    }
     int w = MIN(bm.width, s), h = MIN(bm.height, s);
     int ox = (s - w) / 2, oy = (s - h) / 2;
     const fb_data *src = (const fb_data *)(void *)art_scratch;
@@ -3474,6 +3613,72 @@ static int slot_victim(struct artslot *s, int n, const struct artwant *keep, int
     return best;
 }
 
+/* how long the screen waited for a cover it asked for, for the journal:
+   from the frame that first drew its empty square to its arrival, while
+   every frame between went on asking. One in the cache is a read and
+   should come at once; one to decode waits for a still screen first.
+   The loader does one job at a time: the longest that ended with a
+   cover still waited for is named. */
+#define AW_N 8
+static struct { uint32_t key; unsigned long t0, frame; bool cached; } aw[AW_N];
+static unsigned long aw_max[2], aw_job_max;     /* to decode, in the cache */
+static int aw_late;     /* cached ones that took half a second and more */
+static long aw_max_up;  /* the uptime, in s, of the longest of those */
+static const char *art_what = "";       /* the loader's job under way */
+static const char *aw_job = "none";
+
+static bool aw_live(int i)
+{
+    return aw[i].key && aw[i].frame + 1 >= art_frame;
+}
+
+static void aw_ask(uint32_t key)
+{
+    int spare = -1;
+    for (int i = 0; i < AW_N; i++)
+    {
+        if (aw[i].key == key && aw_live(i))
+        {
+            aw[i].frame = art_frame;
+            return;
+        }
+        if (!aw_live(i))
+            spare = i;
+    }
+    if (spare < 0)
+        return;
+    aw[spare].key = key;
+    aw[spare].t0 = NOW_US();
+    aw[spare].frame = art_frame;
+    aw[spare].cached = idx_find(key) >= 0;
+}
+
+static void aw_got(uint32_t key)
+{
+    for (int i = 0; i < AW_N; i++)
+    {
+        if (aw[i].key != key)
+            continue;
+        if (aw_live(i))
+        {
+            unsigned long dt = NOW_US() - aw[i].t0;
+            if (aw[i].cached && dt > aw_max[1])
+                aw_max_up = *rb->current_tick / HZ;
+            aw_max[aw[i].cached] = MAX(aw_max[aw[i].cached], dt);
+            aw_late += aw[i].cached && dt >= 500000ul;
+        }
+        aw[i].key = 0;
+    }
+}
+
+static bool aw_waiting(void)
+{
+    for (int i = 0; i < AW_N; i++)
+        if (aw_live(i))
+            return true;
+    return false;
+}
+
 static bool art_on_screen(uint32_t key)
 {
     for (int j = 0; j < n_want_big; j++)
@@ -3495,6 +3700,8 @@ static void art_publish(struct artslot *s, uint32_t key)
     s->used = art_frame - 2;
     if (art_on_screen(key))
         art_arrival = s->t;
+    if (s != &hero)
+        aw_got(key);
 }
 
 /* art_tmp and thumb_tmp into the cache's slot, on the disk before the
@@ -3531,8 +3738,10 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
         s[v].key = 0;
         unsigned long t0 = NOW_US();
         int bytes = px * sizeof(fb_data);
+        art_urgent(true);
         bool ok = fd >= 0 && rb->lseek(fd, (off_t)IDX_SLOT(aidx[i].v) * bytes, SEEK_SET) >= 0
                   && rb->read(fd, dst, bytes) == bytes;
+        art_urgent(false);
         unsigned long dt = NOW_US() - t0;
         ast.rd++;
         ast.rd_sum += dt;
@@ -3557,7 +3766,11 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     if (!ok)
     {
         ast.none++;
-        idx_put(key, IDX_CHECKED, 0, false);    /* looked for again next session */
+        ast.none_max = MAX(ast.none_max, dt);
+        /* none, kept with what that was read off when the lookup was an
+           answer; else looked for again next session */
+        uint32_t ns = art_none && path && path[0] ? none_sig(path, how) : 0;
+        idx_put(key, IDX_CHECKED, ns, ns != 0);
         return true;
     }
     ast.dec++;
@@ -3728,13 +3941,21 @@ static bool hx_store(uint32_t key, const fb_data *px)
    decoded and added to it. False when there was nothing to do: not in the
    cache and no decode, or the screen moves and decoding waits, unless
    moving says it must not */
-static bool hero_load(const struct artwant *w, bool decode, bool moving)
+static bool hero_load(const struct artwant *asked, bool decode, bool moving)
 {
+    /* its own copy, as art_check's: the cover is named, and written to
+       the cache, by the key the load began with */
+    static struct artwant own;
+    own = *asked;
+    const struct artwant *w = &own;
     int slot = hx_find(w->key);
     if (slot >= 0)
     {
         hero.key = 0;
-        if (hx_read(slot, hero_px))
+        art_urgent(true);
+        bool got = hx_read(slot, hero_px);
+        art_urgent(false);
+        if (got)
         {
             art_publish(&hero, w->key);
             return true;
@@ -3923,12 +4144,45 @@ static void art_forget(uint32_t key)
    looked up again, not decoded. Another file or another size: decoded
    anew into its slot; none any more: the key has none. While the screen
    moves, this waits. False when there was nothing to do. */
-static bool art_check(const struct artwant *w)
+static bool art_check(const struct artwant *asked)
 {
-    int i = idx_find(w->key);
-    if (i < 0 || !(aidx[i].v & 1) || (aidx[i].v & IDX_CHECKED))
+    int i = idx_find(asked->key);
+    if (i < 0 || (aidx[i].v & IDX_CHECKED))
         return false;
-    if (NOW_US() - ui_move_us < T_ART_HOLD * 1000ul)
+    /* its own copy: the wants are the screen's, set anew by every frame
+       drawn during the disk's waits. Read again after them, this one
+       was another cover's: the Podcasts panel's cover decoded anew, the
+       wheel moved on to Audiobooks, and the book's index entry was
+       written pointing at the podcast's slot (on device, kept on disk). */
+    static struct artwant own;
+    own = *asked;
+    const struct artwant *w = &own;
+    if (!(aidx[i].v & 1))
+    {
+        /* no cover, an earlier session's answer: a folder's listing or
+           a file's size tells whether it stands. Changed, the key is
+           forgotten and looked for as one never seen. */
+        uint32_t ns = w->path[0] ? none_sig(w->path, w->how) : 0;
+        i = idx_find(w->key);
+        if (i < 0)
+            return true;
+        if (ns && ns == aidx[i].sig)
+        {
+            aidx[i].v |= IDX_CHECKED;
+            ast.same++;
+        }
+        else
+        {
+            idx_drop(w->key);
+            ast.redo++;
+            art_arrival = NOW_US();     /* the screen asks again */
+        }
+        return true;
+    }
+    /* nothing presses: the screen still, and the wheel calm as for any
+       decode. A source found changed is decoded anew here, a second or
+       two the loader cannot leave for what the screen asks next. */
+    if (NOW_US() - ui_move_us < T_ART_HOLD * 1000ul || NOW_US() - ui_input_us < HX_IDLE)
     {
         art_deferred = true;
         return false;
@@ -3968,7 +4222,10 @@ static bool art_check(const struct artwant *w)
         idx_put(w->key, v, art_sig, true);
     else
     {
-        idx_put(w->key, IDX_CHECKED, 0, art_fd_idx >= 0);  /* none: dropped from the file */
+        /* none any more: kept as such when that is an answer, else
+           dropped from the file and looked for again next session */
+        uint32_t ns = art_none && w->path[0] ? none_sig(w->path, w->how) : 0;
+        idx_put(w->key, IDX_CHECKED, ns, art_fd_idx >= 0);
         art_arrival = NOW_US();     /* nothing comes in: the screen redraws for it */
     }
     return true;
@@ -4126,6 +4383,7 @@ static bool hgp_job(void)
 {
     if (hg_bag_want)
     {
+        art_what = "the grid's album walk";
         hg_fill_bag();
         return true;
     }
@@ -4174,9 +4432,14 @@ static bool hgp_job(void)
     return false;
 }
 
+/* a cover in the cache is read back at any time; one to look for and
+   decode waits for a still screen, and for a start from silence to have
+   sounded: Now Playing asks for a new episode's own as the track is
+   launched, seconds of disk against its first buffering */
 static bool art_can(uint32_t key)
 {
-    if (idx_find(key) >= 0 || NOW_US() - ui_move_us >= T_ART_HOLD * 1000ul)
+    if (idx_find(key) >= 0
+        || (NOW_US() - ui_move_us >= T_ART_HOLD * 1000ul && !snd_req))
         return true;
     art_deferred = true;
     return false;
@@ -4320,16 +4583,39 @@ static bool hx_fill_job(void)
 static bool art_job(void)
 {
     art_deferred = false;
+#ifndef SIMULATOR
+    /* the drive woken for the loop (disk_up): its settle is this
+       thread's wait, a sector read all it takes */
+    if (disk_wake_want)
+    {
+#ifdef MAX_VARIABLE_LOG_SECTOR
+        static unsigned char sector[MAX_VARIABLE_LOG_SECTOR] STORAGE_ALIGN_ATTR;
+#else
+        static unsigned char sector[SECTOR_SIZE] STORAGE_ALIGN_ATTR;
+#endif
+        disk_wake_want = false;
+        if (!storage_disk_is_active())
+        {
+            art_what = "the drive's wake";
+            storage_read_sectors(IF_MD(0,) 0, 1, sector);
+            disk_wakes++;
+        }
+        return true;
+    }
+#endif
     /* the grid's boot file: one read, before anything else, so home's
        Music panel starts full; its write-back is idle work */
+    art_what = "the grid's file";
     if (!hg_boot_tried && hg_boot_job())
         return true;
     /* home's full-size cover: straight from its file when it is there,
        decoded only once the cache's cover is up */
     bool hw = hero_wanted && want_hero.key != hero.key && want_hero.key != hero_none
               && !art_known_none(want_hero.key);
+    art_what = "a full-size cover read";
     if (hw && hero_load(&want_hero, false, false))
         return true;
+    art_what = "a cover";
     for (int i = 0; i < n_want_big; i++)
     {
         struct artwant w = want_big[i];
@@ -4337,8 +4623,10 @@ static bool art_job(void)
             && art_load(w.key, w.seek, w.path, w.how, true))
             return true;
     }
+    art_what = "a full-size cover decoded";
     if (hw && hero_load(&want_hero, true, false))
         return true;
+    art_what = "a thumbnail";
     for (int i = 0; i < n_want_th; i++)
     {
         struct artwant w = want_th[i];
@@ -4348,10 +4636,12 @@ static bool art_job(void)
     }
     /* the Music grid's tiles: ahead of the once-a-session checks, so the
        grid fills while home idles, still behind what the screen shows */
+    art_what = "the grid";
     if (hgp_job() || hg_boot_job() || pp_job())
         return true;
     /* the covers on screen that came from the cache: still what their
        files hold? */
+    art_what = "a cover's source checked";
     for (int i = 0; i < n_want_big; i++)
         if (art_check(&want_big[i]))
             return true;
@@ -4364,6 +4654,7 @@ static bool art_job(void)
        on view for another key keeps the one buffer to itself. A start
        from silence goes first: its decode stole the disk from the first
        buffering and the sound came 2-3 s late (DIAG snd on device) */
+    art_what = "the playing track's cover";
     if (hero_pre_want && !snd_req)
     {
         /* its own copy: the UI sets the next track's during the disk's
@@ -4405,6 +4696,7 @@ static bool art_job(void)
             /* no decode yet: a later pass, once the wheel is calm */
         }
     }
+    art_what = "a thumbnail ahead";
     struct column *c = &cols[depth];
     if (!cols_busy && !np_open && c->kind == K_ALBUMS)
         for (int d = 1; d <= PREFETCH; d++)
@@ -4419,6 +4711,7 @@ static bool art_job(void)
                     && art_load(key, seek, c->items[k].file, AH_SETTING, false))
                     return true;
             }
+    art_what = "the filling";
     return hx_fill_job();
 }
 
@@ -4427,8 +4720,16 @@ static void art_thread(void)
     struct queue_event ev;
     while (!art_quit)
     {
+        unsigned long t0 = NOW_US();
         if (art_job())
         {
+            /* in the way of a cover the screen still waits for */
+            unsigned long dt = NOW_US() - t0;
+            if (dt > aw_job_max && aw_waiting())
+            {
+                aw_job_max = dt;
+                aw_job = art_what;
+            }
             rb->yield();
             continue;
         }
@@ -4446,6 +4747,41 @@ static void art_poke(void)
         art_poked = true;
         rb->queue_post(&art_q, 1, 0);
     }
+}
+
+/* the drive, for a read the loop makes in the background (a panels'
+   walk, home's counts). Powered down, its wake is ata_power_up's settle
+   delays, ~0.6 s in the thread whose read finds it so: three freezes of
+   that length in a boot on device, each walk having waited for the
+   drive to go down before it began. Down, the loader thread is asked
+   to wake it and the read waits for a later pass. */
+static bool disk_up(void)
+{
+#ifndef SIMULATOR
+    if (art_tid && !storage_disk_is_active())
+    {
+        disk_wake_want = true;
+        art_poke();
+        return false;
+    }
+#endif
+    return true;
+}
+
+/* the database read off the disk while its RAM copy is on its way
+   (boot, USB just gone, a rebuild): slow, and it contends with the load
+   itself. The copy is waited out, a minute at most each time it goes. */
+static bool ram_coming(void)
+{
+    static long since;          /* out since then; 0: in, or not wanted */
+    if (!rb->global_settings->tagcache_ram || rb->tagcache_is_in_ram())
+    {
+        since = 0;
+        return false;
+    }
+    if (!since)
+        since = *rb->current_tick | 1;
+    return TIME_BEFORE(*rb->current_tick, since + 60 * HZ);
 }
 
 static void hero_prefetch(void)
@@ -4518,6 +4854,16 @@ static const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int 
     }
     if (art_known_none(key))
     {
+        /* an earlier session's answer, not yet looked at in this one:
+           wanted, for the loader to see whether it stands */
+        if (!(aidx[idx_find(key)].v & IDX_CHECKED))
+        {
+            if (big && n_want_big < (int)ARRAYLEN(want_big))
+                want_set(&want_big[n_want_big++], key, seek, path, how);
+            else if (!big && n_want_th < WANT_THUMBS)
+                want_set(&want_th[n_want_th++], key, seek, path, how);
+            art_poke();
+        }
         *none = true;
         return NULL;
     }
@@ -4525,6 +4871,7 @@ static const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int 
         want_set(&want_big[n_want_big++], key, seek, path, how);
     else if (!big && n_want_th < WANT_THUMBS)
         want_set(&want_th[n_want_th++], key, seek, path, how);
+    aw_ask(key);
     art_poke();
     return NULL;
 }
@@ -4632,6 +4979,10 @@ static void art_log(int fd)
                  hg_swept);
     rb->fdprintf(fd, "panels: %srestored at boot, %d saves\n",
                  pp_boot ? "" : "not ", pp_saves);
+    rb->fdprintf(fd, "covers on screen: longest wait %lu.%lu ms for one in the cache (at up=%lds;"
+                     " %d of half a second and more), %lu.%lu ms for one to decode; the"
+                     " loader's longest job in the way: %s, %lu.%lu ms\n",
+                 MS(aw_max[1]), aw_max_up, aw_late, MS(aw_max[0]), aw_job, MS(aw_job_max));
     rb->fdprintf(fd, "full-size covers: %d in the cache, %d added by the filling"
                      " (album %d of %d%s), %d read (max %lu.%lu ms), %d decoded"
                      " (max %lu.%lu ms), %d written (max %lu.%lu ms), %d not\n",
@@ -4696,12 +5047,18 @@ static void art_log(int fd)
                      ts->ram_free / 1024);
     else
         rb->fdprintf(fd, "\n");
+    rb->fdprintf(fd, "database: files looked up by path: %d on the RAM copy, %d by reading the"
+                     " filename tag on disk\n", ts->find_ram, ts->find_disk);
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index, "
                      "%d found changed at their source\n",
                  ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,
                  ast.rd, MS(ast.rd_max), MS(ast.rd ? ast.rd_sum / ast.rd : 0), aidx_n,
                  ast.again);
+    rb->fdprintf(fd, "covers without art: %d known from earlier sessions, %d found still so, "
+                     "%d looked for again; longest lookup that found none %lu.%lu ms; "
+                     "%d files read looking for an embedded picture\n",
+                 ast.kept, ast.same, ast.redo, MS(ast.none_max), ast.probed);
     if (snd_n)
         rb->fdprintf(fd, "sound: %d starts from silence, last %lu ms, max %lu ms\n",
                      snd_n, snd_last_ms, snd_max_ms);
@@ -7800,14 +8157,24 @@ static bool hg_step(bool visible, bool *dirty)
     }
     /* every so often the grid as it stands becomes the next boot's
        file; a much sparser grid than the file already holds is not
-       worth a regression, so those passes are let by */
+       worth a regression, so those passes are let by. So is the grid
+       the file holds already: off screen it stands still, and saving
+       it every 90 s all the same woke the drive each time (396 saves
+       in one session on device). */
     if (!hg_save_want && TIME_AFTER(*rb->current_tick, hg_save_due))
     {
+        static uint32_t saved_sig;
         int n = 0;
+        uint32_t sig = 0;
         for (int k = 0; k < HG_N; k++)
-            n += hg_slot[k] >= 0 && hgp_state[(int)hg_slot[k]] == HGP_OK;
-        if (n >= 12 && n + 4 >= hg_saved_n)
+            if (hg_slot[k] >= 0 && hgp_state[(int)hg_slot[k]] == HGP_OK)
+            {
+                n++;
+                sig = sig * 31 + (uint32_t)hgp_seek[(int)hg_slot[k]] + k + 1;
+            }
+        if (n >= 12 && n + 4 >= hg_saved_n && sig != saved_sig)
         {
+            saved_sig = sig;
             hg_save_want = true;
             art_poke();
         }
@@ -11991,6 +12358,7 @@ static void np_toggle(bool open);
    core's start is synchronous (660 ms seen) and would freeze the
    opening */
 static long play_el, play_off;
+
 static void np_play(int idx, long el, long off)
 {
     play_pending = idx;
@@ -13840,8 +14208,9 @@ static int count_unique(int tag)
 
 /* the panels' walks, a slice per pass (sw_step): over every filename
    the first time, an entry a disk read, 0.5-1.5 s on device — never
-   taken in one pass; then over the episodes or the books the walk found
-   (fw_cache). The pod walk keeps the podcast heard last; the
+   taken in one pass, the files of other kinds read past included; then
+   over the episodes or the books the walk found (fw_cache), off the
+   disk altogether. The pod walk keeps the podcast heard last; the
    book walk the book heard last, then a second pass sums its files'
    time left. Nothing heard yet: the newest stands in. */
 #define SW_BUDGET 8000ul            /* one pass's slice, in us */
@@ -13849,7 +14218,8 @@ enum { SW_IDLE, SW_POD, SW_BOOK, SW_BOOK_LEFT };
 static struct {
     int phase;
     bool searching;
-    unsigned run;                   /* the owes this walk serves */
+    bool disk;                      /* this phase reads the disk */
+    unsigned run;                   /* the owe this walk serves */
     struct tagcache_search tcs;
     struct fwalk w;                 /* the episodes or the books only */
     struct fwlist l;                /* its finds, walking every file */
@@ -13869,10 +14239,20 @@ static void sw_stop(void)
     sw.phase = SW_IDLE;
 }
 
+/* a walk of the kind reads the disk: over every filename, its finds not
+   held, or with the database not in RAM */
+static bool sw_cold(int kind)
+{
+    struct fwcache *fc = &fw_cache[kind];
+    return !rb->tagcache_is_in_ram() || !fc->ok
+           || rb->tagcache_get_stat()->total_entries != fc->total;
+}
+
 /* a phase opened; false when the database will not take a search */
 static bool sw_begin(int phase)
 {
     sw.phase = phase;
+    sw.disk = sw_cold(phase == SW_POD ? FW_EP : FW_BOOK);
     sw.best = phase == SW_POD ? -1 : 0;
     sw.best_mt = -1;
     if (phase == SW_POD)
@@ -13980,10 +14360,9 @@ static bool home_watch(void)
     struct tagcache_stat *st = rb->tagcache_get_stat();
     if (!st || !st->ready)
         return false;
-    /* counting on the disk database contends with the boot work; wait
-       out the RAM copy when one is coming, up to a minute */
-    if (rb->global_settings->tagcache_ram && !rb->tagcache_is_in_ram()
-        && *rb->current_tick < 60 * HZ)
+    /* counting on the disk database contends with the boot work, and
+       the playlists' count reads their folder */
+    if (ram_coming() || !disk_up())
         return false;
     home_scan();
     return true;
@@ -14023,7 +14402,7 @@ static bool db_gen_watch(void)
     }
     /* the core bumps the generation once its RAM copy is back, or
        could not come back: the lists read from disk then */
-    if (!st || !st->ready || st->generation == db_gen_seen)
+    if (!st || !st->ready || st->generation == db_gen_seen || !disk_up())
         return moved;
     db_gen_seen = st->generation;
     db_regens++;
@@ -14084,21 +14463,29 @@ static bool sw_busy(void)
 static bool sw_step(void)
 {
     /* a growing buffer is a refill under way: wait it out, the state
-       keeps (the drive flag alone looks quiet between its bursts) */
+       keeps (the drive flag alone looks quiet between its bursts). The
+       figure is read without the buffer's lock, held across disk work:
+       this very line waited on it 0.6 and 1.5 s on device. */
     static size_t buf_prev;
-    size_t used = buf_used();
+    size_t used = buf_used_peek();
     bool filling = used > buf_prev;
     buf_prev = used;
     if (filling)
         return false;
     if (sw.phase == SW_IDLE)
     {
-        if (!scans_owed || storage_disk_is_active())
+        if (!scans_owed)
             return false;
-        sw.run = scans_owed;
-        scans_owed = 0;
+        /* a panel's walk at a time, each begun on its own terms: one
+           that reads the disk waits for the database's RAM copy and
+           for the drive to be up, one that does not begins at once */
+        unsigned run = scans_owed & OWE_POD ? OWE_POD : OWE_BOOK;
+        if (sw_cold(run == OWE_POD ? FW_EP : FW_BOOK) && (ram_coming() || !disk_up()))
+            return false;
+        sw.run = run;
+        scans_owed &= ~run;
         unsigned long tb = NOW_US();
-        bool ok = sw_begin(sw.run & OWE_POD ? SW_POD : SW_BOOK);
+        bool ok = sw_begin(run == OWE_POD ? SW_POD : SW_BOOK);
         sw_begin_max = MAX(sw_begin_max, NOW_US() - tb);
         if (!ok)
         {
@@ -14107,11 +14494,14 @@ static bool sw_step(void)
             return false;
         }
     }
+    else if (sw.disk && !disk_up())
+        return false;       /* the drive went down under a held walk */
     unsigned long t0 = NOW_US();
     do
     {
         unsigned long te = NOW_US();
-        if (fw_next(&sw.w))
+        bool later = false;
+        if (fw_next_in(&sw.w, t0, SW_BUDGET, &later))
         {
             if (sw.phase == SW_POD)
                 sw_pod_one(tcs_buf);
@@ -14122,24 +14512,19 @@ static bool sw_step(void)
             sw_entry_max = MAX(sw_entry_max, NOW_US() - te);
             continue;
         }
+        sw_skip_max = MAX(sw_skip_max, NOW_US() - te);
+        if (later)
+            return false;   /* the slice went into other kinds' files */
         /* the walk ran out: this phase is done */
         fw_end(&sw.w);
         sw.searching = false;
         if (sw.phase == SW_POD)
-        {
             sw_pod_done();
-            sw.run &= ~OWE_POD;
-            if (sw.run & OWE_BOOK && sw_begin(SW_BOOK))
-                continue;
-        }
         else if (sw.phase == SW_BOOK && sw.b.path[0]
                  && sw_begin(SW_BOOK_LEFT))
             continue;
         else
-        {
             sw_book_done();
-            sw.run &= ~OWE_BOOK;
-        }
         sw.phase = SW_IDLE;
         sw.run = 0;
         if (home_on)
@@ -14408,6 +14793,7 @@ static void run(void)
             ui_input_us = t_in;
         wd_ww_name = NULL;
         wd_ww_us = 0;
+        wd_disk0 = storage_disk_is_active();
         long wd_b = 0;
         while (b != BUTTON_NONE)
         {

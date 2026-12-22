@@ -192,6 +192,7 @@ struct dircache_info
 };
 
 void dircache_get_info(struct dircache_info *info);
+int dircache_peek_entries(void);
 #ifdef DIRCACHE_DUMPSTER
 void dircache_dump(void);
 #endif /* DIRCACHE_DUMPSTER */

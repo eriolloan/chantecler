@@ -81,6 +81,11 @@ static uint32_t ata_dma_flags;
 
 static const int ata_retries = ATA_RETRIES;
 static const bool ata_error_srst = true;
+/* power-ups and error resets since boot: each holds every thread waiting
+   on the drive for the settle delays (ata_power_up) */
+static int ata_wakes, ata_resets;
+int ata_wake_count(void) { return ata_wakes; }
+int ata_reset_count(void) { return ata_resets; }
 
 static int ata_reset(void);
 
@@ -100,6 +105,25 @@ static void ata_write_cbr(uint32_t volatile* reg, uint16_t data)
     *reg = data;
 }
 
+/* Between two looks at the drive's status. yield() hands the CPU to every
+   thread that wants it: with the interface drawing or the codec decoding,
+   one turn of theirs is tens of milliseconds, and a thread of lower
+   priority waits many turns. Each command then took that long whatever
+   the drive's speed, and held the drive's lock meanwhile. So the status is
+   polled on the spot for a short while first: a flash drive has answered
+   by then, a disk that seeks is waited for as before. */
+#define ATA_POLL_SPIN_US 2000
+static unsigned long ata_poll_yields;
+
+static inline void ata_poll_wait(long startusec)
+{
+    if (TIMEOUT_EXPIRED(startusec, ATA_POLL_SPIN_US))
+    {
+        ata_poll_yields++;
+        yield();
+    }
+}
+
 static int ata_wait_for_not_bsy(long timeout)
 {
     long startusec = USEC_TIMER;
@@ -110,7 +134,7 @@ static int ata_wait_for_not_bsy(long timeout)
             return 0;
         if (TIMEOUT_EXPIRED(startusec, timeout))
             RET_ERR(0);
-        yield();
+        ata_poll_wait(startusec);
     }
 }
 
@@ -125,7 +149,7 @@ static int ata_wait_for_rdy(long timeout)
             return 0;
         if (TIMEOUT_EXPIRED(startusec, timeout))
             RET_ERR(1);
-        yield();
+        ata_poll_wait(startusec);
     }
 }
 
@@ -142,7 +166,7 @@ static int ata_wait_for_start_of_transfer(long timeout)
             return 0;
         if (TIMEOUT_EXPIRED(startusec, timeout))
             RET_ERR(2);
-        yield();
+        ata_poll_wait(startusec);
     }
 }
 
@@ -653,6 +677,7 @@ static int ata_power_up(void)
 {
     logf("ata POWERUP %ld", current_tick);
 
+    ata_wakes++;
     ata_set_active();
     ide_power_enable(true);
     long spinup_start = current_tick;
@@ -902,10 +927,30 @@ static int ata_rw_chunk_internal(uint64_t sector, uint32_t cnt, void* buffer, bo
     }
 }
 
+/* the read and write commands since boot, their time and the slowest, and
+   the waits that went past the polling on the spot: for the shell's journal */
+static unsigned long ata_cmds, ata_cmd_max_us;
+static uint64_t ata_cmd_us;
+
+void ata_command_stats(unsigned long *n, unsigned long *avg_us, unsigned long *max_us,
+                       unsigned long *yields)
+{
+    *n = ata_cmds;
+    *avg_us = ata_cmds ? (unsigned long)(ata_cmd_us / ata_cmds) : 0;
+    *max_us = ata_cmd_max_us;
+    *yields = ata_poll_yields;
+}
+
 static int ata_rw_chunk(uint64_t sector, uint32_t cnt, void* buffer, bool write)
 {
     led(true);
+    long startusec = USEC_TIMER;
     int rc = ata_rw_chunk_internal(sector, cnt, buffer, write);
+    unsigned long us = USEC_TIMER - startusec;
+    ata_cmds++;
+    ata_cmd_us += us;
+    if (us > ata_cmd_max_us)
+        ata_cmd_max_us = us;
     led(false);
     return rc;
 }
@@ -998,6 +1043,7 @@ int ata_hard_reset(void)
 static int ata_reset(void)
 {
     int rc;
+    ata_resets++;
     mutex_lock(&ata_mutex);
     if (!ata_powered)
         PASS_RC(ata_power_up(), 2, 0);

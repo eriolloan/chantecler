@@ -463,6 +463,178 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Premier son en 1 s : le codec Opus et la recherche d'un fichier dans la base
+- **Portée** : `lib/rbcodec/codecs/opus.c` (`seek_ogg_page`),
+  `apps/tagcache.c` (`find_entry_ram`, `tcrc_pathhash`, `load_tagcache`,
+  `retrieve`, `get_next`), `apps/tagcache.h`, `apps/playback.c`
+  (`audio_get_track_metadata`), `storage_ata-6g.c` (`ata_poll_wait`,
+  `ata_command_stats`), `apps/shell/shell.c` (`art_urgent`, journal).
+- **Constat** : premier son 2,6 à 4,6 s après l'appui pour un épisode
+  jamais écouté, 1,1 s pour un épisode repris. Une sonde posée dans le cœur
+  (retirée depuis) a daté chaque étape de trois départs Opus : animation
+  d'ouverture 430-460 ms, tags 60-150 ms, recherche du fichier dans la
+  base 0 / 2080 / 300 ms, recherche du début de l'audio par le codec
+  50 / 1380 / 1230 ms, décodage de la première seconde 340-350 ms.
+- **Cause** : (1) Le codec Opus, pour sauter l'en-tête de commentaires,
+  cherchait la page Ogg suivante octet par octet à travers le tampon :
+  la pochette embarquée d'un épisode y passait en entier, 630 286 à
+  715 795 lectures et 9 275 à 9 293 repositionnements. (2) La base
+  retrouvait un fichier par son chemin en lisant le tag des noms sur le
+  disque depuis sa première entrée : la recherche en RAM (`find_entry_ram`)
+  comparait des références dircache que rien ne remplit, `FLAG_DIRCACHE`
+  n'étant posé nulle part (défaut d'origine de Rockbox). Chaque départ
+  attendait cette lecture avant de lancer le codec, 0,3 s seul, 2,08 s
+  avec un décodage de pochette et le scan en cours. (3) Le pilote du
+  disque cédait la main (`yield`) entre deux regards à l'état du disque ;
+  un thread de priorité basse qui cède est passé seize fois par
+  l'ordonnanceur avant de reprendre quand l'interface travaille.
+- **Correction** : (1) `seek_ogg_page` cherche dans le tampon par blocs
+  de 16 Ko (`request_buffer`, `memchr`). (2) La copie RAM garde, par
+  entrée, le hachage du chemin à la place des références mortes
+  (`tcrc_pathhash`, 4 octets au lieu de 12) ; `find_entry_ram` compare
+  les hachages et confirme par une lecture du chemin ; les branches
+  mortes de `FLAG_DIRCACHE` sont retirées. `tagcache_fill_tags`, qui
+  trouverait désormais ses fichiers mais rend une entrée sans chemin,
+  n'est plus appelé par `audio_get_track_metadata` avec le shell. (3)
+  Le pilote interroge le disque sur place pendant 2 ms avant de céder la
+  main ; la lecture d'une pochette en cache se fait à la priorité de
+  l'interface (`art_urgent`). Le journal compte les commandes du disque
+  et les recherches par chemin, en RAM et sur disque.
+- **Résultat** : sur l'appareil, épisode jamais écouté 1200 et 1220 ms
+  (2580 et 4630 avant), épisode repris 1040 ms ; recherche dans la base
+  10 ms, 3 sur 3 en RAM puis 10 sur 10 ; début de l'audio trouvé en
+  80 ms (48 repositionnements, 140 lectures) ; dix départs d'une autre
+  session, 1360 ms au plus ; parcours du scan du démarrage, une lecture
+  lancée pendant, 8,4 s au lieu de 21 à 24 s (2,7 s sans lecture), sans
+  que la part de (2) et de (3) soit établie ; 11 987 commandes du disque
+  à 1,2 ms en moyenne. Le fondu de sortie du cœur, un tiers de seconde
+  quand un lancement remplace un morceau qui joue (402 et 407 ms de
+  l'appui), a été essayé sans (arrêt en 14 et 50 ms) puis gardé : il est
+  agréable à l'oreille. Au simulateur, sur deux épisodes copiés de
+  l'appareil : même octet de départ (653 776), positions enregistrées et
+  reprises sur le bon épisode, gardées par un scan qui ajoute un fichier
+  et par un Rebuild Library (48 recherches en RAM, 0 sur disque). Reste :
+  une pochette en cache lue en 0,65 s pendant qu'un morceau joue, et deux
+  appuis gelés 0,70 et 0,78 s (« drive woken by the pass ») : la durée
+  d'un réveil du disque, 640 ms, qui s'éteint une fois le tampon audio
+  plein (13 réveils dans la session).
+
+### Pochettes absentes pendant 25 s, ou remplacées par celle d'un autre panneau
+- **Portée** : `apps/shell/shell.c` (`art_check`, `hero_load`,
+  `art_decode`, `art_first_embedded`, `none_sig`, `art_open`, `art_load`,
+  `art_get`, `art_can`, `art_job`, mesure `aw_*`, journal).
+- **Constat** : (a) au démarrage, les pochettes des panneaux Podcasts et
+  Audiobooks tardent ; puis le panneau Audiobooks montre la pochette du
+  podcast. Le journal de la session : `1 found changed at their source`.
+  Dans `covers/art.idx` de l'appareil, l'entrée du livre écrite en
+  dernier pointe sur l'emplacement 725, celui du podcast, alors que le
+  sien (726) est intact. (b) Après un passage par la liste des podcasts
+  et un changement d'épisode, aucune pochette nulle part (listes, Now
+  Playing, accueil) pendant de longues secondes, puis la floue, puis la
+  nette. Le journal : `the loader's longest job in the way: a thumbnail,
+  24831.4 ms`, `sound: … 5890 ms`.
+- **Cause** : trois défauts. (1) `art_check` et `hero_load` reçoivent un
+  pointeur sur les demandes de l'écran (`want_big`, `want_hero`), que
+  chaque image dessinée réécrit ; ils relisaient la clé après les
+  attentes du décodage. La pochette du podcast était décodée à nouveau,
+  la molette passait sur Audiobooks, et l'entrée d'index était écrite
+  sous la clé du livre. (2) La pochette d'une émission sans fichier
+  image était celle de l'épisode qui la demandait. Or la taille d'une
+  image Ogg est son étendue dans le fichier, en-têtes de pages compris :
+  elle diffère de quelques octets entre deux épisodes qui portent la
+  même image (562544 et 562587 ici, pour une image identique dans les
+  53 épisodes). Chaque fois qu'un autre épisode devenait le dernier
+  écouté, la vérification trouvait la source « changée » et décodait à
+  nouveau une image de 560 Ko, pendant quoi le chargeur ne sert rien
+  d'autre : les pochettes suivantes attendaient. (3) Pour (b) : les 23
+  épisodes d'une émission embarquent une image PNG, que le shell ne
+  décode pas. « Pas de pochette » n'était gardé que pour la session :
+  à chacune, la première ligne de cette émission faisait lire les tags
+  de ses 23 fichiers, dont l'en-tête pèse 1,24 Mo chacun, soit 24,8 s
+  d'un seul travail du chargeur, sur le disque en même temps que le
+  premier tamponnage de la piste lancée.
+- **Correction** : (1) `art_check` et `hero_load` travaillent sur leur
+  copie de la demande. (2) La pochette d'une émission est celle du
+  premier fichier de son dossier qui en embarque une, quel que soit
+  l'épisode qui demande. (3) La vérification des sources, qui peut
+  décoder, attend 5 s sans appui comme les autres décodages. (4) Le
+  journal mesure l'attente d'une pochette à l'écran (`covers on
+  screen:`) et nomme le travail du chargeur qui la retardait. Sur
+  l'appareil, l'entrée d'index fautive a été retirée à la main
+  (sauvegarde gardée). (5) « Pas de pochette » est gardé dans l'index
+  pour une émission, un livre ou un épisode, avec ce sur quoi la réponse
+  a été lue (`none_sig` : noms et tailles du dossier, ou taille du
+  fichier) ; à la session suivante une lecture de dossier la confirme,
+  et la recherche n'est refaite que si le dossier a changé. Une
+  recherche qui n'a pas pu se faire, ou une image trouvée mais non
+  décodée, reste réessayée à chaque session. (6) La recherche d'une
+  image embarquée s'arrête après trois fichiers dont l'image n'est pas
+  décodable. (7) Une pochette à chercher et décoder attend le premier
+  son d'un départ depuis le silence (`art_can`), comme le faisait déjà
+  la grande.
+- **Résultat** : au simulateur, avec un décodage ralenti à 10 s et la
+  molette passée sur Audiobooks pendant ce temps : avant, l'entrée du
+  livre pointe sur l'emplacement du podcast et le panneau montre sa
+  pochette ; après, chaque clé garde son emplacement. Émission à deux
+  épisodes d'images différentes, demandée par l'épisode en lecture :
+  avant, `1 found changed` et la signature bascule ; après, `0 found
+  changed`. Livre sans pochette : 3 fichiers lus à la première session,
+  0 aux suivantes (`1 known from earlier sessions, 1 found still so`) ;
+  `cover.jpg` ajouté : `1 looked for again`, la pochette s'affiche ;
+  retiré : « pas de pochette » regardé puis gardé. Émission de 6 épisodes
+  à image PNG : 3 fichiers lus, puis 0. Sur l'appareil : à confirmer.
+
+### Gels de 0,6 à 1,5 s : la boucle attendait derrière le disque des autres
+- **Portée** : `apps/playback.c` (`audio_load_albumart`),
+  `apps/buffering.c` (`buf_used_peek`), `apps/tagcache.c`
+  (`get_progress`), `firmware/common/dircache.c`
+  (`dircache_peek_entries`), `apps/shell/shell.c` (`disk_up`,
+  `ram_coming`, `sw_step`, `sw_cold`, `fw_next_in`, `home_watch`,
+  `db_gen_watch`, `art_job`, `hg_step`, journal), `storage_ata-6g.c`
+  (compteurs de réveils et de resets).
+- **Constat** : gels d'environ 0,6 s au démarrage (surveillants « scans »
+  et « home » du journal), jusqu'à 1,5 s pendant un départ de lecture,
+  puis de 0,9 à 1,2 s pendant l'écoute, Now Playing ouvert, sans aucune
+  touche. 814 passes de boucle de plus de 100 ms dans une seule session ;
+  `walk slowest: entry 722.2 ms`.
+- **Cause** : la boucle prenait des verrous que d'autres threads gardent
+  pendant tout un travail sur le disque, et réveillait elle-même le
+  disque. (1) Le WPS par défaut, chargé au démarrage, réserve un
+  emplacement de pochette (`%Cl` de cabbiev2) que le shell n'affiche
+  jamais : le cœur décodait donc une pochette pour chaque piste, avant
+  d'ouvrir l'audio de la piste et en gardant verrouillée la liste des
+  tampons ; `buf_used()`, lu par la boucle à chaque passe du parcours,
+  attendait la fin (0,6 et 1,5 s mesurés pendant un départ). (2)
+  `tagcache_get_stat()`, appelé sans cesse, prenait par
+  `dircache_get_info()` le verrou du système de fichiers, que tout thread
+  garde pendant toute sa lecture ou son écriture. (3) Un disque éteint
+  met 630 ms à revenir (mesuré ; `ata_power_up` attend 330 ms fixes), aux
+  frais du thread dont la lecture le trouve éteint ; or le parcours des
+  panneaux attendait que le disque soit éteint pour commencer. (4) La
+  grille de Music était réécrite toutes les 90 s, changée ou non, visible
+  ou non (396 écritures dans la session). (5) `fw_next` passait les
+  fichiers des autres genres sans compter son temps.
+- **Correction** : (1) avec le shell, le cœur ne charge plus de pochette ;
+  la boucle lit l'occupation du tampon sans verrou (`buf_used_peek`).
+  (2) L'avancement lit le nombre d'entrées du dircache sans verrou. (3)
+  Un parcours qui lit le disque demande son réveil au thread des
+  pochettes (`disk_up`, une lecture de secteur) et attend une passe
+  suivante ; il attend aussi la copie RAM de la base (une minute au
+  plus) ; un parcours qui ne lit rien commence aussitôt ; les comptes de
+  l'accueil suivent la même règle. (4) La grille n'est écrite que si ses
+  tuiles ont changé. (5) `fw_next_in` rend la main à la fin de la tranche
+  de 8 ms. Le journal dit si une passe a réveillé le disque (« drive
+  woken by the pass »), compte les réveils et les resets sur erreur du
+  pilote, et donne la durée du dernier réveil.
+- **Résultat** : au simulateur, le handle de pochette du cœur passe de 3
+  à -1 pour la même piste, Now Playing garde sa pochette ; panneaux
+  identiques avec une tranche nulle (un fichier par passe) ; une seule
+  écriture de la grille en 160 s ; Update Library inchangé. Sur
+  l'appareil, avant le point (1) : réveil mesuré à 630 ms, `walk slowest:
+  entry` de 722 à 6,3 ms, plus de gel « home », une écriture de la
+  grille, 0 reset du pilote ; restait le gel du point (1). Après : à
+  mesurer.
+
 ### Update Library et Rebuild Library dans Settings › General
 - **Portée** : `apps/tagcache.c` (`rebuild_db`, `build_db`,
   `changelog_take`, `Q_UPDATE`), `apps/shell/shell.c` (lignes `P_ACTION`,

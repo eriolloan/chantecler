@@ -360,11 +360,15 @@ static struct master_header current_tcmh;
 
 #define IF_TCRCDC(...) IF_DIRCACHE(__VA_ARGS__)
 
-#ifdef HAVE_DIRCACHE
-#define tcrc_dcfrefs \
-    ((struct dircache_fileref *)(tcramcache.hdr->tags[tag_filename] + \
-                                  sizeof (struct tagcache_header)))
-#endif /* HAVE_DIRCACHE */
+/* The filename tag keeps no path in RAM, only a slot an index entry: the
+ * hash of the entry's path, 0 for none (a deleted entry). It finds a file
+ * by its path without the disk (find_entry_ram()). The slots were dircache
+ * references that nothing ever set (FLAG_DIRCACHE never was), so that a
+ * file was found by reading the filename tag from its first entry on, the
+ * whole of it for a file near its end. */
+#define tcrc_pathhash \
+    ((uint32_t *)(tcramcache.hdr->tags[tag_filename] + \
+                  sizeof (struct tagcache_header)))
 
 /* Header is created when loading database to ram. */
 struct ramcache_header {
@@ -884,58 +888,70 @@ static void free_tempbuf(void)
     tempbuf_size = 0;
 }
 
-#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-/* find the ramcache entry corresponding to the file indicated by
- * filename and dc (it's corresponding dircache id). */
-static long find_entry_ram(const char *filename)
+#ifdef HAVE_TC_RAMCACHE
+/* FNV-1a over a path; 0 is kept for "no path" */
+static uint32_t tc_path_hash(const char *path)
 {
-    static long last_pos = 0;
-    struct dircache_fileref dcfref;
+    uint32_t h = 2166136261u;
+    while (*path)
+        h = (h ^ (unsigned char)*path++) * 16777619u;
+    return h ? h : 1;
+}
 
+/* Find the ramcache entry of the file at filename: the entries whose path
+ * hashes as it does - one, bar a collision - have their path read back
+ * from the filename tag to tell, a read where the search on disk was the
+ * tag's whole length (0.3 s before a track's codec could start, 2 s with
+ * the disk shared, on the iPod Classic). With localfd the tag is opened
+ * for the lookup; without, the scan's own descriptor is used. */
+static long find_entry_ram(const char *filename, bool localfd)
+{
     /* Check if tagcache is loaded into ram. */
     if (!tc_stat.ramcache
         || global_settings.tagcache_ram != TAGCACHE_RAM_ON)
         return -1;
 
-    if (dircache_search(DCS_CACHED_PATH | DCS_UPDATE_FILEREF, &dcfref,
-                        filename) <= 0)
-    {
-        logf("tagcache: file not found.");
-        return -1;
-    }
+    const uint32_t hash = tc_path_hash(filename);
+    char buf[TAGCACHE_BUFSZ];
+    long found = -1;
+    int fd = localfd ? -1 : filenametag_fd;
+    bool opened = false;
 
-    /* Search references */
-    int end_pos = current_tcmh.tch.entry_count;
-    while (1)
+    tcrc_readers++;     /* the copy stays while the disk is waited for */
+    for (int i = 0; i < current_tcmh.tch.entry_count; i++)
     {
-        for (int i = last_pos; i < end_pos; i++)
+        /* looked up anew at each entry: the copy may move during a read */
+        const struct index_entry *idx = &tcramcache.hdr->indices[i];
+        if (tcrc_pathhash[i] != hash || (idx->flag & FLAG_DELETED))
+            continue;
+
+        off_t seek = idx->tag_seek[tag_filename];
+        if (fd < 0)
         {
-            do_timed_yield();
-
-            if (!(tcramcache.hdr->indices[i].flag & FLAG_DIRCACHE))
-                continue;
-
-            int cmp = dircache_fileref_cmp(&tcrc_dcfrefs[i], &dcfref);
-            if (cmp < 3)
-                continue;
-
-            last_pos = MAX(0, i - 3);
-            return i;
+            struct tagcache_header tch;
+            fd = open_tag_fd(&tch, tag_filename, false);
+            if (fd < 0)
+                break;
+            opened = true;
         }
 
-        if (last_pos == 0)
+        struct tagfile_entry tfe;
+        if (lseek(fd, seek, SEEK_SET) == seek
+            && read_tagfile_entry_and_tag(fd, &tfe, buf, sizeof(buf)) == e_SUCCESS
+            && !strcmp(buf, filename))
         {
-            last_pos = MAX(0, end_pos - 3);
+            found = i;
             break;
         }
-
-        end_pos = last_pos;
-        last_pos = 0;
     }
+    tcrc_readers--;
 
-    return -1;
+    if (opened)
+        close(fd);
+
+    return found;
 }
-#endif /* defined (HAVE_TC_RAMCACHE) && defined (HAVE_DIRCACHE) */
+#endif /* HAVE_TC_RAMCACHE */
 
 static long find_entry_disk(const char *filename_raw, bool localfd)
 {
@@ -1051,12 +1067,17 @@ static int find_index(const char *filename)
 {
     long idx_id = -1;
 
-#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-    idx_id = find_entry_ram(filename);
+#ifdef HAVE_TC_RAMCACHE
+    idx_id = find_entry_ram(filename, true);
 #endif
 
-    if (idx_id < 0)
+    if (idx_id >= 0)
+        tc_stat.find_ram++;
+    else
+    {
+        tc_stat.find_disk++;
         idx_id = find_entry_disk(filename, true);
+    }
 
     return idx_id;
 }
@@ -1201,7 +1222,7 @@ static bool open_files(struct tagcache_search *tcs, int tag)
     return true;
 }
 
-static bool retrieve(struct tagcache_search *tcs, IF_DIRCACHE(int idx_id,)
+static bool retrieve(struct tagcache_search *tcs,
                      struct index_entry *idx, int tag, char *buf, long bufsz)
 {
     bool success = false;
@@ -1234,14 +1255,6 @@ static bool retrieve(struct tagcache_search *tcs, IF_DIRCACHE(int idx_id,)
 #ifdef HAVE_TC_RAMCACHE
     if (tcs->ramsearch)
     {
-#ifdef HAVE_DIRCACHE
-        if (tag == tag_filename && (idx->flag & FLAG_DIRCACHE))
-        {
-            if (dircache_get_fileref_path(&tcrc_dcfrefs[idx_id], buf, bufsz) >= 0)
-                success = true;
-        }
-        else
-#endif /* HAVE_DIRCACHE */
         if (tag != tag_filename)
         {
             struct tagfile_entry *ep =
@@ -1615,8 +1628,7 @@ static bool check_clauses(struct tagcache_search *tcs,
                 if (clause->tag == tag_filename
                     || clause->tag == tag_virt_basename)
                 {
-                    retrieve(tcs, IF_DIRCACHE(tcs->idx_id,) idx, clause->tag,
-                             buf, bufsz);
+                    retrieve(tcs, idx, clause->tag, buf, bufsz);
                 }
                 else
                 {
@@ -1994,9 +2006,6 @@ bool tagcache_search_add_clause(struct tagcache_search *tcs,
 static bool get_next(struct tagcache_search *tcs, bool is_numeric, char *buf, long bufsz)
 {
     struct tagfile_entry entry;
-#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-    long flag = 0;
-#endif
 
     if (tcs->idxfd[tcs->type] < 0 && !is_numeric
 #ifdef HAVE_TC_RAMCACHE
@@ -2008,7 +2017,8 @@ static bool get_next(struct tagcache_search *tcs, bool is_numeric, char *buf, lo
     /* Relative fetch. */
     if (tcs->filter_count > 0 || tcs->clause_count > 0 || is_numeric
 #if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-        /* We need to retrieve flag status for dircache. */
+        /* Filenames go by the index entries, in their order (it was for
+           an entry's dircache flag, which nothing set) */
         || (tcs->ramsearch && tcs->type == tag_filename)
 #endif
         )
@@ -2029,9 +2039,6 @@ static bool get_next(struct tagcache_search *tcs, bool is_numeric, char *buf, lo
         }
 
         seeklist = &tcs->seeklist[tcs->list_position];
-#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-        flag = seeklist->flag;
-#endif
         tcs->position = seeklist->seek;
         tcs->idx_id = seeklist->idx_id;
         tcs->list_position++;
@@ -2061,22 +2068,6 @@ static bool get_next(struct tagcache_search *tcs, bool is_numeric, char *buf, lo
 #ifdef HAVE_TC_RAMCACHE
     if (tcs->ramsearch)
     {
-#ifdef HAVE_DIRCACHE
-        if (tcs->type == tag_filename && (flag & FLAG_DIRCACHE))
-        {
-            ssize_t len = dircache_get_fileref_path(&tcrc_dcfrefs[tcs->idx_id],
-                                                    buf, bufsz);
-            if (len >= 0)
-            {
-                tcs->result_len = len + 1;
-                tcs->result     = buf;
-                tcs->ramresult  = false;
-                return true;
-            }
-            /* else do it the hard way */
-        }
-#endif /* HAVE_DIRCACHE */
-
         if (tcs->type != tag_filename)
         {
             struct tagfile_entry *ep;
@@ -2168,7 +2159,7 @@ bool tagcache_retrieve(struct tagcache_search *tcs, int idxid,
     if (!get_index(tcs->masterfd, idxid, &idx, true))
         return false;
 
-    return retrieve(tcs, IF_DIRCACHE(idxid,) &idx, tag, buf, size);
+    return retrieve(tcs, &idx, tag, buf, size);
 }
 
 void tagcache_search_finish(struct tagcache_search *tcs)
@@ -2236,7 +2227,7 @@ bool tagcache_fill_tags(struct mp3entry *id3, const char *filename)
     else /* Note: caller clears id3 prior to call */
         filename = id3->path;
 
-    idx_id = find_entry_ram(filename);
+    idx_id = find_entry_ram(filename, true);
     if (idx_id < 0)
         return false;
 
@@ -2408,8 +2399,8 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime)
         return;
 
     /* Check if the file is already cached. */
-#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-    idx_id = find_entry_ram(path);
+#ifdef HAVE_TC_RAMCACHE
+    idx_id = find_entry_ram(path, false);
 #endif
 
     /* Be sure the entry doesn't exist. */
@@ -4553,9 +4544,7 @@ static size_t ramcache_size(struct master_header *tcmh)
 
     size_t size = tcmh->tch.datasize + 256 + TAGCACHE_RESERVE +
         sizeof(struct ramcache_header) + TAG_COUNT*sizeof(void *);
-#ifdef HAVE_DIRCACHE
-    size += tcmh->tch.entry_count*sizeof(struct dircache_fileref);
-#endif
+    size += tcmh->tch.entry_count * sizeof(uint32_t);  /* tcrc_pathhash */
     return size;
 }
 
@@ -4841,6 +4830,20 @@ static bool do_load_ramcache(void)
         if (rc < 0)
             goto failure;
 
+        if (tag == tag_filename)
+        {
+            /* a slot an index entry (tcrc_pathhash), empty until the
+               entry's path is read below */
+            ssize_t slots = tcmh.tch.entry_count * sizeof (uint32_t);
+            if (bytesleft < slots)
+            {
+                logf("Too big tagcache #10.6");
+                goto failure;
+            }
+            memset(tcrc_pathhash, 0, slots);
+            bytesleft -= slots;
+        }
+
         /* Load the entries for this tag */
         for (tcramcache.hdr->entry_count[tag] = 0;
              tcramcache.hdr->entry_count[tag] < tch->entry_count;
@@ -4859,6 +4862,11 @@ static bool do_load_ramcache(void)
             }
 
             struct tagfile_entry *fe = (struct tagfile_entry *)p;
+            /* the filename tag's entries are not kept: their headers are
+               read aside, off the slots */
+            struct tagfile_entry fe_aside;
+            if (tag == tag_filename)
+                fe = &fe_aside;
             off_t pos = lseek(fd, 0, SEEK_CUR);
 
             /* Load the header for the tag itself */
@@ -4892,21 +4900,9 @@ static bool do_load_ramcache(void)
 
             /* We have a special handling for the filename tags; neither the
                paths nor the entry headers are stored; only the tagcache header
-               and dircache references are. */
+               and the paths' hashes are. */
             if (tag == tag_filename)
             {
-            #ifdef HAVE_DIRCACHE
-                if (idx->flag & FLAG_DIRCACHE)
-                {
-                    /* This flag must not be used yet. */
-                    logf("internal error!");
-                    goto failure;
-                }
-
-                p += sizeof (struct dircache_fileref);
-                bytesleft -= sizeof (struct dircache_fileref);
-            #endif /* HAVE_DIRCACHE */
-
                 char filename[TAGCACHE_BUFSZ];
                 if (fe->tag_length >= (long)sizeof(filename)-1)
                 {
@@ -4917,8 +4913,7 @@ static bool do_load_ramcache(void)
                     goto failure;
                 }
 
-                if ((idx->flag & FLAG_DELETED)
-                    IFN_DIRCACHE( || !global_settings.tagcache_autoupdate ))
+                if (idx->flag & FLAG_DELETED)
                 {
                     /* seek over tag data instead of reading */
                     if (lseek(fd, fe->tag_length, SEEK_CUR) < 0)
@@ -4935,6 +4930,8 @@ static bool do_load_ramcache(void)
                     logf("read error #12");
                     goto failure;
                 }
+                filename[fe->tag_length] = '\0';
+                tcrc_pathhash[idx_id] = tc_path_hash(filename);
                 continue;
             }
 
@@ -4962,10 +4959,8 @@ static bool do_load_ramcache(void)
             }
         }
 
-    #ifdef HAVE_DIRCACHE
         if (tag == tag_filename)
-            p = (char *)&tcrc_dcfrefs[tcmh.tch.entry_count];
-    #endif /* HAVE_DIRCACHE */
+            p = (char *)&tcrc_pathhash[tcmh.tch.entry_count];
 
         close(fd);
     }
@@ -5953,12 +5948,15 @@ static int get_progress(void)
     int total_count = -1;
 
 #ifdef HAVE_DIRCACHE
-    struct dircache_info dcinfo;
-    dircache_get_info(&dcinfo);
-    if (dcinfo.status != DIRCACHE_IDLE &&
+    /* Not dircache_get_info(): its lock is the filesystem's, held by
+     * any thread across its whole read or write, and this is polled by
+     * the UI (tagcache_get_stat). Its loop stalled there 0.9-1.2 s at a
+     * time on device, playing, with no disk work of its own. */
+    int dc_entries = dircache_peek_entries();
+    if (dc_entries >= 0 &&
         ((!tc_stat.ramcache) || current_tcmh.tch.entry_count == 0))
     {
-        total_count = dcinfo.entry_count;
+        total_count = dc_entries;
     }
     else
 #endif /* HAVE_DIRCACHE */

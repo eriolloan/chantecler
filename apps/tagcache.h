@@ -126,6 +126,9 @@ struct tagcache_stat {
        written on USB, which often meets a scan just restarted */
     long last_ticks[9];
     int last_holds;
+    /* files looked up by their path since boot: found on the RAM copy, and
+       sent to the search through the filename tag on disk */
+    int find_ram, find_disk;
     /* the last update scan's files: already in, changed (re-added), new,
        and those it could not look up, the database not ready */
     int  scan_same, scan_changed, scan_new, scan_unready;

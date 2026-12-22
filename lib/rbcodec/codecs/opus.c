@@ -133,23 +133,37 @@ static bool alloc_ogg_buffers(ogg_sync_state *oy, ogg_stream_state *os,
     return false;
 }
 
-/* seek to ogg page after given file position */
+/* seek to ogg page after given file position.  The data is searched where
+   it lies in the file buffer, a chunk at a time: from the comment header
+   that is all of an embedded cover, and read a byte a call it was
+   700,000 calls and 9,000 seeks before a new podcast episode's first
+   sample, 1.2-1.4 s on the iPod Classic. */
 static int seek_ogg_page(uint64_t filepos)
 {
-    const char synccode[] = "OggS\0"; /* Note: there are two nulls here */
-    char buf[sizeof(synccode)];
-    ci->seek_buffer(filepos);
-    while (ci->read_filebuf(buf, 1) == 1) {
-        if (buf[0] == synccode[0]) {
-            if (ci->read_filebuf(&buf[1], sizeof(buf) - 1) != sizeof(buf) - 1)
-                break;
-            if (memcmp(buf, synccode, sizeof(buf)) == 0) {
-                ci->seek_buffer(ci->curpos - sizeof(buf));
+    static const char synccode[] = "OggS\0"; /* Note: there are two nulls here */
+    const size_t codelen = sizeof(synccode);
+    size_t pos = filepos;
+
+    ci->seek_buffer(pos);
+    while (1) {
+        size_t got;
+        const char *buf = ci->request_buffer(&got, CHUNKSIZE);
+        if (buf == NULL || got < codelen)
+            break;
+        /* the code must fit whole: what is left of the chunk is seen
+           again at the head of the next */
+        const char *end = buf + got - (codelen - 1);
+        const char *p = buf;
+        while ((p = memchr(p, synccode[0], end - p)) != NULL) {
+            if (memcmp(p, synccode, codelen) == 0) {
+                ci->seek_buffer(pos + (p - buf));
                 LOGF("next page %jd", (intmax_t) ci->curpos);
                 return 1;
-            } else
-                ci->seek_buffer(ci->curpos - (sizeof(buf) - 1));
+            }
+            p++;
         }
+        pos += got - (codelen - 1);
+        ci->seek_buffer(pos);
     }
     return 0;
 }

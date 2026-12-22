@@ -2870,6 +2870,23 @@ void dircache_get_info(struct dircache_info *info)
     dircache_unlock();
 }
 
+/**
+ * the entry count of a cache ready or being built, -1 with neither, read
+ * without the lock. That lock is the filesystem's, which any thread holds
+ * across its whole read or write, a drive's wake included: a figure the
+ * UI polls must not wait behind it.
+ */
+int dircache_peek_entries(void)
+{
+    FOR_EACH_VOLUME(-1, volume)
+    {
+        if (DCVOL(volume)->status != DIRCACHE_IDLE)
+            return dircache.numentries;
+    }
+
+    return -1;
+}
+
 #ifdef DIRCACHE_DUMPSTER
 /**
  * dump RAW binary of buffer and CSV of all valid paths and volumes to disk

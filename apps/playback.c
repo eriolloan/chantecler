@@ -1639,8 +1639,13 @@ static bool audio_get_track_metadata(int offset, struct mp3entry *id3)
     char path[MAX_PATH+1];
     if (playlist_peek(offset, path, sizeof (path)))
     {
-#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-        /* Try to get it from the database */
+#if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE) && !defined(HAVE_SHELL)
+        /* Try to get it from the database. Not with the shell: the lookup
+           never found a file before the database could find one by its
+           path in RAM, and what it fills in then has no path, so that the
+           entry is filled anew, a disk read each time, at every call
+           until the track is buffered. The shell reads the database
+           itself. */
         if (!tagcache_fill_tags(id3, path))
 #endif
         {
@@ -1964,6 +1969,15 @@ static int load_album_art_from_path(char *path, struct bufopen_bitmap_data *user
 static int audio_load_albumart(struct track_info *infop,
                                 struct mp3entry *track_id3, bool is_current_track)
 {
+#ifdef HAVE_SHELL
+    /* The shell draws its own covers and never shows a skin's. The
+       default WPS, loaded at boot, claims a slot all the same, and its
+       cover was decoded here for every track: ahead of the track's
+       audio, and with the buffer's handle list locked, where the UI
+       waited 1.5 s on buf_used() during a start (on device). */
+    (void)infop; (void)track_id3; (void)is_current_track;
+    return true;
+#endif
     FOREACH_ALBUMART(i)
     {
         struct bufopen_bitmap_data user_data;

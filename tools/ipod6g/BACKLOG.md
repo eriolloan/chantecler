@@ -151,6 +151,19 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - **Optimisations possibles plus tard** (gels secondaires mesurés le
   22/12, jugés acceptables) : ajout à la file d'attente ~0,65 s, reprise
   de playlist 276 ms, premier dessin d'Up next ~0,73 s.
+- **Départ de la lecture, ce qui reste** (mesuré le 23/12, premier son
+  à 1,0-1,2 s) : la lecture n'est demandée qu'à la fin de l'animation
+  d'ouverture (430-460 ms) ; le cœur décode une seconde d'audio avant le
+  premier son (340-400 ms).
+- **Le réveil du disque payé à l'appui** (23/12) : une fois le tampon
+  audio plein le disque s'éteint, et son réveil prend 640 ms. Mesuré :
+  deux appuis gelés 0,70 et 0,78 s (ouvrir une liste, lancer un morceau),
+  et des pochettes en cache qui arrivent en 0,65 s. Piste : demander le
+  réveil au thread des pochettes (`disk_up`) dès la première touche.
+- **Le fondu de sortie gèle l'appui** (23/12) : lancer un morceau
+  par-dessus un autre attend le fondu du cœur, 0,4 s, avant que rien ne
+  bouge. Le fondu est voulu ; piste : le laisser jouer pendant
+  l'animation d'ouverture, l'arrêt et la file d'attente à sa fin.
 
 ## Relevé du 19/12 (sur l'iPod)
 
