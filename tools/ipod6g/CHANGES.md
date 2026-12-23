@@ -463,6 +463,30 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Un fichier absent de la copie RAM n'est plus cherché sur le disque
+- **Portée** : `apps/tagcache.c` (`find_index`), `apps/tagcache.h`
+  (`find_none`), `apps/shell/shell.c` (journal).
+- **Constat** : SELECT sur une piste de playlist, disque éteint : appui
+  gelé 509 ms avant l'ouverture de Now Playing (journal du 23/12), et 2
+  recherches par chemin « sur disque » dans la session.
+- **Cause** : la base nomme les fichiers `/<HDD0>/Music/…`, une playlist
+  `/Music/…`. La recherche d'un fichier par son chemin (`find_index`) ne
+  le trouvait pas dans la copie RAM et retombait sur la lecture du tag
+  des chemins sur le disque, 403 Ko, pour ne rien y trouver non plus :
+  la copie tient les mêmes chemins. Le lancement fait cette recherche
+  dans l'appui pour afficher la piste (`pend_set`) ; le cœur la fait à
+  chaque piste de playlist jouée.
+- **Correction** : copie RAM chargée, elle fait foi : un chemin qu'elle
+  n'a pas n'est pas cherché sur le disque. Le lancement montre alors ce
+  que la ligne affiche. Journal : `files looked up by path` compte les
+  chemins absents de la copie.
+- **Résultat** : simulateur compilé, lancement d'une piste de playlist
+  trouvé dans la copie (les chemins y ont la même forme). Mesuré sur
+  l'appareil le 23/12 : `2 on the RAM copy, 2 not in it, 0 by reading
+  the filename tag on disk` ; l'appui sur une piste de playlist n'est
+  plus au journal des gels, sa passe de lancement (485 ms) tombe Now
+  Playing ouvert.
+
 ### Lancer un morceau : Now Playing s'ouvre à l'appui, la file se fait après
 - **Portée** : `apps/shell/shell.c` (`launch_ask`, `launch_run`,
   `queue_build`, `queue_new`, `pend_set`, `pend_watch`, `shown_id3`,

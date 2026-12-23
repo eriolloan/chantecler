@@ -5110,8 +5110,9 @@ static void art_log(int fd)
                      ts->ram_free / 1024);
     else
         rb->fdprintf(fd, "\n");
-    rb->fdprintf(fd, "database: files looked up by path: %d on the RAM copy, %d by reading the"
-                     " filename tag on disk\n", ts->find_ram, ts->find_disk);
+    rb->fdprintf(fd, "database: files looked up by path: %d on the RAM copy, %d not in it, %d by"
+                     " reading the filename tag on disk\n",
+                 ts->find_ram, ts->find_none, ts->find_disk);
     rb->fdprintf(fd, "list loads, slowest ms with the drive up / down as they began (loads):");
     for (int k = 0; k <= K_LANGS; k++)
         if (loadstats[k].n && load_names[k])

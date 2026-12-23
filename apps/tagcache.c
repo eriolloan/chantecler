@@ -1045,21 +1045,24 @@ static long find_entry_disk(const char *filename_raw, bool localfd)
 
 static int find_index(const char *filename)
 {
-    long idx_id = -1;
-
 #ifdef HAVE_TC_RAMCACHE
-    idx_id = find_entry_ram(filename);
+    /* The copy holds every path the filename tag does: a file it does not
+     * know is not on disk either, where looking for it reads the whole tag
+     * (0.5 s in a button press, the drive down, on the iPod Classic: a
+     * playlist's track, whose path has no volume). */
+    if (tc_stat.ramcache && global_settings.tagcache_ram == TAGCACHE_RAM_ON)
+    {
+        long idx_id = find_entry_ram(filename);
+        if (idx_id >= 0)
+            tc_stat.find_ram++;
+        else
+            tc_stat.find_none++;
+        return idx_id;
+    }
 #endif
 
-    if (idx_id >= 0)
-        tc_stat.find_ram++;
-    else
-    {
-        tc_stat.find_disk++;
-        idx_id = find_entry_disk(filename, true);
-    }
-
-    return idx_id;
+    tc_stat.find_disk++;
+    return find_entry_disk(filename, true);
 }
 
 bool tagcache_find_index(struct tagcache_search *tcs, const char *filename)
