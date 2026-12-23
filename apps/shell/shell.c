@@ -757,7 +757,8 @@ static const char *const root_ctx[] = { "by artist", "by album", "by genre",
 enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
        MA_REMOVE, MA_MOVE, MA_RESHUFFLE, MA_PAUSE, MA_RATING, MA_ADDPL, MA_RENAME,
        MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL, MA_PLREMOVE,
-       MA_PLREMOVE_OK, MA_REMOVE_OK, MA_PREVQ_OK, MA_REBUILD_OK };
+       MA_PLREMOVE_OK, MA_REMOVE_OK, MA_PREVQ_OK, MA_REBUILD_OK, MA_SHOW_PLAYED,
+       MA_SHOW_UNPLAYED, MA_SHOW_PLAYED_OK, MA_SHOW_UNPLAYED_OK };
 #define MENU_MAX    8
 #define MENU_SEP_H  9
 static struct item menu_items[MENU_MAX];    /* the browser's menu */
@@ -1081,6 +1082,11 @@ static bool load_tags(struct column *c)
         }
         if (genre_tracks)
         {
+            /* the cover, keyed as a playlist's track keys it */
+            if (entry_tag(&tcs, tag_album, fn_buf, sizeof(fn_buf)))
+                it->key = album_key(fn_buf,
+                    entry_tag(&tcs, tag_albumartist, sub_buf, sizeof(sub_buf))
+                    || entry_tag(&tcs, tag_artist, sub_buf, sizeof(sub_buf)) ? sub_buf : "");
             int n = entry_tag(&tcs, tag_artist, sub_buf, TAG_MAXLEN) ? (int)rb->strlen(sub_buf) : 0;
             if (n)
                 n += rb->strlcpy(sub_buf + n, " \xc2\xb7 ", sizeof(sub_buf) - n);
@@ -1139,7 +1145,7 @@ static bool is_episode(const char *path)
 /* episodes marked played or unplayed this session: the database takes
    the writes when the disk next idles, reading it back before that gives
    the old state. The marks stand in until the episode plays again. */
-#define EP_MARKS 64     /* a book's files, all at once */
+#define EP_MARKS 512    /* a book's files, a show's episodes, all at once */
 static struct { int idx; bool played; } ep_marks[EP_MARKS];
 static int ep_nmarks;
 
@@ -2988,14 +2994,15 @@ static int row_open(const struct column *c, int k)
     return 0;
 }
 
-/* albums, shows, the episodes under way, books and playlists with their
-   tracks lead their rows with their cover: two-line rows, whether they
-   have a detail */
+/* albums, shows, the episodes under way, books, playlists with their
+   tracks and a genre's tracks lead their rows with their cover: two-line
+   rows, whether they have a detail */
 static bool thumbs_in(const struct column *c)
 {
     return c->kind == K_ALBUMS || c->kind == K_SHOWS || (c->kind == K_EPISODES && !c->show)
            || c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS || c->kind == K_BOOKS
-           || c->kind == K_QUEUE;
+           || c->kind == K_QUEUE
+           || (c->kind == K_TRACKS && c->nfilt && c->filt_tag[0] == tag_genre);
 }
 static bool tall_rows(const struct column *c) { return c->two || thumbs_in(c); }
 static int row_base(const struct column *c) { return tall_rows(c) ? ROW2_H : ROW_H; }
@@ -6913,7 +6920,7 @@ static void list_thumb(const struct row *r, const struct row_part *p, int x, int
                    AH_EPISODE, rp);
     else
         draw_thumb(x, y + (h - THUMB_S) / 2, it->key, 0,
-                   c->kind == K_BOOKS ? 0 : it->seek, it->file,
+                   c->kind == K_BOOKS || c->kind == K_TRACKS ? 0 : it->seek, it->file,
                    c->kind == K_SHOWS || c->kind == K_BOOKS ? AH_SHOW : AH_SETTING, rp);
 }
 
@@ -13038,7 +13045,7 @@ static bool menu_on(enum colkind k)
 {
     return k == K_ARTISTS || k == K_ALBUMS || k == K_GENRES || k == K_TRACKS
            || k == K_PLTRACKS || k == K_PLAYLISTS || k == K_EPISODES || k == K_BOOKS
-           || k == K_CHAPTERS;
+           || k == K_CHAPTERS || k == K_SHOWS;
 }
 
 /* Play Next and Queue add to what plays: there has to be something */
@@ -13054,7 +13061,8 @@ static void menu_open(void)
         return;
     const struct item *it = &c->items[c->sel];
     if ((c->kind == K_PLAYLISTS && (it->sort == PL_NEW || c->pick))
-        || (c->recent && it->sort == RC_PREV))
+        || (c->recent && it->sort == RC_PREV)
+        || (c->kind == K_SHOWS && it->sort < 0))     /* In Progress: not a show */
         return;
     struct column *m = &cols[depth + 1];
     menu_reset(m, menu_items);
@@ -13066,6 +13074,11 @@ static void menu_open(void)
     }
     else if (c->kind == K_CHAPTERS)
         menu_add(m, MA_INFO, "Chapter Info");
+    else if (c->kind == K_SHOWS)
+    {
+        menu_add(m, MA_SHOW_PLAYED, "Mark All Played");
+        menu_add(m, MA_SHOW_UNPLAYED, "Mark All Unplayed");
+    }
     else
     {
         if (c->kind == K_EPISODES)
@@ -13165,6 +13178,32 @@ static void book_mark(const struct item *bk_it, bool done)
     toast_show(TK_DONE, TI_KIND, done ? "Marked as finished" : "Marked as unfinished", NULL);
 }
 
+/* a show's episodes all played, or none, as Mark Played does each */
+static void show_mark(uint32_t key, bool played)
+{
+    struct tagcache_search tcs;
+    struct fwalk w;
+    struct mp3entry *cur = playing_id3();
+    if (!fw_begin(&w, FW_EP, &tcs, NULL))
+        return;
+    while (fw_next(&w))
+    {
+        if (ep_show(&tcs, tcs_buf, sub_buf, sizeof(sub_buf)) != key)
+            continue;
+        int m = ep_mark_find(tcs.idx_id);
+        if (m < 0)
+            m = ep_nmarks++ % EP_MARKS;
+        ep_marks[m].idx = tcs.idx_id;
+        ep_marks[m].played = played;
+        ep_write(tcs.idx_id, played);
+        if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(tcs_buf)))
+            rb->tagtree_mark_played(played ? tcs.idx_id : -1);
+    }
+    fw_end(&w);
+    toast_show(TK_DONE, TI_KIND, played ? "Marked as played" : "Marked as unplayed", NULL);
+    scans_owed |= OWE_POD;      /* home's panel */
+}
+
 static void lib_rebuild(void);
 static void menu_act(void)
 {
@@ -13227,6 +13266,23 @@ static void menu_act(void)
         case MA_PLREMOVE_OK:
             pl_track_remove();
             break;
+        case MA_SHOW_PLAYED:
+            menu_confirm(m, &arenas[depth], MA_SHOW_PLAYED_OK, "Mark All Played");
+            break;
+        case MA_SHOW_UNPLAYED:
+            menu_confirm(m, &arenas[depth], MA_SHOW_UNPLAYED_OK, "Mark All Unplayed");
+            break;
+        case MA_SHOW_PLAYED_OK:
+        case MA_SHOW_UNPLAYED_OK:
+        {
+            bool played = m->items[m->sel].sort == MA_SHOW_PLAYED_OK;
+            start_level(depth - 1, "back");
+            show_mark(c->items[k].key, played);
+            tick();
+            load_keep(&cols[depth]);
+            header_for(depth);
+            break;
+        }
         case MA_DELETE_OK:
             pl_delete();
             break;

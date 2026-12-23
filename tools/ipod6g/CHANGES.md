@@ -463,6 +463,25 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Podcasts : Mark All Played / Unplayed ; vignettes des pistes d'un genre
+- **Portée** : `apps/shell/shell.c` (`menu_on`, `menu_open`, `menu_act`,
+  `show_mark`, `thumbs_in`, `list_thumb`, `load_tags`).
+- **Constat** : une émission n'avait pas de menu, il fallait marquer ses
+  épisodes un par un. Les pistes d'un genre étaient les seules lignes de
+  piste sans vignette.
+- **Cause** : `K_SHOWS` absent de `menu_on` ; `thumbs_in` ignorait
+  `K_TRACKS` et `load_tags` ne clé pas la pochette des pistes.
+- **Correction** : menu d'une émission (sauf « In Progress ») avec Mark
+  All Played et Mark All Unplayed, chacun confirmé ; `show_mark` parcourt
+  les épisodes de l'émission comme `book_mark` ceux d'un livre (marques
+  de session, écriture en base, épisode en cours compris). `EP_MARKS`
+  passe de 64 à 512 pour couvrir une émission entière. Les pistes d'un
+  genre clés comme celles d'une playlist (`album_key` album + artiste de
+  l'album) et précédées de leur vignette.
+- **Résultat** : au simulateur, « Night Test » (4 épisodes) passe à
+  « 4 unplayed » puis « 4 episodes », épisodes « Played » ; la piste du
+  genre « Audiobook » montre sa pochette. Appareil : à confirmer.
+
 ### Une piste jouée depuis une playlist est reconnue par la base
 - **Portée** : `apps/tagcache.c` (`tc_path_rel`, `tc_path_hash`,
   `find_entry_ram`).

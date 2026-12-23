@@ -523,4 +523,58 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   débranchement ; « maintenir MENU au branchement » force la charge
   seule sur un ordinateur.
 
+## Relevé du 23/12
+
+- Après avoir consulté les effets audio puis fermé le quickscreen pour
+  revenir à Now Playing, le premier panneau du quickscreen disparaît
+  vers le bas mais sa transition n'est pas fluide.
+- ~~Menu contextuel des émissions de podcasts : Mark All Played /
+  Mark All Unplayed, avec demande de confirmation.~~ Corrigé le 23/12.
+- Up next des podcasts : tous les épisodes affichent la même pochette.
+  Se baser sur la pochette des tags de chaque épisode, puis retomber
+  sur la pochette `.jpg` du dossier, au lieu de présumer que tous les
+  épisodes d'une émission partagent la même (visible avec « Welcome to
+  Night Vale », dont les épisodes récents ont des pochettes uniques).
+- Précharger les pochettes en taille moyenne de tout un artiste en
+  entrant dans Music › Artists › [artiste], pour ne pas survoler
+  d'album à pochette vide.
+- Décoder les pochettes en PNG et en JPEG progressif.
+- Séparer les chaînes de genres en genres distincts dans la
+  bibliothèque : une piste taguée « pop, electro, ballad » doit se
+  ranger dans « pop », « electro » et « ballad », et la bibliothèque ne
+  doit pas montrer de genre « pop, electro, ballad ». Reconnaître les
+  séparateurs courants. (Touche la construction de la base : une piste
+  n'a qu'un `tag_genre` aujourd'hui.)
+- ~~Harmoniser les lignes de liste qui représentent une piste : les
+  pistes d'un genre n'ont pas de vignette.~~ Corrigé le 23/12.
+
+## Publication (décidé le 23/12)
+
+Une seule version, complète, à prix libre (minimum zéro) ; dépôt public
+sans binaires, releases taguées, téléchargement via une page dédiée
+(itch.io ou équivalent, à vérifier). Contreparties éventuelles hors
+fonctionnalités (builds en avance, vote sur le prochain modèle,
+crédits). L'aide de l'IA est dite dans l'annonce. Ordre : nom du
+projet, licences (Red Hat Display manquante, en-tête de `shell.c` sans
+nom, origine des SVG), README anglais ; zip autonome testé sur un
+Rockbox neuf ; testeur extérieur ; page puis annonce (r/ipodclassic).
+
+### Correctifs à proposer en amont (Rockbox passe par Gerrit, à vérifier)
+
+Constat du 23/12 : 18 951 lignes sur 27 488 sont dans `apps/shell/`,
+le cœur ne référence le shell que par 14 lignes (compteurs du journal,
+deux gardes `HAVE_SHELL`) : la séparation est envisageable, en
+réécrivant sur leur `master`, pas en cherry-pickant.
+
+| Groupe | Exemples | Effort |
+|---|---|---|
+| Déjà atomiques | `f146b36` usb_core (priorité du thread principal), `5196edd` crans de molette perdus, `9f40eed` panic lecture pendant commit de base, `acf53ce` commits de base vides, `a7e67b2` niveau de charge, `1d225ce` télécommandes un bouton, `261eefe`/`bdc8109`/`d6884ce` DSP | Faible : rebase et relecture |
+| Séparables après réécriture | la série `tagcache.c` (≈ 20 commits chaînés, à soumettre en série ordonnée, instrumentation du journal à retirer), `4bf86dc` (9 fichiers mêlés), LCD `8fd4118`/`f0ad4e8`, CS42L55 `b091f3f` | Moyen à fort |
+| Pas pour l'amont | menu racine, WPS, quickscreen remplacés ; panneaux de réglages ; keymap ; pause au débranchement ; `podcasts.c` | — |
+
+Points de friction pour l'amont : chemins en RAM = 1 191 Ko (condition
+de mémoire à prévoir), « absent de la copie RAM = pas de recherche
+disque » change un comportement, plage de volume CS42L55 = choix
+d'écoute ; tout n'a tourné que sur un iPod 6G.
+
 Le bootloader à nous et l'écran « Low battery » sont dans `NOTES.md`.
