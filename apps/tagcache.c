@@ -360,20 +360,25 @@ static struct master_header current_tcmh;
 
 #define IF_TCRCDC(...) IF_DIRCACHE(__VA_ARGS__)
 
-/* The filename tag keeps no path in RAM, only a slot an index entry: the
- * hash of the entry's path, 0 for none (a deleted entry). It finds a file
- * by its path without the disk (find_entry_ram()). The slots were dircache
- * references that nothing ever set (FLAG_DIRCACHE never was), so that a
- * file was found by reading the filename tag from its first entry on, the
- * whole of it for a file near its end. */
+/* The filename tag is in RAM as the others are, but as it is on disk: its
+ * entries are not aligned there, their headers are not to be read in
+ * place (tcrc_str() gives a path). After the paths comes a slot an index
+ * entry: the hash of the entry's path, 0 for none (a deleted entry), which
+ * finds a file by its path (find_entry_ram()).
+ * The paths were left on disk, for dircache references that nothing ever
+ * set (FLAG_DIRCACHE never was): a track list read one path an entry from
+ * the drive, a playlist's or the update scan's lookups the whole tag, and
+ * any of them waited the drive's wake when it was down (0.85 s in a
+ * button press, on the iPod Classic). */
 #define tcrc_pathhash \
     ((uint32_t *)(tcramcache.hdr->tags[tag_filename] + \
-                  sizeof (struct tagcache_header)))
+                  tcramcache.hdr->pathhash_off))
 
 /* Header is created when loading database to ram. */
 struct ramcache_header {
-    char *tags[TAG_COUNT];       /* Tag file content (dcfrefs if tag_filename) */
+    char *tags[TAG_COUNT];       /* Tag file content */
     int entry_count[TAG_COUNT];  /* Number of entries in the indices. */
+    long pathhash_off;           /* tcrc_pathhash, from tags[tag_filename] */
     struct index_entry indices[0]; /* Master index file content */
 };
 
@@ -898,13 +903,18 @@ static uint32_t tc_path_hash(const char *path)
     return h ? h : 1;
 }
 
+/* a string of the RAM copy, by its seek in its tag */
+static inline const char *tcrc_str(int tag, long seek)
+{
+    return tcramcache.hdr->tags[tag] + seek + sizeof (struct tagfile_entry);
+}
+
 /* Find the ramcache entry of the file at filename: the entries whose path
- * hashes as it does - one, bar a collision - have their path read back
- * from the filename tag to tell, a read where the search on disk was the
- * tag's whole length (0.3 s before a track's codec could start, 2 s with
- * the disk shared, on the iPod Classic). With localfd the tag is opened
- * for the lookup; without, the scan's own descriptor is used. */
-static long find_entry_ram(const char *filename, bool localfd)
+ * hashes as it does - one, bar a collision - have their path compared.
+ * The search on disk read the filename tag from its first entry on (0.3 s
+ * before a track's codec could start, 2 s with the disk shared, on the
+ * iPod Classic). Nothing here yields: the copy neither moves nor goes. */
+static long find_entry_ram(const char *filename)
 {
     /* Check if tagcache is loaded into ram. */
     if (!tc_stat.ramcache
@@ -912,44 +922,14 @@ static long find_entry_ram(const char *filename, bool localfd)
         return -1;
 
     const uint32_t hash = tc_path_hash(filename);
-    char buf[TAGCACHE_BUFSZ];
-    long found = -1;
-    int fd = localfd ? -1 : filenametag_fd;
-    bool opened = false;
-
-    tcrc_readers++;     /* the copy stays while the disk is waited for */
     for (int i = 0; i < current_tcmh.tch.entry_count; i++)
     {
-        /* looked up anew at each entry: the copy may move during a read */
         const struct index_entry *idx = &tcramcache.hdr->indices[i];
-        if (tcrc_pathhash[i] != hash || (idx->flag & FLAG_DELETED))
-            continue;
-
-        off_t seek = idx->tag_seek[tag_filename];
-        if (fd < 0)
-        {
-            struct tagcache_header tch;
-            fd = open_tag_fd(&tch, tag_filename, false);
-            if (fd < 0)
-                break;
-            opened = true;
-        }
-
-        struct tagfile_entry tfe;
-        if (lseek(fd, seek, SEEK_SET) == seek
-            && read_tagfile_entry_and_tag(fd, &tfe, buf, sizeof(buf)) == e_SUCCESS
-            && !strcmp(buf, filename))
-        {
-            found = i;
-            break;
-        }
+        if (tcrc_pathhash[i] == hash && !(idx->flag & FLAG_DELETED)
+            && !strcmp(tcrc_str(tag_filename, idx->tag_seek[tag_filename]), filename))
+            return i;
     }
-    tcrc_readers--;
-
-    if (opened)
-        close(fd);
-
-    return found;
+    return -1;
 }
 #endif /* HAVE_TC_RAMCACHE */
 
@@ -1068,7 +1048,7 @@ static int find_index(const char *filename)
     long idx_id = -1;
 
 #ifdef HAVE_TC_RAMCACHE
-    idx_id = find_entry_ram(filename, true);
+    idx_id = find_entry_ram(filename);
 #endif
 
     if (idx_id >= 0)
@@ -1255,13 +1235,8 @@ static bool retrieve(struct tagcache_search *tcs,
 #ifdef HAVE_TC_RAMCACHE
     if (tcs->ramsearch)
     {
-        if (tag != tag_filename)
-        {
-            struct tagfile_entry *ep =
-                (struct tagfile_entry *)&tcramcache.hdr->tags[tag][seek];
-            strmemccpy(buf, ep->tag_data, bufsz);
-            success = true;
-        }
+        strmemccpy(buf, tcrc_str(tag, seek), bufsz);
+        success = true;
     }
 #endif /* HAVE_TC_RAMCACHE */
 
@@ -2017,8 +1992,8 @@ static bool get_next(struct tagcache_search *tcs, bool is_numeric, char *buf, lo
     /* Relative fetch. */
     if (tcs->filter_count > 0 || tcs->clause_count > 0 || is_numeric
 #if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-        /* Filenames go by the index entries, in their order (it was for
-           an entry's dircache flag, which nothing set) */
+        /* Filenames go by the index entries, in their order: a deleted
+           file's path stays in the copy */
         || (tcs->ramsearch && tcs->type == tag_filename)
 #endif
         )
@@ -2068,22 +2043,20 @@ static bool get_next(struct tagcache_search *tcs, bool is_numeric, char *buf, lo
 #ifdef HAVE_TC_RAMCACHE
     if (tcs->ramsearch)
     {
-        if (tcs->type != tag_filename)
-        {
-            struct tagfile_entry *ep;
+        /* the entry's header by copy: the filename tag's are not aligned */
+        struct tagfile_entry fe;
+        memcpy(&fe, &tcramcache.hdr->tags[tcs->type][tcs->position], sizeof (fe));
 
-            ep = (struct tagfile_entry *)&tcramcache.hdr->tags[tcs->type][tcs->position];
-            /* don't return ep->tag_data directly as it may move */
-            tcs->result_len = strlcpy(buf, ep->tag_data, bufsz) + 1;
-            tcs->result = buf;
-            tcs->idx_id = ep->idx_id;
-            tcs->ramresult = false; /* was true before we copied to buf too */
+        /* don't return the tag data directly as it may move */
+        tcs->result_len = strlcpy(buf, tcrc_str(tcs->type, tcs->position), bufsz) + 1;
+        tcs->result = buf;
+        tcs->idx_id = fe.idx_id;
+        tcs->ramresult = false; /* was true before we copied to buf too */
 
-            /* Increase position for the next run. This may get overwritten. */
-            tcs->position += sizeof(struct tagfile_entry) + ep->tag_length;
+        /* Increase position for the next run. This may get overwritten. */
+        tcs->position += sizeof(struct tagfile_entry) + fe.tag_length;
 
-            return true;
-        }
+        return true;
     }
 #endif /* HAVE_TC_RAMCACHE */
 
@@ -2227,7 +2200,7 @@ bool tagcache_fill_tags(struct mp3entry *id3, const char *filename)
     else /* Note: caller clears id3 prior to call */
         filename = id3->path;
 
-    idx_id = find_entry_ram(filename, true);
+    idx_id = find_entry_ram(filename);
     if (idx_id < 0)
         return false;
 
@@ -2400,7 +2373,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime)
 
     /* Check if the file is already cached. */
 #ifdef HAVE_TC_RAMCACHE
-    idx_id = find_entry_ram(path, false);
+    idx_id = find_entry_ram(path);
 #endif
 
     /* Be sure the entry doesn't exist. */
@@ -4542,8 +4515,16 @@ static size_t ramcache_size(struct master_header *tcmh)
         return 0;
     close(fd);
 
+    /* the filename tag, which the master's size leaves out */
+    struct tagcache_header tch;
+    fd = open_tag_fd(&tch, tag_filename, false);
+    if (fd < 0)
+        return 0;
+    close(fd);
+
     size_t size = tcmh->tch.datasize + 256 + TAGCACHE_RESERVE +
         sizeof(struct ramcache_header) + TAG_COUNT*sizeof(void *);
+    size += ALIGN_UP(tch.datasize, (int32_t)sizeof(uint32_t));
     size += tcmh->tch.entry_count * sizeof(uint32_t);  /* tcrc_pathhash */
     return size;
 }
@@ -4827,21 +4808,25 @@ static bool do_load_ramcache(void)
         bytesleft -= sizeof (struct tagcache_header);
 
         fd = open_tag_fd(tch, tag, false);
-        if (rc < 0)
+        if (fd < 0)
             goto failure;
 
+        char *fn_end = NULL;    /* where the filename tag's paths end */
         if (tag == tag_filename)
         {
-            /* a slot an index entry (tcrc_pathhash), empty until the
-               entry's path is read below */
+            /* the paths as the file has them, then a slot an index entry
+               (tcrc_pathhash), empty until the entry's path is read below */
             ssize_t slots = tcmh.tch.entry_count * sizeof (uint32_t);
-            if (bytesleft < slots)
+            ssize_t paths = ALIGN_UP(tch->datasize, (int32_t)sizeof (uint32_t));
+            if (tch->datasize < 0 || bytesleft < paths + slots)
             {
                 logf("Too big tagcache #10.6");
                 goto failure;
             }
+            bytesleft -= paths + slots;
+            fn_end = p + tch->datasize;
+            tcramcache.hdr->pathhash_off = p + paths - tcramcache.hdr->tags[tag];
             memset(tcrc_pathhash, 0, slots);
-            bytesleft -= slots;
         }
 
         /* Load the entries for this tag */
@@ -4853,20 +4838,23 @@ static bool do_load_ramcache(void)
             if (do_timed_yield() && check_event_queue())
                 goto failure;
 
-            p = TC_ALIGN_PTR(p, struct tagfile_entry, &rc);
-            bytesleft -= rc;
-            if (bytesleft < (ssize_t)sizeof(struct tagfile_entry))
-            {
-                logf("Too big tagcache #10.75");
-                goto failure;
-            }
-
-            struct tagfile_entry *fe = (struct tagfile_entry *)p;
-            /* the filename tag's entries are not kept: their headers are
-               read aside, off the slots */
+            struct tagfile_entry *fe;
+            /* the filename tag's entries lie where the file has them,
+               unaligned: their headers are read aside and copied in */
             struct tagfile_entry fe_aside;
             if (tag == tag_filename)
                 fe = &fe_aside;
+            else
+            {
+                p = TC_ALIGN_PTR(p, struct tagfile_entry, &rc);
+                bytesleft -= rc;
+                if (bytesleft < (ssize_t)sizeof(struct tagfile_entry))
+                {
+                    logf("Too big tagcache #10.75");
+                    goto failure;
+                }
+                fe = (struct tagfile_entry *)p;
+            }
             off_t pos = lseek(fd, 0, SEEK_CUR);
 
             /* Load the header for the tag itself */
@@ -4898,40 +4886,36 @@ static bool do_load_ramcache(void)
                 }
             }
 
-            /* We have a special handling for the filename tags; neither the
-               paths nor the entry headers are stored; only the tagcache header
-               and the paths' hashes are. */
+            /* The filename tag's entries: within what its header counted
+               (the slots follow), a path its readers' buffers hold, and
+               for a file still there one that ends, which gets its hash. */
             if (tag == tag_filename)
             {
-                char filename[TAGCACHE_BUFSZ];
-                if (fe->tag_length >= (long)sizeof(filename)-1)
+                if (fe->tag_length < 1 || fe->tag_length >= TAGCACHE_BUFSZ - 1
+                    || p + sizeof (*fe) + fe->tag_length > fn_end)
                 {
-                    read(fd, filename, 10);
-                    str_setlen(filename, 10);
-                    logf("TAG:%s", filename);
                     logf("too long filename");
                     goto failure;
                 }
 
-                if (idx->flag & FLAG_DELETED)
-                {
-                    /* seek over tag data instead of reading */
-                    if (lseek(fd, fe->tag_length, SEEK_CUR) < 0)
-                    {
-                        logf("read error #11.5");
-                        goto failure;
-                    }
-
-                    continue;
-                }
-
-                if (read(fd, filename, fe->tag_length) != fe->tag_length)
+                memcpy(p, fe, sizeof (*fe));
+                p += sizeof (*fe);
+                if (read(fd, p, fe->tag_length) != fe->tag_length)
                 {
                     logf("read error #12");
                     goto failure;
                 }
-                filename[fe->tag_length] = '\0';
-                tcrc_pathhash[idx_id] = tc_path_hash(filename);
+
+                if (!(idx->flag & FLAG_DELETED))
+                {
+                    if (p[fe->tag_length - 1] != '\0')
+                    {
+                        logf("unterminated filename");
+                        goto failure;
+                    }
+                    tcrc_pathhash[idx_id] = tc_path_hash(p);
+                }
+                p += fe->tag_length;
                 continue;
             }
 

@@ -164,8 +164,19 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   hold relâché). Confirmé sur l'appareil le 23/12.
 - **L'appui direct qui lit le disque éteint** (23/12) : SELECT comme tout
   premier geste, sur une liste dont le chargement lit le disque, attend
-  encore le réveil entier (0,85 s mesuré). Piste : sortir cette lecture
-  de l'appui.
+  encore le réveil entier (0,85 s mesuré). Les chemins des fichiers sont
+  passés dans la copie RAM de la base le 23/12 : les listes de la base
+  se chargent en 2 à 3 ms. Lisent encore le disque : la liste des
+  playlists (147 ms, elle lit chaque fichier en entier pour compter ses
+  pistes), le fichier d'une playlist ouverte (378 ms pour 3 017 titres),
+  les chapitres d'un livre d'un seul fichier à sa première ouverture
+  (non mesuré). La ligne `list loads` du journal les suit.
+- **Lancer un morceau disque éteint** (23/12) : SELECT sur une piste
+  comme premier geste gèle 0,50, 0,53 et 1,08 s. Déduit du code : l'arrêt
+  avec son fondu, puis la création de la file, qui écrit sur le disque
+  dans l'appui, derrière son réveil. Même piste que le fondu ci-dessous :
+  ouvrir Now Playing tout de suite, arrêter et créer la file à la fin de
+  l'animation.
 - **Le fondu de sortie gèle l'appui** (23/12) : lancer un morceau
   par-dessus un autre attend le fondu du cœur, 0,4 s, avant que rien ne
   bouge. Le fondu est voulu ; piste : le laisser jouer pendant

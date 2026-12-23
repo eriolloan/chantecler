@@ -463,6 +463,41 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Les chemins des fichiers dans la copie RAM de la base
+- **Portée** : `apps/tagcache.c` (`do_load_ramcache`, `ramcache_size`,
+  `find_entry_ram`, `tcrc_str`, `retrieve`, `tagcache_get_next`),
+  `apps/shell/shell.c` (`load_column`, `wd_note`, journal).
+- **Constat** : SELECT comme premier geste sur une liste, disque éteint :
+  0,85 s de gel, dont 842 ms dans le chargement de la liste (`enter
+  842ms` au journal du 23/12). La liste voisine, disque allumé : 128 ms.
+- **Cause** : la copie RAM de la base tenait tous les tags sauf les
+  chemins des fichiers, laissés sur disque pour des références dircache
+  que rien ne pose (défaut d'origine de Rockbox). Lu dans le code : une
+  liste de pistes lit un chemin par piste sur le disque
+  (`tagcache_retrieve(tag_filename)`), une playlist parcourt le tag
+  entier pour nommer ses pistes (`db_pass`), le scan du démarrage relit
+  le chemin de chaque fichier qu'il retrouve. Disque éteint, la première
+  de ces lectures attend le réveil entier. Le journal ne disait pas
+  quelle liste avait été ouverte.
+- **Correction** : le tag des chemins est chargé en RAM tel qu'il est sur
+  disque (403 Ko pour 4 438 fichiers), les empreintes des chemins à sa
+  suite. Ses entrées ne sont pas alignées : leurs en-têtes sont lus par
+  copie. `find_entry_ram`, `retrieve` et `tagcache_get_next` ne touchent
+  plus le disque. Une base dont un chemin dépasse ce que son en-tête
+  annonce, ou ne se termine pas, n'est pas chargée. Journal : ligne
+  `list loads`, le chargement le plus long de chaque type de liste,
+  disque allumé et éteint ; l'étiquette d'un gel est copiée (celle d'un
+  `enter` était réécrite par le suivant).
+- **Résultat** : au simulateur, pistes d'un album, épisodes, pistes d'une
+  playlist et reprise d'un épisode servis par la copie ; un fichier
+  ajouté puis retiré, la copie rechargée les deux fois. Mesuré sur
+  l'appareil le 23/12 : copie de 1 191 Ko (797 avant) ; artistes, albums,
+  pistes, émissions, épisodes et livres chargés en 2,3 à 3,3 ms ; scan du
+  démarrage 1 800 ms (2 270 à 2 280 avant). Restent les playlists, qui
+  lisent leurs fichiers : leur liste 147 ms, les pistes d'une playlist de
+  3 017 titres (226 Ko) 378 ms, disque allumé. Aucun chargement n'a
+  commencé disque éteint pendant cet essai.
+
 ### Le disque réveillé au premier signe de l'utilisateur
 - **Portée** : `apps/shell/shell.c` (`disk_for_user`, `disk_ask`,
   `disk_up`, `art_thread`, boucle principale, journal).

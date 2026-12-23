@@ -217,7 +217,8 @@ static int nsessions, nhitches;
 #define WD_N    10
 static struct wd {
     unsigned long work_us, up_s;
-    const char *what;           /* the last session label at the time */
+    char what[24];              /* the last session label at the time: a
+                                   copy, an enter's is rewritten by the next */
     int view, audio;
     bool np, tk, disk, dec;
     unsigned long buf_kb;
@@ -515,7 +516,7 @@ static void wd_note(unsigned long work_us, unsigned long handle_us,
     struct wd *w = &wds[low];
     w->work_us = work_us;
     w->up_s = *rb->current_tick / HZ;
-    w->what = pending_what;
+    rb->strlcpy(w->what, pending_what, sizeof(w->what));
     w->view = view;
     w->audio = rb->audio_status();
     w->np = np;
@@ -1185,9 +1186,10 @@ static void ep_read(struct tagcache_search *tcs, const char *path,
 
 /* the episodes' and the books' database entries and paths, as the last
    walk over every file found them: their lists, the panels' walks and
-   the menus read just these, off the disk. A filename is the one tag
-   the RAM database leaves on disk: a read an entry, held up to 0.7 s
-   behind the audio buffering on device. Good while the database keeps
+   the menus read just these, not past a whole music library between
+   two episodes. (The RAM database left the paths on disk then: a read
+   an entry, held up to 0.7 s behind the audio buffering on device; it
+   keeps them now.) Good while the database keeps
    its size: a scan adding or dropping files changes it, and sends the
    next walk over every file. */
 enum { FW_EP, FW_BOOK, FW_KINDS };
@@ -2885,12 +2887,25 @@ static bool load_recent(struct column *c)
     return c->count > 0;
 }
 
+/* the slowest load of each kind of list, the drive up as it began and
+   down: a load that reads the drive holds its button press for the read,
+   and for the drive's wake when it was down (0.85 s measured on device) */
+static struct { int n; unsigned long up_us, down_us; } loadstats[K_LANGS + 1];
+static const char *const load_names[K_LANGS + 1] = {
+    [K_ROOT] = "recent", [K_ARTISTS] = "artists", [K_ALBUMS] = "albums",
+    [K_GENRES] = "genres", [K_TRACKS] = "tracks", [K_SHOWS] = "shows",
+    [K_EPISODES] = "episodes", [K_PLAYLISTS] = "playlists",
+    [K_PLTRACKS] = "playlist tracks", [K_BOOKS] = "books", [K_CHAPTERS] = "chapters",
+};
+
 /* the art loader prefetches from the list on screen: not while it is
    half built, which it is while the database reads yield */
 static bool load_column(struct column *c)
 {
     if (plf.c == c)
         plf_stop();
+    unsigned long t0 = NOW_US();
+    bool up = storage_disk_is_active();
     cols_busy = true;
     bool ok = c->kind == K_SHOWS ? load_shows(c)
             : c->kind == K_EPISODES ? load_episodes(c)
@@ -2900,6 +2915,12 @@ static bool load_column(struct column *c)
             : c->kind == K_PLAYLISTS ? load_playlists(c)
             : c->kind == K_PLTRACKS ? load_pltracks(c) : load_tags(c);
     cols_busy = false;
+    int k = c->recent ? K_ROOT : c->kind;
+    unsigned long us = NOW_US() - t0;
+    unsigned long *max = up ? &loadstats[k].up_us : &loadstats[k].down_us;
+    loadstats[k].n++;
+    if (us > *max)
+        *max = us;
     return ok;
 }
 
@@ -5083,6 +5104,12 @@ static void art_log(int fd)
         rb->fdprintf(fd, "\n");
     rb->fdprintf(fd, "database: files looked up by path: %d on the RAM copy, %d by reading the"
                      " filename tag on disk\n", ts->find_ram, ts->find_disk);
+    rb->fdprintf(fd, "list loads, slowest ms with the drive up / down as they began (loads):");
+    for (int k = 0; k <= K_LANGS; k++)
+        if (loadstats[k].n && load_names[k])
+            rb->fdprintf(fd, " %s %lu.%lu / %lu.%lu (%d);", load_names[k],
+                         MS(loadstats[k].up_us), MS(loadstats[k].down_us), loadstats[k].n);
+    rb->fdprintf(fd, "\n");
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index, "
                      "%d found changed at their source\n",
