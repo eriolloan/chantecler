@@ -75,6 +75,7 @@
 #include "codec_thread.h"   /* the codec thread's priority, in the frame log */
 #include "rolo.h"
 #include "language.h"
+#include "png_load.h"
 
 const struct plugin_api *rb;    /* plugin.h's, for the core here */
 
@@ -3083,7 +3084,11 @@ static void select_row(struct column *c, int s)
 #define BIG_SLOTS   (4 + ALBUM_AHEAD)
 #define WANT_THUMBS 12
 #define PREFETCH    40      /* rows each side of the selection; < THUMB_SLOTS / 2 */
-#define ART_SCRATCH (256 * 1024)
+/* a decode's memory: its output and the decoder's own. A progressive JPEG
+   is read at 1/4 scale where its coefficients fit beside the output, else
+   at 1/8; this much keeps 1/4 for home's cover up to the core's limit
+   (1600 px), where 1/8 would be scaled up to the panel. */
+#define ART_SCRATCH (640 * 1024)
 /* home's cover fills the panel's height. Decoding one at that size takes
    a second at rest and two to four as a track starts, when the disk and
    the CPU are the playback's (measured on device): longer than the way
@@ -3149,6 +3154,10 @@ static struct artslot hero;             /* key 0: nothing in hero_px */
    one is decoded anew. done: the albums the filling went through to the
    end. */
 struct hxhdr { uint32_t magic, size, done; };
+/* the full-size covers' own: those decoded before ART_SCRATCH held a
+   progressive JPEG's coefficients at 1/4 were scaled up from 1/8, and the
+   cache is filled anew */
+#define HX_MAGIC    (ART_MAGIC + 1)
 static uint32_t *hx;
 static int hx_n;
 static uint32_t hx_done;
@@ -3415,14 +3424,44 @@ static bool art_track(int32_t seek)
 
 static bool art_embeds(void)
 {
-    return art_id3.has_embedded_albumart
-           && (art_id3.albumart.type & AA_CLEAR_FLAGS_MASK) == AA_TYPE_JPG;
+    int type = art_id3.albumart.type & AA_CLEAR_FLAGS_MASK;
+    return art_id3.has_embedded_albumart && (type == AA_TYPE_JPG || type == AA_TYPE_PNG);
+}
+
+/* an image file beside art_path the core's search passes over, PNG being
+   left out of it for the WPS, which does not decode it: into art_img */
+static bool art_png_file(void)
+{
+    static const char *const names[] = { "cover.png", "folder.png" };
+    const char *sl = rb->strrchr(art_path, '/');
+    if (!sl)
+        return false;
+    for (int i = 0; i < (int)ARRAYLEN(names); i++)
+    {
+        rb->snprintf(art_img, sizeof(art_img), "%.*s/%s", (int)(sl - art_path),
+                     art_path, names[i]);
+        if (rb->file_exists(art_img))
+            return true;
+    }
+    return false;
+}
+
+/* the file is a PNG, whatever its name says */
+static bool art_is_png(const char *path)
+{
+    unsigned char head[8];
+    int fd = rb->open(path, O_RDONLY);
+    if (fd < 0)
+        return false;
+    bool png = rb->read(fd, head, sizeof(head)) == sizeof(head) && png_signature(head);
+    rb->close(fd);
+    return png;
 }
 
 /* the first file beside art_path that embeds a cover, into art_path and
-   art_id3. Three files with a picture the decoder does not take (PNG)
-   end the search: the rest of the show has the same, and reading a file's
-   tags goes through the whole picture, over a megabyte each. */
+   art_id3. Three files with a picture the decoder does not take (BMP or
+   unknown) end the search: the rest of the show has the same, and reading
+   a file's tags goes through the whole picture, over a megabyte each. */
 #define EMB_SCAN 64
 #define EMB_OTHER 3
 static bool art_first_embedded(void)
@@ -3479,6 +3518,9 @@ static uint32_t src_sig(const char *path, uint32_t a, uint32_t b)
    carry a PNG picture had its 23 files read for one every session, 25 s
    of the loader in which no other cover came (on device). 0: not kept,
    as for an album, whose lookup is one file's. */
+/* the decoders' version, in every "no cover" answer: one given before
+   they took a format (PNG) is not taken as standing */
+#define NONE_SALT 0x504e4701u
 static uint32_t none_sig(const char *path, int how)
 {
     if (how == AH_EPISODE)
@@ -3488,7 +3530,7 @@ static uint32_t none_sig(const char *path, int how)
             return 0;
         uint32_t size = (uint32_t)rb->ffilesize(fd);
         rb->close(fd);
-        return src_sig(path, size, 1);
+        return src_sig(path, size, 1) ^ NONE_SALT;
     }
     if (how != AH_SHOW)
         return 0;
@@ -3510,6 +3552,7 @@ static uint32_t none_sig(const char *path, int how)
         h = (h ^ (uint32_t)rb->dir_get_info(d, de).size) * 16777619u;
     }
     rb->closedir(d);
+    h ^= NONE_SALT;
     return h ? h : 1;
 }
 
@@ -3572,12 +3615,17 @@ static bool art_decode(int s, fb_data *dst, int how)
             if (fd < 0)
                 continue;
             rb->lseek(fd, art_id3.albumart.pos, SEEK_SET);
-            ret = rb->clip_jpeg_fd(fd, art_id3.albumart.type, art_id3.albumart.size,
-                                   &bm, ART_SCRATCH, fmt, NULL);
+            if ((art_id3.albumart.type & AA_CLEAR_FLAGS_MASK) == AA_TYPE_PNG)
+                ret = clip_png_fd(fd, art_id3.albumart.type, art_id3.albumart.size,
+                                  &bm, ART_SCRATCH, C_SURFACE);
+            else
+                ret = rb->clip_jpeg_fd(fd, art_id3.albumart.type, art_id3.albumart.size,
+                                       &bm, ART_SCRATCH, fmt, NULL);
             rb->close(fd);
         }
         else if (how != AH_EPISODE
-                 && rb->search_albumart_files(&art_id3, ":", art_img, sizeof(art_img)))
+                 && (rb->search_albumart_files(&art_id3, ":", art_img, sizeof(art_img))
+                     || art_png_file()))
         {
             if (!art_sig)
             {
@@ -3591,6 +3639,8 @@ static bool art_decode(int s, fb_data *dst, int how)
             const char *ext = rb->strrchr(art_img, '.');
             if (ext && !rb->strcasecmp(ext, ".bmp"))
                 ret = rb->read_bmp_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
+            else if (art_is_png(art_img))
+                ret = read_png_file(art_img, &bm, ART_SCRATCH, C_SURFACE);
             else
                 ret = rb->read_jpeg_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
         }
@@ -3874,7 +3924,7 @@ static void hx_open(void)
     if (fd >= 0)
     {
         if (rb->read(fd, &h, sizeof(h)) == sizeof(h)
-            && h.magic == ART_MAGIC && h.size == HERO_S)
+            && h.magic == HX_MAGIC && h.size == HERO_S)
         {
             int n = rb->read(fd, hx, HERO_SLOTS * sizeof(hx[0]));
             hx_n = MAX(n, 0) / (int)sizeof(hx[0]);
@@ -3921,7 +3971,7 @@ static bool hx_read(int slot, fb_data *dst)
 /* the index's header, with what the filling has been through */
 static bool hx_head(int fi)
 {
-    struct hxhdr h = { ART_MAGIC, HERO_S, hx_done };
+    struct hxhdr h = { HX_MAGIC, HERO_S, hx_done };
     return rb->lseek(fi, 0, SEEK_SET) >= 0 && rb->write(fi, &h, sizeof(h)) == sizeof(h);
 }
 
@@ -14806,8 +14856,10 @@ static bool sw_step(void)
 }
 
 /* ---------- in and out ---------- */
-/* the last two: the full-size cache's, an artist's covers ahead */
-#define SHELL_MEM   ((2u << 20) + (176u << 10) + ALBUM_AHEAD * ART_PX * sizeof(fb_data))
+/* with the covers' decode scratch, the full-size cache's and an artist's
+   covers ahead */
+#define SHELL_MEM   ((2u << 20) - (80u << 10) + ART_SCRATCH \
+                     + ALBUM_AHEAD * ART_PX * sizeof(fb_data))
 /* level 1's more: a playlist's tracks, some 160 bytes each */
 #define PLTRACKS_MEM (1u << 20)
 static char shell_mem[SHELL_MEM + PLTRACKS_MEM] __attribute__((aligned(16)));

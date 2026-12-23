@@ -463,6 +463,51 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Les pochettes PNG s'affichent, les JPEG progressifs sont nets en grand
+- **Portée** : nouveau `apps/recorder/png_load.c` (`clip_png_fd`,
+  `read_png_file`), `apps/SOURCES`, `apps/shell/shell.c` (`art_decode`,
+  `art_embeds`, `art_png_file`, `none_sig`, `ART_SCRATCH`, `HX_MAGIC`).
+- **Constat** : un album ou une émission dont la pochette est un PNG
+  restait sans pochette, qu'elle soit intégrée ou en fichier (25 albums
+  de la collection, Welcome to Night Vale). Les JPEG progressifs
+  s'affichaient (le cœur les lit), mais flous sur l'accueil.
+- **Cause** : Rockbox ne décode pas le PNG en dehors de la visionneuse
+  d'images, qui charge l'image entière en mémoire. Un JPEG progressif
+  est lu au 1/4 quand ses coefficients tiennent à côté de l'image de
+  sortie, sinon au 1/8 : les 256 Ko de travail du shell ne les tenaient
+  plus pour la pochette de 240 px au-delà d'environ 860 px de côté, et
+  une image de 1 000 à 1 900 px y était agrandie depuis 125 à 240 px.
+- **Correction** :
+  - un décodeur PNG en flux : l'inflateur du cœur (`inflate.c`) donne
+    les lignes une à une, chacune est défiltrée puis moyennée par zones
+    dans l'image de sortie, qui ne garde que quelques lignes. Tous les
+    types de couleur et toutes les profondeurs, palette et transparence
+    (posée sur la couleur de fond) ; une image entrelacée est lue de sa
+    dernière passe seule, une ligne sur deux en pleine largeur. Sources :
+    fichier, image intégrée en ID3 (avec désynchronisation), FLAC, MP4,
+    et Ogg/Opus en base64 sur plusieurs pages ;
+  - le shell prend le PNG intégré, puis `cover.png` / `folder.png` à
+    côté de la piste quand la recherche du cœur ne trouve rien (le PNG
+    n'est pas ajouté à cette recherche, que le WPS utilise aussi sans
+    savoir le décoder). Un fichier se reconnaît à sa signature : un PNG
+    nommé `.jpg` passe aussi ;
+  - les réponses « pas de pochette » gardées d'une session à l'autre
+    (émissions, épisodes) sont refaites une fois (`NONE_SALT`) ;
+  - `ART_SCRATCH` passe de 256 à 640 Ko : le 1/4 tient jusqu'à la limite
+    du cœur (1 600 px). Le cache des pochettes de 240 px change d'en-tête
+    (`HX_MAGIC`) et se remplit à nouveau, au calme, comme au premier
+    démarrage.
+- **Résultat** : au simulateur, 16 albums de test montrent leur pochette :
+  PNG en fichier (800 px, 3 000 px, 100 px agrandi, palette, gris
+  16 bits, RGBA 16 bits avec transparence, entrelacé, nommé `.jpg`),
+  intégré en MP3, FLAC, M4A et Opus (90 Ko de base64 sur deux pages),
+  JPEG progressif en fichier et intégré. Sur l'accueil, un JPEG progressif
+  de 1 000 px a des contours deux fois plus nets (écart type du
+  laplacien de 0,011 à 0,020). Confirmé sur l'appareil le 23/12 :
+  pochettes PNG (albums et Welcome to Night Vale) et JPEG progressifs
+  nets ; le journal montre 41 décodages (3,0 s au plus, un gros PNG),
+  le cache de 240 px refait à 419 albums sur 501, sans plantage.
+
 ### Les pochettes des albums d'un artiste sont chargées d'avance
 - **Portée** : `apps/shell/shell.c` (`art_job`, `BIG_SLOTS`,
   `ALBUM_AHEAD`, `SHELL_MEM`).

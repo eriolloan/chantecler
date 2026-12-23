@@ -546,7 +546,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   entrant dans Music › Artists › [artiste], pour ne pas survoler
   d'album à pochette vide.~~ Corrigé le 23/12. Confirmé sur l'appareil
   le 23/12.
-- Décoder les pochettes en PNG et en JPEG progressif.
+- ~~Décoder les pochettes en PNG et en JPEG progressif.~~ Corrigé le
+  23/12. Confirmé sur l'appareil le 23/12.
 - Séparer les chaînes de genres en genres distincts dans la
   bibliothèque : une piste taguée « pop, electro, ballad » doit se
   ranger dans « pop », « electro » et « ballad », et la bibliothèque ne
