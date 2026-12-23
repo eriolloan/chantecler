@@ -268,21 +268,48 @@ static int parseyearnum( struct mp3entry* entry, char* tag, int bufferpos )
 /* parse numeric genre from string, version 2.2 and 2.3 */
 static int parsegenre( struct mp3entry* entry, char* tag, int bufferpos )
 {
+    /* bufferpos arrives past the frame's whole contents */
+    char *end = entry->id3v2buf + bufferpos - 1;
     /* Use bufferpos to hold current position in entry->id3v2buf. */
     bufferpos = tag - entry->id3v2buf;
 
     if(entry->id3version >= ID3_VER_2_4) {
         /* In version 2.4 and up, there are no parentheses, and the genre frame
-           is a list of strings, either numbers or text. */
+           is a list of strings, either numbers or text, NUL-separated. */
+        char *next = tag + strlen(tag) + 1;
 
-        /* Is it a number? */
-        if(isdigit(tag[0])) {
-            entry->genre_string = id3_get_num_genre(atoi( tag ));
-            return bufferpos;
-        } else {
-            entry->genre_string = tag;
-            return bufferpos + strlen(tag) + 1;
+        if (next >= end) {
+            /* One entry. Is it a number? */
+            if(isdigit(tag[0])) {
+                entry->genre_string = id3_get_num_genre(atoi( tag ));
+                return bufferpos;
+            } else {
+                entry->genre_string = tag;
+                return bufferpos + strlen(tag) + 1;
+            }
         }
+
+        /* Several: each one a number or a name, joined with "; " */
+        char join[256];
+        size_t n = 0;
+        for (char *s = tag; s < end; s += strlen(s) + 1) {
+            const char *g = isdigit(s[0]) ? id3_get_num_genre(atoi(s)) : s;
+            if (!g || !*g)
+                continue;
+            if (n && n + 2 < sizeof(join)) {
+                join[n++] = ';';
+                join[n++] = ' ';
+            }
+            if (n >= sizeof(join) - 1)
+                break;
+            n += strlcpy(join + n, g, sizeof(join) - n);
+            if (n > sizeof(join) - 1)
+                n = sizeof(join) - 1;
+        }
+        join[n] = '\0';
+        strlcpy(tag, join, sizeof(entry->id3v2buf) - bufferpos);
+        entry->genre_string = tag;
+        return bufferpos + strlen(tag) + 1;
     } else {
         if( tag[0] == '(' && tag[1] != '(' ) {
             entry->genre_string = id3_get_num_genre(atoi( tag + 1 ));

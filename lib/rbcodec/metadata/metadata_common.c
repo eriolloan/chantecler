@@ -388,9 +388,28 @@ long parse_tag(const char* name, char* value, struct mp3entry* id3,
         p = NULL;
     }
 
+    /* Several genre fields join as one list, "; " in between */
+    if (p != NULL && *p != NULL && item == eGENRE && value[0])
+    {
+        len = strlen(*p) + 2 + strlen(value);
+        len = MIN(len, buf_remaining - 1);
+        len = MIN(len, ID3V2_MAX_ITEM_SIZE); /* Limit max. item size. */
+        if (len > 0)
+        {
+            len++;
+            snprintf(buf, len, "%s; %s", *p, value);
+            *p = buf;
+        }
+        else
+        {
+            len = 0;
+        }
+        return len;
+    }
+
     /* Do not overwrite already available metadata. Especially when reading
-     * tags with e.g. multiple genres / artists. This way only the first
-     * of multiple entries is used, all following are dropped. */
+     * tags with e.g. multiple artists. This way only the first of
+     * multiple entries is used, all following are dropped. */
     if (p!=NULL && *p==NULL)
     {
         len = strlen(value);
