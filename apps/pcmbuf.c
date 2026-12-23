@@ -125,6 +125,9 @@ static size_t chunk_transidx;
 static size_t pcmbuf_watermark = 0;
 
 static bool low_latency_mode = false;
+/* low latency just left: the quarter second held is no emergency, the
+   rest of the buffer fills at the codec's own priority */
+static bool low_latency_refill = false;
 
 static bool pcmbuf_sync_position = false;
 
@@ -499,7 +502,9 @@ void * pcmbuf_request_buffer(int *count)
         /* in low latency mode the buffer is full at its quarter second:
            measured against the whole buffer, the codec would stay at its
            highest priority and take the screen's frames from it */
-        boost_codec_thread(low_latency_mode ?
+        if (low_latency_refill && realrem*10 / pcmbuf_size >= 7)
+            low_latency_refill = false;
+        boost_codec_thread(low_latency_mode || low_latency_refill ?
                            MIN(realrem*10 / data_level(1), 10u) :
                            realrem*10 / pcmbuf_size);
     }
@@ -1454,5 +1459,9 @@ bool pcmbuf_is_lowdata(void)
 
 void pcmbuf_set_low_latency(bool state)
 {
+    /* leaving it, the full buffer measured would read near empty and raise
+       the codec over the screen until it filled: seconds of decoding */
+    if (low_latency_mode && !state)
+        low_latency_refill = true;
     low_latency_mode = state;
 }

@@ -525,9 +525,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 
 ## Relevé du 23/12
 
-- Après avoir consulté les effets audio puis fermé le quickscreen pour
+- ~~Après avoir consulté les effets audio puis fermé le quickscreen pour
   revenir à Now Playing, le premier panneau du quickscreen disparaît
-  vers le bas mais sa transition n'est pas fluide.
+  vers le bas mais sa transition n'est pas fluide.~~ Corrigé le 23/12
+  (remplissage du tampon après la faible latence). Confirmé sur
+  l'appareil le 23/12.
 - ~~Menu contextuel des émissions de podcasts : Mark All Played /
   Mark All Unplayed, avec demande de confirmation.~~ Corrigé le 23/12.
 - Up next des podcasts : tous les épisodes affichent la même pochette.

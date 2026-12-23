@@ -463,6 +463,26 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Le quickscreen se ferme sans à-coups après Audio Effects
+- **Portée** : `apps/pcmbuf.c` (`pcmbuf_set_low_latency`,
+  `pcmbuf_request_buffer`).
+- **Constat** : après la page Audio Effects, revenir puis fermer le
+  quickscreen : le panneau descend par à-coups. Sans passer par les
+  effets, la fermeture est fluide.
+- **Cause** (déduite du code, le simulateur ne la montre pas) : la page
+  des effets met le tampon PCM en faible latence (un quart de seconde)
+  pour qu'un réglage s'entende tout de suite. En la quittant, le tampon
+  plein se mesure de nouveau sur toute sa taille : un quart de seconde
+  s'y lit comme presque vide, et `boost_codec_thread` place le codec à
+  sa priorité maximale, au-dessus de l'interface, le temps de décoder
+  plusieurs secondes d'audio. Les images de la fermeture passent après.
+- **Correction** : à la sortie de la faible latence, le remplissage se
+  mesure encore sur le quart de seconde tant que le tampon n'a pas
+  atteint 70 % ; le codec ne monte en priorité que s'il retombe sous ce
+  quart de seconde, comme en faible latence.
+- **Résultat** : confirmé sur l'appareil le 23/12 : fermeture fluide,
+  aucune coupure audio.
+
 ### Podcasts : Mark All Played / Unplayed ; vignettes des pistes d'un genre
 - **Portée** : `apps/shell/shell.c` (`menu_on`, `menu_open`, `menu_act`,
   `show_mark`, `thumbs_in`, `list_thumb`, `load_tags`).
