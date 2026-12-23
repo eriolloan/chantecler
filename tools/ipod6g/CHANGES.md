@@ -463,6 +463,24 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Les pochettes des albums d'un artiste sont chargées d'avance
+- **Portée** : `apps/shell/shell.c` (`art_job`, `BIG_SLOTS`,
+  `ALBUM_AHEAD`, `SHELL_MEM`).
+- **Constat** : dans Music › Artist › [artiste], la grande pochette d'un
+  album survolé apparaît après coup : case vide le temps de la lire.
+- **Cause** : la RAM ne gardait que 4 pochettes de 140 px (deux à
+  l'écran, celle en lecture, une de réserve) ; chaque album survolé
+  attendait sa lecture dans le cache disque, ou son décodage.
+- **Correction** : 24 places de plus (940 Ko pris sur le tampon audio).
+  Dans la liste des albums d'un artiste, le chargeur y met les pochettes
+  des 24 albums les plus proches de la sélection, la plus proche
+  d'abord, avant les vignettes d'avance ; un album pas encore décodé
+  attend, comme ailleurs, que la molette soit calme.
+- **Résultat** : au simulateur, la liste d'un artiste s'affiche et se
+  parcourt normalement (le simulateur lit son cache trop vite pour
+  montrer la différence). Confirmé sur l'appareil le 23/12 : les
+  pochettes s'affichent tout de suite.
+
 ### Une mise à jour de la base coupée en route ne la bloque plus
 - **Portée** : `apps/tagcache.c` (`commit`, `tagcache_commit_postpone`,
   `commit_was_cut`, `rebuild_db`, `tagcache_thread`), `apps/playback.c`

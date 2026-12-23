@@ -542,9 +542,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   « Fonts missing » à chaque démarrage.~~ Corrigé le 23/12 (commit
   interrompu non rejouable ; voir CHANGES). Confirmé sur l'appareil le
   23/12.
-- Précharger les pochettes en taille moyenne de tout un artiste en
+- ~~Précharger les pochettes en taille moyenne de tout un artiste en
   entrant dans Music › Artists › [artiste], pour ne pas survoler
-  d'album à pochette vide.
+  d'album à pochette vide.~~ Corrigé le 23/12. Confirmé sur l'appareil
+  le 23/12.
 - Décoder les pochettes en PNG et en JPEG progressif.
 - Séparer les chaînes de genres en genres distincts dans la
   bibliothèque : une piste taguée « pop, electro, ballad » doit se

@@ -3076,7 +3076,11 @@ static void select_row(struct column *c, int s)
 #define ART_VERSION 2
 #define IDX_MAX     4096
 #define THUMB_SLOTS 96
-#define BIG_SLOTS   4       /* two on screen, the playing track's, one spare */
+/* an artist's albums have their covers read ahead into RAM, nearest the
+   selection first: the cover is there as the wheel passes over them */
+#define ALBUM_AHEAD 24
+/* two on screen, the playing track's, one spare; an artist's albums */
+#define BIG_SLOTS   (4 + ALBUM_AHEAD)
 #define WANT_THUMBS 12
 #define PREFETCH    40      /* rows each side of the selection; < THUMB_SLOTS / 2 */
 #define ART_SCRATCH (256 * 1024)
@@ -4749,8 +4753,22 @@ static bool art_job(void)
             /* no decode yet: a later pass, once the wheel is calm */
         }
     }
-    art_what = "a thumbnail ahead";
+    art_what = "an artist's covers ahead";
     struct column *c = &cols[depth];
+    if (!cols_busy && !np_open && c->kind == K_ALBUMS && c->nfilt)
+        for (int d = 0, n = 0; d < c->count && n < ALBUM_AHEAD; d++)
+            for (int sg = 1; sg >= -1 && n < ALBUM_AHEAD; sg -= 2)
+            {
+                int k = c->sel + sg * d;
+                if (k < 0 || k >= c->count || (d == 0 && sg < 0))
+                    continue;
+                n++;
+                uint32_t key = c->items[k].key;
+                if (art_missing(bigs, BIG_SLOTS, key) && art_can(key)
+                    && art_load(key, c->items[k].seek, c->items[k].file, AH_SETTING, true))
+                    return true;
+            }
+    art_what = "a thumbnail ahead";
     if (!cols_busy && !np_open && c->kind == K_ALBUMS)
         for (int d = 1; d <= PREFETCH; d++)
             for (int sg = 1; sg >= -1; sg -= 2)
@@ -14788,7 +14806,8 @@ static bool sw_step(void)
 }
 
 /* ---------- in and out ---------- */
-#define SHELL_MEM   ((2u << 20) + (176u << 10))     /* the last: the full-size cache's */
+/* the last two: the full-size cache's, an artist's covers ahead */
+#define SHELL_MEM   ((2u << 20) + (176u << 10) + ALBUM_AHEAD * ART_PX * sizeof(fb_data))
 /* level 1's more: a playlist's tracks, some 160 bytes each */
 #define PLTRACKS_MEM (1u << 20)
 static char shell_mem[SHELL_MEM + PLTRACKS_MEM] __attribute__((aligned(16)));
