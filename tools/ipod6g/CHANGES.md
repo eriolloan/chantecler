@@ -463,6 +463,32 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Le disque réveillé au premier signe de l'utilisateur
+- **Portée** : `apps/shell/shell.c` (`disk_for_user`, `disk_ask`,
+  `disk_up`, `art_thread`, boucle principale, journal).
+- **Constat** : une fois le tampon audio plein le disque s'éteint, et
+  l'appui qui le relit attend son réveil : deux appuis gelés 0,70 et
+  0,78 s, des pochettes en cache affichées après 0,65 s.
+- **Cause** : le réveil (630-640 ms sur la carte SD) n'était lancé que
+  par la lecture elle-même, dans l'appui. Et rien ne retenait le disque
+  allumé pendant qu'on se sert des boutons, ce que font le navigateur de
+  fichiers et l'écran de lecture du cœur (`storage_spin`).
+- **Correction** : toute touche, et le bouton hold relâché, demandent le
+  réveil au thread des pochettes (`disk_for_user`) ; disque allumé, ils
+  repoussent son extinction (`storage_spin`). Le réveil se fait à la
+  priorité de l'interface (`art_urgent`), sans quoi le thread passe 16
+  fois son tour pendant qu'un écran s'anime. Journal : la ligne `drive:`
+  compte les réveils demandés pour l'utilisateur, et une passe gelée dit
+  qui a réveillé le disque.
+- **Résultat** : mesuré sur l'appareil le 23/12, 6 réveils sur 6 lancés
+  par le premier signe, un seul gel de réveil sur ces 6 reprises. Reste
+  l'appui direct sur SELECT qui ouvre une liste, disque éteint : 0,85 s,
+  le réveil n'ayant que la durée de l'appui comme avance. Une sonde
+  (retirée) a découpé le réveil : 375 ms de délais fixes du pilote, puis
+  251 ms avant la première réponse de la carte, 61 ms au démarrage où le
+  chargeur l'a déjà alimentée ; raccourcir les délais gagnerait donc
+  130 ms au plus (déduit), non fait.
+
 ### Premier son en 1 s : le codec Opus et la recherche d'un fichier dans la base
 - **Portée** : `lib/rbcodec/codecs/opus.c` (`seek_ogg_page`),
   `apps/tagcache.c` (`find_entry_ram`, `tcrc_pathhash`, `load_tagcache`,

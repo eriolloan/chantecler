@@ -226,10 +226,12 @@ static struct wd {
     const char *watch;          /* the slowest watcher of the pass */
     unsigned long watch_us;
     long btn;                   /* the last button the pass handled */
-    bool woke;                  /* the drive, down as the pass began */
+    unsigned char woke;         /* the drive, down as the pass began: woken
+                                   by the pass (1), by the loader (2) */
 } wds[WD_N];
 static int wd_count;
 static bool wd_disk0;           /* the drive was powered as the pass began */
+static int wd_wakes0;           /* the loader's wakes as the pass began */
 /* the slowest watcher of the pass under way */
 static const char *wd_ww_name;
 static unsigned long wd_ww_us;
@@ -271,12 +273,15 @@ static const char *leaf_name(const char *path)
 #define OWE_POD  1u
 #define OWE_BOOK 2u
 static unsigned scans_owed;
-/* the drive asked of the loader thread (disk_up), and how often since
-   boot; the simulator's has no power state */
+/* the drive asked of the loader thread, for a read the loop owes
+   (disk_up) or for the user who has just come back (disk_for_user), and
+   how often each since boot; the simulator's has no power state */
+#define DW_LOOP 1
+#define DW_USER 2
 #ifndef SIMULATOR
-static bool disk_wake_want;
+static unsigned char disk_wake_want;
 #endif
-static int disk_wakes;
+static int disk_wakes[2];
 /* from building a queue in silence to hearing it: the first buffering
    competes with whatever holds the disk (the boot update scan held it
    ~2 s on device before it learnt to pause) */
@@ -516,7 +521,8 @@ static void wd_note(unsigned long work_us, unsigned long handle_us,
     w->np = np;
     w->tk = tk;
     w->disk = storage_disk_is_active();
-    w->woke = w->disk && !wd_disk0;
+    w->woke = !w->disk || wd_disk0 ? 0
+              : disk_wakes[0] + disk_wakes[1] != wd_wakes0 ? 2 : 1;
     w->dec = art_decoding;
     w->buf_kb = buf_used_peek() / 1024;
     w->s = seg_cur;
@@ -626,7 +632,8 @@ static void write_log(void)
                      w->up_s, MS(w->work_us), w->what, w->view,
                      w->np ? ", NP" : "", w->tk ? ", transition" : "",
                      w->audio, w->buf_kb / 1024,
-                     w->woke ? ", drive woken by the pass" : w->disk ? ", drive on" : "",
+                     w->woke == 2 ? ", drive woken by the loader during the pass"
+                     : w->woke ? ", drive woken by the pass" : w->disk ? ", drive on" : "",
                      w->dec ? ", decoding" : "");
         rb->fdprintf(fd, "    handle %lu.%lu, steps %lu.%lu, update %lu.%lu, clock %lu.%lu, draw %lu.%lu, lcd %lu.%lu, after %lu.%lu",
                      MS(w->handle_us), MS(w->s.input - w->handle_us),
@@ -654,9 +661,10 @@ static void write_log(void)
     ata_command_stats(&cmds, &cmd_avg, &cmd_max, &cmd_yields);
 #endif
     rb->fdprintf(fd, "walk slowest read past other files: %lu.%lu ms\n", MS(sw_skip_max));
-    rb->fdprintf(fd, "drive: %d wakes since boot (%d by the loader for the loop), last %d ms; "
-                 "%d error resets\n",
-                 wakes, disk_wakes, (int)(storage_spinup_time() * (1000 / HZ)), resets);
+    rb->fdprintf(fd, "drive: %d wakes since boot (by the loader: %d for the loop, %d as the "
+                 "user came back), last %d ms; %d error resets\n",
+                 wakes, disk_wakes[DW_LOOP - 1], disk_wakes[DW_USER - 1],
+                 (int)(storage_spinup_time() * (1000 / HZ)), resets);
     rb->fdprintf(fd, "drive commands: %lu, %lu.%lu ms each on average, %lu.%lu ms at most; "
                  "%lu yields waiting for the drive past the 2 ms polled on the spot\n",
                  cmds, MS(cmd_avg), MS(cmd_max), cmd_yields);
@@ -4593,12 +4601,17 @@ static bool art_job(void)
 #else
         static unsigned char sector[SECTOR_SIZE] STORAGE_ALIGN_ATTR;
 #endif
-        disk_wake_want = false;
+        int who = disk_wake_want;
+        disk_wake_want = 0;
         if (!storage_disk_is_active())
         {
+            /* at the interface's priority, as a cover the screen waits
+               for: the power-up yields for the drive too */
             art_what = "the drive's wake";
+            art_urgent(true);
             storage_read_sectors(IF_MD(0,) 0, 1, sector);
-            disk_wakes++;
+            art_urgent(false);
+            disk_wakes[who - 1]++;
         }
         return true;
     }
@@ -4755,17 +4768,38 @@ static void art_poke(void)
    that length in a boot on device, each walk having waited for the
    drive to go down before it began. Down, the loader thread is asked
    to wake it and the read waits for a later pass. */
-static bool disk_up(void)
+static bool disk_ask(int who)
 {
 #ifndef SIMULATOR
     if (art_tid && !storage_disk_is_active())
     {
-        disk_wake_want = true;
+        if (who == DW_USER || !disk_wake_want)
+            disk_wake_want = who;
         art_poke();
         return false;
     }
+#else
+    (void)who;
 #endif
     return true;
+}
+
+static bool disk_up(void)
+{
+    return disk_ask(DW_LOOP);
+}
+
+/* the user back at the player (a button, the hold switch let go): what
+   is pressed next reads the drive more often than not (a list, a queue,
+   covers), and a drive that powered down behind a full audio buffer made
+   that press wait its whole wake, 0.70 and 0.78 s measured on device. So
+   the wake starts at the first sign, in the loader thread, and is under
+   way or over when the read comes. Up, the drive is kept so while the
+   buttons are in use, as the core's file browser and playing screen do. */
+static void disk_for_user(void)
+{
+    if (disk_ask(DW_USER))
+        storage_spin();
 }
 
 /* the database read off the disk while its RAM copy is on its way
@@ -14751,6 +14785,9 @@ static void run(void)
     long live_due = *rb->current_tick + 10 * HZ;   /* the podcast rows' minutes */
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     bool ui_up = false;
+#ifdef HAS_BUTTON_HOLD
+    bool hold_was = rb->button_hold();
+#endif
     live = true;
     while (!quit)
     {
@@ -14790,10 +14827,22 @@ static void run(void)
         long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(tmo);
         unsigned long t_in = NOW_US();
         if (b != BUTTON_NONE)
+        {
             ui_input_us = t_in;
+            if (!IS_SYSEVENT(b))
+                disk_for_user();
+        }
+#ifdef HAS_BUTTON_HOLD
+        /* the switch let go comes before the first press */
+        bool hold = rb->button_hold();
+        if (hold_was && !hold)
+            disk_for_user();
+        hold_was = hold;
+#endif
         wd_ww_name = NULL;
         wd_ww_us = 0;
         wd_disk0 = storage_disk_is_active();
+        wd_wakes0 = disk_wakes[0] + disk_wakes[1];
         long wd_b = 0;
         while (b != BUTTON_NONE)
         {

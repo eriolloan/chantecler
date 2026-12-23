@@ -155,11 +155,17 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   à 1,0-1,2 s) : la lecture n'est demandée qu'à la fin de l'animation
   d'ouverture (430-460 ms) ; le cœur décode une seconde d'audio avant le
   premier son (340-400 ms).
-- **Le réveil du disque payé à l'appui** (23/12) : une fois le tampon
+- ~~**Le réveil du disque payé à l'appui** (23/12) : une fois le tampon
   audio plein le disque s'éteint, et son réveil prend 640 ms. Mesuré :
   deux appuis gelés 0,70 et 0,78 s (ouvrir une liste, lancer un morceau),
   et des pochettes en cache qui arrivent en 0,65 s. Piste : demander le
-  réveil au thread des pochettes (`disk_up`) dès la première touche.
+  réveil au thread des pochettes (`disk_up`) dès la première touche.~~
+  Corrigé le 23/12 (`disk_for_user` : réveil à la première touche ou au
+  hold relâché). Confirmé sur l'appareil le 23/12.
+- **L'appui direct qui lit le disque éteint** (23/12) : SELECT comme tout
+  premier geste, sur une liste dont le chargement lit le disque, attend
+  encore le réveil entier (0,85 s mesuré). Piste : sortir cette lecture
+  de l'appui.
 - **Le fondu de sortie gèle l'appui** (23/12) : lancer un morceau
   par-dessus un autre attend le fondu du cœur, 0,4 s, avant que rien ne
   bouge. Le fondu est voulu ; piste : le laisser jouer pendant
