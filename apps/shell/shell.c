@@ -2414,7 +2414,11 @@ static void pltrack_hit(struct tagcache_search *tcs, int i)
         it->name = arena_str(a, sub_buf) ?: it->name;
     if (entry_tag(tcs, tag_artist, sub_buf, sizeof(sub_buf)))
         it->sub = arena_str(a, sub_buf);
-    if (entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf)))
+    /* an episode stands on its show's cover, keyed as the shows' list
+       keys it, when it embeds none of its own (Up next draws them so) */
+    if (db_col->kind == K_QUEUE && is_episode(it->file))
+        it->key = ep_show(tcs, it->file, sub_buf, sizeof(sub_buf));
+    else if (entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf)))
         it->key = album_key(sub_buf,
             entry_tag(tcs, tag_albumartist, fn_buf, sizeof(fn_buf))
                 ? fn_buf : it->sub);
@@ -6284,7 +6288,7 @@ static void queue_fill(struct column *c, int k)
             || !(it->file = arena_str(a, info.filename)))
             continue;
         it->name = pl_pretty(a, it->file);
-        it->key = dir_key(it->file);
+        it->key = is_episode(it->file) ? 0 : dir_key(it->file);    /* a show's: from the database */
         /* the playlist's paths may name their volume, the database's not */
         pl_hs[n++] = (struct plhash){ path_hash(db_rel(it->file)), i };
     }
@@ -6914,8 +6918,9 @@ static void list_thumb(const struct row *r, const struct row_part *p, int x, int
             draw_stack_back(x + STACK_BX, ty + STACK_BY, it->key2, it->file2, 256, rp);
         draw_stack_front(x, ty, it->file2, it->key, it->file, 256, rp);
     }
-    /* episodes under way: each one's own, on its show's */
-    else if (c->kind == K_EPISODES)
+    /* episodes under way, and in Up next: each one's own, embedded first,
+       on its show's */
+    else if (c->kind == K_EPISODES || (c->kind == K_QUEUE && it->file && is_episode(it->file)))
         draw_thumb(x, y + (h - THUMB_S) / 2, ep_key(it->file), it->key, 0, it->file,
                    AH_EPISODE, rp);
     else
