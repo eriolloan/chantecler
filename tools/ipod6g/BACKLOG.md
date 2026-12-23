@@ -562,6 +562,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - ~~Podcasts : un séparateur entre In Progress et les émissions, comme
   celui de Music › Recent.~~ Corrigé le 23/12. Confirmé sur l'appareil
   le 23/12.
+- ~~Podcasts : In Progress en pile de pochettes comme une playlist, et
+  son nom dans le titre après « Podcasts », qui ne sort pas entièrement
+  de l'écran (comme Settings).~~ Corrigé le 23/12. Confirmé sur
+  l'appareil le 24/12.
 
 ## Publication (décidé le 23/12)
 

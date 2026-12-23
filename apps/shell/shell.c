@@ -1575,8 +1575,11 @@ static int shows_unread;
 static bool load_shows(struct column *c)
 {
     static short unread[POD_SHOWS], total[POD_SHOWS];
-    long ip_last = LONG_MIN;
-    int ip_show = 0;
+    /* In Progress's stack: the two episodes heard last, as its list
+       opens on them */
+    static char ip_path[2][MAX_PATH];
+    uint32_t ip_key[2] = { 0, 0 };
+    long ip_last[2] = { LONG_MIN, LONG_MIN };
     struct tagcache_search tcs;
     struct arena *a = c->ar;
     struct mp3entry *cur = playing_id3();
@@ -1623,10 +1626,18 @@ static bool load_shows(struct column *c)
         unread[it->sort] += e.state == EP_NEW;
         total[it->sort]++;
         shows_unread += e.state == EP_NEW;
-        if (e.state == EP_PROG && e.last > ip_last)
+        if (e.state == EP_PROG && e.last > ip_last[1])
         {
-            ip_last = e.last;
-            ip_show = k;
+            int s = e.last > ip_last[0] ? 0 : 1;
+            if (!s)
+            {
+                ip_last[1] = ip_last[0];
+                ip_key[1] = ip_key[0];
+                rb->strcpy(ip_path[1], ip_path[0]);
+            }
+            ip_last[s] = e.last;
+            ip_key[s] = key;
+            rb->strlcpy(ip_path[s], tcs_buf, MAX_PATH);
         }
     }
     fw_end(&w);
@@ -1644,8 +1655,10 @@ static bool load_shows(struct column *c)
     rb->memset(ip, 0, sizeof(*ip));
     if (prog)
     {
-        ip->key = c->items[ip_show].key;
-        ip->file = c->items[ip_show].file;
+        ip->key = ip_key[0];
+        ip->file = arena_str(a, ip_path[0]);
+        if (prog > 1 && (ip->file2 = arena_str(a, ip_path[1])))
+            ip->key2 = ip_key[1];
         ip->sort = -1;                  /* not a show */
     }
     rb->qsort(c->items + 1, n - 1, sizeof(struct item), cmp_newest);
@@ -3176,14 +3189,24 @@ static int row_sel_k(const struct column *c, int k)
     return row_tall(c, k) ? ROW2_SEL_H : row_sel(c);
 }
 
+/* Podcasts' In Progress row: the episodes under way, across the shows */
+static bool ip_row(const struct column *c, int k)
+{
+    return c->kind == K_SHOWS && k == 0 && c->count && c->items[0].sort < 0;
+}
+/* In Progress's list: its first two rows' covers are its row's stack */
+static bool ip_list(const struct column *c)
+{
+    return c->kind == K_EPISODES && !c->show;
+}
+
 /* Recent: the previous queue's row ends on a gap, a rule midway, that
    parts it from the albums; Podcasts: In Progress's, from the shows */
 #define PQ_GAP 16
 static int pq_gap(const struct column *c, int k)
 {
     return k == 0 && c->count > 1
-           && ((c->recent && c->items[0].sort == RC_PREV)
-               || (c->kind == K_SHOWS && c->items[0].sort < 0))
+           && ((c->recent && c->items[0].sort == RC_PREV) || ip_row(c, 0))
            ? PQ_GAP : 0;
 }
 
@@ -3226,6 +3249,17 @@ static void select_row(struct column *c, int s)
 #define STACK_DW    6       /* the stack is that much wider */
 #define STACK_DH    5       /* and taller */
 #define EP_W        28          /* an episode's state, at its row's end */
+
+/* the lead of a list's labels: the thumbnail, wider by the stack's
+   offsets where a row has one */
+static int lead_w(const struct column *c)
+{
+    int th = thumbs_in(c) ? THUMB_S + THUMB_GAP : 0;
+    if (c->kind == K_PLAYLISTS || c->recent || ip_row(c, 0))
+        th += STACK_DW;
+    return th;
+}
+
 #define ART_PX      (ART_S * ART_S)
 #define THUMB_PX    (THUMB_S * THUMB_S)
 #define ART_DIR     ROCKBOX_DIR "/covers"
@@ -5504,13 +5538,19 @@ static bool wide_at(int d)
                                  || cols[1].kind == K_PLTRACKS || cols[1].kind == K_SOON
                                  || cols[1].kind == K_CHAPTERS));
 }
-/* the title stays on: always beside columns; over a settings panel too,
-   where the category follows "Settings" */
+/* level 1 named in the title, after its section's name: a settings
+   category, Podcasts' In Progress */
+static bool subtitled(void)
+{
+    return section == H_SETTINGS || (section == H_PODCASTS && ip_list(&cols[1]));
+}
+/* the title stays on: always beside columns; over a settings panel and
+   In Progress too, where their name follows the section's */
 static bool titled(int d)
 {
     if (cols[d].kind == K_MENU)
         return false;       /* the row it is for heads it */
-    return !wide_at(d) || (d == 1 && section == H_SETTINGS);
+    return !wide_at(d) || (d == 1 && subtitled());
 }
 static bool sets_morph;     /* this frame a category's label is the title's */
 /* this frame the stack's covers fly, bit k the one of row k */
@@ -5709,7 +5749,18 @@ static void art_of_level(int d, uint32_t *key, int32_t *seek, uint32_t *ukey)
 static struct mp3entry *playing_id3(void);
 
 static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
-static int title_x(int d) { return d == 0 ? HOME_X : titled(d) ? HOME_X - TITLE_STEP : -240; }
+static void title_of(int d, const char **pre, const char **name);
+/* off the screen, a long one too: "Podcasts In Progress" under a menu */
+static int title_x(int d)
+{
+    if (d == 0)
+        return HOME_X;
+    if (titled(d))
+        return HOME_X - TITLE_STEP;
+    const char *pre, *name;
+    title_of(d, &pre, &name);
+    return MIN(-240, -(text_w(pre, F_TITLE) + text_w(name, F_TITLE)));
+}
 
 /* ---------- scene graph ---------- */
 /* A screen is a list of nodes with stable ids, emitted in drawing order.
@@ -5758,7 +5809,7 @@ struct node {
         struct { int x, y, w, h; uint32_t key, ukey; int32_t seek; int dim; bool panel; } rect;
         struct { int relx, rely, view; } band;  /* NP parts, quick screen, a view */
         /* a playlist's cover; lines: its edge and shade, 0..256 */
-        struct { int x, y, lines; uint32_t key; const char *file; } stack;
+        struct { int x, y, lines; uint32_t key, ukey; const char *file; } stack;
         struct { int py; } sheet;
         struct { int w; } sb;
     };
@@ -5887,17 +5938,27 @@ static bool row_thumb(int k, int *x, int *y)
         top -= row_h(c, i);
     int h = row_h(c, k);
     *x = s.x + TEXT_INSET + SEL_INDENT * row_open(c, k) / 256;
-    *y = top + (h - THUMB_S - (c->kind == K_PLAYLISTS ? STACK_DH : 0)) / 2;
+    *y = top + (h - pq_gap(c, k) - THUMB_S
+                - (c->kind == K_PLAYLISTS || ip_row(c, k) ? STACK_DH : 0)) / 2;
     return *y > s.top - THUMB_S && *y < LCD_HEIGHT;
 }
 
+/* a stack's cover: an episode's is keyed by its file, on its show's */
+static void stack_cover(struct node *p, bool ep, uint32_t key, const char *file)
+{
+    p->stack.key = ep ? ep_key(file) : key;
+    p->stack.ukey = ep ? key : 0;
+    p->stack.file = file;
+}
+
 /* the selected playlist's stack, or the covers of a playlist's first two
-   rows: the back one first */
+   rows: the back one first. In Progress's the same, with its list */
 static void stack_nodes(struct node *out, int *n)
 {
     const struct column *c = &cols[depth];
     int x, y;
-    if (c->kind == K_PLAYLISTS && c->count && c->items[c->sel].file
+    bool ip = ip_row(c, c->sel);
+    if ((c->kind == K_PLAYLISTS || ip) && c->count && c->items[c->sel].file
         && row_thumb(c->sel, &x, &y))
     {
         const struct item *it = &c->items[c->sel];
@@ -5908,17 +5969,15 @@ static void stack_nodes(struct node *out, int *n)
             p->stack.x = x + STACK_BX;
             p->stack.y = y + STACK_BY;
             p->stack.lines = 256;
-            p->stack.key = it->key2;
-            p->stack.file = it->file2;
+            stack_cover(p, ip, it->key2, it->file2);
         }
         p = nd(out, n, NID(ND_STACK, 0), false);
         p->stack.x = x;
         p->stack.y = y;
         p->stack.lines = 256;
-        p->stack.key = it->key;
-        p->stack.file = it->file;
+        stack_cover(p, ip, it->key, it->file);
     }
-    else if (c->kind == K_PLTRACKS)
+    else if (c->kind == K_PLTRACKS || ip_list(c))
     {
         for (int k = MIN(c->count, 2) - 1; k >= 0; k--)
         {
@@ -5927,8 +5986,7 @@ static void stack_nodes(struct node *out, int *n)
             struct node *p = nd(out, n, NID(ND_STACK, k), false);
             p->stack.x = x;
             p->stack.y = y;
-            p->stack.key = c->items[k].key;
-            p->stack.file = c->items[k].file;
+            stack_cover(p, ip_list(c), c->items[k].key, c->items[k].file);
         }
     }
 }
@@ -6719,6 +6777,7 @@ struct row {
     int (*place)(const struct row *r, int w);
     const void *ctx;
     int ly;                 /* the label's top, w_row's */
+    bool nolabel;           /* the label is on its way to the title */
 };
 
 static void row_part_draw(const struct row *r, const struct row_part *p, int x)
@@ -6784,7 +6843,9 @@ static void w_row(struct row *r)
         sx = lw ? bx + lw : sub ? r->place(r, sw) : bx;
     }
     unsigned fg = row_ink(r->ink, r->cover, r->al);
-    if (r->scrolls)
+    if (r->nolabel)
+        ;
+    else if (r->scrolls)
         row_text(r->c, r->k, it, label, bx + lw, r->ly, maxw, r->fnt, fg,
                  r->cover == 256 && r->al == 256);
     else
@@ -7052,7 +7113,8 @@ static void stack_edge(int x, int y, int n, int t, int alpha)
     fill_tone(x, y + n - 1, n - 1, 1, t, alpha);
 }
 
-static void draw_stack_back(int x, int y, uint32_t key, const char *file,
+/* ukey: an episode's, key its own and ukey its show's */
+static void draw_stack_back(int x, int y, uint32_t key, uint32_t ukey, const char *file,
                             int lines, int alpha)
 {
     int la = lines * alpha / 256;
@@ -7062,16 +7124,16 @@ static void draw_stack_back(int x, int y, uint32_t key, const char *file,
         stack_edge(x + 3, y + 3, THUMB_S - 1, TN_EDGE, la);
         stack_edge(x + 1, y + 1, THUMB_S, TN_SHADE, la);
     }
-    draw_thumb(x, y, key, 0, 0, file, AH_SETTING, alpha);
+    draw_thumb(x, y, key, ukey, 0, file, ukey ? AH_EPISODE : AH_SETTING, alpha);
 }
 
-static void draw_stack_front(int x, int y, bool back, uint32_t key,
+static void draw_stack_front(int x, int y, bool back, uint32_t key, uint32_t ukey,
                              const char *file, int lines, int alpha)
 {
     int la = lines * alpha / 256;
     if (la && back)
         stack_edge(x + 1, y + 1, THUMB_S, TN_BLACK, la);
-    draw_thumb(x, y, key, 0, 0, file, AH_SETTING, alpha);
+    draw_thumb(x, y, key, ukey, 0, file, ukey ? AH_EPISODE : AH_SETTING, alpha);
 }
 
 /* ---------- drawing: menu rows ---------- */
@@ -7142,8 +7204,17 @@ static void list_thumb(const struct row *r, const struct row_part *p, int x, int
     {
         int ty = y + (h - THUMB_S - STACK_DH) / 2;
         if (it->file2)
-            draw_stack_back(x + STACK_BX, ty + STACK_BY, it->key2, it->file2, 256, rp);
-        draw_stack_front(x, ty, it->file2, it->key, it->file, 256, rp);
+            draw_stack_back(x + STACK_BX, ty + STACK_BY, it->key2, 0, it->file2, 256, rp);
+        draw_stack_front(x, ty, it->file2, it->key, 0, it->file, 256, rp);
+    }
+    /* In Progress: the episodes heard last, each one's own on its show's */
+    else if (ip_row(c, r->k))
+    {
+        int ty = y + (h - THUMB_S - STACK_DH) / 2;
+        if (it->file2)
+            draw_stack_back(x + STACK_BX, ty + STACK_BY, ep_key(it->file2), it->key2,
+                            it->file2, 256, rp);
+        draw_stack_front(x, ty, it->file2, ep_key(it->file), it->key, it->file, 256, rp);
     }
     /* episodes under way, and in Up next: each one's own, embedded first,
        on its show's */
@@ -7280,27 +7351,28 @@ static void draw_column(struct column *c, const struct slotpos *sa,
            still slides left, a visible hitch on its last pixels */
         int indent = SEL_INDENT * open / 256;
         /* an album's thumbnail leads its label: the two move as one block */
-        int th = thumbs_in(c) ? THUMB_S + THUMB_GAP : 0;
-        if (c->kind == K_PLAYLISTS || c->recent)
-            th += STACK_DW;
+        int th = lead_w(c);
         /* an episode's state closes its row: a dot when new, a bar under
            way; a book's or a chapter's, a bar under way */
         int ew = c->kind == K_EPISODES || c->kind == K_BOOKS || c->kind == K_CHAPTERS
                  ? EP_W : 0;
-        /* the category's label is on its way to the title */
-        if (sets_morph && c == &cols[0] && k == c->sel)
+        /* the category's label is on its way to the title; In Progress's
+           alone, its stack and its count go with the list */
+        bool morphing = sets_morph && c == &cols[0] && k == c->sel;
+        if (morphing && section == H_SETTINGS)
             continue;
         struct list_place lp = { sa, sb, p, indent, rx - ox };
         struct row r = {
             .c = c, .k = k, .it = it, .x0 = rx + TEXT_INSET + indent,
             .xr = rx + w - TEXT_INSET, .y = y, .h = h, .cover = cover, .al = rp,
             .fnt = fnt, .ink = ink, .two = c->two, .scrolls = true,
-            .place = list_place, .ctx = &lp,
+            .place = list_place, .ctx = &lp, .nolabel = morphing,
         };
         /* covers on their way between a playlist's stack and its rows are
            drawn by the flight */
-        bool flying = (c->kind == K_PLAYLISTS && stack_pair && k == c->sel)
-                      || (c->kind == K_PLTRACKS && k < 2 && (stack_pair >> k & 1));
+        bool flying = ((c->kind == K_PLAYLISTS || ip_row(c, k)) && stack_pair && k == c->sel)
+                      || ((c->kind == K_PLTRACKS || ip_list(c)) && k < 2
+                          && (stack_pair >> k & 1));
         if (th)
             r.lead = (struct row_part){ .kind = flying ? RP_SPACE : RP_CUSTOM, .w = th,
                                         .draw = list_thumb };
@@ -7395,31 +7467,37 @@ static void draw_statusbar(int w)
 }
 
 /* title per level: a muted prefix then the name; a section is titled by
-   its entry on home, a settings category by the section then its name */
-#define SET_PRE "Settings "
+   its entry on home, a settings category and In Progress by the section
+   then their name */
+static const char *sub_pre(void)
+{
+    return section == H_SETTINGS ? "Settings " : "Podcasts ";
+}
 static void title_of(int d, const char **pre, const char **name)
 {
     *pre = "";
     *name = home_names[section];
-    if (section == H_SETTINGS && d >= 1)
+    if (d >= 1 && subtitled())
     {
-        *pre = SET_PRE;
+        *pre = sub_pre();
         *name = cols[0].items[cols[0].sel].name;
     }
 }
 
-/* where the selected category's label rests on the settings list: what
-   its part of the title grows from */
-static void sets_label_at(int *x, int *y)
+/* where the selected row's label rests on level 0: what its part of the
+   title grows from */
+static void sub_label_at(int *x, int *y)
 {
     const struct column *c = &cols[0];
     struct slotpos s = slot(0, 0);
     int above = 0;
     for (int i = 0; i < c->sel; i++)
         above += row_h(c, i);
-    int h = row_h(c, c->sel);
-    *x = s.x + TEXT_INSET + SEL_INDENT;
-    *y = slot_top(&s, above, 0, h, h, 0) + (h - font_h[F_LIST]) / 2;
+    int h = row_h(c, c->sel), rh = h - pq_gap(c, c->sel);
+    int top = slot_top(&s, above, 0, h, h, pq_gap(c, c->sel));
+    *x = s.x + TEXT_INSET + SEL_INDENT + lead_w(c);
+    *y = top + (c->two ? (rh - lead(F_LIST) - font_h[F_ROW2]) / 2
+                       : (rh - font_h[F_LIST]) / 2);
 }
 
 /* ---------- toasts ---------- */
@@ -11609,10 +11687,11 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                    title right behind it */
                 int q = b->title.d == 1 ? p : 256 - p;  /* 256: in the category */
                 int tx = lerp(HOME_X, HOME_X - TITLE_STEP, q);
-                text_a(tx, TITLE_Y, "Settings", F_TITLE, mix(C_FG, C_MUTED, q), alpha);
+                text_a(tx, TITLE_Y, home_names[section], F_TITLE, mix(C_FG, C_MUTED, q),
+                       alpha);
                 int lx, ly;
-                sets_label_at(&lx, &ly);
-                int ex = HOME_X - TITLE_STEP + text_w(SET_PRE, F_TITLE);
+                sub_label_at(&lx, &ly);
+                int ex = HOME_X - TITLE_STEP + text_w(sub_pre(), F_TITLE);
                 int x8 = lx * 256 + (ex - lx) * q, y8 = ly * 256 + (TITLE_Y - ly) * q;
                 text_morph(cols[0].items[cols[0].sel].name, F_LISTB, F_TITLE, x8, y8, q,
                            clampi(q * 3, 0, 256),
@@ -11765,10 +11844,11 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                       : a->stack.lines > b->stack.lines ? 256 - clampi(2 * p, 0, 256)
                       : clampi(2 * p - 256, 0, 256);
             if (k)
-                draw_stack_back(x, y, b->stack.key, b->stack.file, lines, alpha);
+                draw_stack_back(x, y, b->stack.key, b->stack.ukey, b->stack.file, lines,
+                                alpha);
             else
-                draw_stack_front(x, y, stack_pair & 2, b->stack.key, b->stack.file,
-                                 lines, alpha);
+                draw_stack_front(x, y, stack_pair & 2, b->stack.key, b->stack.ukey,
+                                 b->stack.file, lines, alpha);
             break;
         }
         default:
@@ -11807,7 +11887,7 @@ static void draw_frame(void)
         int tb = scene_find(sc_b, n_b, NID(ND_TITLE, 0));
         title_morph = tk_on && ta >= 0 && tb >= 0
                       && sc_a[ta].title.home != sc_b[tb].title.home;
-        sets_morph = tk_on && ta >= 0 && tb >= 0 && section == H_SETTINGS
+        sets_morph = tk_on && ta >= 0 && tb >= 0 && subtitled()
                      && !sc_a[ta].title.home && !sc_b[tb].title.home
                      && sc_a[ta].title.d + sc_b[tb].title.d == 1;
         stack_pair = 0;
@@ -11944,7 +12024,8 @@ static void header_for(int d)
             rb->snprintf(count, sizeof(count), "%d episodes, %d unplayed", c->count, unread);
         else
             rb->snprintf(count, sizeof(count), "%d episode%s", c->count, c->count == 1 ? "" : "s");
-        set_header(d, c->kind == K_SHOWS ? "All shows" : cols[d - 1].items[cols[d - 1].sel].name,
+        set_header(d, c->kind == K_SHOWS ? "All shows"
+                      : titled(d) ? "" : cols[d - 1].items[cols[d - 1].sel].name,
                    "", count);
         if (c->kind == K_SHOWS)
             hdr_db(d);

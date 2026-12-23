@@ -463,6 +463,32 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Podcasts : In Progress en pile de pochettes, et dans le titre
+- **Portée** : `apps/shell/shell.c` (`load_shows`, `ip_row`, `ip_list`,
+  `lead_w`, `subtitled`, `title_of`, `sub_label_at`, `stack_nodes`,
+  `draw_stack_back`/`draw_stack_front`).
+- **Constat** : la ligne In Progress montrait la pochette d'une seule
+  émission, comme une émission ; ouverte, sa page reprenait « In
+  Progress » en en-tête et le titre « Podcasts » sortait de l'écran.
+- **Correction** :
+  - la ligne porte une pile comme une playlist : les pochettes des deux
+    épisodes écoutés en dernier (celles des deux premières lignes de sa
+    liste, propres à l'épisode sur celle de l'émission) ; à l'entrée et
+    au retour, elles volent entre la pile et ces lignes ;
+  - la page est titrée comme une catégorie des réglages : « Podcasts »
+    recule de 48 px et s'atténue, « In Progress » monte de sa ligne dans
+    le titre ; l'en-tête ne garde que le compte. La ligne garde sa pile
+    et son compte pendant l'envol de son libellé ;
+  - le calcul de Settings est mis en commun (`sub_label_at`, `sub_pre`),
+    sans changer son rendu ;
+  - sous un menu contextuel, le titre sort de toute sa largeur
+    (`title_x`) : à -240 px, la fin de « Podcasts In Progress » restait
+    à l'écran et heurtait l'en-tête du menu.
+- **Résultat** : au simulateur (transitions ralenties 12× pour les
+  vérifier), pile, vol des pochettes, titre et retour sont en place ;
+  Settings › Sound inchangé. Confirmé sur l'appareil le 24/12 : pile,
+  titre, et titre sorti de l'écran sous le menu contextuel.
+
 ### Podcasts : un séparateur sous In Progress
 - **Portée** : `apps/shell/shell.c` (`pq_gap`).
 - **Constat** : dans Podcasts, la ligne In Progress se collait à la liste
