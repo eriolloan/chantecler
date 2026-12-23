@@ -2733,12 +2733,20 @@ static bool pq_read(struct pqinfo *q)
 }
 
 /* a new queue, as playlist_create makes it; the one it replaces kept
-   when it played music */
+   when it played music. That one is read while it still plays (stopped,
+   where it stood comes off the disk with its track's tags), then
+   stopped: left playing, it refills the buffer under the control file's
+   writes and a launch waits 0.6-3 s behind it (measured on device), and
+   a playlist's file borrows the audio buffer, which restarts and
+   rebuffers it. */
 static int queue_new(const char *dir, const char *file)
 {
     struct pqinfo q;
     bool keep = pq_capture(&q);
-    if (rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
+    if (rb->audio_status() & AUDIO_STATUS_PLAY)
+        rb->audio_stop();
+    if (!snd_req
+        && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
         snd_req = *rb->current_tick;
     int r = rb->playlist_create(dir, file);
     if (r != -1 && keep && rb->file_exists(PLAYLIST_CONTROL_FILE ".old"))
@@ -5121,7 +5129,8 @@ static void art_log(int fd)
                      "%d files read looking for an embedded picture\n",
                  ast.kept, ast.same, ast.redo, MS(ast.none_max), ast.probed);
     if (snd_n)
-        rb->fdprintf(fd, "sound: %d starts from silence, last %lu ms, max %lu ms\n",
+        rb->fdprintf(fd, "sound: %d starts, the press or the silence to the first sample: "
+                     "last %lu ms, max %lu ms\n",
                      snd_n, snd_last_ms, snd_max_ms);
 }
 
@@ -5543,8 +5552,34 @@ static int np_chip;
 #define NCHIPS 3
 static const struct settings_list *chip_set[2];     /* shuffle, repeat */
 
-/* a track waiting for the first frame of the transition to be on screen */
-static int play_pending = -1;
+/* a launch a press asked for, run once Now Playing has opened over the
+   list (launch_run): stopping what plays waits its fade out, 0.4 s, and
+   making the queue writes the disk, behind its wake when it is down:
+   0.5 to 1.1 s of a press with nothing moving, measured on device. The
+   wake goes on under the opening. */
+enum { LA_NONE, LA_LIST, LA_PLFILE, LA_BOOK };
+static struct {
+    int kind;
+    const struct column *c; /* LA_LIST, LA_BOOK: its tracks are the queue */
+    bool one;               /* its first file alone: a book of one file */
+    int idx;                /* the queue's track to start */
+    long el, off;           /* from el ms and byte off; 0, 0: where the
+                               core resumes it */
+    long ran;               /* the tick it ran at; 0: still to run */
+} launch;
+
+/* its track, which Now Playing shows from the press on: the queue is not
+   made yet and the one it replaces still plays, then the core has no
+   tags until it has read the file. Until the playing track is that one. */
+static struct mp3entry pend_id3;
+static uint32_t pend_key, pend_show;
+static bool pend_on;
+
+static struct mp3entry *playing_id3(void);
+static struct mp3entry *shown_id3(void)
+{
+    return pend_on ? &pend_id3 : playing_id3();
+}
 
 /* the quick screen, a band over everything, in two pages: Light, Sleep
    and, while there is playback, Audio Effects; then those, two by two:
@@ -5728,15 +5763,21 @@ static int scene_build(struct node *out)
         p = nd(out, &n, NID(ND_ART, art_rides ? 1 : 0), !art_rides);
         p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
         struct mp3entry *id3 = playing_id3();
-        /* resuming: the track is not loaded yet, its cover is known */
-        if (id3)
+        /* launching, resuming: the track is not loaded yet, its cover is
+           known */
+        if (pend_on)
+        {
+            p->rect.key = pend_key;
+            p->rect.ukey = pend_show;
+        }
+        else if (id3)
             track_cover(id3, &p->rect.key, &p->rect.ukey);
         else if (resume_ok)
         {
             p->rect.key = resume_key;
             p->rect.ukey = resume_show;
         }
-        p->rect.seek = id3 ? -1 : -2;
+        p->rect.seek = pend_on ? -5 : id3 ? -1 : -2;
     }
     else if (home_on)
     {
@@ -7386,6 +7427,11 @@ static bool node_path(const struct node *n, const char **path)
         *path = resume_path;
         return resume_ok;
     }
+    if (n->rect.seek == -5)
+    {
+        *path = pend_id3.path;
+        return pend_on;
+    }
     if (n->rect.seek < 0)
     {
         struct mp3entry *id3 = playing_id3();
@@ -7511,7 +7557,7 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
 
 static void draw_np_meta(int x0, int y, int a)
 {
-    struct mp3entry *id3 = playing_id3();
+    struct mp3entry *id3 = shown_id3();
     char buf[64], l[2][64];
     int lines;
     /* resuming: the track is not loaded yet, its tags are known */
@@ -7553,7 +7599,7 @@ static void draw_np_meta(int x0, int y, int a)
         text(x0 + 140, y, fitted(buf, fit_len(buf, F_CAP, 164)), F_CAP, mix(C_BG, C_MUTED, a));
         return;
     }
-    if (waiting)
+    if (waiting || pend_on)     /* the queue is not this track's yet */
         return;
     rb->snprintf(buf, sizeof(buf), "%d of %d",
                  rb->playlist_get_display_index(), rb->playlist_amount());
@@ -7570,7 +7616,7 @@ static const struct item *file_chapter(const struct mp3entry *id3, long el)
 /* transport; a lookup thickens the bar and moves a thumb */
 static void draw_np_prog(int x0, int y, int a)
 {
-    struct mp3entry *id3 = playing_id3();
+    struct mp3entry *id3 = shown_id3();
     char buf[32];
     unsigned long el = id3 ? id3->elapsed : 0, len = id3 ? id3->length : 0;
     if (!id3 && resume_ok)
@@ -7628,7 +7674,7 @@ static void qs_cell(int x, int y, int w, const char *cap, const char *val, int f
    a podcast or an audiobook plays */
 static int np_nchips(void)
 {
-    struct mp3entry *id3 = playing_id3();
+    struct mp3entry *id3 = shown_id3();
     return id3 && rb->dsp_timestretch_available()
            && rb->path_matches_autoresume(id3->path) ? NCHIPS : NCHIPS - 1;
 }
@@ -12414,17 +12460,137 @@ static bool pod_live(void)
 
 static void np_toggle(bool open);
 
-/* the playlist made, its track idx plays from el ms and byte off
-   (0, 0: where the core resumes it) once Now Playing has opened: the
-   core's start is synchronous (660 ms seen) and would freeze the
-   opening */
-static long play_el, play_off;
-
-static void np_play(int idx, long el, long off)
+/* the queue a launch plays: a playlist is the file itself, loaded as the
+   core loads it, its rows are its tracks; else c's tracks, or its first */
+static bool queue_build(int kind, const struct column *c, bool one)
 {
-    play_pending = idx;
-    play_el = el;
-    play_off = off;
+    if (kind == LA_PLFILE)
+    {
+        static char dir[MAX_PATH];
+        rb->strlcpy(dir, pl_file, sizeof(dir));
+        char *sl = rb->strrchr(dir, '/');
+        *sl = '\0';
+        return queue_new(dir[0] ? dir : "/", sl + 1) != -1;
+    }
+    if (queue_new(NULL, NULL) != 0)
+        return false;
+    for (int i = 0; i < (one ? 1 : c->count); i++)
+        rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
+    rb->playlist_sync(NULL);
+    return true;
+}
+
+static bool launch_waiting(void)
+{
+    return launch.kind != LA_NONE && !launch.ran;
+}
+
+static void launch_cancel(void)
+{
+    launch.kind = LA_NONE;
+    pend_on = false;
+}
+
+/* the launch asked for: the queue made, its track started. Both are
+   synchronous (the fade out, the disk, the core's start: 660 ms seen):
+   once the opening is over, or ahead of a button that would find the
+   queue it replaces. */
+static void launch_run(void)
+{
+    if (!launch_waiting())
+        return;
+    if (!queue_build(launch.kind, launch.c, launch.one))
+    {
+        bool reading = launch.kind == LA_PLFILE;
+        launch_cancel();
+        snd_req = 0;
+        np_toggle(false);
+        play_failed(reading);
+        return;
+    }
+    rb->playlist_start(launch.idx, launch.el, launch.off);
+    launch.ran = *rb->current_tick | 1;
+}
+
+/* the launch's track is the playing one, tags read: Now Playing shows
+   the core's from here on. Or it never came (a file that would not
+   play): the core's too. */
+static bool pend_watch(void)
+{
+    if (!pend_on || !launch.ran)
+        return false;
+    struct mp3entry *id3 = playing_id3();
+    if (!(id3 && id3->path[0] && !rb->strcasecmp(db_rel(id3->path), db_rel(pend_id3.path)))
+        && !TIME_AFTER(*rb->current_tick, launch.ran + 3 * HZ))
+        return false;
+    launch_cancel();
+    return true;
+}
+
+static void pend_str(char **dst, const char *s, char **buf, size_t *left)
+{
+    if (!s || !*left)
+        return;
+    size_t n = rb->strlcpy(*buf, s, *left) + 1;
+    *dst = *buf;
+    n = MIN(n, *left);
+    *buf += n;
+    *left -= n;
+}
+
+/* a launch's track as Now Playing shows it: the database's tags when its
+   RAM copy finds the file (no disk in the press), else what its row
+   shows */
+static void pend_set(const struct item *it, bool pltrack, long el)
+{
+    static const struct { int tag; size_t field; } tags[] = {
+        { tag_title, offsetof(struct mp3entry, title) },
+        { tag_artist, offsetof(struct mp3entry, artist) },
+        { tag_album, offsetof(struct mp3entry, album) },
+        { tag_albumartist, offsetof(struct mp3entry, albumartist) },
+    };
+    struct tagcache_search tcs;
+    rb->memset(&pend_id3, 0, sizeof(pend_id3));
+    char *buf = pend_id3.id3v2buf;
+    size_t left = sizeof(pend_id3.id3v2buf);
+    bool ok = rb->tagcache_is_in_ram() && tagcache_find_index(&tcs, it->file);
+    if (ok)
+    {
+        for (unsigned i = 0; i < ARRAYLEN(tags); i++)
+            if (entry_tag(&tcs, tags[i].tag, sub_buf, sizeof(sub_buf)))
+                pend_str((char **)((char *)&pend_id3 + tags[i].field), sub_buf, &buf, &left);
+        pend_id3.length = MAX(0, rb->tagcache_get_numeric(&tcs, tag_length));
+        rb->tagcache_search_finish(&tcs);
+    }
+    else
+    {
+        pend_str(&pend_id3.title, it->name, &buf, &left);
+        if (pltrack)
+            pend_str(&pend_id3.artist, it->sub, &buf, &left);
+    }
+    rb->strlcpy(pend_id3.path, it->file, sizeof(pend_id3.path));
+    pend_id3.elapsed = el;
+    track_cover(&pend_id3, &pend_key, &pend_show);
+    /* a playlist's row has its cover's key, by album or by folder */
+    if (!ok && pltrack && it->key)
+        pend_key = it->key;
+    pend_on = true;
+}
+
+/* a press launches a queue: Now Playing opens at once on its track, the
+   queue is made and started once it has (launch_run) */
+static void launch_ask(int kind, const struct column *c, bool one, const struct item *it,
+                       int idx, long el, long off)
+{
+    launch.kind = kind;
+    launch.c = c;
+    launch.one = one;
+    launch.idx = idx;
+    launch.el = el;
+    launch.off = off;
+    launch.ran = 0;
+    pend_set(it, kind == LA_PLFILE, el);
+    snd_req = *rb->current_tick;
     art_rides = false;      /* the cover flies in, it does not ride */
     scene_capture();
     np_open = true;
@@ -12455,25 +12621,20 @@ static void book_start(int k, bool anim)
             np_toggle(true);
         return;
     }
-    /* the queue being replaced refills the buffer under the control
-       file's writes: a launch waits 0.6-3 s behind it (measured on
-       device). It is doomed either way: stop it first */
-    if (rb->audio_status() & AUDIO_STATUS_PLAY)
-        rb->audio_stop();
-    if (queue_new(NULL, NULL) != 0)
+    if (in_file && !el)
+        el = 1;     /* from its start, not where the core would resume it */
+    if (anim)
+    {
+        launch_ask(LA_BOOK, &bcol, in_file, it, in_file ? 0 : k, el, 0);
+        return;
+    }
+    launch_cancel();
+    if (!queue_build(LA_BOOK, &bcol, in_file))
     {
         play_failed(false);
         return;
     }
-    for (int i = 0; i < (in_file ? 1 : bcol.count); i++)
-        rb->playlist_insert_track(NULL, bcol.items[i].file, PLAYLIST_INSERT_LAST, false, false);
-    rb->playlist_sync(NULL);
-    if (in_file && !el)
-        el = 1;     /* from its start, not where the core would resume it */
-    if (anim)
-        np_play(in_file ? 0 : k, el, 0);
-    else
-        rb->playlist_start(in_file ? 0 : k, el, 0);
+    rb->playlist_start(in_file ? 0 : k, el, 0);
 }
 
 /* SELECT on a book: on with it. The chapter heard last when it is
@@ -12730,47 +12891,14 @@ static void enter(void)
             np_toggle(true);
             return;
         }
-        /* play the list from here; a playlist is the file itself, loaded
-           as the core loads it: its rows are its tracks */
-        bool ok;
-        if (c->kind == K_PLTRACKS)
-        {
-            static char dir[MAX_PATH];
-            rb->strlcpy(dir, pl_file, sizeof(dir));
-            char *sl = rb->strrchr(dir, '/');
-            *sl = '\0';
-            /* loading the file borrows the audio buffer; shrinking it
-               mid-play restarts and rebuffers the doomed queue, and the
-               start then waits seconds behind that: stop playback first */
-            if (rb->audio_status() & AUDIO_STATUS_PLAY)
-                rb->audio_stop();
-            ok = queue_new(dir[0] ? dir : "/", sl + 1) != -1;
-        }
-        else
-        {
-            /* as above: the doomed queue's refill holds the disk under
-               the inserts and the sync, 0.6-3 s measured */
-            if (rb->audio_status() & AUDIO_STATUS_PLAY)
-                rb->audio_stop();
-            if ((ok = queue_new(NULL, NULL) == 0))
-            {
-                for (int i = 0; i < c->count; i++)
-                    rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
-                rb->playlist_sync(NULL);
-            }
-        }
-        if (ok)
-        {
-            /* an episode under way resumes from its saved spot, as its
-               row promises; handed over here, the buffering starts at
-               the right byte */
-            long el = 0, off = 0;
-            if (c->kind == K_EPISODES && c->items[c->sel].sort == EP_PROG)
-                ep_spot(c->items[c->sel].idx, &el, &off);
-            np_play(c->sel, el, off);
-        }
-        else
-            play_failed(c->kind == K_PLTRACKS);
+        /* play the list from here. An episode under way resumes from
+           its saved spot, as its row promises; handed over with the
+           start, the buffering begins at the right byte */
+        long el = 0, off = 0;
+        if (c->kind == K_EPISODES && c->items[c->sel].sort == EP_PROG)
+            ep_spot(c->items[c->sel].idx, &el, &off);
+        launch_ask(c->kind == K_PLTRACKS ? LA_PLFILE : LA_LIST, c, false,
+                   &c->items[c->sel], c->sel, el, off);
         return;
     }
     if (c->kind == K_PLAYLISTS && c->items[c->sel].sort == PL_NEW)
@@ -13924,6 +14052,7 @@ static void handle_event(long b)
     {
         art_exit();
         charge_toast_at = 0;    /* a host: the USB screen says it */
+        launch_cancel();        /* its list will not be there after */
     }
     if (b == SYS_CHARGER_CONNECTED)
         charge_toast_at = *rb->current_tick + HZ;
@@ -14874,6 +15003,15 @@ static void run(void)
         while (b != BUTTON_NONE)
         {
             wd_b = b;
+            /* a button other than the wheel, which is the volume there,
+               finds the launch done: the queue it skips in or leaves,
+               the core's track on Now Playing */
+            if (!IS_SYSEVENT(b) && !(b & (BUTTON_SCROLL_FWD | BUTTON_SCROLL_BACK)))
+            {
+                launch_run();
+                if (launch.ran)
+                    launch_cancel();
+            }
             handle(b);
             dirty = true;
             b = rb->button_get(false);
@@ -14932,7 +15070,8 @@ static void run(void)
             snd_req = 0;        /* a build no play followed */
             art_poke();         /* the hero's decode waited on the start */
         }
-        if (snd_req
+        dirty |= pend_watch();
+        if (snd_req && !launch_waiting()    /* what it replaces still plays */
             && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING)
         {
             snd_last_ms = (*rb->current_tick - snd_req) * (1000 / HZ);
@@ -15034,15 +15173,12 @@ static void run(void)
             if (scr_ms == 0)
                 scr_step(t0);
         }
-        /* a playback asked for starts once the transition is over: the
-           core's start is synchronous and would freeze it */
-        if (!tk_on && play_pending >= 0)
+        /* a launch asked for runs once the transition is over: it is
+           synchronous and would freeze it */
+        if (!tk_on && launch_waiting())
         {
-            if (!snd_req
-                && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
-                snd_req = *rb->current_tick;
-            rb->playlist_start(play_pending, play_el, play_off);
-            play_pending = -1;
+            launch_run();
+            dirty = true;
         }
         if (!tk_on && resume_pending)
         {

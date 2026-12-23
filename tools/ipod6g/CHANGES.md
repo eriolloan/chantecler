@@ -463,6 +463,43 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Lancer un morceau : Now Playing s'ouvre à l'appui, la file se fait après
+- **Portée** : `apps/shell/shell.c` (`launch_ask`, `launch_run`,
+  `queue_build`, `queue_new`, `pend_set`, `pend_watch`, `shown_id3`,
+  `book_start`, `enter`, `draw_np_meta`, `draw_np_prog`, `scene_build`,
+  `node_path`, boucle principale, journal).
+- **Constat** : SELECT sur une piste ne bougeait rien pendant 0,4 s quand
+  un morceau jouait déjà, et 0,50, 0,53 et 1,08 s disque éteint (journal
+  du 23/12). Pendant l'ouverture, Now Playing montrait le titre et la
+  pochette de l'ancien morceau (capturé au simulateur).
+- **Cause** : l'appui arrêtait l'ancien morceau (fondu de sortie du cœur,
+  0,4 s, bloquant), relisait sur le disque où en était la file remplacée
+  et les tags de sa piste, puis écrivait la nouvelle file, le tout avant
+  de lancer l'animation et derrière le réveil du disque. Seul le départ
+  de la lecture attendait la fin de l'animation.
+- **Correction** : l'appui ouvre Now Playing tout de suite sur la piste
+  demandée, ses tags pris dans la copie RAM de la base (`pend_set`), à
+  défaut ce que sa ligne affiche. L'arrêt, le fondu, la file et le
+  départ se font à la fin de l'animation (`launch_run`), pendant
+  laquelle le disque se réveille et l'ancien morceau joue encore. La
+  file remplacée est relevée avant l'arrêt, sans disque. Un bouton
+  autre que la molette trouve le lancement fait. Now Playing garde la
+  piste demandée jusqu'à ce que le cœur ait lu ses tags (3 s au plus) :
+  plus de titre vide ni de pochette qui revient. Le fondu est conservé.
+  Journal : `sound:` compte désormais de l'appui au premier son, fondu
+  de l'ancien morceau compris.
+- **Résultat** : au simulateur, lancement depuis le silence, par-dessus
+  un morceau, d'une playlist, d'un épisode repris à sa position, d'un
+  livre ; un bouton pressé pendant l'ouverture. Sur l'appareil le 23/12 :
+  fondus et transitions confirmés par l'utilisateur ; plus aucun appui
+  gelé par un lancement depuis la base, la passe du lancement (fondu,
+  file, départ) dure 414 à 505 ms une fois Now Playing ouvert ; `sound:`
+  1 710 ms au dernier départ, 1 990 au plus, animation et fondu compris.
+  Reste une piste de playlist, dont l'appui a gelé 509 ms disque
+  éteint : ses tags sont cherchés par un chemin que la copie RAM n'a
+  pas, et la recherche retombe sur le disque (déduit ; 2 recherches sur
+  disque au journal).
+
 ### Les chemins des fichiers dans la copie RAM de la base
 - **Portée** : `apps/tagcache.c` (`do_load_ramcache`, `ramcache_size`,
   `find_entry_ram`, `tcrc_str`, `retrieve`, `tagcache_get_next`),
