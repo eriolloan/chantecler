@@ -559,6 +559,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   23/12.
 - ~~Harmoniser les lignes de liste qui représentent une piste : les
   pistes d'un genre n'ont pas de vignette.~~ Corrigé le 23/12.
+- ~~Podcasts : un séparateur entre In Progress et les émissions, comme
+  celui de Music › Recent.~~ Corrigé le 23/12. Confirmé sur l'appareil
+  le 23/12.
 
 ## Publication (décidé le 23/12)
 

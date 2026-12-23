@@ -463,6 +463,18 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Podcasts : un séparateur sous In Progress
+- **Portée** : `apps/shell/shell.c` (`pq_gap`).
+- **Constat** : dans Podcasts, la ligne In Progress se collait à la liste
+  des émissions, alors que Music › Recent sépare la file précédente des
+  albums.
+- **Correction** : `pq_gap` donne aussi l'écart de 16 px et sa règle à
+  la ligne 0 des émissions quand c'est In Progress (`sort < 0`) ; la
+  hauteur de ligne, le placement et le tracé suivent déjà cette fonction.
+- **Résultat** : au simulateur, la règle apparaît sous In Progress,
+  sélectionnée ou non, et défile avec la liste. Confirmé sur l'appareil
+  le 23/12 : identique au séparateur de Recent.
+
 ### Les chaînes de genres multiples se séparent en genres distincts
 - **Portée** : `apps/shell/shell.c` (`genre_atom`, `genre_same`,
   `genres_merge`, `add_filters`, `cat_filters`),

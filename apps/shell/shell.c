@@ -3177,11 +3177,13 @@ static int row_sel_k(const struct column *c, int k)
 }
 
 /* Recent: the previous queue's row ends on a gap, a rule midway, that
-   parts it from the albums */
+   parts it from the albums; Podcasts: In Progress's, from the shows */
 #define PQ_GAP 16
 static int pq_gap(const struct column *c, int k)
 {
-    return k == 0 && c->recent && c->count > 1 && c->items[0].sort == RC_PREV
+    return k == 0 && c->count > 1
+           && ((c->recent && c->items[0].sort == RC_PREV)
+               || (c->kind == K_SHOWS && c->items[0].sort < 0))
            ? PQ_GAP : 0;
 }
 
