@@ -463,6 +463,27 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Une piste jouée depuis une playlist est reconnue par la base
+- **Portée** : `apps/tagcache.c` (`tc_path_rel`, `tc_path_hash`,
+  `find_entry_ram`).
+- **Constat** : au journal du 23/12, chaque piste lancée depuis une
+  playlist est comptée « not in it » par la recherche par chemin (4 sur
+  7).
+- **Cause** : la base nomme ses fichiers avec leur volume
+  (`/<HDD0>/Music/…`), une playlist sans (`/Music/…`), et les chemins
+  étaient comparés entiers. Lu dans le code : le cœur fait cette
+  recherche au début de chaque piste (`tagtree_buffer_event`) et
+  abandonne si elle échoue ; ces pistes n'avaient donc ni compteur
+  d'écoutes, ni date de dernière écoute, ni position de reprise (défaut
+  d'origine de Rockbox sur les cibles à volumes).
+- **Correction** : l'empreinte et la comparaison portent sur le chemin
+  après son volume, et sur le numéro du volume ; un chemin sans volume
+  désigne le premier.
+- **Résultat** : simulateur (sans volumes, non-régression seulement) :
+  lancement depuis une playlist trouvé dans la copie. Mesuré sur
+  l'appareil le 23/12, pistes lancées depuis une playlist : `3 on the
+  RAM copy, 0 not in it` (4 absentes sur 7 avant).
+
 ### Un fichier absent de la copie RAM n'est plus cherché sur le disque
 - **Portée** : `apps/tagcache.c` (`find_index`), `apps/tagcache.h`
   (`find_none`), `apps/shell/shell.c` (journal).

@@ -193,11 +193,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   (idée du 23/12) : la vignette de la ligne partirait vers la pochette
   de Now Playing, comme le fait la pochette d'en-tête d'un album.
   Aujourd'hui la pochette monte en fondu.
-- **Les pistes jouées depuis une playlist ne sont pas reconnues par la
+- ~~**Les pistes jouées depuis une playlist ne sont pas reconnues par la
   base** (23/12, lu dans le code) : leur chemin n'a pas de volume
   (`/Music/…` contre `/<HDD0>/Music/…`), la recherche par chemin échoue.
   Conséquence probable, non vérifiée : ni compteur d'écoutes ni « Recent »
-  pour elles. Piste : comparer les chemins sans leur volume.
+  pour elles. Piste : comparer les chemins sans leur volume.~~ Corrigé le
+  23/12 (`tc_path_rel`). Confirmé sur l'appareil le 23/12 (cinq pistes
+  d'une playlist avec compteur et date d'écoute dans la base).
 
 ## Relevé du 19/12 (sur l'iPod)
 

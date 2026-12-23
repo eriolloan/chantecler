@@ -894,9 +894,30 @@ static void free_tempbuf(void)
 }
 
 #ifdef HAVE_TC_RAMCACHE
-/* FNV-1a over a path; 0 is kept for "no path" */
+/* A path as two files' are compared: its volume and what follows the
+ * volume's specifier. The database names its files with one
+ * (/<HDD0>/Music/a.mp3), a playlist's or a browser's path has none
+ * (/Music/a.mp3) and means the first volume: compared whole, no track
+ * played from a playlist was ever found, so that it got neither its
+ * playcount, its last played time nor its resume position. */
+static const char *tc_path_rel(const char *path, int *volume)
+{
+#ifdef HAVE_MULTIVOLUME
+    const char *rel;
+    int v = path_strip_volume(path, &rel, false);
+    *volume = v == ROOT_VOLUME ? 0 : v;
+    return rel;
+#else
+    *volume = 0;
+    return path;
+#endif
+}
+
+/* FNV-1a over a path past its volume; 0 is kept for "no path" */
 static uint32_t tc_path_hash(const char *path)
 {
+    int volume;
+    path = tc_path_rel(path, &volume);
     uint32_t h = 2166136261u;
     while (*path)
         h = (h ^ (unsigned char)*path++) * 16777619u;
@@ -922,11 +943,15 @@ static long find_entry_ram(const char *filename)
         return -1;
 
     const uint32_t hash = tc_path_hash(filename);
+    int volume, vol;
+    const char *rel = tc_path_rel(filename, &volume);
     for (int i = 0; i < current_tcmh.tch.entry_count; i++)
     {
         const struct index_entry *idx = &tcramcache.hdr->indices[i];
         if (tcrc_pathhash[i] == hash && !(idx->flag & FLAG_DELETED)
-            && !strcmp(tcrc_str(tag_filename, idx->tag_seek[tag_filename]), filename))
+            && !strcmp(tc_path_rel(tcrc_str(tag_filename, idx->tag_seek[tag_filename]),
+                                   &vol), rel)
+            && vol == volume)
             return i;
     }
     return -1;
