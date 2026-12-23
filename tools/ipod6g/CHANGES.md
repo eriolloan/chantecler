@@ -463,6 +463,59 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Une mise à jour de la base coupée en route ne la bloque plus
+- **Portée** : `apps/tagcache.c` (`commit`, `tagcache_commit_postpone`,
+  `commit_was_cut`, `rebuild_db`, `tagcache_thread`), `apps/playback.c`
+  (`audio_reset_buffer`), `apps/playlist.c` (commentaire),
+  `apps/shell/widgets.c` (`load_fonts`), `apps/shell/shell.c` (boucle).
+- **Constat** (23/12, après ajout de 24 épisodes de Welcome to Night
+  Vale) : « Database not ready » partout, Music, Podcasts et Audiobooks
+  vides, et « Fonts missing: UI font », à chaque démarrage. Journal :
+  `commit failed, buffer 55712 KB`, base marquée dirty, `database_tmp.tcd`
+  toujours là.
+- **Cause** : le commit du 23/12 15:24 a été interrompu après avoir
+  réécrit cinq des fichiers d'index (titres et noms de fichier y comptent
+  déjà 4 462 entrées, contre 4 438 dans la base). Le report d'un commit
+  (`tagcache_commit_postpone`, demandé par un départ de lecture, `9f40eed`)
+  agissait aussi pendant l'écriture. Au démarrage suivant, le même
+  commit repart sur ces fichiers et ajoute une seconde fois les 24
+  entrées : débordement de la table du tri (« temp buf error … 4463 /
+  4462 », reproduit au simulateur sur une copie de la base de l'iPod),
+  échec, et ainsi à chaque démarrage. Ce commit de démarrage prend toute
+  la mémoire libre au moment où le shell charge ses polices : d'où la
+  police système.
+- **Correction** :
+  - un commit qui a commencé à écrire les index ne se reporte plus ; un
+    départ de lecture attend sa fin au lieu d'abandonner au bout de 5 s ;
+  - une base trouvée dirty au démarrage (commit ou construction coupés,
+    par exemple par une coupure d'alimentation) n'est plus recommitée :
+    elle est reconstruite, après export de ses statistiques (lectures,
+    notes, positions) dans le changelog, réimporté ensuite ;
+  - le shell retente le chargement de ses polices toutes les 5 s tant
+    qu'il en manque.
+- **Résultat** : au simulateur, sur la copie de la base de l'iPod : 127
+  lignes de statistiques exportées puis réimportées, base reconstruite
+  et prête, plus de fichier temporaire. Confirmé sur l'appareil le
+  23/12 : base reconstruite, polices revenues.
+
+### Up next : chaque épisode avec sa propre pochette
+- **Portée** : `apps/shell/shell.c` (`list_thumb`, `pltrack_hit`,
+  remplissage des lignes de `K_QUEUE`).
+- **Constat** : dans Up next, tous les épisodes d'une émission montraient
+  la même pochette, même ceux qui en ont une à eux (Welcome to Night
+  Vale).
+- **Cause** : les lignes d'Up next sont clées par album, comme des
+  pistes de musique, et cherchées selon le réglage des pochettes : le
+  premier épisode décodé remplissait la place de toute l'émission.
+- **Correction** : un épisode d'Up next se dessine comme dans « In
+  Progress » : sa pochette intégrée sous sa propre clé (`ep_key`,
+  `AH_EPISODE`), posée sur celle de l'émission, clée comme la liste des
+  émissions la clé (`ep_show`) et cherchée d'abord dans le dossier.
+  Limité à Up next : une playlist garde ses clés d'album.
+- **Résultat** : au simulateur, « Night Test » : n1 et n2 montrent leurs
+  pochettes intégrées (A, B), n3 et nl1, qui n'en ont pas, le
+  `cover.jpg` du dossier (S). Confirmé sur l'appareil le 23/12.
+
 ### Le quickscreen se ferme sans à-coups après Audio Effects
 - **Portée** : `apps/pcmbuf.c` (`pcmbuf_set_low_latency`,
   `pcmbuf_request_buffer`).

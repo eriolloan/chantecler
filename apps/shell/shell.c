@@ -15042,6 +15042,16 @@ static void run(void)
         long scr_ms = scr_next(NOW_US());
         if (scr_ms >= 0 && !anim)   /* the scrolling text's next step */
             tmo = clampi(scr_ms * HZ / 1000 + 1, 1, tmo);
+        /* the fonts found no room (a database commit at boot borrows all
+           free memory): tried again every few seconds */
+        static long fonts_retry;
+        if (fonts_missing && TIME_AFTER(*rb->current_tick, fonts_retry))
+        {
+            fonts_retry = *rb->current_tick + 5 * HZ;
+            load_fonts();
+            if (!fonts_missing)
+                dirty = true;
+        }
         long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(tmo);
         unsigned long t_in = NOW_US();
         if (b != BUTTON_NONE)

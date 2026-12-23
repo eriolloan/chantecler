@@ -532,11 +532,16 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   l'appareil le 23/12.
 - ~~Menu contextuel des émissions de podcasts : Mark All Played /
   Mark All Unplayed, avec demande de confirmation.~~ Corrigé le 23/12.
-- Up next des podcasts : tous les épisodes affichent la même pochette.
+- ~~Up next des podcasts : tous les épisodes affichent la même pochette.
   Se baser sur la pochette des tags de chaque épisode, puis retomber
   sur la pochette `.jpg` du dossier, au lieu de présumer que tous les
   épisodes d'une émission partagent la même (visible avec « Welcome to
-  Night Vale », dont les épisodes récents ont des pochettes uniques).
+  Night Vale », dont les épisodes récents ont des pochettes uniques).~~
+  Corrigé le 23/12. Confirmé sur l'appareil le 23/12.
+- ~~Après ajout de Welcome to Night Vale : « Database not ready » et
+  « Fonts missing » à chaque démarrage.~~ Corrigé le 23/12 (commit
+  interrompu non rejouable ; voir CHANGES). Confirmé sur l'appareil le
+  23/12.
 - Précharger les pochettes en taille moyenne de tout un artiste en
   entrant dans Music › Artists › [artiste], pour ne pas survoler
   d'album à pochette vide.

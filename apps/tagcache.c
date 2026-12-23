@@ -460,6 +460,9 @@ static int total_entry_count = 0;
 static int data_size = 0;
 static int processed_dir_count;
 
+/* a commit is writing the index files: it can no longer stop half way */
+static volatile bool commit_writing;
+
 /* Thread safe locking */
 static volatile int write_lock;
 static volatile int read_lock;
@@ -794,6 +797,22 @@ static bool check_all_headers(void)
         close(fd);
     }
 
+    return true;
+}
+
+/* the database's master file left marked dirty: a commit or a build
+   stopped half way through the index files (power lost). Its header
+   becomes the one in use, for its statistics to be read. */
+static bool commit_was_cut(void)
+{
+    struct master_header myhdr;
+    int fd = open_master_fd(&myhdr, false);
+    if (fd < 0)
+        return false;
+    close(fd);
+    if (!myhdr.dirty)
+        return false;
+    memcpy(&current_tcmh, &myhdr, sizeof(struct master_header));
     return true;
 }
 
@@ -3701,9 +3720,13 @@ static bool commit(void)
 
     logf("commit %" PRId32 " entries...", tch.entry_count);
 
-    /* Mark DB dirty so it will stay disabled if commit fails. */
+    /* Mark DB dirty so it will stay disabled if commit fails. From here
+     * the index files change one by one: stopped half way, the next try
+     * would add the new entries to those done a second time, so nothing
+     * asks it to stop any more (see tagcache_commit_postpone). */
     current_tcmh.dirty = true;
     update_master_header();
+    commit_writing = true;
 
     /* Now create the index files. */
     tc_stat.commit_step = 0;
@@ -3786,6 +3809,7 @@ static bool commit(void)
     } /*!USR_CANCEL*/
 
 commit_error:
+    commit_writing = false;
 #ifdef HAVE_TC_RAMCACHE
     if (ramcache_buffer_stolen)
     {
@@ -5693,12 +5717,21 @@ static void rebuild_db(void)
 {
     static struct tagcache_search tcs;
     tc_stat.updating = true;
-    if (tc_stat.ready && !db_file_exists(TAGCACHE_FILE_CHANGELOG))
+    /* a commit cut short (power lost): the play counts, ratings and
+       positions of the entries it had are still in the master file, its
+       filenames rewritten whole or not yet; read them all the same */
+    bool cut = !tc_stat.ready && commit_was_cut();
+    if ((tc_stat.ready || cut) && !db_file_exists(TAGCACHE_FILE_CHANGELOG))
     {
-        /* what the queue still holds first: the track just stopped
-           wrote its position there */
-        run_command_queue(true);
+        if (cut)
+            tc_stat.ready = true;
+        else
+            /* what the queue still holds first: the track just stopped
+               wrote its position there */
+            run_command_queue(true);
         tagcache_create_changelog(&tcs);
+        if (cut)
+            tc_stat.ready = false;
     }
 #ifdef HAVE_TC_RAMCACHE
     free_ramcache();
@@ -5716,8 +5749,14 @@ static void tagcache_thread(void)
     bool scan_asked = false;    /* Q_UPDATE: Auto Update on or not */
     cpu_boost(true);
     /* If the previous cache build/update was interrupted, commit
-     * the changes first in foreground. */
-    if (db_file_exists(TAGCACHE_FILE_TEMP))
+     * the changes first in foreground. Not when a commit itself was cut
+     * short: run again over the index files it had already written, it
+     * would fail every boot, the database left unusable; the database
+     * is built anew instead, its statistics kept (rebuild_db). */
+    bool cut = commit_was_cut();
+    if (cut)
+        queue_post(&tagcache_queue, Q_REBUILD, 0);
+    else if (db_file_exists(TAGCACHE_FILE_TEMP))
     {
 #if !(defined(__APPLE__) && (CONFIG_PLATFORM & PLATFORM_SDL))
         static const char *lines[] = {ID2P(LANG_TAGCACHE_BUSY),
@@ -6088,11 +6127,13 @@ bool tagcache_commit_busy(void)
 }
 
 /* Makes a running commit back off and release its buffer; it is
- * retried on the next boot (the temp file stays). The database keeps
- * its dirty mark until a commit completes. */
+ * retried on the next boot (the temp file stays). Only until it starts
+ * writing the index files: past that point it runs to its end, the
+ * caller waiting on tagcache_commit_busy(). */
 void tagcache_commit_postpone(void)
 {
-    tc_stat.commit_delayed = true;
+    if (!commit_writing)
+        tc_stat.commit_delayed = true;
 }
 
 int tagcache_get_commit_step(void)

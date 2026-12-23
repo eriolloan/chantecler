@@ -2109,7 +2109,8 @@ struct playlist_info* playlist_load(const char* dir, const char* file,
 /* The database commit borrows every byte of free RAM in a locked
  * allocation: starting playback while it runs finds no room for the
  * audio buffer (a panic) or the playlist index (an OOM splash).
- * Wait it out; MENU postpones the commit to the next boot instead. */
+ * Wait it out; MENU postpones the commit to the next boot instead, as
+ * long as it has not started writing the database. */
 static void wait_for_db_commit(void)
 {
     if (!tagcache_commit_busy())

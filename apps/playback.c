@@ -1093,9 +1093,10 @@ static void audio_reset_buffer(void)
     {
         /* A database commit holds every byte of free RAM in a locked
          * allocation. Push it out of the way (it backs off and retries
-         * on the next boot) rather than panic. */
+         * on the next boot) rather than panic; once it writes the
+         * database it cannot back off, and is waited out. */
         tagcache_commit_postpone();
-        for (int i = 0; audiobuf_handle <= 0 && i < 50; i++)
+        for (int i = 0; audiobuf_handle <= 0 && (i < 50 || tagcache_commit_busy()); i++)
         {
             sleep(HZ/10);
             audiobuf_handle = core_alloc_maximum(&filebuflen, &ops);

@@ -151,7 +151,7 @@ bool fonts_missing;
 void load_fonts(void)
 {
     int t = clampi(rb->global_settings->shell_theme, 0, 2);
-    if (t == font_theme)
+    if (t == font_theme && !fonts_missing)
         return;
     for (int i = 0; font_theme >= 0 && i < F_COUNT; i++)
         if (fonts[i] != FONT_UI)
