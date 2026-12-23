@@ -548,12 +548,15 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   le 23/12.
 - ~~Décoder les pochettes en PNG et en JPEG progressif.~~ Corrigé le
   23/12. Confirmé sur l'appareil le 23/12.
-- Séparer les chaînes de genres en genres distincts dans la
+- ~~Séparer les chaînes de genres en genres distincts dans la
   bibliothèque : une piste taguée « pop, electro, ballad » doit se
   ranger dans « pop », « electro » et « ballad », et la bibliothèque ne
   doit pas montrer de genre « pop, electro, ballad ». Reconnaître les
   séparateurs courants. (Touche la construction de la base : une piste
-  n'a qu'un `tag_genre` aujourd'hui.)
+  n'a qu'un `tag_genre` aujourd'hui.)~~ Corrigé le 23/12 (découpage à
+  l'affichage sans changer le format de la base ; les tags à plusieurs
+  genres sont joints par « ; » au scan). Confirmé sur l'appareil le
+  23/12.
 - ~~Harmoniser les lignes de liste qui représentent une piste : les
   pistes d'un genre n'ont pas de vignette.~~ Corrigé le 23/12.
 

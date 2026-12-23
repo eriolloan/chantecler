@@ -715,6 +715,7 @@ struct column {
     int filt_tag[2];
     int32_t filt_seek[2];
     int nfilt;
+    const char *gpat;       /* a merged genre's raw strings, '|'-joined */
     uint32_t show;          /* episodes: their show's key, 0: those under way;
                                chapters: their book's */
     const char *title, *author;     /* chapters: their book's */
@@ -996,6 +997,162 @@ static bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n)
            && buf[0] && buf[0] != '<';
 }
 
+/* ---------- genres ---------- */
+/* "Pop, Rock" counts as Pop and as Rock: a genre string splits on ","
+   ";" "/" and " - " (a hyphen inside a word, as in Dance-pop, does not
+   split). One atom per call, trimmed; where the next one starts back. */
+static const char *genre_atom(const char *s, char *buf, size_t n)
+{
+    while (*s == ' ' || *s == ',' || *s == ';' || *s == '/')
+        s++;
+    if (!*s)
+        return NULL;
+    size_t len = 0;
+    while (*s)
+    {
+        if (*s == ',' || *s == ';' || *s == '/')
+            break;
+        if (*s == ' ' && s[1] == '-' && s[2] == ' ')
+        {
+            s += 3;
+            break;
+        }
+        if (len + 1 < n)
+            buf[len++] = *s;
+        s++;
+    }
+    while (len && buf[len - 1] == ' ')
+        len--;
+    buf[len] = '\0';
+    return s;
+}
+
+static int lower(int ch)
+{
+    return ch >= 'A' && ch <= 'Z' ? ch + 32 : ch;
+}
+
+/* one genre through case, spaces and hyphens: Hip Hop / Hip-Hop,
+   J-Pop / Jpop, Synth-pop / Synthpop */
+static bool genre_same(const char *a, const char *b)
+{
+    for (;;)
+    {
+        while (*a == ' ' || *a == '-')
+            a++;
+        while (*b == ' ' || *b == '-')
+            b++;
+        if (!*a || !*b)
+            return *a == *b;
+        if (lower((unsigned char)*a) != lower((unsigned char)*b))
+            return false;
+        a++, b++;
+    }
+}
+
+/* the genre column: the raw strings collapse into single genres, the
+   most frequent spelling of each shows. A genre's item carries, in
+   file, its raw strings '|'-joined for a clause over the tracks; one
+   raw string alone leaves file empty, its seek filter is enough. */
+static void genres_merge(struct column *c)
+{
+    static char pat[4096];
+    char ab[128];
+    struct arena *a = c->ar;
+    int nraw = c->count, first = c->count, count = c->count;
+    for (int r = 0; r < nraw; r++)
+    {
+        for (const char *p = c->items[r].name; (p = genre_atom(p, ab, sizeof(ab))); )
+        {
+            if (!ab[0])
+                continue;
+            int j = first;
+            while (j < count && rb->strcmp(c->items[j].name, ab))
+                j++;
+            if (j < count)
+            {
+                c->items[j].sort++;     /* this spelling, once more */
+                continue;
+            }
+            struct item *it = arena_items(a, 1);
+            if (!it)
+                break;
+            rb->memset(it, 0, sizeof(*it));
+            it->name = rb->strcmp(c->items[r].name, ab) ? arena_str(a, ab)
+                                                        : c->items[r].name;
+            it->sort = 1;
+            if (!it->name)
+            {
+                a->items_used -= sizeof(struct item);
+                break;
+            }
+            count++;
+        }
+    }
+    /* spelling variants fold together, the most frequent one stands */
+    for (int i = first; i < count; i++)
+        for (int j = i + 1; j < count; j++)
+        {
+            if (!genre_same(c->items[i].name, c->items[j].name))
+                continue;
+            if (c->items[j].sort > c->items[i].sort)
+                c->items[i].name = c->items[j].name;
+            c->items[i].sort += c->items[j].sort;
+            rb->memmove(&c->items[j], &c->items[j + 1],
+                        (count - j - 1) * sizeof(struct item));
+            count--, j--;
+        }
+    /* each genre's raw strings */
+    for (int i = first; i < count; i++)
+    {
+        struct item *it = &c->items[i];
+        int n = 0, m = 0;
+        for (int r = 0; r < nraw; r++)
+        {
+            bool in = false;
+            for (const char *p = c->items[r].name;
+                 !in && (p = genre_atom(p, ab, sizeof(ab))); )
+                in = ab[0] && genre_same(ab, it->name);
+            if (!in)
+                continue;
+            int l = rb->strlen(c->items[r].name);
+            if (n + l + 2 > (int)sizeof(pat))
+                continue;
+            if (n)
+                pat[n++] = '|';
+            rb->memcpy(pat + n, c->items[r].name, l + 1);
+            n += l;
+            if (!m)
+                it->seek = c->items[r].seek;
+            m++;
+        }
+        it->file = m > 1 ? arena_str(a, pat) : NULL;
+        it->sort = 0;
+    }
+    rb->memmove(c->items, &c->items[first], (count - first) * sizeof(struct item));
+    c->count = count - first;
+    a->items_used = (size_t)c->count * sizeof(struct item);
+}
+
+/* a column's filters on a search; a merged genre goes as one clause
+   over its raw strings. The seek filter must stay off then: a filter
+   on the clause's tag makes the core drop the clause. */
+static void add_filters(struct tagcache_search *tcs, const struct column *c)
+{
+    static struct tagcache_search_clause cl;
+    for (int i = 0; i < c->nfilt; i++)
+        if (!c->gpat || c->filt_tag[i] != tag_genre)
+            rb->tagcache_search_add_filter(tcs, c->filt_tag[i], c->filt_seek[i]);
+    if (c->gpat)
+    {
+        rb->memset(&cl, 0, sizeof(cl));
+        cl.tag = tag_genre;
+        cl.type = clause_oneof;
+        cl.str = (char *)c->gpat;
+        tagcache_search_add_clause(tcs, &cl);
+    }
+}
+
 /* unique tags point at no track, so the albums' artists come from a pass
    over the tracks: the first track found of each album names its artist */
 static void album_artists(struct column *c)
@@ -1006,8 +1163,7 @@ static void album_artists(struct column *c)
         return;
     /* a filtered list's tracks only: another artist's album of the same
        name must not name this one's artist (nor key its cover) */
-    for (int i = 0; i < c->nfilt; i++)
-        rb->tagcache_search_add_filter(&tcs, c->filt_tag[i], c->filt_seek[i]);
+    add_filters(&tcs, c);
     while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
     {
         if (!entry_tag(&tcs, tag_album, fn_buf, sizeof(fn_buf)))
@@ -1055,8 +1211,7 @@ static bool load_tags(struct column *c)
 
     if (!rb->tagcache_search(&tcs, tag_of[c->kind]))
         return false;
-    for (int i = 0; i < c->nfilt; i++)
-        rb->tagcache_search_add_filter(&tcs, c->filt_tag[i], c->filt_seek[i]);
+    add_filters(&tcs, c);
     if (c->nfilt)
         rb->tagcache_search_set_uniqbuf(&tcs, uniqbuf, sizeof(uniqbuf));
 
@@ -1103,6 +1258,8 @@ static bool load_tags(struct column *c)
         c->count++;
     }
     rb->tagcache_search_finish(&tcs);
+    if (c->kind == K_GENRES)
+        genres_merge(c);
     rb->qsort(c->items, c->count, sizeof(struct item),
               genre_tracks ? cmp_genre_track : c->kind == K_TRACKS ? cmp_track : cmp_name);
     if (c->kind == K_ALBUMS)
@@ -9492,8 +9649,7 @@ static void info_album(const struct column *c, int k)
     bool tagged = false;
     if (rb->tagcache_search(&tcs, tag_title))
     {
-        for (int i = 0; i < t.nfilt; i++)
-            rb->tagcache_search_add_filter(&tcs, t.filt_tag[i], t.filt_seek[i]);
+        add_filters(&tcs, &t);
         while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
         {
             count++;
@@ -12761,6 +12917,7 @@ static void cat_filters(const struct column *c, int k, struct column *n)
                    : c->kind == K_GENRES ? tag_genre : tag_album;
     n->filt_seek[0] = c->items[k].seek;
     n->nfilt = 1;
+    n->gpat = c->kind == K_GENRES ? c->items[k].file : NULL;
     if (c->kind == K_ALBUMS && c->nfilt && c->filt_tag[0] == tag_artist)
     {
         n->filt_tag[1] = tag_artist;

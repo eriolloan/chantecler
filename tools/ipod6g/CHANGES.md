@@ -463,6 +463,43 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Les chaînes de genres multiples se séparent en genres distincts
+- **Portée** : `apps/shell/shell.c` (`genre_atom`, `genre_same`,
+  `genres_merge`, `add_filters`, `cat_filters`),
+  `lib/rbcodec/metadata/metadata_common.c` (`parse_tag`),
+  `lib/rbcodec/metadata/id3tags.c` (`parsegenre`).
+- **Constat** : une piste taguée « Pop, Electro, Ballad » formait un
+  genre à part entière dans Music › Genre (145 entrées dont 53
+  combinées sur l'appareil), au lieu de se ranger dans Pop, Electro et
+  Ballad. Un FLAC à plusieurs champs `GENRE=` ne gardait que le premier.
+- **Cause** : la base n'a qu'un `tag_genre` par piste, la liste des
+  genres affichait ces chaînes telles quelles, et les lecteurs de tags
+  jettent les valeurs au-delà de la première.
+- **Correction** :
+  - la liste Genre découpe chaque chaîne sur « , », « ; », « / » et
+    « - » entouré d'espaces (« Dance-pop » ne bouge pas), fusionne les
+    variantes d'orthographe (casse, espaces, traits d'union : Hip Hop /
+    Hip-Hop, Synth-pop / Synthpop) et garde l'orthographe la plus
+    fréquente ;
+  - les pistes d'un genre sont l'union des chaînes brutes qui le
+    contiennent : une `clause_oneof` du cœur remplace le filtre par
+    seek (gardé quand une seule chaîne porte le genre) ; le même chemin
+    sert l'entrée dans le genre, Play Next / Queue et Add to Playlist ;
+  - les lecteurs de tags joignent plusieurs genres avec « ; » : champs
+    Vorbis répétés (FLAC, Ogg, Opus) et éléments APE via `parse_tag`,
+    liste de la frame TCON en ID3v2.4 ; Track Info montre la chaîne
+    jointe entière ;
+  - limite : les fichiers déjà en base gardent leur premier genre seul
+    tant qu'ils ne sont pas re-scannés (fichier modifié ou base
+    refaite).
+- **Résultat** : au simulateur, « Pop, Electro, Ballad », « Electro/Pop »,
+  « Jpop - New Age », un FLAC à deux `GENRE=` et un MP3 ID3v2.4 à trois
+  genres donnent une liste de genres simples ; Electro réunit ses trois
+  pistes venues de trois chaînes différentes, Dance-pop reste entier,
+  Synth-pop et Synthpop ne font qu'un. Confirmé sur l'appareil le
+  23/12 : liste des genres propre, l'entrée dans un genre fusionné
+  reste rapide.
+
 ### Les pochettes PNG s'affichent, les JPEG progressifs sont nets en grand
 - **Portée** : nouveau `apps/recorder/png_load.c` (`clip_png_fd`,
   `read_png_file`), `apps/SOURCES`, `apps/shell/shell.c` (`art_decode`,
