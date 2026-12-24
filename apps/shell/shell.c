@@ -6065,6 +6065,13 @@ static unsigned long seek_wind_t0, seek_wind_at;   /* held since, last moved */
 static long seek_ms;
 static unsigned long seek_t0;
 
+/* lookup dropped: playback never moved */
+static void seek_cancel(void)
+{
+    seek_on = false;
+    seek_hold = 0;
+}
+
 /* the queue, over Now Playing */
 static struct column qcol;
 static struct arena qarena;
@@ -6812,6 +6819,8 @@ static void queue_show(bool open)
     qm_reset();
     scene_capture();
     q_open = open;
+    if (open)
+        seek_cancel();      /* the wheel is the rows' now */
     go(open ? TK_QUEUE_OPEN : TK_QUEUE_CLOSE, open ? "queue open" : "queue close");
 }
 
@@ -13431,8 +13440,7 @@ static void launch_ask(int kind, const struct column *c, bool one, const struct 
     scene_capture();
     np_open = true;
     np_quick = false;
-    seek_on = false;
-    seek_hold = 0;
+    seek_cancel();
     q_open = false;
     qm_reset();
     vol_shown = false;
@@ -14745,8 +14753,7 @@ static void np_toggle(bool open)
     }
     np_open = open;
     np_quick = false;
-    seek_on = false;
-    seek_hold = 0;
+    seek_cancel();
     q_open = false;
     qm_reset();
     vol_shown = false;
@@ -14765,7 +14772,10 @@ static void qs_toggle(bool open)
     scene_capture();
     qs_open = open;
     if (open)
+    {
         qs_sel = qs_page = 0;
+        seek_cancel();      /* the wheel is the cells' now */
+    }
     go(open ? TK_QS_OPEN : TK_QS_CLOSE, open ? "qs open" : "qs close");
 }
 
@@ -15467,7 +15477,7 @@ static void handle(long b)
                         qm_open_for(qcol.sel);
                     else
                     {
-                        seek_on = false;
+                        seek_cancel();
                         np_quick = !np_quick;
                         np_chip = 0;
                     }

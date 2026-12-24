@@ -463,6 +463,27 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Now Playing : la recherche s'arrête quand le quick screen ou Up next s'ouvre
+- **Portée** : `apps/shell/shell.c` (`seek_cancel`, `qs_toggle`,
+  `queue_show`).
+- **Constat** : sur l'appareil, après un appui court sur SELECT, puis
+  l'ouverture du quick screen, la molette faisait bouger à la fois la
+  jauge de progression et celle de la luminosité.
+- **Cause** : l'appui court lance la recherche dans la piste. Sur
+  l'iPod, `seek_wheel` lit la position de la molette à chaque image
+  tant que la recherche est ouverte, quoi qu'il y ait par-dessus. Le
+  quick screen et Up next ne la fermaient pas : la molette les
+  pilotait, et la recherche suivait aussi, puis s'appliquait au bout du
+  délai d'inactivité.
+- **Correction** : ouvrir le quick screen ou Up next annule la
+  recherche, comme MENU : la lecture ne bouge pas.
+- **Résultat** : au simulateur, recherche ouverte puis quick screen :
+  le repère de recherche disparaît, la molette ne règle que Light, la
+  lecture continue d'où elle était ; même chose en ouvrant Up next. Le
+  simulateur n'a pas la position absolue de la molette : le double
+  mouvement lui-même n'y existe pas. Confirmé sur l'appareil le 24/12 :
+  seule la jauge Light bouge.
+
 ### Add Tracks : les coches des artistes, albums et genres disent vrai
 - **Portée** : `apps/shell/shell.c` (`at_scan`, `at_cnt`, `row_check`,
   `at_add`, `at_drop`, `at_group`, `at_check`).
@@ -509,10 +530,8 @@ Le champ **Portée** dit à qui la modification profite :
     dit : « Added 12 tracks », « 2 were already there » ;
   - Up next : « Add to Playlist » dans le menu d'une piste de musique,
     le menu devient la liste des playlists.
-- **Limites** : la coche d'un album ou d'un artiste ne compte que les
-  pistes cochées en passant par lui : des albums cochés depuis la liste
-  Album ne remplissent pas celle de leur artiste. Up next ne propose
-  pas New Playlist. Au plus 8192 pistes cochées.
+- **Limites** : Up next ne propose pas New Playlist. Au plus 8192
+  pistes cochées.
 - **Résultat** : au simulateur, chaque parcours fait et les fichiers
   relus : playlist vide remplie, album entier, plage, sortie avec et
   sans ajout, doublons écartés, Remove de 2 pistes et de toutes, Move
@@ -520,19 +539,13 @@ Le champ **Portée** dit à qui la modification profite :
   dans une autre, ajout depuis Up next ; Move, Remove et Add to
   Playlist d'une seule piste inchangés. Confirmé sur l'appareil le
   24/12.
-- **Suite, coche d'un artiste** : sur l'appareil, elle restait
-  partielle avec tous ses albums cochés un par un : le total de ses
-  pistes n'était connu qu'après « Select » sur lui. `at_totals` le lit
-  une fois, à la première piste cochée sous lui. Au simulateur : les 8
-  albums d'Artist 1 cochés, sa coche est pleine ; une piste décochée,
-  elle redevient partielle. Confirmé sur l'appareil le 24/12.
-- **Suite, coches des albums** : sur l'appareil, « Select » sur un
-  artiste cochait ses pistes mais laissait vides les coches de ses
-  albums : les pistes n'étaient comptées que pour l'artiste.
-  `at_group` les coche album par album, chacun avec son total. Au
-  simulateur : Artist 1 sélectionné, ses 8 albums ont la coche pleine ;
-  un album désélectionné, l'artiste passe en partiel ; resélectionné,
-  tout est plein. Confirmé sur l'appareil le 24/12.
+- **Suite, coches des artistes, albums et genres** : sur l'appareil, la
+  coche d'un artiste restait partielle avec tous ses albums cochés un
+  par un, et « Select » sur un artiste laissait vides celles de ses
+  albums. Deux corrections par compteurs gardés le long du chemin
+  parcouru, confirmées sur l'appareil le 24/12, ont été remplacées par
+  la lecture dans la base de l'entrée « Add Tracks : les coches des
+  artistes, albums et genres disent vrai ».
 
 ### Podcasts : In Progress en pile de pochettes, et dans le titre
 - **Portée** : `apps/shell/shell.c` (`load_shows`, `ip_row`, `ip_list`,
