@@ -463,6 +463,59 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Playlists : Add Tracks, sélection multiple, doublons écartés
+- **Portée** : `apps/shell/shell.c` (`psel`, `addt`, `row_check`,
+  `list_pick`, `pl_append`, `pick_open`, `grp_lift`/`grp_drop`,
+  `addt_open`/`addt_close`, `menu_open`, `menu_act`, `qm_act`).
+  Maquettes PL1 à PL14.
+- **Constat** : une playlist vide ne s'ouvrait pas et ne se remplissait
+  que depuis la bibliothèque, un élément à la fois ; Move et Remove
+  n'agissaient que sur une piste ; Add to Playlist ajoutait une piste
+  déjà présente ; rien dans Up next pour garder la piste écoutée.
+- **Correction** :
+  - une playlist vide s'ouvre sur une ligne « Add Tracks » ; le menu
+    d'une playlist a « Add Tracks », et « Add to Playlist » qui verse
+    ses pistes dans une autre ;
+  - Add Tracks : la bibliothèque prend la place du navigateur, sous le
+    titre « Add Tracks ». SELECT coche une piste ; le menu d'un album,
+    d'un artiste ou d'un genre a « Select » (toutes ses pistes) ; celui
+    d'une piste, « Select to Here » et « Select All ». Le compte est
+    dans l'en-tête. « Add N Tracks » est dans chaque menu ; MENU à la
+    racine demande « Add N Tracks » ou « Discard Selection » ;
+  - pistes d'une playlist : « Select » ouvre la sélection, SELECT coche,
+    MENU la quitte. Son menu : Select to Here, Select All, puis Move,
+    Remove from Playlist (une confirmation, « Remove N Tracks »), Add
+    to Playlist, puis Play Next et Queue. Move lève les pistes cochées
+    en une seule ligne « N tracks », posée comme une piste ;
+  - tout ajout à une playlist écarte les pistes qu'elle a déjà et le
+    dit : « Added 12 tracks », « 2 were already there » ;
+  - Up next : « Add to Playlist » dans le menu d'une piste de musique,
+    le menu devient la liste des playlists.
+- **Limites** : la coche d'un album ou d'un artiste ne compte que les
+  pistes cochées en passant par lui : des albums cochés depuis la liste
+  Album ne remplissent pas celle de leur artiste. Up next ne propose
+  pas New Playlist. Au plus 8192 pistes cochées.
+- **Résultat** : au simulateur, chaque parcours fait et les fichiers
+  relus : playlist vide remplie, album entier, plage, sortie avec et
+  sans ajout, doublons écartés, Remove de 2 pistes et de toutes, Move
+  de 4 pistes et de 3199 sur 3200 (fichier intact), playlist versée
+  dans une autre, ajout depuis Up next ; Move, Remove et Add to
+  Playlist d'une seule piste inchangés. Confirmé sur l'appareil le
+  24/12.
+- **Suite, coche d'un artiste** : sur l'appareil, elle restait
+  partielle avec tous ses albums cochés un par un : le total de ses
+  pistes n'était connu qu'après « Select » sur lui. `at_totals` le lit
+  une fois, à la première piste cochée sous lui. Au simulateur : les 8
+  albums d'Artist 1 cochés, sa coche est pleine ; une piste décochée,
+  elle redevient partielle. Confirmé sur l'appareil le 24/12.
+- **Suite, coches des albums** : sur l'appareil, « Select » sur un
+  artiste cochait ses pistes mais laissait vides les coches de ses
+  albums : les pistes n'étaient comptées que pour l'artiste.
+  `at_group` les coche album par album, chacun avec son total. Au
+  simulateur : Artist 1 sélectionné, ses 8 albums ont la coche pleine ;
+  un album désélectionné, l'artiste passe en partiel ; resélectionné,
+  tout est plein. Confirmé sur l'appareil le 24/12.
+
 ### Podcasts : In Progress en pile de pochettes, et dans le titre
 - **Portée** : `apps/shell/shell.c` (`load_shows`, `ip_row`, `ip_list`,
   `lead_w`, `subtitled`, `title_of`, `sub_label_at`, `stack_nodes`,

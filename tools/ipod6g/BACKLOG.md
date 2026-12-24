@@ -510,11 +510,17 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   Equalizer) ou passe à la valeur suivante en bouclant. Les boutons
   sont un élément reproductible (`struct qs_btn`) posé sur une grille.
   Confirmé sur l'appareil le 20/12.
-- Aucun moyen d'ajouter des pistes à une playlist nouvellement créée
-  depuis le menu contextuel.
+- ~~Aucun moyen d'ajouter des pistes à une playlist nouvellement créée
+  depuis le menu contextuel.~~ Corrigé le 24/12 : Add Tracks, dans le
+  menu d'une playlist et sur la page d'une playlist vide. Confirmé sur
+  l'appareil le 24/12.
 
 ### Gros chantiers et questions
-- Sélections multiples pour supprimer ou déplacer dans les playlists.
+- ~~Sélections multiples pour supprimer ou déplacer dans les
+  playlists.~~ Corrigé le 24/12 (maquettes PL1-PL14) : Select dans le
+  menu d'une piste, puis Move, Remove, Add to Playlist, Play Next et
+  Queue sur les pistes cochées ; doublons écartés à l'ajout ; Add to
+  Playlist dans Up next. Confirmé sur l'appareil le 24/12.
 - Supprimer les extensions ? Conserver un mécanisme d'apps (jeux…) ?
 - Continuer la lecture pendant le branchement ? L'OS d'origine continue
   sur un simple chargeur et ne s'arrête que pour une connexion de
