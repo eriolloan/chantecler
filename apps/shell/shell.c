@@ -2436,10 +2436,11 @@ static void psel_start(int k)
    there, one by one or by the album, the artist, the genre, and go to the
    playlist together. Kept by path in the order checked, in the memory
    level 1 has for a playlist's tracks, and found by hash. A row that
-   holds tracks counts those checked through it: the rows a track was
-   reached by are kept with it. */
-struct asel { uint32_t h; const char *file; uint32_t anc[2]; };
-struct acnt { uint32_t id; uint16_t n, tot; };  /* checked; all its tracks, 0 unknown */
+   holds tracks is whole or in part by what the database says its tracks
+   are, whichever way they were checked: read when the row shows, and
+   again once the checked tracks changed (gen). */
+struct asel { uint32_t h; const char *file; };
+struct acnt { uint32_t id, gen; uint16_t n, tot; };     /* checked, of all its tracks */
 #define AT_SLOTS    16384       /* twice the most kept, PL_TRACKS */
 #define AT_CNTS     2048
 static struct {
@@ -2447,6 +2448,9 @@ static struct {
     char pl[MAX_PATH];      /* the playlist they are for */
     char name[64];
     int n;
+    uint32_t gen;           /* one more each time the tracks checked change */
+    bool stale;             /* a row shows a count not read yet: draw again */
+    unsigned long scan_us;  /* when the last count was read: one a frame */
     int last, last_d, last_up;  /* the track checked last, and its list */
     struct asel *e;
     size_t str_used;        /* the paths, from the top down */
@@ -2481,19 +2485,20 @@ static void at_index(void)
         at_slot(i);
 }
 
-static struct acnt *at_cnt(uint32_t id, bool make)
+/* the count kept for a row, made when it has none; full, they all go */
+static struct acnt *at_cnt(uint32_t id)
 {
-    unsigned s = id % AT_CNTS;
-    for (int i = 0; id && i < AT_CNTS; i++, s = (s + 1) % AT_CNTS)
+    for (int pass = 0; pass < 2; pass++)
     {
-        if (addt.cnt[s].id == id)
-            return &addt.cnt[s];
-        if (!addt.cnt[s].id)
+        unsigned s = id % AT_CNTS;
+        for (int i = 0; i < AT_CNTS; i++, s = (s + 1) % AT_CNTS)
         {
-            if (make)
+            if (!addt.cnt[s].id)
                 addt.cnt[s].id = id;
-            return make ? &addt.cnt[s] : NULL;
+            if (addt.cnt[s].id == id)
+                return &addt.cnt[s];
         }
+        rb->memset(addt.cnt, 0, sizeof(addt.cnt));
     }
     return NULL;
 }
@@ -2507,60 +2512,29 @@ static uint32_t at_cid(const struct column *c, int k)
     return (path_hash(c->items[k].name) ^ (uint32_t)c->items[k].seek * 2654435761u) * 4 + t;
 }
 
-/* the rows the list at level d was reached through */
-static void at_path(int d, uint32_t anc[2])
-{
-    anc[0] = anc[1] = 0;
-    for (int l = 1, n = 0; l < d && n < 2; l++)
-    {
-        uint32_t id = at_cid(&cols[l], cols[l].sel);
-        if (id)
-            anc[n++] = id;
-    }
-}
-
 /* false: no room for one more */
-static bool at_add(const char *file, const uint32_t anc[2])
+static bool at_add(const char *file)
 {
-    int i = at_find(file);
-    if (i < 0)
-    {
-        size_t len = rb->strlen(file) + 1;
-        if (addt.n >= PL_TRACKS
-            || (addt.n + 1) * sizeof(struct asel) + addt.str_used + len > PLTRACKS_MEM)
-            return false;
-        addt.str_used += len;
-        char *s = (char *)addt.e + PLTRACKS_MEM - addt.str_used;
-        rb->memcpy(s, file, len);
-        i = addt.n;
-        addt.e[i] = (struct asel){ path_hash(db_rel(file)), s, { 0, 0 } };
-        at_slot(addt.n++);
-    }
-    /* checked before by another way: these rows count it too */
-    struct asel *e = &addt.e[i];
-    for (int j = 0; j < 2; j++)
-    {
-        int f = !e->anc[0] ? 0 : !e->anc[1] ? 1 : -1;
-        struct acnt *a;
-        if (!anc[j] || e->anc[0] == anc[j] || e->anc[1] == anc[j] || f < 0
-            || !(a = at_cnt(anc[j], true)))
-            continue;
-        e->anc[f] = anc[j];
-        a->n++;
-    }
+    if (at_find(file) >= 0)
+        return true;
+    size_t len = rb->strlen(file) + 1;
+    if (addt.n >= PL_TRACKS
+        || (addt.n + 1) * sizeof(struct asel) + addt.str_used + len > PLTRACKS_MEM)
+        return false;
+    addt.str_used += len;
+    char *s = (char *)addt.e + PLTRACKS_MEM - addt.str_used;
+    rb->memcpy(s, file, len);
+    addt.e[addt.n] = (struct asel){ path_hash(db_rel(file)), s };
+    at_slot(addt.n++);
+    addt.gen++;
     return true;
 }
 
 /* one out: its place stays, empty, until at_pack() closes them all up */
 static void at_drop(int i)
 {
-    for (int j = 0; j < 2; j++)
-    {
-        struct acnt *a = at_cnt(addt.e[i].anc[j], false);
-        if (a && a->n)
-            a->n--;
-    }
     addt.e[i].file = NULL;
+    addt.gen++;
 }
 
 static void at_pack(void)
@@ -7382,6 +7356,34 @@ static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
     w_row(&r);
 }
 
+static void cat_filters(const struct column *c, int k, struct column *n);
+
+/* Add Tracks: of the tracks row k holds, how many are checked */
+static void at_scan(const struct column *c, int k, struct acnt *a)
+{
+    struct tagcache_search tcs;
+    struct column t;
+    char fn[MAX_PATH];
+    rb->memset(&t, 0, sizeof(t));
+    cat_filters(c, k, &t);
+    a->n = a->tot = 0;
+    a->gen = addt.gen;
+    if (rb->tagcache_search(&tcs, tag_title))
+    {
+        add_filters(&tcs, &t);
+        while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+        {
+            if (!rb->tagcache_retrieve(&tcs, tcs.idx_id, tag_filename, fn, sizeof(fn))
+                || a->tot == 0xffff)
+                continue;
+            a->tot++;
+            a->n += at_find(fn) >= 0;
+        }
+        rb->tagcache_search_finish(&tcs);
+    }
+    addt.scan_us = NOW_US();
+}
+
 /* a row that can be checked: a playlist's track once Select began, and
    in Add Tracks a track, or a row that holds some: all of them checked,
    or part */
@@ -7398,8 +7400,16 @@ static int row_check(const struct column *c, int k)
     uint32_t id = at_cid(c, k);
     if (!id)
         return CK_NONE;
-    const struct acnt *a = at_cnt(id, false);
-    return !a || !a->n ? CK_OFF : a->tot && a->n >= a->tot ? CK_ON : CK_PART;
+    struct acnt *a = at_cnt(id);
+    if (a->gen != addt.gen)
+    {
+        /* one read a frame: the others keep the mark they had */
+        if (NOW_US() - addt.scan_us < 15000)
+            addt.stale = true;
+        else
+            at_scan(c, k, a);
+    }
+    return !a->n ? CK_OFF : a->n >= a->tot ? CK_ON : CK_PART;
 }
 
 /* its mark, at the row's end: a ring, a disc with a check, or with a
@@ -13686,33 +13696,11 @@ static void pq_select(void)
     start_level(depth + 1, "menu");
 }
 
-/* the rows the list at level d was reached through count tracks checked
-   under them: how many each holds, read once, in the next level's memory.
-   Without it an artist whose albums are checked one by one never shows
-   as whole. */
-static void at_totals(int d)
-{
-    for (int l = 1; l < d; l++)
-    {
-        struct acnt *a = at_cnt(at_cid(&cols[l], cols[l].sel), false);
-        if (!a || a->tot)
-            continue;
-        struct column t;
-        rb->memset(&t, 0, sizeof(t));
-        t.kind = K_TRACKS;
-        t.ar = &arenas[d + 1];
-        cat_filters(&cols[l], cols[l].sel, &t);
-        if (load_column(&t))
-            a->tot = MIN(t.count, 0xffff);
-    }
-}
-
 /* Add Tracks: row k of the tracks at level d checked, or not any more */
 static bool at_check(const struct column *c, int k, int d, bool on)
 {
     const char *file = c->items[k].file;
     int i = at_find(file);
-    uint32_t anc[2];
     if (!on)
     {
         if (i >= 0)
@@ -13722,13 +13710,11 @@ static bool at_check(const struct column *c, int k, int d, bool on)
         }
         return true;
     }
-    at_path(d, anc);
-    if (!at_add(file, anc))
+    if (!at_add(file))
     {
         toast_show(TK_ERROR, TI_KIND, "Too many tracks", NULL);
         return false;
     }
-    at_totals(d);
     addt.last = k;
     addt.last_d = d;
     addt.last_up = cols[d - 1].sel;
@@ -13908,10 +13894,6 @@ static void enter(void)
         soon_count = "Albums you play show here";
     }
     unsigned long load_ms = (NOW_US() - t0) / 1000;
-    /* Add Tracks: the row's tracks are all there, counted */
-    struct acnt *all = addt.on && n->kind == K_TRACKS ? at_cnt(at_cid(c, c->sel), true) : NULL;
-    if (all)
-        all->tot = MIN(n->count, 0xffff);
     header_for(depth + 1);
     start_level(depth + 1, "enter");
     static char what[16];
@@ -13984,37 +13966,17 @@ static const char *at_label(void)
     return buf;
 }
 
-/* the tracks of t, all checked under anc; false: no room */
-static bool at_add_all(const struct column *t, const uint32_t anc[2])
-{
-    for (int i = 0; i < t->count; i++)
-        if (!at_add(t->items[i].file, anc))
-        {
-            toast_show(TK_ERROR, TI_KIND, "Too many tracks", NULL);
-            return false;
-        }
-    return true;
-}
-
 /* row k of the list at level d, which holds tracks: all of them checked,
-   or none any more when they all were. Read in the next level's memory;
-   an artist's go in album by album, the level after for their tracks, so
-   that each album counts its own. */
+   or none any more when they all were. Read in the next level's memory. */
 static void at_group(const struct column *c, int k, int d)
 {
     struct column t;
-    uint32_t id = at_cid(c, k), anc[2];
     rb->memset(&t, 0, sizeof(t));
     t.kind = K_TRACKS;
     t.ar = &arenas[d + 1];
     cat_filters(c, k, &t);
     if (!load_column(&t))
         return;
-    at_path(d, anc);
-    anc[anc[0] ? 1 : 0] = id;
-    struct acnt *a = at_cnt(id, true);
-    if (a)
-        a->tot = MIN(t.count, 0xffff);
     bool all = true;
     for (int i = 0; i < t.count && all; i++)
         all = at_find(t.items[i].file) >= 0;
@@ -14025,33 +13987,12 @@ static void at_group(const struct column *c, int k, int d)
         at_pack();
         return;
     }
-    if (c->kind == K_ARTISTS && d + 2 < MAX_LEVELS)
-    {
-        struct column al;
-        rb->memset(&al, 0, sizeof(al));
-        al.kind = K_ALBUMS;
-        al.ar = &arenas[d + 1];
-        cat_filters(c, k, &al);
-        if (!load_column(&al))
-            return;
-        for (int i = 0; i < al.count; i++)
+    for (int i = 0; i < t.count; i++)
+        if (!at_add(t.items[i].file))
         {
-            rb->memset(&t, 0, sizeof(t));
-            t.kind = K_TRACKS;
-            t.ar = &arenas[d + 2];
-            cat_filters(&al, i, &t);
-            if (!load_column(&t))
-                continue;
-            struct acnt *b = at_cnt(anc[1] = at_cid(&al, i), true);
-            if (b)
-                b->tot = MIN(t.count, 0xffff);
-            if (!at_add_all(&t, anc))
-                break;
+            toast_show(TK_ERROR, TI_KIND, "Too many tracks", NULL);
+            break;
         }
-    }
-    else
-        at_add_all(&t, anc);
-    at_totals(d);
 }
 
 /* done: the tracks checked go to the playlist, or nowhere; the browser is
@@ -16410,6 +16351,11 @@ static void run(void)
         }
         if (np_open && !tk_on && t_up - np_drawn >= 250000)
             dirty = true;       /* elapsed time moves */
+        if (addt.stale)
+        {
+            addt.stale = false;
+            dirty = true;       /* Add Tracks: a row's count still to read */
+        }
         /* the scrolling text steps on its own, but not under a toast */
         scr_ms = scr_next(t_up);
         if (scr_ms == 0 && toast_on)

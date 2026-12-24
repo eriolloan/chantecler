@@ -463,6 +463,24 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Add Tracks : les coches des artistes, albums et genres disent vrai
+- **Portée** : `apps/shell/shell.c` (`at_scan`, `at_cnt`, `row_check`,
+  `at_add`, `at_drop`, `at_group`, `at_check`).
+- **Constat** : un genre sélectionné laissait vides les coches de ses
+  artistes et de ses albums ; des albums cochés depuis la liste Album
+  ne remplissaient pas la coche de leur artiste.
+- **Cause** : une ligne comptait les pistes cochées en passant par
+  elle, pas celles qu'elle contient.
+- **Correction** : la coche d'une ligne se lit dans la base : ses
+  pistes, et combien sont cochées (`at_scan`). Le compte est gardé
+  jusqu'au prochain changement de la sélection ; une ligne par image,
+  les autres gardent leur coche entre-temps. Les compteurs par chemin
+  (`at_path`, `at_totals`) disparaissent.
+- **Résultat** : au simulateur, Album 05 coché depuis la liste Album :
+  Artist 1 et son genre en partiel, Album 05 plein sous Artist 1 ;
+  genre « Gen » sélectionné : ses artistes et ses albums pleins.
+  Confirmé sur l'appareil le 24/12 : coches justes partout, fluide.
+
 ### Playlists : Add Tracks, sélection multiple, doublons écartés
 - **Portée** : `apps/shell/shell.c` (`psel`, `addt`, `row_check`,
   `list_pick`, `pl_append`, `pick_open`, `grp_lift`/`grp_drop`,
