@@ -723,6 +723,7 @@ struct column {
     struct pstate *ps;      /* a settings panel's rows */
     bool pick;              /* playlists: Add to Playlist's, to choose one */
     bool recent;            /* albums: Music › Recent's */
+    bool review;            /* tracks: Add Tracks' selection, under review */
 };
 
 /* header block: a name (2 lines max), a detail line and a count */
@@ -767,9 +768,11 @@ enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
        /* rows checked: this one on, this one off, up to this one, all,
           none */
        MA_SELECT, MA_DESELECT, MA_SELTO, MA_SELALL, MA_SELNONE,
-       /* Add Tracks: opened, its tracks added, dropped; Up next's Add to
-          Playlist, and the playlist chosen */
-       MA_ADDT, MA_ADDT_OK, MA_ADDT_DROP, MA_QADDPL, MA_QADDTO };
+       /* Add Tracks: opened, its tracks added, its selection listed,
+          dropped and the drop confirmed; Up next's Add to Playlist, and
+          the playlist chosen */
+       MA_ADDT, MA_ADDT_OK, MA_REVIEW, MA_ADDT_DROP, MA_ADDT_DROP_OK,
+       MA_QADDPL, MA_QADDTO };
 #define MENU_MAX    12
 #define MENU_SEP_H  9
 static struct item menu_items[MENU_MAX];    /* the browser's menu */
@@ -2923,6 +2926,63 @@ static bool load_pltracks(struct column *c)
         plf.c = c;
         plf.n = plf.left = c->count;
         plf.on = true;
+    }
+    return c->count > 0;
+}
+
+/* ---------- Add Tracks: the selection listed ---------- */
+/* Review Selection lists the tracks checked, in the order they were. The
+   rows point at the picker's own paths, which stand while it is open, and
+   are named a block at a time as they show, as the queue's rows are: one
+   database pass a block, and the names made so far go when the memory
+   runs short. */
+#define RV_BLOCK    32
+#define RV_ROW_STR  512     /* a row's name, title and artist, at most */
+static void review_fill(struct column *c, int k)
+{
+    struct arena *a = c->ar;
+    if (a->size - a->items_used - a->str_used < RV_BLOCK * RV_ROW_STR)
+    {
+        for (int i = 0; i < c->count; i++)
+        {
+            struct item *it = &c->items[i];
+            it->name = it->sub = NULL;
+            it->fit_w = it->sfit_w = 0;
+        }
+        a->str_used = 0;
+    }
+    int b0 = MAX(k - RV_BLOCK / 2, 0), b1 = MIN(b0 + RV_BLOCK, c->count), n = 0;
+    for (int i = b0; i < b1; i++)
+    {
+        struct item *it = &c->items[i];
+        if (it->name)
+            continue;
+        it->name = pl_pretty(a, it->file);
+        pl_hs[n++] = (struct plhash){ path_hash(db_rel(it->file)), i };
+    }
+    db_col = c;
+    db_pass(n, pltrack_path, pltrack_hit);
+}
+
+/* the rows for what is checked; false when nothing is */
+static bool load_review(struct column *c)
+{
+    struct arena *a = c->ar;
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    for (int i = 0; i < addt.n; i++)
+    {
+        const char *file = at_file(i);
+        struct item *it = file ? arena_items(a, 1) : NULL;
+        if (!file)
+            continue;
+        if (!it)
+            break;
+        rb->memset(it, 0, sizeof(*it));
+        it->file = file;
+        c->count++;
     }
     return c->count > 0;
 }
@@ -5705,6 +5765,14 @@ static void home_label_at(int k, int *x, int *y)
 /* from level 2 on, one full-width list: an artist's albums, an album's or a
    genre's tracks; a settings panel, a show's episodes and an empty page
    take the screen from level 1 */
+/* Add Tracks' exit menu, on MENU over the library's root: the level it
+   opens on keeps the picker's own header and title, and the root stays
+   off the screen, so only the menu moves */
+static bool at_exit(int d)
+{
+    return addt.on && d == 1 && cols[0].kind == K_ROOT && cols[1].kind == K_MENU;
+}
+
 static bool wide_at(int d)
 {
     if (cols[d].kind == K_MENU)
@@ -5724,7 +5792,7 @@ static bool subtitled(void)
 static bool titled(int d)
 {
     if (cols[d].kind == K_MENU)
-        return false;       /* the row it is for heads it */
+        return at_exit(d);  /* the row it is for heads it, the picker's own does */
     return !wide_at(d) || (d == 1 && subtitled());
 }
 static bool sets_morph;     /* this frame a category's label is the title's */
@@ -5754,7 +5822,7 @@ static bool at_pane(int d)
 static int hdr_y(int d) { return titled(d) ? HDR_Y : HDR_Y2; }
 static int hdr_w(int d)
 {
-    if (d == 0 || at_pane(d))
+    if (d == 0 || at_pane(d) || at_exit(d))
         return LCD_WIDTH - 2 * HOME_X;
     if (art_at(d))
         return ART2_X - HOME_X - 8;
@@ -5886,7 +5954,8 @@ static struct slotpos slot(int i, int d)
             s.top = ptop;   /* its rows pass under the header, not over it */
     }
     else if (i < d)
-        s.x = PASSIVE_X - COL_STEP * (d - 1 - i);
+        s.x = at_exit(d) ? -(COL_W + 16) - COL_STEP * (d - 1 - i)
+                         : PASSIVE_X - COL_STEP * (d - 1 - i);
     else
         s.x = LCD_WIDTH + 8;
     return s;
@@ -5962,7 +6031,7 @@ static void title_of(int d, const char **pre, const char **name);
 /* off the screen, a long one too: "Podcasts In Progress" under a menu */
 static int title_x(int d)
 {
-    if (d == 0 || at_pane(d))
+    if (d == 0 || at_pane(d) || at_exit(d))
         return HOME_X;
     if (titled(d))
         return HOME_X - TITLE_STEP;
@@ -6260,17 +6329,20 @@ static int scene_build(struct node *out)
         p->title.x = title_x(depth);
         p->title.y = TITLE_Y;
 
-        p = nd(out, &n, NID(ND_HDR, depth), false);
-        p->hdr.d = depth;
+        /* the picker's exit menu draws the header of the level under it,
+           the one node both scenes share: it stays put as the menu opens */
+        int hd = at_exit(depth) ? depth - 1 : depth;
+        p = nd(out, &n, NID(ND_HDR, hd), false);
+        p->hdr.d = hd;
         p->hdr.x = HOME_X;
-        p->hdr.y = hdr_top(depth);
-        if (hdrs[depth].apart)
+        p->hdr.y = hdr_top(hd);
+        if (hdrs[hd].apart)
         {
             /* one node on every level: it stays, or moves up and down */
             p = nd(out, &n, NID(ND_HDR, HDR_COUNT), false);
-            p->hdr.d = depth;
+            p->hdr.d = hd;
             p->hdr.x = HOME_X;
-            p->hdr.y = count_y(depth);
+            p->hdr.y = count_y(hd);
         }
 
         for (int i = 0; i <= depth; i++)
@@ -7706,7 +7778,12 @@ static void draw_column(struct column *c, const struct slotpos *sa,
            "..." when too long; the second line in small muted type */
         struct item *it = &c->items[k];
         if (!it->name)
-            queue_fill(c, k);
+        {
+            if (c->review)
+                review_fill(c, k);
+            else
+                queue_fill(c, k);
+        }
         unsigned ink = mix(C_FG, C_MUTED, spas * (256 - raw) / 256);
         int fnt = raw > 128 ? F_LISTB : F_LIST;
         /* the indent belongs to the active end of the blend below; scaling
@@ -12546,6 +12623,12 @@ static void header_base(int d);
    place */
 static void header_for(int d)
 {
+    /* the picker's exit menu shows the header of the level under it */
+    if (at_exit(d))
+    {
+        hdrs[d] = hdrs[d - 1];
+        return;
+    }
     header_base(d);
     const struct column *c = &cols[d];
     struct header *h = &hdrs[d];
@@ -12554,11 +12637,6 @@ static void header_for(int d)
     {
         rb->snprintf(buf, sizeof(buf), "%d selected", psel.n);
         set_header(d, buf, cols[d - 2].items[cols[d - 2].sel].name, "");
-    }
-    else if (c->kind == K_MENU && addt.on && cols[d - 1].kind == K_ROOT)
-    {
-        rb->snprintf(buf, sizeof(buf), "%d selected", addt.n);
-        set_header(d, buf, addt.name, "");
     }
     else if (c->kind == K_PLTRACKS && c->count && c->items[0].sort == PT_ADD)
         rb->strlcpy(h->count, "No tracks", sizeof(h->count));
@@ -12627,6 +12705,13 @@ static void header_base(int d)
     if (c->kind == K_SETS)
     {
         set_header(d, "", "", "");
+        return;
+    }
+    /* the selection reviewed: what it holds, the count its own line */
+    if (c->review)
+    {
+        rb->snprintf(count, sizeof(count), "%d track%s", c->count, c->count == 1 ? "" : "s");
+        set_header(d, "Selection", "", count);
         return;
     }
     /* a menu: the row it is for, its detail or what its list is of */
@@ -14202,6 +14287,16 @@ static void addt_close(bool add)
     go(sym ? TK_ADDT_CLOSE : TK_OUT, "add tracks done");
 }
 
+/* what becomes of the tracks checked: added, looked through, or dropped */
+static void addt_menu(struct column *m)
+{
+    menu_reset(m, menu_items);
+    m->ar = &arenas[1];
+    menu_add(m, MA_ADDT_OK, at_label());
+    menu_add(m, MA_REVIEW, "Review Selection");
+    menu_add(m, MA_ADDT_DROP, "Discard Selection");
+}
+
 /* MENU on the library: with tracks checked, what becomes of them is asked
    in a menu; MENU again goes on checking */
 static void addt_leave(void)
@@ -14211,14 +14306,25 @@ static void addt_leave(void)
         addt_close(false);
         return;
     }
-    struct column *m = &cols[1];
-    menu_reset(m, menu_items);
-    m->ar = &arenas[1];
-    menu_add(m, MA_ADDT_OK, at_label());
-    menu_add(m, MA_ADDT_DROP, "Discard Selection");
+    addt_menu(&cols[1]);
     header_for(1);
     tick();
     start_level(1, "menu");
+}
+
+/* MENU on the selection reviewed: back to the menu it opened from, its
+   count as the rows left it; with nothing checked any more there is
+   nothing to decide, and the library comes back */
+static void at_review_back(void)
+{
+    if (!addt.n)
+    {
+        start_level(0, "back");
+        return;
+    }
+    addt_menu(&cols[1]);
+    header_for(1);
+    start_level(1, "back");
 }
 
 /* the lists a long SELECT opens a menu on */
@@ -14517,9 +14623,27 @@ static void menu_act(void)
             addt_open();
             break;
         case MA_ADDT_OK:
-        case MA_ADDT_DROP:
+        case MA_ADDT_DROP_OK:
             addt_close(m->items[m->sel].sort == MA_ADDT_OK);
             break;
+        case MA_ADDT_DROP:
+            /* what is checked is lost: asked first */
+            menu_confirm(m, &arenas[depth], MA_ADDT_DROP_OK, "Discard Selection");
+            break;
+        case MA_REVIEW:
+        {
+            /* the tracks checked, one level deeper: the menu stays under
+               it, rebuilt on the way back */
+            struct column *n = &cols[depth + 1];
+            reset_column(n, depth + 1);
+            n->kind = K_TRACKS;
+            n->review = true;
+            if (!load_review(n))
+                break;
+            header_for(depth + 1);
+            start_level(depth + 1, "enter");
+            break;
+        }
         case MA_INFO:
             info_open(c, k);
             break;
@@ -14563,7 +14687,15 @@ static void menu_act(void)
             break;
         }
         case MA_CANCEL:
-            start_level(depth - 1, "back");
+            /* the picker's question goes back to its menu, which is the
+               level it was asked on */
+            if (at_exit(depth))
+            {
+                addt_menu(m);
+                tick();
+            }
+            else
+                start_level(depth - 1, "back");
             break;
         case MA_REBUILD_OK:
             start_level(depth - 1, "back");
@@ -15620,6 +15752,7 @@ static void handle(long b)
                 psel_end();
                 tick();
             }
+            else if (addt.on && cols[depth].review) at_review_back();
             else if (depth > 0) start_level(depth - 1, "back");
             else if (addt.on) addt_leave();
             else home_back();
