@@ -1372,14 +1372,17 @@ void w_check(int x, int cy, unsigned c, int alpha)
     capsule((x + 4) * 64, (cy + 4) * 64, (x + 11) * 64, (cy - 5) * 64, 77, c, alpha);
 }
 
-/* a segment with round ends, anti-aliased; ends and half width in 1/64 px */
+/* a segment with round ends, anti-aliased, kept inside the clip; ends and
+   half width in 1/64 px */
 void capsule(int ax, int ay, int bx, int by, int hw, unsigned c, int alpha)
 {
     int dx = bx - ax, dy = by - ay;
     int len = MAX(isqrt(dx * dx + dy * dy), 1);
     uint32_t cs = spread(c);
-    for (int y = (MIN(ay, by) - hw) >> 6; y <= (MAX(ay, by) + hw) >> 6; y++)
-        for (int x = (MIN(ax, bx) - hw) >> 6; x <= (MAX(ax, bx) + hw) >> 6; x++)
+    int x0 = MAX((MIN(ax, bx) - hw) >> 6, bl_x0), x1 = MIN((MAX(ax, bx) + hw) >> 6, bl_x1 - 1);
+    int y0 = MAX((MIN(ay, by) - hw) >> 6, bl_y0), y1 = MIN((MAX(ay, by) + hw) >> 6, bl_y1 - 1);
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++)
         {
             int px = (x << 6) + 32 - ax, py = (y << 6) + 32 - ay;
             int t = (px * dx + py * dy) / len, d;

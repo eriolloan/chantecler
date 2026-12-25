@@ -463,6 +463,23 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Add Tracks : les coches ne passent plus par-dessus l'en-tête
+- **Portée** : `apps/shell/widgets.c` (`capsule`), donc `w_check` :
+  coches d'Add Tracks, de la langue et des préréglages d'égaliseur.
+- **Constat** : dans la liste à deux colonnes d'Add Tracks, la coche
+  blanche des lignes montées au-dessus du haut de la liste restait
+  visible, opaque, par-dessus l'en-tête, alors que le disque bleu et le
+  libellé étaient coupés.
+- **Cause** : `capsule` dessine directement dans le framebuffer, avec
+  pour seule limite le bord de l'écran ; elle ignorait le rectangle de
+  découpe de la colonne, que respectent les remplissages et le texte.
+- **Correction** : `capsule` borne ses boucles au rectangle de découpe
+  courant (`bl_x0..bl_x1`, `bl_y0..bl_y1`).
+- **Résultat** : au simulateur, artistes cochés puis liste défilée :
+  plus aucune coche au-dessus de la liste ; la ligne coupée au bord
+  garde sa coche coupée et estompée avec elle. Confirmé sur l'appareil
+  le 25/12 : plus de coche au-dessus de l'en-tête.
+
 ### Add Tracks : le compte reste en place, le nom se pose sur la liste
 - **Portée** : `apps/shell/shell.c` (`struct header.apart`,
   `addt_deep`, `addt_top`, `name_h`, `hdr_top`, `count_y`, `list_top`,
