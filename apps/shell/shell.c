@@ -5929,17 +5929,6 @@ static int col_width(struct column *c)
    selection passes the focus line */
 struct slotpos { int x, w, top, focus, anchor, fol, pas; };
 
-/* a passive list's selection lands on the active list's row grid */
-static int grid_focus(int top, int selh)
-{
-    int f = FOCUS_Y;
-    while (f - ROW_H - selh / 2 >= top)
-        f -= ROW_H;
-    while (f - selh / 2 < top)
-        f += ROW_H;
-    return f;
-}
-
 static int list_top(int d)
 {
     if (addt_deep(d))
@@ -5960,11 +5949,10 @@ static struct slotpos slot(int i, int d)
     if (i < d)
     {
         /* passive, a list is only as wide as its rows need: it ends its
-           travel at the screen's left margin, where the title stands,
-           instead of running off the edge */
+           travel against the screen's left edge instead of running past
+           it, and its rows keep the height they had */
         s.w = col_width(&cols[i]);
-        s.top = ptop;
-        s.focus = grid_focus(ptop, row_sel(&cols[i]));
+        s.top = ptop;       /* its rows are cut under the header */
     }
     if (d == 0)
     {
@@ -6007,11 +5995,11 @@ static struct slotpos slot(int i, int d)
             s.top = ptop;   /* its rows pass under the header, not over it */
     }
     else if (i < d)
-        /* at the left margin, where the title stands, unless the list is
-           too wide for that: its right edge stays clear of the active
-           list, which is where a full-width one still ends up */
+        /* against the screen's left edge, unless the list is too wide for
+           that: its right edge stays clear of the active list, which is
+           where a full-width one still ends up */
         s.x = at_exit(d) ? -(s.w + 16) - COL_STEP * (d - 1 - i)
-                         : MIN(HOME_X - TEXT_INSET, PASSIVE_X + COL_W - s.w)
+                         : MIN(0, PASSIVE_X + COL_W - s.w)
                            - COL_STEP * (d - 1 - i);
     else
         s.x = LCD_WIDTH + 8;

@@ -143,10 +143,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   ou sa deuxième ligne, plus les marges, la vignette et la marque
   d'Add Tracks, entre `COL_MIN` 96 px et `COL_W` 168 px, mesuré au
   chargement et refait si les polices ou Add Tracks changent) et s'arrête
-  à la marge gauche de l'écran, son libellé le plus long aligné avec le
-  titre. Une liste trop large pour y tenir garde sa place d'avant, son
-  bord droit à distance de la liste active. Reste à faire : ne plus
-  décaler la liste verticalement quand on passe à la suivante.
+  contre le bord gauche de l'écran. Une liste trop large pour y tenir
+  garde sa place d'avant, son bord droit à distance de la liste active.
+  Le décalage vertical est parti avec `grid_focus()` : une liste passive
+  garde la ligne de mire de l'active.
 - **Indicateurs de lecture des podcasts et des audiobooks** : le carré de
   7 px d'un épisode neuf (`list_state()`, `apps/shell/shell.c`, dont le
   commentaire dit déjà « a dot ») est ambigu ; une pastille ronde est

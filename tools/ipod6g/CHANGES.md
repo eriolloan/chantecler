@@ -2453,12 +2453,14 @@ Le champ **Portée** dit à qui la modification profite :
   - les messages du cœur s'affichent en toasts (`splash.c`, `d2d4808`) ;
   - `tagtree_mark_played` (`8a60163`), `piezo_button_beep` (`831f376`).
 
-### Une liste qui passe derrière s'arrête à la marge de l'écran
+### Une liste qui passe derrière s'arrête contre le bord de l'écran
 - **Portée** : interface. `apps/shell/shell.c`.
 - **Constat** : en entrant d'un niveau, la liste quittée glissait à
   `PASSIVE_X` −48 px avec ses 168 px de largeur fixe : ses libellés,
   alignés à droite, finissaient là où commence la liste active, et la
-  liste débordait de l'écran à gauche, coupée.
+  liste débordait de l'écran à gauche, coupée. Ses lignes se décalaient
+  en plus verticalement, `grid_focus()` ramenant sa sélection sur la
+  grille de lignes de la liste active.
 - **Correction** : la liste active garde sa largeur, inchangée ; une fois
   passive, elle prend celle de ses lignes. `col_width()` mesure le
   libellé le plus long et la deuxième ligne la plus longue, et ajoute les
@@ -2466,14 +2468,16 @@ Le champ **Portée** dit à qui la modification profite :
   `COL_MIN` 96 px et `COL_W` 168 px, et gardé avec la génération de
   polices et l'état d'Add Tracks, de sorte qu'un changement de thème ou
   l'ouverture d'Add Tracks le refasse. La transition interpole largeur et
-  position : la liste rétrécit en glissant et s'arrête à la marge gauche
-  de l'écran, celle du titre. Une liste trop large pour y tenir, les
-  pistes par exemple, s'arrête plus tôt, son bord droit restant à
-  distance de la liste active : c'est la place d'avant.
+  position : la liste rétrécit en glissant et s'arrête contre le bord
+  gauche de l'écran. Une liste trop large pour y tenir, les pistes par
+  exemple, s'arrête plus tôt, son bord droit restant à distance de la
+  liste active : c'est la place d'avant. `grid_focus()` est supprimé :
+  une liste passive garde la ligne de mire de la liste active, donc ses
+  lignes ne bougent plus que de côté.
 - **Résultat**, vérifié au simulateur et mesuré sur la capture : la
-  racine de Music derrière Artists occupe 96 px à partir de x = 20, et
-  son libellé le plus long commence à x = 24, aligné avec le titre, au
-  lieu d'être coupé par le bord gauche.
+  racine de Music derrière Artists occupe 96 px à partir de x = 0, ses
+  lignes en face de celles de la liste active, au lieu de 168 px coupés
+  par le bord gauche et décalés en hauteur.
 
 ### Comportements changés à la demande
 - Débrancher le casque met toujours en pause ; le seul choix restant est de
