@@ -593,9 +593,19 @@ réécrivant sur leur `master`, pas en cherry-pickant.
 
 | Groupe | Exemples | Effort |
 |---|---|---|
-| Déjà atomiques | `f146b36` usb_core (priorité du thread principal), `5196edd` crans de molette perdus, `9f40eed` panic lecture pendant commit de base, `acf53ce` commits de base vides, `a7e67b2` niveau de charge, `1d225ce` télécommandes un bouton, `261eefe`/`bdc8109`/`d6884ce` DSP | Faible : rebase et relecture |
+| Déjà atomiques | `51b3b0e` lecture servie par le secteur en cache rendue pour un EOF (voir plus bas), `f146b36` usb_core (priorité du thread principal), `5196edd` crans de molette perdus, `9f40eed` panic lecture pendant commit de base, `acf53ce` commits de base vides, `a7e67b2` niveau de charge, `1d225ce` télécommandes un bouton, `261eefe`/`bdc8109`/`d6884ce` DSP | Faible : rebase et relecture |
 | Séparables après réécriture | la série `tagcache.c` (≈ 20 commits chaînés, à soumettre en série ordonnée, instrumentation du journal à retirer), `4bf86dc` (9 fichiers mêlés), LCD `8fd4118`/`f0ad4e8`, CS42L55 `b091f3f` | Moyen à fort |
 | Pas pour l'amont | menu racine, WPS, quickscreen remplacés ; panneaux de réglages ; keymap ; pause au débranchement ; `podcasts.c` | — |
+
+**À faire en priorité : `51b3b0e` (`firmware/common/file.c`).** Bug amont
+intact, pas du fork : dans `readwrite()`, un transfert servi entièrement
+par le secteur déjà en cache du fichier laisse `rc` à 0, donc `read()` et
+`write()` renvoient 0 alors que les octets sont passés — un lecteur y voit
+un EOF. Déclencheur simple : une lecture courte, un `lseek` en arrière,
+puis la lecture d'un secteur entier déjà en cache (c'est la sonde de BOM
+de `pl_scan()`, d'où « Couldn't remove it » sur une piste de playlist).
+Invisible au simulateur, qui passe par le système de fichiers de l'hôte.
+Correctif d'une ligne, sans dépendance au shell : à proposer tel quel.
 
 Points de friction pour l'amont : chemins en RAM = 1 191 Ko (condition
 de mémoire à prévoir), « absent de la copie RAM = pas de recherche
