@@ -488,7 +488,8 @@ Le champ **Portée** dit à qui la modification profite :
   ouvre Now Playing sur « 2 of 21 » (l'index tient compte de Previous
   Queue) ; menu long : Add to Playlist, Track Info ; dans Add Tracks,
   Select All coche 21 pistes, Previous Queue restant sans coche. Le
-  plafond vérifié en le ramenant à 5 : « 5 tracks ».
+  plafond vérifié en le ramenant à 5 : « 5 tracks ». Confirmé sur
+  l'appareil le 25/12.
 
 ### Add Tracks : les coches ne passent plus par-dessus l'en-tête
 - **Portée** : `apps/shell/widgets.c` (`capsule`), donc `w_check` :
