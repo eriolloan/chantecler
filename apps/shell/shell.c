@@ -724,6 +724,7 @@ struct column {
     bool pick;              /* playlists: Add to Playlist's, to choose one */
     bool recent;            /* albums: Music › Recent's */
     bool review;            /* tracks: Add Tracks' selection, under review */
+    short w, wgen;          /* the width its rows need, and what it measured */
 };
 
 /* header block: a name (2 lines max), a detail line and a count */
@@ -3338,6 +3339,7 @@ static bool load_column(struct column *c)
 {
     if (plf.c == c)
         plf_stop();
+    c->w = 0;               /* other rows, another width */
     unsigned long t0 = NOW_US();
     bool up = storage_disk_is_active();
     cols_busy = true;
@@ -3492,6 +3494,7 @@ static void select_row(struct column *c, int s)
 #define STACK_DW    6       /* the stack is that much wider */
 #define STACK_DH    5       /* and taller */
 #define EP_W        28          /* an episode's state, at its row's end */
+#define PICK_W      16          /* a row's check mark, at its end */
 
 /* the lead of a list's labels: the thumbnail, wider by the stack's
    offsets where a row has one */
@@ -5883,6 +5886,43 @@ static void set_header(int d, const char *ctx, const char *sub, const char *coun
     h->busy = h->hot = h->apart = false;
 }
 
+/* a library list is as wide as its longest row needs and no wider: the
+   thumbnail, the label or the second line under it, the margins, and the
+   mark Add Tracks puts at a row's end. The lists of tracks keep the full
+   width, their titles being long. */
+#define COL_MIN     96
+static bool col_fitted(const struct column *c)
+{
+    return c->kind == K_ARTISTS || c->kind == K_ALBUMS || c->kind == K_GENRES;
+}
+
+static int col_width(struct column *c)
+{
+    if (!col_fitted(c) || c->count == 0)
+        return COL_W;
+    /* the fonts in use and the marks of Add Tracks both move it */
+    short gen = (short)(font_gen * 2 + (addt.on ? 1 : 0));
+    if (c->w && c->wgen == gen)
+        return c->w;
+    int base = 2 * TEXT_INSET + SEL_INDENT + lead_w(c);
+    if (addt.on)
+        base += PICK_W + 8;
+    int w = COL_MIN;
+    for (int k = 0; k < c->count && w < COL_W; k++)
+    {
+        const struct item *it = &c->items[k];
+        if (!it->name)
+            continue;
+        int t = text_w(it->name, F_LISTB);
+        if (c->two && it->sub)
+            t = MAX(t, text_w(it->sub, F_ROW2));
+        w = MAX(w, base + t);
+    }
+    c->w = MIN(w, COL_W);
+    c->wgen = gen;
+    return c->w;
+}
+
 /* ---------- layout per level ---------- */
 /* fol: 256 = the list rests at its top and only scrolls once the
    selection passes the focus line */
@@ -5910,7 +5950,7 @@ static struct slotpos slot(int i, int d)
 {
     struct slotpos s;
     int ptop = hdr_bottom(d) + 6;
-    s.w = i == 0 ? ROOT_W : COL_W;
+    s.w = i == 0 ? ROOT_W : col_width(&cols[i]);
     s.top = SB_H;
     s.focus = FOCUS_Y;
     s.anchor = 256;             /* selection centred on the focus line */
@@ -5952,7 +5992,7 @@ static struct slotpos slot(int i, int d)
             s.fol = 256;
         }
         else
-            s.x = -(COL_W + 16) - COL_STEP * (d - 1 - i);
+            s.x = -(s.w + 16) - COL_STEP * (d - 1 - i);
         return s;
     }
     if (i == d)
@@ -5962,8 +6002,10 @@ static struct slotpos slot(int i, int d)
             s.top = ptop;   /* its rows pass under the header, not over it */
     }
     else if (i < d)
-        s.x = at_exit(d) ? -(COL_W + 16) - COL_STEP * (d - 1 - i)
-                         : PASSIVE_X - COL_STEP * (d - 1 - i);
+        /* a passive list keeps its right edge, where the active list
+           begins: a narrower one gives up pixels on its left */
+        s.x = at_exit(d) ? -(s.w + 16) - COL_STEP * (d - 1 - i)
+                         : PASSIVE_X + COL_W - s.w - COL_STEP * (d - 1 - i);
     else
         s.x = LCD_WIDTH + 8;
     return s;
@@ -7606,7 +7648,6 @@ static int row_check(const struct column *c, int k)
 
 /* its mark, at the row's end: a ring, a disc with a check, or with a
    dash; the box's ink under the box */
-#define PICK_W 16
 static void list_pick(const struct row *r, const struct row_part *p, int x, int y)
 {
     int cy = y + r->h / 2, al = r->al;

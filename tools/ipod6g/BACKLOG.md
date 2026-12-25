@@ -136,12 +136,16 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   allumée ; MENU / PLAY / PREV / NEXT maintenus : annuler, valider,
   curseur. Plus tard, les caractères proposés devront suivre la langue
   choisie par l'utilisateur.
-- **Largeur des listes** : les colonnes Artists, Albums, Genres et Recent
-  de Music et d'Add Tracks ont une largeur fixe (`COL_W` 168 px,
-  `apps/shell/shell.c:119` ; `ROOT_W` pour la racine). Les resserrer au
-  plus court : la largeur du libellé le plus long de la liste, plus les
-  marges, la vignette et l'indicateur de fin de ligne. Et ne plus
-  décaler la liste verticalement quand on passe à la liste suivante.
+- **Largeur des listes** : ~~les colonnes Artists, Albums, Genres et
+  Recent de Music et d'Add Tracks ont une largeur fixe.~~ Resserrées le
+  25/12 : `col_width()` (`apps/shell/shell.c`) mesure le libellé le plus
+  long de la liste, ou sa deuxième ligne, et y ajoute les marges, la
+  vignette et la marque d'Add Tracks ; entre `COL_MIN` 96 px et `COL_W`
+  168 px, qui reste la largeur des listes de pistes. La mesure est faite
+  au chargement de la liste et refaite si les polices changent ou si
+  Add Tracks s'ouvre. Une liste passive garde son bord droit, là où
+  commence la liste active, et rend ses pixels à gauche. Reste à faire :
+  ne plus décaler la liste verticalement quand on passe à la suivante.
 - **Indicateurs de lecture des podcasts et des audiobooks** : le carré de
   7 px d'un épisode neuf (`list_state()`, `apps/shell/shell.c`, dont le
   commentaire dit déjà « a dot ») est ambigu ; une pastille ronde est
