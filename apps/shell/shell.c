@@ -764,8 +764,9 @@ enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
        MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL, MA_PLREMOVE,
        MA_PLREMOVE_OK, MA_REMOVE_OK, MA_PREVQ_OK, MA_REBUILD_OK, MA_SHOW_PLAYED,
        MA_SHOW_UNPLAYED, MA_SHOW_PLAYED_OK, MA_SHOW_UNPLAYED_OK,
-       /* rows checked: this one, up to this one, all, none */
-       MA_SELECT, MA_SELTO, MA_SELALL, MA_SELNONE,
+       /* rows checked: this one on, this one off, up to this one, all,
+          none */
+       MA_SELECT, MA_DESELECT, MA_SELTO, MA_SELALL, MA_SELNONE,
        /* Add Tracks: opened, its tracks added, dropped; Up next's Add to
           Playlist, and the playlist chosen */
        MA_ADDT, MA_ADDT_OK, MA_ADDT_DROP, MA_QADDPL, MA_QADDTO };
@@ -14113,8 +14114,8 @@ static const char *at_label(void)
 }
 
 /* row k of the list at level d, which holds tracks: all of them checked,
-   or none any more when they all were. Read in the next level's memory. */
-static void at_group(const struct column *c, int k, int d)
+   or none any more. Read in the next level's memory. */
+static void at_group(const struct column *c, int k, int d, bool on)
 {
     struct column t;
     rb->memset(&t, 0, sizeof(t));
@@ -14123,10 +14124,7 @@ static void at_group(const struct column *c, int k, int d)
     cat_filters(c, k, &t);
     if (!load_column(&t))
         return;
-    bool all = true;
-    for (int i = 0; i < t.count && all; i++)
-        all = at_find(t.items[i].file) >= 0;
-    if (all)
+    if (!on)
     {
         for (int i = 0; i < t.count; i++)
             at_drop(at_find(t.items[i].file));
@@ -14255,14 +14253,20 @@ static void menu_open(void)
     {
         /* Add Tracks: what is checked, then the way out with it */
         int ck = row_check(c, c->sel), last = at_last(depth);
+        /* a row that holds part of its tracks goes both ways */
+        if (ck != CK_ON)
+            menu_add(m, MA_SELECT, "Select");
+        if (ck != CK_OFF)
+            menu_add(m, MA_DESELECT, "Deselect");
         if (c->kind == K_TRACKS)
         {
-            if (last >= 0 && last != c->sel)
+            /* a range ends on a row that is not checked, and begins on
+               the track checked last, if it still is */
+            if (ck != CK_ON && last >= 0 && last != c->sel
+                && row_check(c, last) == CK_ON)
                 menu_add(m, MA_SELTO, "Select to Here");
             menu_add(m, MA_SELALL, "Select All");
         }
-        else
-            menu_add(m, MA_SELECT, ck == CK_ON ? "Deselect" : "Select");
         if (addt.n)
         {
             menu_add(m, MA_SEP, "");
@@ -14271,9 +14275,11 @@ static void menu_open(void)
     }
     else if (c->kind == K_PLTRACKS && psel.on)
     {
-        /* the rows checked: more of them, then what the menu of one does */
-        bool all = psel.n == c->count;
-        if (psel.n && psel.last != c->sel)
+        /* the rows checked: the row itself, more of them, then what the
+           menu of one does */
+        bool all = psel.n == c->count, on = psel_has(c->sel);
+        menu_add(m, on ? MA_DESELECT : MA_SELECT, on ? "Deselect" : "Select");
+        if (!on && psel.n && psel.last != c->sel && psel_has(psel.last))
             menu_add(m, MA_SELTO, "Select to Here");
         menu_add(m, all ? MA_SELNONE : MA_SELALL, all ? "Deselect All" : "Select All");
         if (psel.n)
@@ -14467,16 +14473,25 @@ static void menu_act(void)
             break;
         }
         case MA_SELECT:
-            /* a playlist's track: Select begins with it; Add Tracks: the
-               row's tracks, all of them */
+        case MA_DESELECT:
+        {
+            /* the row checked, or not any more: a track on its own, the
+               tracks a row holds, a playlist's track once Select began;
+               on a playlist's track it begins the selection with it */
+            bool on = m->items[m->sel].sort == MA_SELECT;
             start_level(depth - 1, "back");
-            if (addt.on)
-                at_group(c, k, depth);
+            if (addt.on && c->kind == K_TRACKS)
+                at_check(c, k, depth, on);
+            else if (addt.on)
+                at_group(c, k, depth, on);
+            else if (psel.on)
+                psel_set(k, on);
             else
                 psel_start(k);
             tick();
             hdr_all();
             break;
+        }
         case MA_SELTO:
         case MA_SELALL:
         case MA_SELNONE:
