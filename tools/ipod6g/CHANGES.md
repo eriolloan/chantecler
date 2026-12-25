@@ -463,6 +463,43 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Add Tracks : l'en-tête ne traverse plus la liste de droite
+- **Portée** : `apps/shell/shell.c` (`at_pane`, `hdr_w`, `header_for`,
+  `slot`, `draw_header`) ; maquettes PL15 et PL16 dans Penpot.
+- **Constat** : dans Add Tracks, « Nothing/N selected for X » tenait
+  sur une seule ligne non coupée : avec un nom de playlist un peu long,
+  elle traversait la colonne de droite, et les lignes qui défilent
+  passaient dessous. Le titre « Add Tracks » frôlait aussi la colonne.
+- **Correction** (piste V3 des maquettes, resserrée après essai) : au
+  niveau à deux colonnes du sélecteur, le titre « Add Tracks » reste en
+  place, « by artist/album/… » disparaît, et le compte occupe seul une
+  ligne pleine largeur sous le titre, coupé à l'ellipse ; les deux
+  colonnes commencent sous cette ligne et ne glissent plus sous elle.
+  Aux niveaux plus profonds, le compte est coupé à la largeur de
+  l'en-tête (avant la pochette). Le navigateur Music est inchangé.
+- **Résultat** : au simulateur, avec la playlist « Best of the Road
+  2024 » : plus aucun chevauchement à la racine, au niveau deux
+  colonnes, en défilant, dans les menus d'une ligne et de sortie ; le
+  compte passe en accent dès qu'une piste est cochée ; Music est
+  inchangé. Confirmé sur l'appareil le 25/12.
+- **Suite** : « All music » disparaît de la racine, qui n'a plus que
+  le compte sous le titre. Add Tracks entre et sort par la droite
+  (`TK_ADDT_OPEN`/`TK_ADDT_CLOSE` : rien ne s'apparie entre les deux
+  pages hors barre d'état, la vue glisse de +96 px avec l'escalier
+  habituel des lignes et le décalage de l'en-tête, la page couverte
+  s'efface d'un pas vers la gauche). À la fermeture, les nœuds du
+  relevé lisent l'état vivant : les colonnes et l'en-tête du
+  sélecteur sont garés dans les niveaux hauts (`cols[4]`/`cols[3]`)
+  et le titre partant est nommé par `title.d < 0`, sans quoi la vue
+  partante affichait le contenu de la playlist. Depuis un menu
+  profond (« Add N Tracks » sur un album), les niveaux hauts sont
+  occupés : la sortie de niveau standard reste. Au simulateur, au
+  ralenti ×12 : entrée par la droite avec escalier, fermeture
+  symétrique depuis la racine (Escape) et depuis le menu de sortie
+  (« Add 10 Tracks », contenus justes, toast affiché). Confirmé sur
+  l'appareil le 25/12 : ouverture et fermeture symétriques, avec les
+  escaliers.
+
 ### Now Playing : la recherche s'arrête quand le quick screen ou Up next s'ouvre
 - **Portée** : `apps/shell/shell.c` (`seek_cancel`, `qs_toggle`,
   `queue_show`).

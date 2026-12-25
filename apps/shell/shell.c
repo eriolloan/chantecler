@@ -731,7 +731,7 @@ struct header {
     char ctx[2][64];
     int lines;
     char sub[64];
-    char count[48];
+    char count[80];
     bool hot;               /* the count is of rows checked: in the accent */
     bool busy;              /* the count names a work under way: */
     int wait;               /* its bar, db_progress()'s */
@@ -5736,6 +5736,14 @@ static bool art_at(int d)
            || (d >= 1 && ((cols[d].kind == K_EPISODES && cols[d].show)
                           || cols[d].kind == K_CHAPTERS));
 }
+/* Add Tracks' two-pane level: one full-width header line under the
+   title, a rule beneath it, and both panes kept below. The left texts
+   and the rows can never meet. */
+static bool at_pane(int d)
+{
+    return addt.on && d == 1 && cols[0].kind == K_ROOT && !wide_at(1)
+           && cols[1].kind != K_MENU;
+}
 
 /* ---------- header blocks ---------- */
 /* under the title on levels 0-1; deeper the title is gone and the name
@@ -5743,7 +5751,7 @@ static bool art_at(int d)
 static int hdr_y(int d) { return titled(d) ? HDR_Y : HDR_Y2; }
 static int hdr_w(int d)
 {
-    if (d == 0)
+    if (d == 0 || at_pane(d))
         return LCD_WIDTH - 2 * HOME_X;
     if (art_at(d))
         return ART2_X - HOME_X - 8;
@@ -5845,7 +5853,7 @@ static struct slotpos slot(int i, int d)
     if (i == d)
     {
         s.x = ACTIVE_X;
-        if (cols[d].kind == K_MENU)
+        if (cols[d].kind == K_MENU || at_pane(d))
             s.top = ptop;   /* its rows pass under the header, not over it */
     }
     else if (i < d)
@@ -5925,7 +5933,7 @@ static void title_of(int d, const char **pre, const char **name);
 /* off the screen, a long one too: "Podcasts In Progress" under a menu */
 static int title_x(int d)
 {
-    if (d == 0)
+    if (d == 0 || at_pane(d))
         return HOME_X;
     if (titled(d))
         return HOME_X - TITLE_STEP;
@@ -5993,10 +6001,20 @@ static int cur_py;                      /* the sheet's top edge, this frame */
 
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
           TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE,
-          TK_UNPLAY, TK_HOME_OPEN, TK_HOME_BACK, TK_VIEW_OPEN, TK_VIEW_CLOSE };
+          TK_UNPLAY, TK_HOME_OPEN, TK_HOME_BACK, TK_VIEW_OPEN, TK_VIEW_CLOSE,
+          TK_ADDT_OPEN, TK_ADDT_CLOSE };
 static const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260,
-                                  200, 200, 360, 400, 400, 260, 260 };
+                                  200, 200, 360, 400, 400, 260, 260,
+                                  300, 300 };
 static int tkind;
+
+/* Add Tracks replaces the playlist wholesale: nothing on the two sides
+   names the same thing, so nothing pairs; the status bar alone stays */
+static bool tk_unpaired(int id)
+{
+    return (tkind == TK_ADDT_OPEN || tkind == TK_ADDT_CLOSE)
+           && NKIND(id) != ND_SB;
+}
 static unsigned long tk_t0;
 /* the view last opened is a page that pushes the screen out, not a panel
    over it: Track Info's; its close plays the same way */
@@ -6373,6 +6391,41 @@ static struct fx fx_for(int id, int role, int kind)
                 f.delay = kind == TK_IN ? 100 : 0;
             }
             break;
+        case TK_ADDT_OPEN:
+        case TK_ADDT_CLOSE:
+        {
+            /* the picker comes in whole from the right over the playlist,
+               which slips a step left, and leaves the way it came; its
+               rows and header keep a level's staircase */
+            bool picker = (kind == TK_ADDT_OPEN) != (role == FX_OUT);
+            f.dur = T_LEVEL;
+            f.fade = 1;
+            if (!picker)
+            {
+                f.dx = -32;
+                if (role == FX_IN)
+                    f.delay = 40;
+                break;
+            }
+            f.dx = 96;
+            if (k == ND_LIST)
+            {
+                if (role == FX_IN)
+                {
+                    f.stagger = 20;
+                    f.delay = 60;
+                }
+                else
+                    f.stagger = 10;
+            }
+            else if (k == ND_HDR)
+            {
+                f.dx = 48;
+                f.delay = role == FX_IN ? 90 : 0;
+                f.dur = role == FX_IN ? 170 : 130;
+            }
+            break;
+        }
         case TK_VIEW_OPEN:
         case TK_VIEW_CLOSE:
             /* a view over a list: the view slides in from the right and
@@ -6697,7 +6750,7 @@ static void scene_capture(void)
             int j = scene_find(sc_b, n_b, tmp[i].id);
             if (j < 0)
                 continue;       /* not on screen yet: as built */
-            int k = scene_find(sc_a, n_a, tmp[i].id);
+            int k = tk_unpaired(tmp[i].id) ? -1 : scene_find(sc_a, n_a, tmp[i].id);
             struct fx f = fx_for(tmp[i].id, k >= 0 ? FX_PAIR : FX_IN, tkind);
             int p = ease(clampi((ms - f.delay) * 256 / f.dur, 0, 256));
             struct node from = k >= 0 ? sc_a[k] : sc_b[j];
@@ -7741,6 +7794,13 @@ static const char *sub_pre(void)
 static void title_of(int d, const char **pre, const char **name)
 {
     *pre = "";
+    if (d < 0)
+    {
+        /* the picker's own title, kept by the scene leaving addt_close:
+           the live state is the playlist's again */
+        *name = "Add Tracks";
+        return;
+    }
     *name = addt.on ? "Add Tracks" : home_names[section];
     if (d >= 1 && subtitled())
     {
@@ -7890,6 +7950,7 @@ static void draw_header(int d, int x, int y, int alpha)
         w_bar(x + text_w(h->count, F_SUB) + 8,
               y + (font_h[F_SUB] - BAR_H) / 2 + 1, HDR_BAR_W, BAR_H, 0, h->wait, 256,
               mix(C_BG, C_TRACK, alpha), mix(C_BG, C_ACCENT, alpha));
+
 }
 
 /* ---------- scrolling text ---------- */
@@ -12390,7 +12451,8 @@ static void draw_frame(void)
         for (int i = 0; i < n_a; i++)
         {
             const struct node *a = &sc_a[i];
-            if (MIN(NKIND(a->id), low) != kind || scene_find(sc_b, n_b, a->id) >= 0)
+            if (MIN(NKIND(a->id), low) != kind
+                || (!tk_unpaired(a->id) && scene_find(sc_b, n_b, a->id) >= 0))
                 continue;
             struct fx f = fx_for(a->id, FX_OUT, tkind);
             struct node out = *a;
@@ -12404,7 +12466,7 @@ static void draw_frame(void)
             const struct node *b = &sc_b[i];
             if (NKIND(b->id) != kind)
                 continue;
-            int j = scene_find(sc_a, n_a, b->id);
+            int j = tk_unpaired(b->id) ? -1 : scene_find(sc_a, n_a, b->id);
             struct fx f = fx_for(b->id, j >= 0 ? FX_PAIR : FX_IN, tkind);
             int p = ease(clampi((ms - f.delay) * 256 / f.dur, 0, 256));
             struct node in = j >= 0 ? sc_a[j] : *b;
@@ -12452,10 +12514,19 @@ static void header_for(int d)
     }
     else if (addt.on && c->kind != K_MENU)
     {
+        char cnt[80];
         if (addt.n)
-            rb->snprintf(h->count, sizeof(h->count), "%d selected for %s", addt.n, addt.name);
+            rb->snprintf(cnt, sizeof(cnt), "%d selected for %s", addt.n, addt.name);
         else
-            rb->snprintf(h->count, sizeof(h->count), "Nothing selected for %s", addt.name);
+            rb->snprintf(cnt, sizeof(cnt), "Nothing selected for %s", addt.name);
+        if (at_pane(d) || c->kind == K_ROOT)
+        {
+            /* the count alone, on its full-width line */
+            h->lines = 0;
+            h->sub[0] = '\0';
+        }
+        rb->strlcpy(h->count, fitted(cnt, fit_len(cnt, F_SUB, hdr_w(d))),
+                    sizeof(h->count));
         h->hot = addt.n > 0;
         h->busy = false;
     }
@@ -13769,7 +13840,7 @@ static void addt_open(void)
     depth = 0;
     header_for(0);
     tick();
-    go(TK_OUT, "add tracks");
+    go(TK_ADDT_OPEN, "add tracks");
 }
 
 static void enter(void)
@@ -14009,6 +14080,37 @@ static void addt_close(bool add)
 {
     int dup = 0, n = 0;
     scene_capture();
+    /* the captured nodes read the live columns and headers, which the
+       playlist's state is about to take back. From the root or its exit
+       menu, park the picker's in the top levels, which neither state
+       touches, and point the scene there (the title is its own,
+       title.d < 0): the picker leaves to the right, whole. Deeper, the
+       top levels are in use: the standard way back, paired. */
+    bool sym = depth <= 1;
+    if (sym)
+    {
+        cols[MAX_LEVELS - 1] = cols[0];
+        hdrs[MAX_LEVELS - 1] = hdrs[0];
+        if (depth == 1)
+        {
+            cols[MAX_LEVELS - 2] = cols[1];
+            hdrs[MAX_LEVELS - 2] = hdrs[1];
+        }
+        for (int i = 0; i < n_a; i++)
+        {
+            struct node *p = &sc_a[i];
+            if (p->id == NID(ND_LIST, 0))
+                p->list.col = MAX_LEVELS - 1;
+            else if (p->id == NID(ND_LIST, 1))
+                p->list.col = MAX_LEVELS - 2;
+            else if (p->id == NID(ND_HDR, 0))
+                p->hdr.d = MAX_LEVELS - 1;
+            else if (p->id == NID(ND_HDR, 1))
+                p->hdr.d = MAX_LEVELS - 2;
+            else if (NKIND(p->id) == ND_TITLE)
+                p->title.d = -1;
+        }
+    }
     if (add)
         n = pl_append(addt.pl, addt.n, at_file, &dup);
     addt.on = false;
@@ -14030,7 +14132,7 @@ static void addt_close(bool add)
     if (add)
         added_toast(n, dup, addt.name);
     tick();
-    go(TK_OUT, "add tracks done");
+    go(sym ? TK_ADDT_CLOSE : TK_OUT, "add tracks done");
 }
 
 /* MENU on the library: with tracks checked, what becomes of them is asked
