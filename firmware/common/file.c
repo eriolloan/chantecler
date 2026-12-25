@@ -761,6 +761,9 @@ static ssize_t readwrite(struct filestr_desc *file, void *buf, size_t nbyte,
             nbyte -= sector_size;
             sector++;
             sectorcount--;
+            rc = 1; /* a sector was transferred, as fat_readwrite() counts it;
+                       without this a transfer served entirely from the cache
+                       returns 0 below, which a reader takes for EOF */
         }
     }
 
