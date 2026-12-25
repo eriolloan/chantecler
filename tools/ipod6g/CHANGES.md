@@ -2455,10 +2455,11 @@ Le champ **Portée** dit à qui la modification profite :
 
 ### Les colonnes de la bibliothèque sont à la largeur de leurs noms
 - **Portée** : interface. `apps/shell/shell.c`.
-- **Constat** : Artists, Albums, Genres et Recent, dans Music comme dans
-  Add Tracks, occupaient toujours 168 px (`COL_W`), quels que soient les
-  noms affichés : une liste de genres courts laissait un grand vide entre
-  ses libellés et la liste suivante.
+- **Constat** : la racine de Music (`ROOT_W`) et les listes Artists,
+  Albums, Genres et Recent, dans Music comme dans Add Tracks (`COL_W`),
+  occupaient toujours 168 px, quels que soient les noms affichés : quatre
+  mots courts ou une liste de genres laissaient un grand vide entre leurs
+  libellés et la liste suivante.
 - **Correction** : `col_width()` mesure, au chargement de la liste, le
   libellé le plus long et la deuxième ligne la plus longue, et ajoute les
   marges, la vignette et la marque d'Add Tracks. Le résultat est borné à
@@ -2469,7 +2470,8 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une liste passive garde son bord droit, là où commence la
   liste active, et ne prend plus de place à gauche qu'il lui en faut.
   Vérifié au simulateur, largeur de la boîte de sélection mesurée sur la
-  capture : Genre (7 genres courts) passe de 168 à 96 px, son plancher ;
+  capture : la racine de Music (Artist, Album, Genre, Recent) et Genre
+  (7 genres courts) passent de 168 à 96 px, leur plancher ;
   le même dans Add Tracks fait 115 px, la place de ses anneaux comprise ;
   Albums reste à 168 px, un de ses titres étant long.
 

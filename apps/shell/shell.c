@@ -5893,7 +5893,8 @@ static void set_header(int d, const char *ctx, const char *sub, const char *coun
 #define COL_MIN     96
 static bool col_fitted(const struct column *c)
 {
-    return c->kind == K_ARTISTS || c->kind == K_ALBUMS || c->kind == K_GENRES;
+    return c->kind == K_ROOT || c->kind == K_ARTISTS || c->kind == K_ALBUMS
+           || c->kind == K_GENRES;
 }
 
 static int col_width(struct column *c)
@@ -5905,7 +5906,7 @@ static int col_width(struct column *c)
     if (c->w && c->wgen == gen)
         return c->w;
     int base = 2 * TEXT_INSET + SEL_INDENT + lead_w(c);
-    if (addt.on)
+    if (addt.on && c->kind != K_ROOT)    /* its rows hold no tracks: no mark */
         base += PICK_W + 8;
     int w = COL_MIN;
     for (int k = 0; k < c->count && w < COL_W; k++)
@@ -5950,7 +5951,7 @@ static struct slotpos slot(int i, int d)
 {
     struct slotpos s;
     int ptop = hdr_bottom(d) + 6;
-    s.w = i == 0 ? ROOT_W : col_width(&cols[i]);
+    s.w = i == 0 ? MIN(ROOT_W, col_width(&cols[i])) : col_width(&cols[i]);
     s.top = SB_H;
     s.focus = FOCUS_Y;
     s.anchor = 256;             /* selection centred on the focus line */
