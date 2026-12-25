@@ -23,6 +23,16 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   - Fait, en texte (U1, U2 dans Penpot). Reste : une illustration
     (pistes : le logo de démarrage, une flèche circulaire, l'anneau du logo
     qui se referme, l'ancienne et la nouvelle version).
+- ~~**Écran « Initialize database » : toujours pas au style du shell**
+  (relevé le 25/12).~~ Diagnostiqué et corrigé le 25/12 : le blanc sur
+  noir était le dialogue du cœur « Database is not ready / Update Now »
+  (`gui_syncyesno_run_w_tmo`, thread tagcache), posé par-dessus l'écran
+  de boot quand un commit restait en attente ; la bande au thème qui
+  suivait était `boot_status()` repeignant sa seule bande sur ce fond
+  noir. Sous `HAVE_SHELL`, le commit est rejoué sans question (détail
+  dans CHANGES.md). Vérifié au simulateur avec un `database_tmp.tcd`
+  posé avant le démarrage ; à confirmer sur l'appareil, où la barre a de
+  vraies étapes.
 
 ## Interface
 
@@ -126,6 +136,48 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   allumée ; MENU / PLAY / PREV / NEXT maintenus : annuler, valider,
   curseur. Plus tard, les caractères proposés devront suivre la langue
   choisie par l'utilisateur.
+- **Largeur des listes** : les colonnes Artists, Albums, Genres et Recent
+  de Music et d'Add Tracks ont une largeur fixe (`COL_W` 168 px,
+  `apps/shell/shell.c:119` ; `ROOT_W` pour la racine). Les resserrer au
+  plus court : la largeur du libellé le plus long de la liste, plus les
+  marges, la vignette et l'indicateur de fin de ligne. Et ne plus
+  décaler la liste verticalement quand on passe à la liste suivante.
+- **Indicateurs de lecture des podcasts et des audiobooks** : le carré de
+  7 px d'un épisode neuf (`list_state()`, `apps/shell/shell.c`, dont le
+  commentaire dit déjà « a dot ») est ambigu ; une pastille ronde est
+  plus attendue. Revoir les deux marqueurs ensemble, le neuf et la barre
+  de progression des épisodes, des livres et des chapitres.
+- **Polices CJK** : les polices du thème sont converties pour le latin-1
+  seulement (`tools/ipod6g/theme_fonts.py`, `convttf`). À décider avant
+  de promettre les titres chinois, japonais ou coréens : jeu de glyphes
+  retenu, place sur le disque, mémoire au chargement, et ce qui
+  s'affiche aujourd'hui à leur place (à constater).
+- **i18n** : les chaînes de l'interface sont en anglais, en dur dans
+  `apps/shell/` ; seules celles du cœur passent par `lang_*`. À décider :
+  garder l'anglais seul, ou les extraire et suivre la langue choisie
+  (Settings › General › Language existe déjà). Lié : les touches du
+  clavier à l'écran, et les polices CJK ci-dessus.
+
+## Design system et thème
+
+- **a. Inventaire et convergence** : parcourir le code pour relever
+  toutes les définitions d'éléments et de transitions, et tout ce qui
+  tient du token (couleurs, espacements, rayons, durées, courbes, tailles
+  et rôles de police). Les tokens sont aujourd'hui des `#define` posés à
+  côté de la logique, nommés seulement en commentaire
+  (`layout.column.width`, `space.list.text-inset`…), ou des champs de
+  `met->`. Faire converger ce qui se ressemble, puis refactoriser en
+  composants réutilisables — suite du chantier des widgets
+  (`apps/shell/widgets.c` : `w_seg`, `w_slide`, `w_row`, `w_bar`,
+  `tween`/`envelope`).
+- **b. Penpot repris de la base** : tokens d'abord, composants ensuite,
+  vues enfin. Les maquettes actuelles (U1-U2, MC1-MC7, KB1-KB5,
+  PL1-PL16) ont été faites vue par vue, sans bibliothèque dessous.
+- **c. Séparer contenu, élément et style**, à la manière du front web :
+  une vue dit ce qu'elle montre, un élément comment il est bâti, un token
+  de quoi il a l'air. Aujourd'hui `shell.c` mêle les trois. Décide aussi
+  où vit le thème (clair/sombre, accent, colorway) et comment un
+  changement de token se propage.
 
 ## Architecture
 
@@ -278,7 +330,9 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   escalier 20 ms) ; vérifié en rafales au ralenti au simulateur.
   **Confirmé sur l'appareil le 20/12.** Clos.
 - Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
-  lance rien ; la lecture depuis une playlist marche.
+  lance rien ; la lecture depuis une playlist marche. Toujours là le
+  25/12, jamais examiné ; sur l'iPod, la lecture depuis les listes
+  fonctionne.
 - ~~Gels occasionnels de plusieurs secondes, surtout sur Now Playing en
   lecture (boutons mis en attente).~~ Corrigé le 20/12, en deux couches
   mesurées par le nouveau journal « freezes » de `frames.txt` :
@@ -323,7 +377,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 
 ### Interface
 - ~~Écran « Initialize database » au démarrage : pas au style du shell.~~
-  Fait le 20/12 : libellé et barre sous le logo de démarrage.
+  Fait le 20/12 : libellé et barre sous le logo de démarrage. Rouvert le
+  25/12 : l'écran est toujours en blanc sur noir, voir « Démarrage ».
 - ~~Up next : ajouter la ligne de métadonnées et la pochette à gauche.~~
   Fait le 20/12. ~~Demander confirmation avant Remove.~~ Fait le 19/12.
 - ~~Up next : il manque Track Info dans le menu contextuel des pistes.~~
@@ -521,7 +576,6 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   menu d'une piste, puis Move, Remove, Add to Playlist, Play Next et
   Queue sur les pistes cochées ; doublons écartés à l'ajout ; Add to
   Playlist dans Up next. Confirmé sur l'appareil le 24/12.
-- Supprimer les extensions ? Conserver un mécanisme d'apps (jeux…) ?
 - Continuer la lecture pendant le branchement ? L'OS d'origine continue
   sur un simple chargeur et ne s'arrête que pour une connexion de
   données (écran de synchronisation). Proposition : pareil ; en données,

@@ -5752,13 +5752,19 @@ static void tagcache_thread(void)
      * the changes first in foreground. Not when a commit itself was cut
      * short: run again over the index files it had already written, it
      * would fail every boot, the database left unusable; the database
-     * is built anew instead, its statistics kept (rebuild_db). */
+     * is built anew instead, its statistics kept (rebuild_db).
+     *
+     * The shell commits without asking, as it builds a missing database
+     * without asking: its boot screen names the wait under the logo
+     * (shell_splash_progress), where the core's yes/no would paint over
+     * that screen in its own style. */
     bool cut = commit_was_cut();
     if (cut)
         queue_post(&tagcache_queue, Q_REBUILD, 0);
     else if (db_file_exists(TAGCACHE_FILE_TEMP))
     {
-#if !(defined(__APPLE__) && (CONFIG_PLATFORM & PLATFORM_SDL))
+#if !defined(HAVE_SHELL) && \
+    !(defined(__APPLE__) && (CONFIG_PLATFORM & PLATFORM_SDL))
         static const char *lines[] = {ID2P(LANG_TAGCACHE_BUSY),
                                       ID2P(LANG_TAGCACHE_UPDATE)};
         static const struct text_message message = {lines, 2};

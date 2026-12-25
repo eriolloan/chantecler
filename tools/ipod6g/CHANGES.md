@@ -1858,6 +1858,28 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : confirmé sur l'appareil le 20/12 : l'album lancé
   remonte tout de suite dans Recent.
 
+### L'écran « Database is not ready » du cœur par-dessus l'écran de boot
+- **Portée** : cœur (`apps/tagcache.c`), interface.
+- **Constat** : au démarrage, à la place de l'écran de boot du thème,
+  « Database is not ready / Update Now / SELECT = Yes (04) » en blanc sur
+  noir, puis plus bas un rectangle aux couleurs du thème portant la jauge
+  du commit.
+- **Cause** : quand un commit de la base est resté en attente
+  (`database_tmp.tcd`), le thread tagcache demande confirmation avec
+  `gui_syncyesno_run_w_tmo()` (5 s, Yes par défaut) avant de le rejouer.
+  Ce dialogue est dessiné par le cœur, en police système sur fond noir,
+  et efface l'écran de boot ; `boot_status()` ne repeint ensuite que sa
+  bande (libellé + barre), d'où le rectangle au thème sur fond noir.
+  Reproduit au simulateur en posant un `database_tmp.tcd` avant le
+  démarrage.
+- **Correction** : sous `HAVE_SHELL`, le commit en attente est rejoué
+  sans question, comme une base absente est construite sans question. La
+  seule réponse utile était « oui », et l'attente est déjà nommée sous le
+  logo (« Updating library » + barre, `shell_splash_progress`).
+- **Résultat** : au simulateur, le démarrage avec un commit en attente va
+  du logo à l'accueil sans écran noir ni dialogue. Reste à confirmer sur
+  l'appareil, avec un vrai commit à plusieurs étapes (la barre).
+
 ### Au boot, le son tardait ~2 s ; corrigé, puis la coupure qu'il cachait
 - **Portée** : cœur (`apps/tagcache.c`) et mesure (`apps/shell/shell.c`).
 - **Constat** : une lecture lancée ou reprise juste après le démarrage
