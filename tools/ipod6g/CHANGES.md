@@ -2453,27 +2453,27 @@ Le champ **Portée** dit à qui la modification profite :
   - les messages du cœur s'affichent en toasts (`splash.c`, `d2d4808`) ;
   - `tagtree_mark_played` (`8a60163`), `piezo_button_beep` (`831f376`).
 
-### Les colonnes de la bibliothèque sont à la largeur de leurs noms
+### Une liste qui passe derrière s'arrête à la marge de l'écran
 - **Portée** : interface. `apps/shell/shell.c`.
-- **Constat** : la racine de Music (`ROOT_W`) et les listes Artists,
-  Albums, Genres et Recent, dans Music comme dans Add Tracks (`COL_W`),
-  occupaient toujours 168 px, quels que soient les noms affichés : quatre
-  mots courts ou une liste de genres laissaient un grand vide entre leurs
-  libellés et la liste suivante.
-- **Correction** : `col_width()` mesure, au chargement de la liste, le
+- **Constat** : en entrant d'un niveau, la liste quittée glissait à
+  `PASSIVE_X` −48 px avec ses 168 px de largeur fixe : ses libellés,
+  alignés à droite, finissaient là où commence la liste active, et la
+  liste débordait de l'écran à gauche, coupée.
+- **Correction** : la liste active garde sa largeur, inchangée ; une fois
+  passive, elle prend celle de ses lignes. `col_width()` mesure le
   libellé le plus long et la deuxième ligne la plus longue, et ajoute les
-  marges, la vignette et la marque d'Add Tracks. Le résultat est borné à
+  marges, la vignette et la marque d'Add Tracks ; le résultat est borné à
   `COL_MIN` 96 px et `COL_W` 168 px, et gardé avec la génération de
   polices et l'état d'Add Tracks, de sorte qu'un changement de thème ou
-  l'ouverture d'Add Tracks le refasse. Les listes de pistes gardent la
-  pleine largeur, leurs titres étant longs.
-- **Résultat** : une liste passive garde son bord droit, là où commence la
-  liste active, et ne prend plus de place à gauche qu'il lui en faut.
-  Vérifié au simulateur, largeur de la boîte de sélection mesurée sur la
-  capture : la racine de Music (Artist, Album, Genre, Recent) et Genre
-  (7 genres courts) passent de 168 à 96 px, leur plancher ;
-  le même dans Add Tracks fait 115 px, la place de ses anneaux comprise ;
-  Albums reste à 168 px, un de ses titres étant long.
+  l'ouverture d'Add Tracks le refasse. La transition interpole largeur et
+  position : la liste rétrécit en glissant et s'arrête à la marge gauche
+  de l'écran, celle du titre. Une liste trop large pour y tenir, les
+  pistes par exemple, s'arrête plus tôt, son bord droit restant à
+  distance de la liste active : c'est la place d'avant.
+- **Résultat**, vérifié au simulateur et mesuré sur la capture : la
+  racine de Music derrière Artists occupe 96 px à partir de x = 20, et
+  son libellé le plus long commence à x = 24, aligné avec le titre, au
+  lieu d'être coupé par le bord gauche.
 
 ### Comportements changés à la demande
 - Débrancher le casque met toujours en pause ; le seul choix restant est de

@@ -5951,7 +5951,7 @@ static struct slotpos slot(int i, int d)
 {
     struct slotpos s;
     int ptop = hdr_bottom(d) + 6;
-    s.w = i == 0 ? MIN(ROOT_W, col_width(&cols[i])) : col_width(&cols[i]);
+    s.w = i == 0 ? ROOT_W : COL_W;
     s.top = SB_H;
     s.focus = FOCUS_Y;
     s.anchor = 256;             /* selection centred on the focus line */
@@ -5959,6 +5959,10 @@ static struct slotpos slot(int i, int d)
     s.pas = i < d ? 256 : 0;    /* passive: labels flushed right */
     if (i < d)
     {
+        /* passive, a list is only as wide as its rows need: it ends its
+           travel at the screen's left margin, where the title stands,
+           instead of running off the edge */
+        s.w = col_width(&cols[i]);
         s.top = ptop;
         s.focus = grid_focus(ptop, row_sel(&cols[i]));
     }
@@ -6003,10 +6007,12 @@ static struct slotpos slot(int i, int d)
             s.top = ptop;   /* its rows pass under the header, not over it */
     }
     else if (i < d)
-        /* a passive list keeps its right edge, where the active list
-           begins: a narrower one gives up pixels on its left */
+        /* at the left margin, where the title stands, unless the list is
+           too wide for that: its right edge stays clear of the active
+           list, which is where a full-width one still ends up */
         s.x = at_exit(d) ? -(s.w + 16) - COL_STEP * (d - 1 - i)
-                         : PASSIVE_X + COL_W - s.w - COL_STEP * (d - 1 - i);
+                         : MIN(HOME_X - TEXT_INSET, PASSIVE_X + COL_W - s.w)
+                           - COL_STEP * (d - 1 - i);
     else
         s.x = LCD_WIDTH + 8;
     return s;
