@@ -2478,6 +2478,18 @@ Le champ **Portée** dit à qui la modification profite :
   racine de Music derrière Artists occupe 96 px à partir de x = 0, ses
   lignes en face de celles de la liste active, au lieu de 168 px coupés
   par le bord gauche et décalés en hauteur.
+- **Suite** : la place rendue à gauche revient à la liste active, qui
+  commence à `ACTIVE_X` 120 px au lieu de 136 et fait 184 px (`COL_W`) au
+  lieu de 168 ; son bord droit ne bouge pas. Une liste passive s'arrête à
+  `PASSIVE_R`, 4 px avant elle.
+- **Et le défilement** : une liste de niveau 1 centrait sa sélection sur
+  la ligne de mire, donc choisir une ligne du bas poussait celles du haut
+  hors de l'écran dès le premier cran. Elle se pose maintenant sous son
+  en-tête et ne défile qu'une fois la sélection passé la ligne de mire,
+  descendue à `WIDE_FOCUS` 168 px, comme les listes pleine largeur des
+  niveaux suivants : deux lignes restent au-dessus de la sélection avant
+  que la liste bouge. Les menus et les panneaux de réglages gardent leur
+  centrage.
 
 ### Comportements changés à la demande
 - Débrancher le casque met toujours en pause ; le seul choix restant est de

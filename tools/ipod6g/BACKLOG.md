@@ -146,7 +146,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   contre le bord gauche de l'écran. Une liste trop large pour y tenir
   garde sa place d'avant, son bord droit à distance de la liste active.
   Le décalage vertical est parti avec `grid_focus()` : une liste passive
-  garde la ligne de mire de l'active.
+  garde la ligne de mire de l'active. La place rendue à gauche est allée
+  à la liste active (`ACTIVE_X` 120, `COL_W` 184), et une liste de
+  niveau 1 se pose sous son en-tête, ne défilant qu'une fois la sélection
+  passé `WIDE_FOCUS`, au lieu de centrer sa sélection et de chasser les
+  lignes du haut dès le premier cran.
 - **Indicateurs de lecture des podcasts et des audiobooks** : le carré de
   7 px d'un épisode neuf (`list_state()`, `apps/shell/shell.c`, dont le
   commentaire dit déjà « a dot ») est ambigu ; une pastille ronde est

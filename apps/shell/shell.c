@@ -115,8 +115,9 @@ static void boost(bool *up, bool on)
 #define HOME_X      24      /* layout.home.x */
 #define ROOT_W      168
 #define PASSIVE_X   (-48)   /* layout.passive.x */
-#define ACTIVE_X    136     /* layout.active.x */
-#define COL_W       168     /* layout.column.width */
+#define ACTIVE_X    120     /* layout.active.x */
+#define PASSIVE_R   (ACTIVE_X - 4)  /* where a passive list ends */
+#define COL_W       184     /* layout.column.width */
 #define COL_STEP    (ACTIVE_X - PASSIVE_X)
 #define TITLE_Y     20
 #define TITLE_STEP  48      /* layout.title.step */
@@ -5953,6 +5954,8 @@ static struct slotpos slot(int i, int d)
            it, and its rows keep the height they had */
         s.w = col_width(&cols[i]);
         s.top = ptop;       /* its rows are cut under the header */
+        s.focus = WIDE_FOCUS;
+        s.fol = 256;        /* resting at its top, as it did when active */
     }
     if (d == 0)
     {
@@ -5991,16 +5994,22 @@ static struct slotpos slot(int i, int d)
     if (i == d)
     {
         s.x = ACTIVE_X;
-        if (cols[d].kind == K_MENU || at_pane(d))
-            s.top = ptop;   /* its rows pass under the header, not over it */
+        s.top = ptop;       /* its rows pass under the header, not over it */
+        if (cols[d].kind != K_MENU && !at_pane(d))
+        {
+            /* the list rests under the header and only scrolls once the
+               selection goes past the focus line: picking the rows below
+               no longer pushes those above off the top */
+            s.focus = WIDE_FOCUS;
+            s.fol = 256;
+        }
     }
     else if (i < d)
         /* against the screen's left edge, unless the list is too wide for
            that: its right edge stays clear of the active list, which is
            where a full-width one still ends up */
         s.x = at_exit(d) ? -(s.w + 16) - COL_STEP * (d - 1 - i)
-                         : MIN(0, PASSIVE_X + COL_W - s.w)
-                           - COL_STEP * (d - 1 - i);
+                         : MIN(0, PASSIVE_R - s.w) - COL_STEP * (d - 1 - i);
     else
         s.x = LCD_WIDTH + 8;
     return s;
