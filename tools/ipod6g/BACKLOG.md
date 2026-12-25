@@ -329,10 +329,18 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   sortie en escalier de 10 ms finie à 240 ms, entrée retardée de 60 ms,
   escalier 20 ms) ; vérifié en rafales au ralenti au simulateur.
   **Confirmé sur l'appareil le 20/12.** Clos.
-- Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
-  lance rien ; la lecture depuis une playlist marche. Toujours là le
-  25/12, jamais examiné ; sur l'iPod, la lecture depuis les listes
-  fonctionne.
+- ~~Au simulateur seulement : SELECT sur une piste de « <Untagged> » ne
+  lance rien.~~ Repris le 25/12 : plus reproductible. Les quatre chemins
+  menant à « <Untagged> » ont été essayés au simulateur (artiste
+  « <Untagged> » puis ses albums « <Untagged> », « Folder Show » et
+  « Night Test » ; album « <Untagged> » ; genre « <Untagged> ») ; chaque
+  fois la file est construite et la piste démarre (tracé temporaire sur
+  `queue_build` et `playlist_start`, retiré depuis). Soit un correctif
+  depuis le 19/12 l'a emporté, soit le relevé tenait à l'essai lui-même :
+  l'écran peut rester immobile quand les touches n'arrivent pas au
+  simulateur vivant — c'est arrivé ici, une fenêtre d'une instance morte
+  portant le même nom prenant le focus. À rouvrir avec une capture si le
+  cas revient.
 - ~~Gels occasionnels de plusieurs secondes, surtout sur Now Playing en
   lecture (boutons mis en attente).~~ Corrigé le 20/12, en deux couches
   mesurées par le nouveau journal « freezes » de `frames.txt` :
