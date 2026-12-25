@@ -735,6 +735,8 @@ struct header {
     bool hot;               /* the count is of rows checked: in the accent */
     bool busy;              /* the count names a work under way: */
     int wait;               /* its bar, db_progress()'s */
+    bool apart;             /* Add Tracks': the count is a node of its own,
+                               the one line that stays across its levels */
 };
 
 /* four of lists, and a context menu one deeper than the last */
@@ -5737,8 +5739,8 @@ static bool art_at(int d)
                           || cols[d].kind == K_CHAPTERS));
 }
 /* Add Tracks' two-pane level: one full-width header line under the
-   title, a rule beneath it, and both panes kept below. The left texts
-   and the rows can never meet. */
+   title, both panes kept below. The left texts and the rows can never
+   meet. */
 static bool at_pane(int d)
 {
     return addt.on && d == 1 && cols[0].kind == K_ROOT && !wide_at(1)
@@ -5759,6 +5761,22 @@ static int hdr_w(int d)
                                                 : ACTIVE_X - HOME_X - 12;
 }
 static int lead(int f) { return font_h[f] - LEAD_CUT; }    /* line step inside a block */
+/* Add Tracks' levels from 2 on: the count at the top, the name under it,
+   its last line on the list, room kept for two and a detail line */
+static bool addt_deep(int d) { return hdrs[d].apart && wide_at(d); }
+static int addt_top(void)
+{
+    return MAX(ART2_Y + ART2_H + 4,
+               HDR_Y2 + font_h[F_SUB] + 8 + 2 * lead(F_HEAD) + font_h[F_SUB] + 8);
+}
+/* the name and its detail, the count aside */
+static int name_h(const struct header *h)
+{
+    int y = h->lines * lead(h->font);
+    if (h->sub[0])
+        return y + font_h[F_SUB];
+    return h->lines ? y - lead(h->font) + font_h[h->font] : 0;
+}
 static int hdr_bottom(int d)
 {
     const struct header *h = &hdrs[d];
@@ -5769,6 +5787,14 @@ static int hdr_bottom(int d)
         y += lead(F_SUB);
     return y + font_h[F_SUB];
 }
+static int hdr_top(int d)
+{
+    return addt_deep(d) ? addt_top() - 8 - name_h(&hdrs[d]) : hdr_y(d);
+}
+static int count_y(int d)
+{
+    return addt_deep(d) ? HDR_Y2 : hdr_bottom(d) - font_h[F_SUB];
+}
 
 static void set_header(int d, const char *ctx, const char *sub, const char *count)
 {
@@ -5777,7 +5803,7 @@ static void set_header(int d, const char *ctx, const char *sub, const char *coun
     wrap2(ctx, h->font, hdr_w(d), h->ctx, &h->lines, NULL);
     rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hdr_w(d))), sizeof(h->sub));
     rb->strlcpy(h->count, count, sizeof(h->count));
-    h->busy = h->hot = false;
+    h->busy = h->hot = h->apart = false;
 }
 
 /* ---------- layout per level ---------- */
@@ -5798,6 +5824,8 @@ static int grid_focus(int top, int selh)
 
 static int list_top(int d)
 {
+    if (addt_deep(d))
+        return addt_top();
     return MAX(hdr_bottom(d) + 8, art_at(d) ? ART2_Y + ART2_H + 4 : 0);
 }
 
@@ -5974,6 +6002,7 @@ static const char *kind_name(int k)
 }
 #define NID(k, i)   ((k) << 4 | (i))
 #define NKIND(id)   ((id) >> 4)
+#define HDR_COUNT   15      /* NID(ND_HDR, HDR_COUNT): Add Tracks' count */
 
 struct node {
     unsigned char id;
@@ -6233,7 +6262,15 @@ static int scene_build(struct node *out)
         p = nd(out, &n, NID(ND_HDR, depth), false);
         p->hdr.d = depth;
         p->hdr.x = HOME_X;
-        p->hdr.y = hdr_y(depth);
+        p->hdr.y = hdr_top(depth);
+        if (hdrs[depth].apart)
+        {
+            /* one node on every level: it stays, or moves up and down */
+            p = nd(out, &n, NID(ND_HDR, HDR_COUNT), false);
+            p->hdr.d = depth;
+            p->hdr.x = HOME_X;
+            p->hdr.y = count_y(depth);
+        }
 
         for (int i = 0; i <= depth; i++)
         {
@@ -6367,13 +6404,25 @@ static struct fx fx_for(int id, int role, int kind)
             else if (k == ND_HDR && role != FX_PAIR)
             {
                 /* the header leaves sideways and its replacement comes
-                   in from the other side, a little later */
+                   in from the other side, a little later; in Add Tracks
+                   once the count has risen above it */
                 bool leaving = role == FX_OUT;
                 f.fade = 1;
                 f.dx = (kind == TK_IN) == leaving ? -48 : 48;
-                f.delay = leaving ? 0 : 90;
+                f.delay = leaving ? 0 : addt.on && kind == TK_IN ? 160 : 90;
                 f.dur = leaving ? 130 : 170;
             }
+            else if (k == ND_HDR && (id & 15) == HDR_COUNT)
+            {
+                /* Add Tracks' count rises first on the way down, once
+                   the title has slid off its way, and comes back once
+                   the name under it has gone */
+                f.delay = kind == TK_IN ? 60 : 110;
+                f.dur = 150;
+            }
+            else if (k == ND_TITLE && kind == TK_OUT && addt.on && depth == 1
+                     && addt_deep(2))
+                f.delay = 130;      /* back over the count once it is down */
             else if (k == ND_STACK)
             {
                 /* the second cover leaves the stack, or reaches it, a
@@ -7934,6 +7983,17 @@ static void draw_title(int x, int d, int alpha)
     text_a(x, TITLE_Y, name, F_TITLE, C_FG, alpha);
 }
 
+static void draw_count(int d, int x, int y, int alpha)
+{
+    const struct header *h = &hdrs[d];
+    if (h->count[0])
+        text_a(x, y, h->count, F_SUB, h->hot ? C_ACCENT : C_MUTED, alpha);
+    if (h->busy)        /* the work under way, after its name */
+        w_bar(x + text_w(h->count, F_SUB) + 8,
+              y + (font_h[F_SUB] - BAR_H) / 2 + 1, HDR_BAR_W, BAR_H, 0, h->wait, 256,
+              mix(C_BG, C_TRACK, alpha), mix(C_BG, C_ACCENT, alpha));
+}
+
 static void draw_header(int d, int x, int y, int alpha)
 {
     const struct header *h = &hdrs[d];
@@ -7944,13 +8004,8 @@ static void draw_header(int d, int x, int y, int alpha)
         text_a(x, y, h->sub, F_SUB, C_FG, alpha);
         y += lead(F_SUB);
     }
-    if (h->count[0])
-        text_a(x, y, h->count, F_SUB, h->hot ? C_ACCENT : C_MUTED, alpha);
-    if (h->busy)        /* the work under way, after its name */
-        w_bar(x + text_w(h->count, F_SUB) + 8,
-              y + (font_h[F_SUB] - BAR_H) / 2 + 1, HDR_BAR_W, BAR_H, 0, h->wait, 256,
-              mix(C_BG, C_TRACK, alpha), mix(C_BG, C_ACCENT, alpha));
-
+    if (!h->apart)
+        draw_count(d, x, y, alpha);
 }
 
 /* ---------- scrolling text ---------- */
@@ -12251,8 +12306,12 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
             draw_hpanel(lerp(a->band.relx, b->band.relx, p), alpha);
             break;
         case ND_HDR:
-            draw_header(b->hdr.d, lerp(a->hdr.x, b->hdr.x, p),
-                        lerp(a->hdr.y, b->hdr.y, p), alpha);
+            if ((b->id & 15) == HDR_COUNT)      /* each level fits it to its width */
+                draw_count(p < 128 ? a->hdr.d : b->hdr.d, lerp(a->hdr.x, b->hdr.x, p),
+                           lerp(a->hdr.y, b->hdr.y, p), alpha);
+            else
+                draw_header(b->hdr.d, lerp(a->hdr.x, b->hdr.x, p),
+                            lerp(a->hdr.y, b->hdr.y, p), alpha);
             break;
         case ND_LIST:
         {
@@ -12515,7 +12574,14 @@ static void header_for(int d)
     else if (addt.on && c->kind != K_MENU)
     {
         char cnt[80];
-        if (addt.n)
+        if (wide_at(d) && art_at(d))       /* beside the cover: no room for the playlist */
+        {
+            if (addt.n)
+                rb->snprintf(cnt, sizeof(cnt), "%d selected", addt.n);
+            else
+                rb->strlcpy(cnt, "Nothing selected", sizeof(cnt));
+        }
+        else if (addt.n)
             rb->snprintf(cnt, sizeof(cnt), "%d selected for %s", addt.n, addt.name);
         else
             rb->snprintf(cnt, sizeof(cnt), "Nothing selected for %s", addt.name);
@@ -12529,6 +12595,7 @@ static void header_for(int d)
                     sizeof(h->count));
         h->hot = addt.n > 0;
         h->busy = false;
+        h->apart = true;
     }
 }
 
@@ -14107,6 +14174,8 @@ static void addt_close(bool add)
                 p->hdr.d = MAX_LEVELS - 1;
             else if (p->id == NID(ND_HDR, 1))
                 p->hdr.d = MAX_LEVELS - 2;
+            else if (p->id == NID(ND_HDR, HDR_COUNT))
+                p->hdr.d = MAX_LEVELS - 1 - p->hdr.d;
             else if (NKIND(p->id) == ND_TITLE)
                 p->title.d = -1;
         }

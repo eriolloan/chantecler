@@ -463,6 +463,42 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Add Tracks : le compte reste en place, le nom se pose sur la liste
+- **Portée** : `apps/shell/shell.c` (`struct header.apart`,
+  `addt_deep`, `addt_top`, `name_h`, `hdr_top`, `count_y`, `list_top`,
+  `draw_count`, `scene_build`, `fx_for`, `addt_close`).
+- **Constat** : dans Add Tracks, « Nothing/N selected for X » glissait
+  de côté à chaque changement de niveau, de la racine vers Artist,
+  Album, Genre ou Recent compris. Aux niveaux profonds, il venait sous
+  le nom de l'artiste ou de l'album.
+- **Cause** : le compte faisait partie du bloc d'en-tête de chaque
+  niveau, qui sort d'un côté pendant que celui du niveau suivant entre
+  de l'autre.
+- **Correction** : le compte devient un nœud à part
+  (`NID(ND_HDR, HDR_COUNT)`), le même à tous les niveaux d'Add Tracks,
+  apparié d'une scène à l'autre. De la racine aux listes à deux
+  colonnes, il ne bouge pas. Aux niveaux profonds, il se place en haut
+  (y 24) ; le nom (deux lignes au plus, et l'artiste sous un album) est
+  aligné en bas, 8 px au-dessus de la liste, dans une place réservée
+  pour deux lignes et le détail ; la liste commence au même endroit à
+  tous ces niveaux. En descendant : le titre « Add Tracks » s'efface
+  vers la gauche, le compte monte (départ à 60 ms, 150 ms), puis le
+  nom entre (départ à 160 ms). En remontant, l'inverse : le nom sort,
+  le compte redescend (départ à 110 ms), puis le titre revient
+  (départ à 130 ms) sans passer sur le compte. Les menus gardent
+  leur en-tête ; le compte y sort et y revient comme l'en-tête. À côté
+  de la pochette, le compte se réduit à « Nothing/N selected », sans
+  « for <playlist> ».
+- **Résultat** : au simulateur, au ralenti ×36 : racine → Artist sans
+  aucun mouvement du compte ; Artist → Artist 1 et retour dans l'ordre
+  voulu, sans chevauchement du titre et du compte. Au repos : albums
+  d'un artiste, pistes d'un album (nom et artiste), nom sur deux lignes
+  (« Worlds Beyond Number - The Wiz… » / Brennan Lee Mulligan), pistes
+  d'un genre sans pochette ; le compte passe en accent après Select
+  All. Confirmé sur l'appareil le 25/12 : compte immobile jusqu'aux
+  colonnes, puis monté au-dessus du nom ; version courte près de la
+  pochette.
+
 ### Add Tracks : l'en-tête ne traverse plus la liste de droite
 - **Portée** : `apps/shell/shell.c` (`at_pane`, `hdr_w`, `header_for`,
   `slot`, `draw_header`) ; maquettes PL15 et PL16 dans Penpot.
