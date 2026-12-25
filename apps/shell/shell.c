@@ -2513,7 +2513,7 @@ static struct acnt *at_cnt(uint32_t id)
 static uint32_t at_cid(const struct column *c, int k)
 {
     int t = c->kind == K_ARTISTS ? 1 : c->kind == K_ALBUMS ? 2 : c->kind == K_GENRES ? 3 : 0;
-    if (!t || (c->recent && c->items[k].sort))
+    if (!t)
         return 0;
     return (path_hash(c->items[k].name) ^ (uint32_t)c->items[k].seek * 2654435761u) * 4 + t;
 }
@@ -3005,9 +3005,14 @@ struct pqinfo {
 };
 #define PQ_LOOK 32              /* tracks looked through for path2 */
 #define PQ_V1 offsetof(struct pqinfo, path2)    /* written before path2 */
-enum { RC_ALBUM, RC_PREV };     /* Recent's rows: an album, the queue */
-#define RECENT_ALBUMS   20
-#define RECENT_TRACKS   128     /* the tracks heard last they come from */
+enum { RC_TRACK, RC_PREV };     /* Recent's rows: a track, the queue */
+#define RECENT_TRACKS   100     /* the tracks heard last, the queue's row aside */
+
+/* Recent's first row, the queue kept: not a track of the list */
+static bool rc_prev(const struct column *c, int k)
+{
+    return c->recent && c->items[k].sort == RC_PREV;
+}
 
 /* the queue's second cover: the first track of another folder, else the
    first other track; true once found in another folder */
@@ -3063,10 +3068,13 @@ static void recent_sync(void)
             continue;
         int s = c->sel;
         int sort = c->items[s].sort;
-        uint32_t key = c->items[s].key;
+        static char file[MAX_PATH];     /* the arena is rewritten */
+        if (sort != RC_PREV)
+            rb->strlcpy(file, c->items[s].file, sizeof(file));
         load_column(c);
         for (int i = 0; i < c->count; i++)
-            if (c->items[i].sort == sort && (sort == RC_PREV || c->items[i].key == key))
+            if (c->items[i].sort == sort
+                && (sort == RC_PREV || !rb->strcmp(c->items[i].file, file)))
             {
                 s = i;
                 break;
@@ -3196,36 +3204,51 @@ static void ep_spot(int idx, long *el, long *off)
     rb->tagcache_search_finish(&tcs);
 }
 
-/* an album heard, unless it is listed already from first on */
-static void recent_add(struct column *c, int first, const char *album,
-                       const char *artist, const char *file)
+/* a track heard, unless it is listed already (the one playing is, ahead
+   of the database's own record of it). Its second line is the artist
+   and the album, its cover the album's, keyed as a playlist's track
+   keys it; aartist may be sub_buf, which the line is built in after. */
+static void recent_add(struct column *c, int first, const char *title, const char *artist,
+                       const char *album, const char *aartist, const char *file)
 {
-    uint32_t key = album_key(album, artist);
+    struct arena *a = c->ar;
     for (int i = first; i < c->count; i++)
-        if (c->items[i].key == key)
+        if (!rb->strcasecmp(db_rel(c->items[i].file), db_rel(file)))
             return;
-    struct item *it = arena_items(c->ar, 1);
+    struct item *it = arena_items(a, 1);
     if (!it)
         return;
     rb->memset(it, 0, sizeof(*it));
-    it->name = arena_str(c->ar, album);
-    it->sub = arena_str(c->ar, artist);
-    it->file = arena_str(c->ar, file);
+    it->key = album_key(album, aartist);
+    if (!it->key)
+        it->key = dir_key(file);
+    int n = 0;
+    if (artist[0])
+        n = MIN((int)rb->strlcpy(sub_buf, artist, TAG_MAXLEN), TAG_MAXLEN - 1);
+    if (album[0])
+    {
+        if (n)
+            n += rb->strlcpy(sub_buf + n, " \xc2\xb7 ", sizeof(sub_buf) - n);
+        rb->strlcpy(sub_buf + n, album, sizeof(sub_buf) - n);
+    }
+    else
+        sub_buf[n] = '\0';
+    it->sub = arena_str(a, sub_buf);
+    it->file = arena_str(a, file);
+    /* no title tag: the file's name, as Now Playing shows it */
+    it->name = title[0] ? arena_str(a, title)
+               : it->file ? rb->strrchr(it->file, '/') + 1 : NULL;
     if (!it->name || !it->sub || !it->file)
     {
-        c->ar->items_used -= sizeof(struct item);
+        a->items_used -= sizeof(struct item);
         return;
     }
-    it->key = key;
-    it->seek = -1;
     c->count++;
 }
 
-/* the queue replaced last, then the albums heard last, podcasts and
-   books aside: from the tracks the database saw played last, the one
-   playing first, as the database takes its play only later. An album
-   row is an album's as Albums lists it: its tag's position, found by
-   name. */
+/* the queue replaced last, then the tracks heard last, podcasts and
+   books aside: the ones the database saw played last, the one playing
+   first, as the database takes its play only later */
 static bool load_recent(struct column *c)
 {
     struct arena *a = c->ar;
@@ -3257,6 +3280,7 @@ static bool load_recent(struct column *c)
     if (!rb->tagcache_search(&tcs, tag_filename))
         return c->count > 0;
     static struct { long lp; int idx; } top[RECENT_TRACKS];
+    static char alb_buf[TAG_MAXLEN], art_buf[TAG_MAXLEN];
     int nt = 0;
     while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
     {
@@ -3271,43 +3295,29 @@ static bool load_recent(struct column *c)
         top[i].idx = tcs.idx_id;
     }
     struct mp3entry *cur = playing_id3();
-    if (cur && cur->album && cur->album[0] && rb->strcmp(cur->album, UNTAGGED)
-        && !is_episode(cur->path) && !is_book_file(cur->path))
+    if (cur && cur->path[0] && !is_episode(cur->path) && !is_book_file(cur->path))
     {
         const char *ar = cur->albumartist ? cur->albumartist : cur->artist;
-        recent_add(c, first, cur->album, ar ? ar : "", cur->path);
+        rb->strlcpy(sub_buf, ar ? ar : "", TAG_MAXLEN);
+        recent_add(c, first, cur->title ? cur->title : "", cur->artist ? cur->artist : "",
+                   cur->album ? cur->album : "", sub_buf, cur->path);
     }
-    char path[MAX_PATH];
-    for (int i = 0; i < nt && c->count - first < RECENT_ALBUMS; i++)
+    for (int i = 0; i < nt && c->count - first < RECENT_TRACKS; i++)
     {
         int x = top[i].idx;
-        if (!idx_tag(&tcs, x, tag_album, tcs_buf, sizeof(tcs_buf))
-            || !rb->tagcache_retrieve(&tcs, x, tag_filename, path, sizeof(path)))
+        if (!idx_tag(&tcs, x, tag_filename, fn_buf, sizeof(fn_buf)))
             continue;
-        if (!idx_tag(&tcs, x, tag_albumartist, sub_buf, sizeof(sub_buf))
-            && !idx_tag(&tcs, x, tag_artist, sub_buf, sizeof(sub_buf)))
-            sub_buf[0] = '\0';
-        recent_add(c, first, tcs_buf, sub_buf, path);
+        if (!idx_tag(&tcs, x, tag_title, tcs_buf, sizeof(tcs_buf)))
+            tcs_buf[0] = '\0';
+        if (!idx_tag(&tcs, x, tag_album, alb_buf, sizeof(alb_buf)))
+            alb_buf[0] = '\0';
+        if (!idx_tag(&tcs, x, tag_artist, art_buf, sizeof(art_buf)))
+            art_buf[0] = '\0';
+        if (!idx_tag(&tcs, x, tag_albumartist, sub_buf, TAG_MAXLEN))
+            rb->strlcpy(sub_buf, art_buf, TAG_MAXLEN);
+        recent_add(c, first, tcs_buf, art_buf, alb_buf, sub_buf, fn_buf);
     }
     rb->tagcache_search_finish(&tcs);
-
-    int left = c->count - first;
-    if (left && rb->tagcache_search(&tcs, tag_album))
-    {
-        while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
-            for (int i = first; i < c->count; i++)
-                if (c->items[i].seek < 0 && !rb->strcmp(tcs.result, c->items[i].name))
-                {
-                    c->items[i].seek = tcs.result_seek;
-                    left--;
-                }
-        rb->tagcache_search_finish(&tcs);
-    }
-    int n = first;
-    for (int i = first; i < c->count; i++)
-        if (c->items[i].seek >= 0)
-            c->items[n++] = c->items[i];
-    c->count = n;
     return c->count > 0;
 }
 
@@ -3411,7 +3421,7 @@ static bool thumbs_in(const struct column *c)
 {
     return c->kind == K_ALBUMS || c->kind == K_SHOWS || (c->kind == K_EPISODES && !c->show)
            || c->kind == K_PLAYLISTS || c->kind == K_PLTRACKS || c->kind == K_BOOKS
-           || c->kind == K_QUEUE
+           || c->kind == K_QUEUE || c->recent
            || (c->kind == K_TRACKS && c->nfilt && c->filt_tag[0] == tag_genre);
 }
 static bool tall_rows(const struct column *c) { return c->two || thumbs_in(c); }
@@ -3440,9 +3450,7 @@ static bool ip_list(const struct column *c)
 #define PQ_GAP 16
 static int pq_gap(const struct column *c, int k)
 {
-    return k == 0 && c->count > 1
-           && ((c->recent && c->items[0].sort == RC_PREV) || ip_row(c, 0))
-           ? PQ_GAP : 0;
+    return k == 0 && c->count > 1 && (rc_prev(c, 0) || ip_row(c, 0)) ? PQ_GAP : 0;
 }
 
 static int row_h(const struct column *c, int k)
@@ -7577,7 +7585,7 @@ static int row_check(const struct column *c, int k)
     const struct item *it = &c->items[k];
     if (c->kind == K_PLTRACKS)
         return psel.on && !psel.moving ? psel_has(k) : CK_NONE;
-    if (!addt.on)
+    if (!addt.on || rc_prev(c, k))
         return CK_NONE;
     if (c->kind == K_TRACKS)
         return it->file && at_find(it->file) >= 0;
@@ -7634,7 +7642,7 @@ static void list_thumb(const struct row *r, const struct row_part *p, int x, int
         fill(x + THUMB_S / 2 - 7, ty + THUMB_S / 2 - 1, 14, 2, on);
         fill(x + THUMB_S / 2 - 1, ty + THUMB_S / 2 - 7, 2, 14, on);
     }
-    else if (c->kind == K_PLAYLISTS || (c->recent && it->sort == RC_PREV)
+    else if (c->kind == K_PLAYLISTS || rc_prev(c, r->k)
              || (c == lift.c && psel.moving && r->k == c->sel))    /* the tracks moved as one */
     {
         int ty = y + (h - THUMB_S - STACK_DH) / 2;
@@ -12831,11 +12839,11 @@ static void header_base(int d)
     {
         if (c->recent)
         {
-            int n = c->count - (c->count && c->items[0].sort == RC_PREV);
+            int n = c->count - (c->count && rc_prev(c, 0));
             if (n)
-                rb->snprintf(count, sizeof(count), "%d album%s", n, n == 1 ? "" : "s");
+                rb->snprintf(count, sizeof(count), "%d track%s", n, n == 1 ? "" : "s");
             else
-                rb->strlcpy(count, "No albums yet", sizeof(count));
+                rb->strlcpy(count, "No tracks yet", sizeof(count));
         }
         set_header(d, root_ctx[up->sel], "", count);
         return;
@@ -13544,7 +13552,9 @@ static bool queue_build(int kind, const struct column *c, bool one)
     if (queue_new(NULL, NULL) != 0)
         return false;
     for (int i = 0; i < (one ? 1 : c->count); i++)
-        rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST, false, false);
+        if (!rc_prev(c, i))     /* Recent's queue row holds no track of its own */
+            rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST,
+                                      false, false);
     rb->playlist_sync(NULL);
     return true;
 }
@@ -14006,7 +14016,7 @@ static void enter(void)
         lang_pick(c);
         return;
     }
-    if (c->recent && c->items[c->sel].sort == RC_PREV)
+    if (rc_prev(c, c->sel))
     {
         if (!addt.on)
             pq_select();
@@ -14055,8 +14065,11 @@ static void enter(void)
         long el = 0, off = 0;
         if (c->kind == K_EPISODES && c->items[c->sel].sort == EP_PROG)
             ep_spot(c->items[c->sel].idx, &el, &off);
+        /* Recent's queue row is no track: the ones under it start one
+           lower in the queue made of them */
+        int idx = c->sel - (c->count && rc_prev(c, 0) ? 1 : 0);
         launch_ask(c->kind == K_PLTRACKS ? LA_PLFILE : LA_LIST, c, false,
-                   &c->items[c->sel], c->sel, el, off);
+                   &c->items[c->sel], idx, el, off);
         return;
     }
     if (c->kind == K_PLAYLISTS && c->items[c->sel].sort == PL_NEW)
@@ -14084,7 +14097,7 @@ static void enter(void)
     }
     if (c->kind == K_ROOT)
     {
-        static const enum colkind next[] = { K_ARTISTS, K_ALBUMS, K_GENRES, K_ALBUMS };
+        static const enum colkind next[] = { K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS };
         n->kind = next[c->sel];
         n->recent = c->sel == 3;
     }
@@ -14123,7 +14136,7 @@ static void enter(void)
         reset_column(n, depth + 1);
         n->kind = K_SOON;
         soon_ctx = "Nothing played yet";
-        soon_count = "Albums you play show here";
+        soon_count = "Tracks you play show here";
     }
     unsigned long load_ms = (NOW_US() - t0) / 1000;
     header_for(depth + 1);
@@ -14348,7 +14361,7 @@ static void menu_open(void)
         return;
     const struct item *it = &c->items[c->sel];
     if ((c->kind == K_PLAYLISTS && (it->sort == PL_NEW || c->pick))
-        || (c->recent && it->sort == RC_PREV)
+        || rc_prev(c, c->sel)
         || (c->kind == K_PLTRACKS && it->sort == PT_ADD)
         || (c->kind == K_SHOWS && it->sort < 0))     /* In Progress: not a show */
         return;
@@ -14608,6 +14621,8 @@ static void menu_act(void)
             start_level(depth - 1, "back");
             for (int i = MIN(from, to); i <= MAX(from, to); i++)
             {
+                if (rc_prev(c, i))
+                    continue;
                 if (!addt.on)
                     psel_set(i, act != MA_SELNONE);
                 else if (!at_check(c, i, depth, true))

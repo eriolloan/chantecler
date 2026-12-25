@@ -463,6 +463,33 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Music › Recent liste les pistes, 100 au plus
+- **Portée** : interface. `apps/shell/shell.c` (`load_recent`,
+  `recent_add`, `rc_prev`, `recent_sync`, `queue_build`, `enter`).
+- **Constat** : Recent groupait ce qu'on venait d'écouter par album
+  (20 au plus) : on ne retrouvait pas la piste elle-même, et un album
+  écouté pour une seule piste prenait une ligne entière.
+- **Correction** : Recent est une liste de **pistes**, les 100
+  dernières entendues (`RECENT_TRACKS`), du `lastplayed` de la base, la
+  piste en cours en tête (la base n'enregistre une écoute qu'en fin de
+  piste), podcasts et livres exclus. Chaque ligne porte le titre, puis
+  « artiste · album » et la pochette de l'album, comme les pistes d'un
+  genre ; sans titre en base, le nom du fichier. SELECT lance la liste
+  à partir de la ligne, l'appui long donne Play Next, Queue, Add to
+  Playlist et Track Info. Previous Queue reste en tête, séparée par le
+  même filet, et n'est pas une piste de la liste : la file faite des
+  lignes l'ignore (l'index de départ est décalé d'autant), elle n'a pas
+  de coche dans Add Tracks et Select All l'ignore. Le second passage
+  sur la base, qui cherchait la position du tag d'album de chaque
+  ligne, disparaît ; Recent se relit toujours sur sa ligne, retrouvée
+  par le chemin de la piste.
+- **Résultat** (simulateur) : « 21 tracks », lignes « Track 2 of 01 /
+  Artist 2 · Album 01 » avec pochette ; SELECT sur la deuxième piste
+  ouvre Now Playing sur « 2 of 21 » (l'index tient compte de Previous
+  Queue) ; menu long : Add to Playlist, Track Info ; dans Add Tracks,
+  Select All coche 21 pistes, Previous Queue restant sans coche. Le
+  plafond vérifié en le ramenant à 5 : « 5 tracks ».
+
 ### Add Tracks : les coches ne passent plus par-dessus l'en-tête
 - **Portée** : `apps/shell/widgets.c` (`capsule`), donc `w_check` :
   coches d'Add Tracks, de la langue et des préréglages d'égaliseur.
