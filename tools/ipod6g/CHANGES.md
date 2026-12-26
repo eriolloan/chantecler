@@ -496,7 +496,10 @@ Le champ **Portée** dit à qui la modification profite :
   thème et l'interface complète à l'arrivée. Sur l'appareil, copies de
   la base à chaque étape : avant le démarrage 11 index intacts et 4 438
   entrées ; après, index 0 à 6 réécrits, 7, 8 et 12 non, maître sale,
-  `commit failed`. Appareil : à confirmer avec la correction.
+  `commit failed`. Avec la correction, même base remise en place : barre
+  de 8 s jusqu'au bout, les onze index réécrits, 4 438 + 199 = 4 637
+  entrées, maître propre, `tmp` consommé, interface complète à
+  l'arrivée.
 
 ### La vignette de la ligne vole vers Now Playing
 - **Portée** : interface. `apps/shell/shell.c` (`row_cover_of()`,
