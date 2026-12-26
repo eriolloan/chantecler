@@ -174,8 +174,9 @@ void use_full(void);
 void use_clip(int x, int y, int w, int h);
 /* darken rows [y0, y1) towards black, k 0..32 = kept fraction / 32 */
 void darken(int y0, int y1, unsigned k);
-/* background -> transparent band: row y0 is fully bg, y0+h untouched */
-void fade_band(int x0, int x1, int y0, int h);
+/* background -> transparent band: the first solid rows from y0 are wholly
+   bg, the ramp runs over the rest, y0+h untouched */
+void fade_band(int x0, int x1, int y0, int h, int solid);
 void blit(const fb_data *src, int sstride, int x, int y, int w, int h, int alpha);
 /* fill() at an opacity */
 void fill_a(int x, int y, int w, int h, unsigned c, int alpha);

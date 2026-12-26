@@ -421,18 +421,21 @@ void darken(int y0, int y1, unsigned k)
     }
 }
 
-/* background -> transparent band: row y0 is fully bg, y0+h untouched */
-void fade_band(int x0, int x1, int y0, int h)
+/* background -> transparent band: the first solid rows from y0 are wholly
+   bg, the ramp runs over the rest, y0+h untouched */
+void fade_band(int x0, int x1, int y0, int h, int solid)
 {
     uint32_t b = spread(C_BG);
     x0 = clampi(x0, 0, LCD_WIDTH);
     x1 = clampi(x1, 0, LCD_WIDTH);
+    solid = clampi(solid, 0, h - 1);
     for (int r = 0; r < h; r++)
     {
         int y = y0 + r;
         if (y < 0 || y >= LCD_HEIGHT)
             continue;
-        uint32_t a = 32 * r / h;    /* kept fraction of the content */
+        /* kept fraction of the content */
+        uint32_t a = r < solid ? 0 : 32 * (r - solid) / (h - solid);
         fb_data *d = fb + y * fb_stride;
         for (int x = x0; x < x1; x++)
         {

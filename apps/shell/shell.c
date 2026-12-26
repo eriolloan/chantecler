@@ -130,6 +130,8 @@ static void boost(bool *up, bool on)
 #define WIDE_FOCUS  168     /* levels 2+: one list under the header and cover */
 #define SB_H        16      /* statusbar.height */
 #define FADE_H      24      /* bg -> transparent band where lists get cut */
+#define FADE_SOLID  2       /* its first rows wholly bg: the descenders of
+                               a row cut by the status bar showed through */
 
 #define T_LEVEL     260     /* ms, enter / leave a level */
 #define T_NP_OPEN   300
@@ -7963,7 +7965,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
     use_full();
     /* soft edge where the list is cut */
     if (cut)
-        fade_band(sx, sx + w, stop, FADE_H);
+        fade_band(sx, sx + w, stop, FADE_H, FADE_SOLID);
 }
 
 /* ---------- drawing: chrome ---------- */

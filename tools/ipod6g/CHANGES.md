@@ -463,6 +463,19 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Le fondu sous la barre d'état part deux pixels plus bas
+- **Portée** : interface. `apps/shell/widgets.c` (`fade_band`),
+  `apps/shell/shell.c` (`FADE_SOLID`).
+- **Constat** : une liste coupée par la barre d'état se fondait dans le
+  fond sur 24 px, mais dès la première ligne du fondu une part du
+  contenu restait ; les jambages des libellés qui passaient dessous
+  (« p », « g », « y ») s'y devinaient.
+- **Correction** : les deux premières lignes du fondu sont entièrement
+  du fond, la rampe court sur les 22 qui restent.
+- **Résultat** (simulateur, liste des albums défilée) : le contenu ne
+  reparaît qu'à 22 px du haut, contre 17-18 avant. Appareil : à
+  confirmer.
+
 ### Music › Artist liste les artistes d'album
 - **Portée** : `apps/tagcache.c` (construction de la base) et
   `apps/shell/shell.c` (`load_tags`, `cat_filters`, `home_scan`).
