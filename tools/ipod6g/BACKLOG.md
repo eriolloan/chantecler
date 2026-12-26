@@ -143,7 +143,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   lecture du code. Le message nomme désormais les tâches en attente et
   l'adresse de la ressource ; le firmware de chaque build installé est
   gardé dans `~/.cache/rockbox-ipod6g-elf/` pour décoder l'adresse.
-- **Bug : branché peu après un démarrage, le disque ne se présente pas**
+- ~~**Bug : branché peu après un démarrage, le disque ne se présente pas**~~
+  Compris et corrigé le 26/12 (« Branché pendant un scan de la base »,
+  CHANGES.md) : la base ne voyait le branchement qu'en tête de sa file.
+  `frames.txt` porte désormais la trace de chaque passation (lignes
+  `usb:`), tâche par tâche. Si un branchement tarde encore : rebrancher
+  et lire qui a acquitté en dernier. Notes d'origine :
   (relevé le 26/12 dans le journal du noyau de l'hôte, 48 branchements
   de la journée). L'iPod s'énumère tout de suite (« USB Mass Storage
   device detected ») mais ne répond pas aux commandes SCSI : 1 s

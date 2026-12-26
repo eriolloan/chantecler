@@ -674,6 +674,10 @@ static void write_log(void)
     rb->fdprintf(fd, "drive commands: %lu, %lu.%lu ms each on average, %lu.%lu ms at most; "
                  "%lu yields waiting for the drive past the 2 ms polled on the spot\n",
                  cmds, MS(cmd_avg), MS(cmd_max), cmd_yields);
+#ifndef SIMULATOR
+    /* who answered the plugs so far, this one's still under way */
+    usb_handover_log(fd);
+#endif
     rb->close(fd);
 }
 

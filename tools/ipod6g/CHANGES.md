@@ -463,6 +463,35 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Branché pendant un scan de la base, le disque se présente tout de suite
+- **Portée** : générique (`apps/tagcache.c`, `check_event_queue()`) ;
+  trace de la passation dans `firmware/usb.c`, écrite dans
+  `frames.txt`.
+- **Constat** : branché peu après un démarrage, l'iPod s'énumérait mais
+  ne présentait pas son disque : 10 s, 35 s, ou jamais en 315 s, contre
+  1 s d'ordinaire. L'hôte attend sur sa première commande que les sept
+  tâches interrogées aient acquitté le branchement. La trace, sur un
+  cas à 10 s : six tâches répondent en moins de 80 ms, la base 10,4 s
+  après, son scan de démarrage déroulé en entier (3,8 s de parcours,
+  0,8 s de contrôle des suppressions, le chargement en mémoire).
+- **Cause** : le scan s'interrompt quand `check_event_queue()` voit le
+  branchement, et celle-ci ne regardait que la tête de la file. Un
+  câble branché diffuse d'abord `SYS_CHARGER_CONNECTED`, puis le
+  `SYS_USB_LUN_LOCKED` du pilote de stockage, et seulement ensuite
+  `SYS_USB_CONNECTED` : derrière les deux premiers, il n'était vu qu'à
+  la fin du travail en cours. Au repos la base dépile les trois d'un
+  coup, d'où la seconde habituelle.
+- **Correction** : `check_event_queue()` cherche dans toute la file
+  (`queue_peek_ex` filtré), pour le branchement comme pour l'arrêt, le
+  redémarrage et l'annulation du scan.
+- **Résultat** (appareil) : branché 4 s après le début d'un scan, la
+  base acquitte 160 ms après la demande (10,4 s avant), en dernier, et
+  le disque est cédé dans la même milliseconde ; 1 s côté hôte. Branché
+  au démarrage, 1 s aussi. Le cas à 315 s n'a pas été
+  revu avec la trace : un scan long l'explique, sans que ce soit
+  établi. Reste l'attente du dircache en tête de scan
+  (`dircache_wait()`), qui ne regarde pas la file.
+
 ### Un fichier de la base qui ne s'ouvre pas n'est plus pris pour absent
 - **Portée** : générique (`apps/tagcache.c`, `commit()`, `build_index()`).
 - **Constat** : le commit confondait trois états d'un fichier de la

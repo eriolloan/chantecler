@@ -4598,22 +4598,22 @@ static bool delete_entry(long idx_id)
 static bool check_event_queue(void)
 {
 #ifndef __PCTOOL__
-    struct queue_event ev;
+    /* Anywhere in the queue, not at its head alone: a cable plugged in
+     * broadcasts the charger and the storage driver's own event before
+     * the one that asks for the disk, and behind those it went unseen
+     * for as long as the scan under way lasted, the host kept waiting
+     * for a disk meanwhile. */
+    static const long stops[][2] = {
+        { Q_STOP_SCAN, Q_STOP_SCAN },
+        { SYS_POWEROFF, SYS_POWEROFF },
+        { SYS_REBOOT, SYS_REBOOT },
+        { SYS_USB_CONNECTED, SYS_USB_CONNECTED },
+    };
 
-    if(!queue_peek(&tagcache_queue, &ev))
-        return false;
-
-    switch (ev.id)
-    {
-        case Q_STOP_SCAN:
-        case SYS_POWEROFF:
-        case SYS_REBOOT:
-        case SYS_USB_CONNECTED:
-            return true;
-    }
-#endif /* __PCTOOL__ */
-
+    return queue_peek_ex(&tagcache_queue, NULL, ARRAYLEN(stops) - 1, stops);
+#else
     return false;
+#endif /* __PCTOOL__ */
 }
 
 #ifdef HAVE_TC_RAMCACHE

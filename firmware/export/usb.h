@@ -193,6 +193,8 @@ void usb_start_monitoring(void) INIT_ATTR;
 void usb_close(void);
 /* acknowledge usb connection, typically with SYS_USB_CONNECTED_ACK */
 void usb_acknowledge(long id, intptr_t seqnum);
+/* the storage handover as it went, one event a line: the interface's log */
+void usb_handover_log(int fd);
 /* block the current thread until SYS_USB_DISCONNECTED has been broadcast */
 void usb_wait_for_disconnect(struct event_queue *q);
 /* same as usb_wait_for_disconnect() but with a timeout, returns 1 on timeout */

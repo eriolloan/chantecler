@@ -33,8 +33,9 @@
 #include "panic.h"
 #include "lcd.h"
 #include "usb.h"
+#include "file.h"
 #include "button.h"
-#include "string.h"
+#include "string-extra.h"
 #ifdef HAVE_USBSTACK
 #include "usb_core.h"
 #endif
@@ -126,6 +127,73 @@ static int usb_audio = 0;
 static bool usb_host_present = false;
 static int usb_num_acks_to_expect = 0;
 static uint32_t usb_broadcast_seqnum = 0x80000000;
+
+/* The storage handover as it went, for the interface's log: who was
+ * asked, who answered, and when. The host's first command waits for the
+ * last thread to, and one that never does shows here by its absence. A
+ * ring, so that a plug that failed is still read from the next one. */
+#define HANDOVER_LEN 96
+static struct handover_entry
+{
+    long tick;
+    int value;
+    char what;
+    char who[15];
+} handover[HANDOVER_LEN];
+static unsigned int handover_count;
+
+static void handover_note(char what, int value)
+{
+    struct handover_entry *e = &handover[handover_count++ % HANDOVER_LEN];
+    struct thread_debug_info info;
+
+    e->tick = current_tick;
+    e->value = value;
+    e->what = what;
+    e->who[0] = '\0';
+    if(thread_get_debug_info(thread_self(), &info) > 0)
+        strlcpy(e->who, info.name, sizeof(e->who));
+}
+
+void usb_handover_log(int fd)
+{
+    static const struct { char what; const char *text; } names[] = {
+        { 'I', "cable in" },
+        { 'X', "cable out" },
+        { 'B', "bus reset" },
+        { 'C', "set config" },
+        { 'R', "threads asked" },
+        { 'K', "asked again while waiting: kept" },
+        { 'a', "ack sent" },
+        { 'A', "ack counted, left" },
+        { 'L', "ack of an earlier round, dropped" },
+        { 'U', "ack nobody waited for" },
+        { 'S', "all in, unmounting" },
+        { 's', "disk handed to the host" },
+        { 'N', "all in, but no host or no request" },
+        { 'D', "released, threads told" },
+    };
+    unsigned int first = handover_count > HANDOVER_LEN ?
+                         handover_count - HANDOVER_LEN : 0;
+    long last = 0;
+
+    for(unsigned int i = first; i < handover_count; i++)
+    {
+        const struct handover_entry *e = &handover[i % HANDOVER_LEN];
+        const char *text = "?";
+
+        for(unsigned int k = 0; k < ARRAYLEN(names); k++)
+            if(names[k].what == e->what)
+                text = names[k].text;
+        fdprintf(fd, "usb: %lu.%02lu s (+%ld ms) %s %d [%s]\n",
+                 (unsigned long)e->tick / HZ,
+                 (unsigned long)e->tick % HZ * 100 / HZ,
+                 i > first ? (e->tick - last) * (1000 / HZ) : 0L,
+                 text, e->value, e->who);
+        last = e->tick;
+    }
+}
+
 #if defined(USB_FIREWIRE_HANDLING)
 static void try_reboot(void)
 {
@@ -445,6 +513,10 @@ static void NORETURN_ATTR usb_thread(void)
         case USB_NOTIFY_CLASS_DRIVER:
             if(usb_state <= USB_EXTRACTED)
                 break;
+            if(ev.id == USB_NOTIFY_BUS_RESET)
+                handover_note('B', 0);
+            else if(ev.id == USB_NOTIFY_SET_CONFIG)
+                handover_note('C', ev.data);
             usb_core_handle_notify(ev.id, ev.data);
             break;
         case USB_TRANSFER_COMPLETION:
@@ -472,6 +544,7 @@ static void NORETURN_ATTR usb_thread(void)
             }
 
             usb_state = USB_POWERED;
+            handover_note('I', 0);
 
             usb_stack_enable(true);
 #ifndef BOOTLOADER
@@ -498,12 +571,15 @@ static void NORETURN_ATTR usb_thread(void)
         case SYS_USB_CONNECTED_ACK:
             if((uint32_t)ev.data != usb_broadcast_seqnum) {
                 DEBUGF("usb: late ack %lX < %lX", ev.data, usb_broadcast_seqnum);
+                handover_note('L', 0);
                 break;
             }
             if(usb_num_acks_to_expect == 0) {
                 DEBUGF("usb: unexpected ack");
+                handover_note('U', 0);
                 break;
             }
+            handover_note('A', usb_num_acks_to_expect - 1);
             if(--usb_num_acks_to_expect > 0) {
                 DEBUGF("usb: got ack, %d to go...\n", usb_num_acks_to_expect);
                 break;
@@ -511,12 +587,16 @@ static void NORETURN_ATTR usb_thread(void)
 
             DEBUGF("usb: all threads have acknowledged the connect.\n");
             if(usb_host_present && exclusive_storage_requested) {
+                handover_note('S', 0);
                 usb_slave_mode(true);
                 exclusive_storage_enabled = true;
+                handover_note('s', 0);
 #ifdef USB_ENABLE_STORAGE
                 usb_signal_class_notify(USB_DRIVER_MASS_STORAGE, 0);
 #endif
             }
+            else
+                handover_note('N', usb_host_present);
             break;
             /* SYS_USB_CONNECTED_ACK */
 
@@ -531,6 +611,7 @@ static void NORETURN_ATTR usb_thread(void)
             iap_reset_state(IF_IAP_MP(0));
 #endif
 
+            handover_note('X', 0);
             usb_state = USB_EXTRACTED;
 #ifndef BOOTLOADER
             send_event(SYS_EVENT_USB_EXTRACTED, NULL);
@@ -734,6 +815,8 @@ void usb_start_monitoring(void)
 
 void usb_acknowledge(long id, intptr_t seqnum)
 {
+    if(id == SYS_USB_CONNECTED_ACK)
+        handover_note('a', 0);
     queue_post(&usb_queue, id, seqnum);
 }
 #endif /* USB_FULL_INIT */
@@ -874,12 +957,15 @@ bool usb_exclusive_storage(void)
 
 void usb_request_exclusive_storage(void)
 {
-    if(exclusive_storage_requested)
+    if(exclusive_storage_requested) {
+        handover_note('K', usb_num_acks_to_expect);
         return;
+    }
 
     exclusive_storage_requested = true;
     usb_broadcast_seqnum += 1;
     usb_num_acks_to_expect = queue_broadcast(SYS_USB_CONNECTED, usb_broadcast_seqnum) - 1;
+    handover_note('R', usb_num_acks_to_expect);
     DEBUGF("usb: waiting for %d acks...\n", usb_num_acks_to_expect);
     if(usb_num_acks_to_expect == 0 && usb_host_present) {
         usb_slave_mode(true);
@@ -906,6 +992,7 @@ void usb_release_exclusive_storage(void)
 
     /* Tell all threads that we are back in business */
     bccount = queue_broadcast(SYS_USB_DISCONNECTED, 0) - 1;
+    handover_note('D', bccount);
 #ifdef DEBUG
     DEBUGF("USB extracted. Broadcast to %d threads...\n", bccount);
 #else
