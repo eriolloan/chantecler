@@ -329,6 +329,26 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   23/12 (`tc_path_rel`). Confirmé sur l'appareil le 23/12 (cinq pistes
   d'une playlist avec compteur et date d'écoute dans la base).
 
+## Ultra-optimisation
+Tolérable en l'état ; à ne reprendre que s'il ne reste rien de plus
+utile.
+- **Branché pendant le chargement en mémoire de la base, le disque met
+  2 s à se présenter** au lieu de 1 (relevé le 26/12, lignes `usb:` de
+  `frames.txt`).
+  - La base acquitte en 2,0 s. Candidate, non mesurée : la table des
+    index, lue d'une traite dans `do_load_ramcache()` sans regarder la
+    file.
+  - L'interface a acquitté en 1,8 s ce même branchement, contre 80 ms
+    d'ordinaire. Elle arrête le chargeur de pochettes et écrit le
+    journal avant de rendre la main, le disque étant pris par la base ;
+    non mesuré.
+  - L'attente du dircache regarde désormais la file (`wait_dircache()`),
+    sans qu'un branchement soit tombé pendant une construction pour le
+    montrer.
+- **Le disque absent 315 s** (26/12, 19:07) n'a pas été revu avec la
+  trace. Un scan long derrière la tête de file l'expliquerait, corrigé
+  depuis ; à relire dans `frames.txt` s'il revient.
+
 ## Relevé du 19/12 (sur l'iPod)
 
 ### Bugs

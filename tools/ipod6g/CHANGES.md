@@ -489,8 +489,25 @@ Le champ **Portée** dit à qui la modification profite :
   le disque est cédé dans la même milliseconde ; 1 s côté hôte. Branché
   au démarrage, 1 s aussi. Le cas à 315 s n'a pas été
   revu avec la trace : un scan long l'explique, sans que ce soit
-  établi. Reste l'attente du dircache en tête de scan
-  (`dircache_wait()`), qui ne regarde pas la file.
+  établi.
+- **Suite, même jour** : la correction avait une régression. Le
+  rechargement en mémoire qui suit un scan s'arrêtait désormais au
+  branchement, et `load_ramcache()` prenait tout arrêt pour un échec de
+  lecture : base « not ready » jusqu'au redémarrage (141 s relevées,
+  `ready dropped 1 times, last: RAM load`). Un chargement arrêté pour
+  l'événement qui attend n'est plus un échec : la base reste prête, le
+  bloc est gardé, le chargement retenté. Et l'attente du dircache
+  (`dircache_wait()`, trois endroits) regarde la file :
+  `wait_dircache()`, sur un `dircache_building()` ajouté à
+  `firmware/common/dircache.c`.
+- **Résultat de la suite** (appareil, trois branchements d'une même
+  session) : branché 1 s après le début d'un chargement en mémoire, la
+  base acquitte en 2,0 s, la base prête avant comme après, aucune
+  chute ; au repos, 30 ms et 10 ms. Ces 2 s restent, non mesurées dans
+  le détail : la table des index, lue d'une traite sans regarder la
+  file, est la candidate. L'interface a mis
+  1,8 s à acquitter ce même branchement, contre 80 ms d'ordinaire ; non
+  expliqué. L'attente du dircache n'a pas été prise sur le fait.
 
 ### Un fichier de la base qui ne s'ouvre pas n'est plus pris pour absent
 - **Portée** : générique (`apps/tagcache.c`, `commit()`, `build_index()`).

@@ -4616,6 +4616,25 @@ static bool check_event_queue(void)
 #endif /* __PCTOOL__ */
 }
 
+#ifdef HAVE_DIRCACHE
+/* Wait for the dircache's build to end, the queue watched meanwhile:
+ * dircache_wait() alone sleeps through it, and a cable plugged in then
+ * had its disk seconds later, the build over. False for an event to
+ * stop for, the build still running. */
+static bool wait_dircache(void)
+{
+    int was_phase = tc_phase(TC_PH_DIRCACHE);
+    bool stop = false;
+
+    while (dircache_building() && !(stop = check_event_queue()))
+        sleep(HZ / 20);
+    if (!stop)
+        dircache_wait();    /* its thread gone, as its callers expect */
+    tc_phase(was_phase);
+    return !stop;
+}
+#endif /* HAVE_DIRCACHE */
+
 #ifdef HAVE_TC_RAMCACHE
 
 static void fix_ramcache(void* old_addr, void* new_addr)
@@ -4864,12 +4883,12 @@ static bool do_load_ramcache(void)
     ssize_t bytesleft = tc_stat.ramcache_allocated - sizeof(struct ramcache_header);
     int fd;
 
-    int was_phase = tc_phase(TC_PH_DIRCACHE);
 #ifdef HAVE_DIRCACHE
     /* Wait for any in-progress dircache build to complete */
-    dircache_wait();
+    if (!wait_dircache())
+        return false;
 #endif /* HAVE_DIRCACHE */
-    tc_phase(TC_PH_RAM_LOAD);
+    int was_phase = tc_phase(TC_PH_RAM_LOAD);
 
     logf("loading tagcache to ram...");
 
@@ -5191,9 +5210,8 @@ static bool check_deleted_file_refs(bool only_unseen)
         if (global_settings.dircache)
         {
             /* Wait for any in-progress dircache build to complete */
-            int was_phase = tc_phase(TC_PH_DIRCACHE);
-            dircache_wait();
-            tc_phase(was_phase);
+            if (!wait_dircache())
+                break;
 
             int rc_cache = dircache_search(DCS_STORAGE_PATH, NULL, buf);
             logf("dircache search returned: %d", rc_cache);
@@ -5478,9 +5496,8 @@ void do_tagcache_build(const char *path[])
     walk_done = false;
 
 #ifdef HAVE_DIRCACHE
-    int was_phase = tc_phase(TC_PH_DIRCACHE);
-    dircache_wait();
-    tc_phase(was_phase);
+    if (!wait_dircache())
+        return;
 #endif
 
     logf("updating tagcache");
@@ -5690,7 +5707,16 @@ static void load_ramcache(void)
     tc_stat.ramcache = do_load_ramcache();
     tc_stat.ram_result = tc_stat.ramcache ? TC_RAM_LOADED : TC_RAM_NOREAD;
 
-    if (!tc_stat.ramcache)
+    if (!tc_stat.ramcache && check_event_queue())
+    {
+        /* Stopped for the event still waiting, a cable plugged in, and
+         * not failed: nothing is wrong with the database. Taken for a
+         * failure it left it unusable until the next start. The block is
+         * kept and the load tried again. */
+        tc_stat.ram_result = TC_RAM_NONE;
+        ram_waiting = true;
+    }
+    else if (!tc_stat.ramcache)
     {
         /* If loading failed, it must indicate some problem with the db
          * so disable it entirely to prevent further issues. */

@@ -91,6 +91,7 @@ enum dircache_status
 
 /** Dircache control **/
 void dircache_wait(void);
+bool dircache_building(void);
 void dircache_suspend(void);
 int dircache_resume(void);
 int dircache_enable(void);

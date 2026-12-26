@@ -2090,6 +2090,15 @@ void dircache_wait(void)
 }
 
 /**
+ * whether a build is asked for or under way: what dircache_wait() would
+ * block on, for a caller that has a queue of its own to watch meanwhile
+ */
+bool dircache_building(void)
+{
+    return dircache_runinfo.thread_id != 0 && !dircache_runinfo.thread_done;
+}
+
+/**
  * call after mounting a volume or all volumes
  */
 void dircache_mount(void)
