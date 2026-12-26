@@ -463,6 +463,25 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Interrupteurs, curseurs et segments fondent pour de vrai
+- **Portée** : interface. `apps/shell/widgets.c` (`w_slide`,
+  `draw_switch`, `w_seg`).
+- **Constat** : ces trois widgets mélangeaient leur couleur avec
+  `C_BG` avant de peindre (`mix(C_BG, …)`), un fondu juste sur un fond
+  uni seulement : sur une image ou sur une ligne sélectionnée, ils
+  s'éclaircissaient vers le blanc de la page au lieu de laisser
+  transparaître ce qu'il y a dessous. `draw_switch` passait en plus par
+  `rb->lcd_drawrect`, qui ne connaît pas l'opacité.
+- **Correction** : ils passent leur couleur et leur opacité aux
+  primitives qui composent (`fill_a`, `fill_r`, `text_a`) ; le cadre de
+  l'interrupteur éteint est tracé en quatre filets. Le pavé mobile reste
+  un trou : il prend la couleur de ce qui est derrière, la sélection ou
+  la page.
+- **Résultat** (simulateur) : interrupteur allumé et éteint, sélectionné
+  et non sélectionné, curseur de luminosité, segment « 24h / AM/PM » et
+  l'ouverture d'un panneau image par image, tous identiques au rendu
+  précédent sur fond uni. Appareil : à confirmer.
+
 ### La racine ne saute plus quand elle devient passive
 - **Portée** : interface. `apps/shell/shell.c` (`slot()`, `root_top()`,
   `root_focus()`).

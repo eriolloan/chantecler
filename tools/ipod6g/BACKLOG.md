@@ -20,9 +20,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     mauvais choix peut dérégler l'horloge ou l'alarme.
 - **Fichier de démarrage modifié** : proposer « Redémarrer ? Oui / Non »,
   puis l'écran ROLO.
-  - Fait, en texte (U1, U2 dans Penpot). Reste : une illustration
-    (pistes : le logo de démarrage, une flèche circulaire, l'anneau du logo
-    qui se referme, l'ancienne et la nouvelle version).
+  - Fait, en texte (U1, U2 dans Penpot). L'illustration est abandonnée le
+    26/12 : l'écran convient tel quel.
 - ~~**Écran « Initialize database » : toujours pas au style du shell**
   (relevé le 25/12).~~ Diagnostiqué et corrigé le 25/12 : le blanc sur
   noir était le dialogue du cœur « Database is not ready / Update Now »
@@ -50,9 +49,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - **Restes du chantier des widgets** :
   - fondus sur une image ou une sélection : faits (`5472880038`,
     `893368bbd3` ; libellés de l'accueil, lignes, fréquences et axe de
-    l'égaliseur). Les autres `mix(C_BG, …)` restent opaques,
-    justes sur un fond uni ; à convertir si une nouvelle transition les
-    fait passer sur une image ;
+    l'égaliseur). Les interrupteurs, les curseurs et les segments ont
+    suivi le 26/12 (`w_slide`, `draw_switch`, `w_seg`). Restent les
+    `mix(C_BG, …)` de `shell.c`, opaques, justes sur un fond uni ; à
+    convertir si une nouvelle transition les fait passer sur une image ;
   - texte dessiné une fois puis déplacé (`w_text_cached`) : écarté le
     19/12, relevés à l'appui. Une image se dessine en 4 à 11 ms pour une
     période d'écran de 23,8 ms ; le texte en coûte 0,3 à 0,8. Les

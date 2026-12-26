@@ -715,25 +715,30 @@ void w_slide(int x, int y, int w, int frac, bool on, bool ed, int al)
     int th = ed ? 6 : 4, h = ed ? 18 : 14;
     int ty = y + (h - th) / 2, fw = w * frac / 256, tw = ed ? 6 : 4;
     int r = met->radius ? th / 2 : 0;
-    fill_r(x, ty, w, th, r, mix(C_BG, on ? mix(C_SEL, C_ONSEL, 90) : C_SURFACE, al), 256);
-    fill_r(x, ty, fw, th, r, mix(C_BG, on ? C_ONSEL : C_ACCENT, al), 256);
+    fill_r(x, ty, w, th, r, on ? mix(C_SEL, C_ONSEL, 90) : C_SURFACE, al);
+    fill_r(x, ty, fw, th, r, on ? C_ONSEL : C_ACCENT, al);
     fill_r(x + MIN(fw, w - tw), y, tw, h, met->radius ? tw / 2 : 0,
-           mix(C_BG, on ? C_ONSEL : C_FG, al), 256);
+           on ? C_ONSEL : C_FG, al);
 }
 
 void draw_switch(int x, int y, bool val, bool on, int al)
 {
-    unsigned ink = mix(C_BG, on ? C_ONSEL : C_FG, al);
+    unsigned ink = on ? C_ONSEL : C_FG;
     if (val)
     {
-        fill(x, y, 28, 14, mix(C_BG, on ? C_ONSEL : C_ACCENT, al));
-        fill(x + 16, y + 2, 10, 10, mix(C_BG, on ? C_SEL : C_BG, al));
+        fill_a(x, y, 28, 14, on ? C_ONSEL : C_ACCENT, al);
+        /* the knob is a hole in the switch, so it takes the colour
+           behind it: the selection's where the row is selected, the
+           page's otherwise */
+        fill_a(x + 16, y + 2, 10, 10, on ? C_SEL : C_BG, al);
     }
     else
     {
-        rb->lcd_set_foreground(ink);
-        rb->lcd_drawrect(x, y, 28, 14);
-        fill(x + 2, y + 2, 10, 10, ink);
+        fill_a(x, y, 28, 1, ink, al);
+        fill_a(x, y + 13, 28, 1, ink, al);
+        fill_a(x, y + 1, 1, 12, ink, al);
+        fill_a(x + 27, y + 1, 1, 12, ink, al);
+        fill_a(x + 2, y + 2, 10, 10, ink, al);
     }
 }
 
@@ -838,9 +843,9 @@ void w_seg(int x, int y, int w, const char *const *lab, int n, int at, int sel,
     fill_r(x + cw * at / 256, y, cw, SEG_H, met->radius, mix(C_MUTED, C_ACCENT, act),
            alpha);
     for (int k = 0; k < n; k++)
-        text(x + k * cw + (cw - text_w(lab[k], F_LIST)) / 2,
-             y + (SEG_H - font_h[F_LIST]) / 2, lab[k], F_LIST,
-             mix(C_BG, k == sel ? mix(C_FG, C_ONSEL, act) : C_FG, alpha));
+        text_a(x + k * cw + (cw - text_w(lab[k], F_LIST)) / 2,
+               y + (SEG_H - font_h[F_LIST]) / 2, lab[k], F_LIST,
+               k == sel ? mix(C_FG, C_ONSEL, act) : C_FG, alpha);
 }
 
 bool env_at(const struct envelope *e, unsigned long now, int *in, int *vis)
