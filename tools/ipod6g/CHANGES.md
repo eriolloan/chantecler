@@ -463,6 +463,41 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Un commit au démarrage ne perd plus la bibliothèque
+- **Portée** : générique (`firmware/font.c`) et interface
+  (`apps/shell/shell.c`, `shell_boot()`, `boot_status()`).
+- **Constat** : avec un commit de la base en attente au démarrage
+  (`database_tmp.tcd`), la barre « Updating library » durait 2 à 5 s,
+  puis l'interface arrivait sans ses polices (« Fonts missing: UI
+  font »), sans pochettes ni compteurs, « Database not ready ». La base
+  restait à moitié écrite (index 0 à 6 refaits, maître marqué sale) et
+  pouvait finir réduite aux seules pistes en attente.
+- **Cause**, en trois maillons :
+  1. le commit emprunte toute la mémoire libre jusqu'à sa fin ;
+  2. l'écran de démarrage tentait de charger les huit polices du thème
+     à chaque rafraîchissement, quatre fois par seconde, et chaque
+     chargement échouait faute de mémoire ;
+  3. `font_load_ex()` sortait sur cet échec **sans refermer le
+     fichier**. Les 31 descripteurs partaient en une seconde, et le
+     commit ne pouvait plus ouvrir ses index (`open` : `EMFILE`, le
+     « tag file open, rc -1 » du journal). Plus rien ne s'ouvrait
+     ensuite : ni polices, ni pochettes, ni base. Quand c'est le maître
+     que le commit n'arrive pas à ouvrir, `build_index()` efface toute
+     la base avant de continuer.
+- **Correction** : `font_load_ex()` referme le fichier sur chacune de
+  ses sorties en erreur (cinq) ; `shell_boot()` charge les polices du
+  thème avant que la base ne démarre, tant qu'il y a de la place, et
+  `boot_status()` ne les charge plus.
+- **Résultat** (simulateur, commit ralenti à 1 s par index pour le
+  rendre observable) : avant, 25 fichiers de police ouverts après 1 s,
+  31 après 4 s, le `tmp` jamais consommé et la base effacée ; après, 1
+  à 2 ouverts du début à la fin, le `tmp` consommé, 118 + 49 = 167
+  entrées dans le maître, « Updating library » écrit dans la police du
+  thème et l'interface complète à l'arrivée. Sur l'appareil, copies de
+  la base à chaque étape : avant le démarrage 11 index intacts et 4 438
+  entrées ; après, index 0 à 6 réécrits, 7, 8 et 12 non, maître sale,
+  `commit failed`. Appareil : à confirmer avec la correction.
+
 ### La vignette de la ligne vole vers Now Playing
 - **Portée** : interface. `apps/shell/shell.c` (`row_cover_of()`,
   `np_cover()`, `art_fly_ok()`, `scene_build()`, `draw_column()`,

@@ -16577,6 +16577,10 @@ void shell_boot(void)
     paint_mask(BOOT_LOGO_X, BOOT_LOGO_Y, BOOT_LOGO_W, BOOT_LOGO_H, boot_logo,
                C_ACCENT, 256);
     rb->lcd_update();
+    /* the interface's fonts, while there is room for them: a commit left
+       for this boot borrows all of the free memory until it ends, and
+       they are what its status is written in. setup() finds them loaded */
+    load_fonts();
 }
 
 static void hide(void)
@@ -17866,7 +17870,6 @@ static void boot_status(const char *s, int bar)
         }
     for (int n = rb->strlen(t); n > 0 && t[n - 1] == ' '; )
         t[--n] = '\0';
-    load_fonts();   /* the interface's, once: setup() finds them loaded */
     use_full();
     int h = font_h[F_SUB] + 10 + BAR_H;
     fill(0, BOOT_STATUS_Y, LCD_WIDTH, h, C_BG);

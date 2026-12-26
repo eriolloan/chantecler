@@ -40,8 +40,16 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     `.rockbox`, Update Library à la main, puis le drapeau retiré par USB
     et MENU+SELECT. Une base absente ne suffit pas : elle est
     reconstruite en tâche de fond, sans écran.
-- **Après un commit au démarrage, la base est inutilisable** (relevé le
-  26/12 sur l'appareil, en provoquant l'écran ci-dessus) : deux secondes
+- ~~**Après un commit au démarrage, la base est inutilisable**~~ Compris
+  et corrigé le 26/12 (détail dans CHANGES.md) : `font_load_ex()`
+  laissait un fichier ouvert à chaque chargement raté, l'écran de
+  démarrage en ratait huit quatre fois par seconde pendant que le commit
+  tenait la mémoire, et le commit n'avait plus de descripteur pour ses
+  index. Reste, non traité : `build_index()` efface toute la base dès
+  que l'ouverture du maître échoue, quelle qu'en soit la raison
+  (`apps/tagcache.c`, « Just to be sure we are clean »). Les notes
+  d'enquête d'origine suivent.
+  Relevé le 26/12 sur l'appareil, en provoquant l'écran ci-dessus : deux secondes
   de barre, puis le shell sans polices du thème (« Fonts missing: UI
   font »), « Database not ready », ni compteurs ni pochettes. Au
   branchement suivant la base ne tenait plus que les 199 entrées en
