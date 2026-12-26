@@ -36,6 +36,9 @@
 #include "window-sdl.h"
 #endif
 #include "button-sdl.h"
+#ifdef SIMULATOR
+#include "ctrl-sdl.h"
+#endif
 #include "lcd-bitmap.h"
 #ifdef HAVE_REMOTE_LCD
 #include "lcd-remote-bitmap.h"
@@ -275,6 +278,10 @@ void system_init(void)
 #else
     SDL_AddEventWatch(sdl_event_filter, NULL);
 #endif
+
+#ifdef SIMULATOR
+    sim_ctrl_init();
+#endif
 }
 
 
@@ -397,6 +404,14 @@ void sys_handle_argv(int argc, char *argv[])
                     printf("Audio device: '%s'\n", audiodev);
                 }
             }
+#ifdef SIMULATOR
+            else if (!strcmp("--ctrl", argv[x]))
+            {
+                x++;
+                if (x < argc)
+                    sim_ctrl_path = argv[x];
+            }
+#endif
             else
             {
                 printf("rockboxui\n");
@@ -414,6 +429,9 @@ void sys_handle_argv(int argc, char *argv[])
                 printf("  --root [DIR]\t Set root directory\n");
                 printf("  --mapping \t Output coordinates and radius for mapping backgrounds\n");
                 printf("  --audiodev [NAME] \t Audio device name to use\n");
+#ifdef SIMULATOR
+                printf("  --ctrl [PATH] \t Read keys from a control fifo\n");
+#endif
                 exit(0);
             }
         }

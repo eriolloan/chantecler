@@ -1,0 +1,135 @@
+# AGENTS.md
+
+Rockbox fork for the iPod 6G (Classic), whose disk is an SD card. Working
+branch: `fork-main`. The interface is a custom shell, `apps/shell/shell.c`
+and `apps/shell/widgets.c`.
+
+## Project documents
+- `tools/ipod6g/BACKLOG.md`: what is left to do.
+- `tools/ipod6g/CHANGES.md`: the change log, one entry per change.
+- `tools/ipod6g/DESIGN.md`, `tools/ipod6g/NOTES.md`: interface decisions
+  and measurements.
+
+## Language
+- UI labels, commit subjects and code comments are in English.
+- BACKLOG.md and CHANGES.md are written in French; keep them that way.
+- The user's reports from the device are ground truth. Keep apart what was
+  measured, what is inferred, and what was not checked.
+
+## Builds
+Everything builds on the host; no container is involved. SDL comes from
+Homebrew (`sdl2-config`), the ARM toolchain from `~/rbdev`.
+
+Simulator:
+
+    cd build-sim && make -j8 2>&1 | grep -E "error|warning:" | head
+    make install >/dev/null 2>&1; echo SIM=$?
+
+iPod:
+
+    cd build-ipod6g && export PATH=$HOME/rbdev/bin:$PATH
+    make -j8 2>&1 | grep -E "error|warning:" | head
+    make install >/dev/null 2>&1; make zip >/dev/null 2>&1; echo IPOD=$?
+
+The generated `Makefile`s no longer call `ccache` (it is not installed),
+and `build-sim/Makefile` points at Homebrew's SDL2 headers and libraries.
+Re-running `tools/configure` would bring `/usr/bin/ccache` and
+`/usr/include/SDL2` back: fix the two lines again if it ever happens.
+
+A clean build prints neither `error` nor `warning:`. Run `git diff --check`
+afterwards.
+
+## Headless simulator
+`tools/ipod6g/sim.sh` runs the simulator on SDL's `offscreen` driver and
+drives it through its control fifo (`--ctrl`, see
+`firmware/target/hosted/sdl/ctrl-sdl.c`). There is no X server, no window,
+and nothing ever shows on the desktop.
+
+    . tools/ipod6g/sim.sh
+    simr                    # (re)start, ~8 s
+    k Down Down Return      # key presses
+    hold Return 1.2         # long press (context menu)
+    shot name               # /tmp/shots/name.png
+    burst name 10 0.3       # 10 frames in one strip, for a transition
+    simq                    # always quit when done
+
+- Keys: `Escape` = MENU, `Return` = SELECT, `space` = PLAY,
+  `Up`/`Down` = wheel, `Left`/`Right` = previous/next.
+- The simulator may resume playback at boot and land on Now Playing: take
+  a shot before sending a blind key sequence.
+- Wait ~1 s after navigating before `shot`; transitions last a few hundred
+  ms.
+- To assemble shots: `magick a.png b.png +append row.png`, then `-append`
+  to stack rows.
+- Commands reach the simulator in the order they are written, `delay`
+  included, so a dump never races the keys before it. A key name is SDL's
+  own, an underscore standing for a space (`Keypad_0` dumps the screen).
+- The simulator's log is `/tmp/sim.log`; each command carried out is
+  echoed there as `ctrl: <line>`.
+- Raw dumps (`simdisk/dump*.bmp`) are named to the second and have spaces
+  in their names: take one out before asking for the next (`burst` does),
+  and use a glob or `find -print0`.
+- Before a test that changes the database or the playlists, back up
+  `build-sim/simdisk/.rockbox/` and restore it afterwards.
+
+### Watching a transition in slow motion
+The three transition clock computations are found with
+`grep -n "tk_t0) / 1000" apps/shell/shell.c`. Append `/ 12` (or `/ 36`)
+right after `/ 1000` on each, tagged `/* DIAG */`, rebuild, then `burst`.
+Remove every `/* DIAG */` probe before the iPod build and the commit
+(`grep -n DIAG apps/shell/shell.c` must be empty).
+
+## Installing on the iPod
+`tools/ipod6g/install.sh` waits for the iPod to be mounted, copies the zip
+and the fonts, verifies the copy, then unmounts and ejects. Expected
+output: `INSTALL_OK` then `EJECTED`. `--cold` also clears the cover cache.
+
+Do not ask the user to plug in the iPod or to wait: chain the build and
+the install, and let the script wait for the mount in the background with
+a long timeout (an hour):
+
+    ... iPod build ... && git diff --check && tools/ipod6g/install.sh 2>&1 | tail -3
+
+The user plugs the iPod in whenever they like; the install starts on its
+own and the iPod comes out ejected, ready to test. While it is mounted,
+the device log is `/run/media/$USER/IPOD/.rockbox/frames.txt`.
+
+## Change cycle
+1. New interface: Penpot mockup first (below).
+2. Code, simulator, shots.
+3. iPod build, armed install.
+4. Entry at the top of `## Corrections de plantages et de défauts du cœur`
+   in CHANGES.md: `### Title`, then **Portée** / **Constat** / **Cause** /
+   **Correction** / **Résultat** (and **Suite** for a follow-up). One
+   blank line between entries. Résultat ends with
+   « Appareil : à confirmer ».
+5. Wait for the user to confirm on the device, then replace it with
+   « Confirmé sur l'appareil le DD/MM : … ».
+6. Commit only then. English subject in the form `shell: …`, bullet
+   points in the body. Commit only your own files.
+
+BACKLOG.md: strike the item through (`~~…~~` + « Corrigé le … »), then
+« Confirmé sur l'appareil le … ».
+
+## Interface preferences
+- The screens' exit fade is intended: never remove it.
+- Modal views (Add Tracks) enter and leave from the right, with the rows'
+  staircase and the header's offset.
+- Short English labels, cut with an ellipsis rather than overlapping.
+
+## Penpot
+Local instance: http://localhost:9001 (docker containers
+`penpot-penpot-*`), mockup file, page "Page 1". Playlist boards are named
+`PLn · …`.
+
+- Its built-in MCP server is mounted with the user's token:
+  `o2ctl mcp mount penpot --replace --url 'http://localhost:9001/mcp/stream?userToken=…'`.
+- "No Penpot sessions are connected": the user must click MCP → Connect in
+  the open file, with the tab in front. Check with
+  `docker logs --tail 15 penpot-penpot-mcp-1`. Do not start a separate MCP
+  server; it never gets a connection.
+- `export_shape` returns the image inline in the terminal output; decode
+  it (`\e_G…` or `\e]1337;File=` sequences) to get a PNG.
+- The Java backend grows over time (several GB); restarting it with
+  `docker restart penpot-penpot-backend-1` brings it back down, at the cost
+  of reconnecting MCP.
