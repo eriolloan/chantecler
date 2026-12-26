@@ -118,6 +118,8 @@ static void boost(bool *up, bool on)
 #define ACTIVE_X    136     /* layout.active.x */
 #define COL_W       168     /* layout.column.width */
 #define COL_STEP    (ACTIVE_X - PASSIVE_X)
+#define LIST_L      (HOME_X - TEXT_INSET)   /* every list's own margins */
+#define LIST_R      (LCD_WIDTH - LIST_L)
 #define TITLE_Y     20
 #define TITLE_STEP  48      /* layout.title.step */
 #define HDR_Y       (met->hdr_y)
@@ -6031,8 +6033,8 @@ static struct slotpos slot(int i, int d)
         {
             /* the shows, the playlists, the books: wide, scrolling once
                the selection is down */
-            s.x = HOME_X - TEXT_INSET;
-            s.w = LCD_WIDTH - 2 * s.x;
+            s.x = LIST_L;
+            s.w = LIST_R - s.x;
             s.focus = WIDE_FOCUS;
             s.fol = 256;
         }
@@ -6045,8 +6047,8 @@ static struct slotpos slot(int i, int d)
         /* one list, full width under the header and the cover */
         if (i == d)
         {
-            s.x = HOME_X - TEXT_INSET;
-            s.w = LCD_WIDTH - 2 * (HOME_X - TEXT_INSET);
+            s.x = LIST_L;
+            s.w = LIST_R - s.x;
             s.top = list_top(d);
             s.focus = WIDE_FOCUS;
             s.fol = 256;
@@ -6058,7 +6060,7 @@ static struct slotpos slot(int i, int d)
     if (i == d)
     {
         s.x = act_x(d);
-        s.w = ACTIVE_X + COL_W - s.x;   /* the room the root freed */
+        s.w = LIST_R - s.x;     /* the room the root freed, up to the margin */
         if (cols[d].kind == K_MENU || at_pane(d))
             s.top = ptop;   /* its rows pass under the header, not over it */
     }
@@ -8689,8 +8691,7 @@ static void draw_queue(int x0, int py)
                  F_SUB, mix(C_BG, C_MUTED, m));
     }
     int top = y + lead(F_HEAD) + font_h[F_SUB] + 6;
-    struct slotpos wide = { x0 + HOME_X - TEXT_INSET, LCD_WIDTH - 2 * (HOME_X - TEXT_INSET),
-                            top, 150, 256, 256, 0 };
+    struct slotpos wide = { x0 + LIST_L, LIST_R - LIST_L, top, 150, 256, 256, 0 };
     if (!m)
     {
         draw_column(&qcol, &wide, &wide, 256, 256, 256, 0, 0);

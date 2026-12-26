@@ -463,6 +463,23 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Les listes de la bibliothèque s'arrêtent toutes à la même marge
+- **Portée** : interface. `apps/shell/shell.c` (`slot()`, `LIST_L`,
+  `LIST_R`).
+- **Constat** : la liste active du niveau à deux colonnes (Artists,
+  Albums, Genres, et les mêmes dans Add Tracks) tirait sa largeur de
+  `COL_W`, une constante de colonne : elle finissait à 304 px, alors que
+  toutes les autres listes finissent à 300, les quatre pixels de marge
+  en moins.
+- **Correction** : deux bornes, `LIST_L` et `LIST_R`, que toute liste
+  respecte ; la liste active prend la place que la racine a libérée
+  jusqu'à `LIST_R` au lieu de `ACTIVE_X + COL_W`. `COL_W` ne sert plus
+  qu'au garage hors écran des listes passives et au menu de la file.
+- **Résultat** (simulateur) : mesuré au pixel, bord droit à 299 pour la
+  liste des artistes du niveau deux, pour celle d'Add Tracks, pour les
+  listes pleine largeur des niveaux suivants et pour les menus.
+  Appareil : à confirmer.
+
 ### Podcasts et audiobooks : pastille et anneau au bout de la ligne
 - **Portée** : interface. `apps/shell/widgets.c` (`w_dot`, `w_ring`),
   `apps/shell/shell.c` (`list_state`, `EP_W`).

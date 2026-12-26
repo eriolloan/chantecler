@@ -142,9 +142,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   large de ce que demandent son libellé le plus long et le bloc
   d'en-tête au-dessus (`root_w()`, `apps/shell/shell.c`), collée au bord
   gauche, ses libellés ferrés à droite ; la liste de droite prend la
-  place rendue (`act_x()`). Reste ouvert : les listes de la bibliothèque
-  elles-mêmes (Artists, Albums, Genres) gardent `COL_W`, et une liste
-  passive se décale encore verticalement quand on passe à la suivante.
+  place rendue (`act_x()`). Et le 26/12, cette liste de droite s'arrête
+  à `LIST_R`, la marge que toutes les autres listes respectent, au lieu
+  de `ACTIVE_X + COL_W`. Reste ouvert : une liste passive se décale
+  encore verticalement quand on passe à la suivante.
 - ~~**Indicateurs de lecture des podcasts et des audiobooks** : le carré
   de 7 px d'un épisode neuf est ambigu ; une pastille ronde est plus
   attendue. Revoir les deux marqueurs ensemble, le neuf et la barre de
