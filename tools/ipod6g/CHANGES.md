@@ -463,6 +463,52 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Un fichier de la base qui ne s'ouvre pas n'est plus pris pour absent
+- **Portée** : générique (`apps/tagcache.c`, `commit()`, `build_index()`).
+- **Constat** : le commit confondait trois états d'un fichier de la
+  base : absent, illisible (l'en-tête n'est pas le nôtre), et présent
+  mais impossible à ouvrir (plus de descripteur, erreur disque). Dans le
+  troisième, la base est peut-être entière, et il la traitait comme
+  absente :
+  1. maître impossible à ouvrir : `build_index()` effaçait les onze
+     fichiers (« Just to be sure we are clean ») et écrivait une base
+     des seules entrées en attente. Les autres ne reviennent qu'au scan
+     suivant, s'il y en a un (Auto Update), et sans ce que le maître
+     portait : compteurs d'écoute, notes, positions de reprise ;
+  2. un index impossible à ouvrir : les index d'avant étaient réécrits
+     avec les nouvelles entrées, le commit échouait sur celui-là, et la
+     base restait marquée propre, parce que la marque « sale » n'est
+     posée que sur une base prête. L'essai suivant ajoutait les mêmes
+     entrées une deuxième fois ;
+  3. au même endroit, le maître et l'index étaient recréés par un
+     `O_CREAT | O_TRUNC` dès que leur ouverture échouait.
+- **Correction** : `db_file_stuck()` distingue « présent et impossible à
+  ouvrir » (l'ouverture échoue, `errno` autre que `ENOENT`). `commit()`
+  s'arrête avant d'écrire quoi que ce soit si un fichier de la base est
+  dans cet état ; `build_index()` fait de même à ses trois endroits, pour
+  un fichier qui cesserait de s'ouvrir en cours de commit. Les entrées
+  restent en attente dans `database_tmp.tcd` et le commit est retenté.
+  Une base absente est toujours créée, une base illisible toujours
+  remplacée.
+- **Résultat** (simulateur, base de 118 entrées, 49 en attente, un
+  fichier rendu impossible à ouvrir par `chmod 000`, un démarrage) :
+
+  | Cas | Avant | Après |
+  |---|---|---|
+  | maître verrouillé | effacé et recréé, les 49 en tête | 11 fichiers identiques à l'octet, `tmp` gardé |
+  | index des titres verrouillé | index 0 à 2 et maître réécrits, base marquée propre | 11 fichiers identiques, `tmp` gardé |
+  | déverrouillé, démarrage suivant | — | 167 entrées, mêmes fichiers qu'un commit sans incident |
+  | rien de verrouillé | 167 entrées | 167 entrées |
+  | maître à l'en-tête écrasé | remplacé | remplacé |
+  | maître absent, index restés | recréée | recréée |
+  | aucune base | 118 entrées | 118 entrées, fichiers identiques |
+
+  Les deux `O_TRUNC` ne se montrent pas au simulateur : il faut qu'un
+  descripteur se libère entre deux ouvertures. Sur l'appareil, en
+  non-régression : 20 pistes posées, indexées et fusionnées par Auto
+  Update, 4 637 + 20 = 4 657 entrées, maître propre, rien en attente,
+  aucune reconstruction, base jamais sortie de l'état prêt.
+
 ### Un commit au démarrage ne perd plus la bibliothèque
 - **Portée** : générique (`firmware/font.c`) et interface
   (`apps/shell/shell.c`, `shell_boot()`, `boot_status()`).

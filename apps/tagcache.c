@@ -659,6 +659,48 @@ static int NO_INLINE remove_db_file(const char* filename)
     return remove(buf);
 }
 
+/* A database file that is there and would not open: no file handle
+ * left, a disk error. Neither a missing one, which is to create, nor
+ * one that opens on something else than a database, which is to
+ * replace: this one may be whole, and what would be created in its
+ * place holds the new entries alone. */
+static bool NO_INLINE db_file_stuck(const char* filename)
+{
+    int fd = open_db_fd(filename, O_RDONLY);
+
+    if (fd >= 0)
+    {
+        close(fd);
+        return false;
+    }
+
+    return errno != ENOENT;
+}
+
+/* the same of an index file, by its tag */
+static bool NO_INLINE tag_file_stuck(int tag)
+{
+    char name[sizeof(TAGCACHE_FILE_INDEX) + 8];
+
+    snprintf(name, sizeof(name), TAGCACHE_FILE_INDEX, tag);
+    return db_file_stuck(name);
+}
+
+/* and of any file of the database */
+static bool db_stuck(void)
+{
+    if (db_file_stuck(TAGCACHE_FILE_MASTER))
+        return true;
+
+    for (int tag = 0; tag < TAG_COUNT; tag++)
+    {
+        if (!TAGCACHE_IS_NUMERIC(tag) && tag_file_stuck(tag))
+            return true;
+    }
+
+    return false;
+}
+
 /* the database unusable from here on, the cause kept for the journal */
 static void tc_unready(int why, int tag, int rc)
 {
@@ -3025,6 +3067,13 @@ static int build_index(int index_type, struct tagcache_header *h, int tmpfd)
         commit_entry_count += tcmh.tch.entry_count;
         close(masterfd);
     }
+    else if (db_file_stuck(TAGCACHE_FILE_MASTER))
+    {
+        /* its entries are all still there: the commit fails, the new
+         * ones kept waiting for the next try */
+        logf("master file out of reach");
+        return -2;
+    }
     else
         remove_files(); /* Just to be sure we are clean. */
 
@@ -3156,6 +3205,12 @@ static int build_index(int index_type, struct tagcache_header *h, int tmpfd)
          * Note: although we are creating a file under the db path, it must
          * already exist by this point so no mkdir is required.
          */
+        if (tag_file_stuck(index_type))
+        {
+            logf(TAGCACHE_FILE_INDEX " out of reach", index_type);
+            return -2;
+        }
+
         fd = open_pathfmt(build_idx_buf, build_idx_bufsz,
                           O_WRONLY | O_CREAT | O_TRUNC,
                           "%s/" TAGCACHE_FILE_INDEX,
@@ -3184,6 +3239,15 @@ static int build_index(int index_type, struct tagcache_header *h, int tmpfd)
 
     if (masterfd < 0)
     {
+        /* only when there is none: one that opened a moment ago, for
+         * the count above, is not to be emptied for failing to now */
+        if (errno != ENOENT)
+        {
+            logf("master file out of reach for R/W");
+            close(fd);
+            return -2;
+        }
+
         logf("Creating new DB");
         masterfd = open_db_fd(TAGCACHE_FILE_MASTER, O_WRONLY | O_CREAT | O_TRUNC);
 
@@ -3615,6 +3679,19 @@ static bool commit(void)
 
     /* Fully initialize existing headers (if any) before going further. */
     tc_stat.ready = check_all_headers();
+
+    /* One of its files there and out of reach, the database is neither
+     * to merge with nor to replace, and not ready it would not even be
+     * marked dirty below: the index files before the one that fails
+     * would be rewritten, and written again by the next try. Nothing is
+     * touched, the new entries wait. */
+    if (!tc_stat.ready && db_stuck())
+    {
+        logf("database out of reach");
+        close(tmpfd);
+        tc_phase(was_phase);
+        return false;
+    }
 
 #ifdef HAVE_EEPROM_SETTINGS
     remove_db_file(TAGCACHE_STATEFILE);

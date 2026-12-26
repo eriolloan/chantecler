@@ -45,10 +45,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   laissait un fichier ouvert à chaque chargement raté, l'écran de
   démarrage en ratait huit quatre fois par seconde pendant que le commit
   tenait la mémoire, et le commit n'avait plus de descripteur pour ses
-  index. Reste, non traité : `build_index()` efface toute la base dès
-  que l'ouverture du maître échoue, quelle qu'en soit la raison
-  (`apps/tagcache.c`, « Just to be sure we are clean »). Les notes
-  d'enquête d'origine suivent.
+  index. `build_index()`, qui effaçait toute la base dès que l'ouverture
+  du maître échouait, ne le fait plus que pour une base absente ou
+  illisible (« Un fichier de la base qui ne s'ouvre pas n'est plus pris
+  pour absent », CHANGES.md). Les notes d'enquête d'origine suivent.
   Relevé le 26/12 sur l'appareil, en provoquant l'écran ci-dessus : deux secondes
   de barre, puis le shell sans polices du thème (« Fonts missing: UI
   font »), « Database not ready », ni compteurs ni pochettes. Au
@@ -143,6 +143,26 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   lecture du code. Le message nomme désormais les tâches en attente et
   l'adresse de la ressource ; le firmware de chaque build installé est
   gardé dans `~/.cache/rockbox-ipod6g-elf/` pour décoder l'adresse.
+- **Bug : branché peu après un démarrage, le disque ne se présente pas**
+  (relevé le 26/12 dans le journal du noyau de l'hôte, 48 branchements
+  de la journée). L'iPod s'énumère tout de suite (« USB Mass Storage
+  device detected ») mais ne répond pas aux commandes SCSI : 1 s
+  d'ordinaire, et quatre fois 35 s (17:10), puis jamais en 135 s
+  (17:15), 62 s (18:45) et 315 s (19:07), débranché à chaque fois.
+  Rebranché dans la foulée : 6 s, 18 s, 31 s, puis 1 s au branchement
+  suivant. Les deux derniers suivaient un redémarrage par MENU+SELECT ;
+  les deux premiers ne sont pas rattachés à un geste. Trois builds
+  installés entre-temps, donc pas une régression du dernier.
+  - Le disque n'est cédé à l'hôte qu'une fois que chaque tâche a
+    acquitté `SYS_USB_CONNECTED` : l'une d'elles est occupée après le
+    démarrage. Laquelle, non établi. Le scan de la base s'interrompt
+    (`check_event_queue`) mais pas un commit en cours d'écriture ; le
+    chargeur de pochettes rend la main entre deux travaux (2,7 s au
+    plus) ; restent le dircache, qui se construit à ce moment-là, et le
+    panic ci-dessus, peut-être le même défaut.
+  - Pour l'attraper : `frames.txt` ne dit pas quelle tâche a tardé à
+    acquitter. Le noter au branchement (durée entre l'événement et le
+    dernier acquittement, nom de la tâche) le dirait au premier essai.
 - **Menu contextuel** : fait (maquettes MC1-MC7). SELECT maintenu l'ouvre
   comme un niveau de plus. Bibliothèque : Play Next, Queue (le « Add » de
   Rockbox), Album Info / Track Info ; épisodes : Mark Played, Play Next,
