@@ -2396,7 +2396,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime)
     char tracknumfix[3];
     int offset = 0;
     int path_length = strlen(path);
-    bool has_artist;
+    bool has_albumartist;
     bool has_grouping;
 
     DB_LOG("file", path);
@@ -2493,8 +2493,11 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime)
     entry.tag_offset[tag_mtime] = mtime;
 
     /* String tags. */
-    has_artist = id3.artist != NULL
-        && strlen(id3.artist) > 0;
+    /* the artist a track is filed under: the one the album names, else
+       the track's own (the tags are read before ADD_TAG fills the empty
+       ones with <Untagged>) */
+    has_albumartist = id3.albumartist != NULL
+        && strlen(id3.albumartist) > 0;
     has_grouping = id3.grouping != NULL
         && strlen(id3.grouping) > 0;
 
@@ -2506,13 +2509,13 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime)
     ADD_TAG(entry, tag_composer, &id3.composer);
     ADD_TAG(entry, tag_comment, &id3.comment);
     ADD_TAG(entry, tag_albumartist, &id3.albumartist);
-    if (has_artist)
+    if (has_albumartist)
     {
-        ADD_TAG(entry, tag_virt_canonicalartist, &id3.artist);
+        ADD_TAG(entry, tag_virt_canonicalartist, &id3.albumartist);
     }
     else
     {
-        ADD_TAG(entry, tag_virt_canonicalartist, &id3.albumartist);
+        ADD_TAG(entry, tag_virt_canonicalartist, &id3.artist);
     }
     if (has_grouping)
     {
@@ -2536,13 +2539,13 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime)
     write_item(id3.composer);
     write_item(id3.comment);
     write_item(id3.albumartist);
-    if (has_artist)
+    if (has_albumartist)
     {
-        write_item(id3.artist);
+        write_item(id3.albumartist);
     }
     else
     {
-        write_item(id3.albumartist);
+        write_item(id3.artist);
     }
     if (has_grouping)
     {

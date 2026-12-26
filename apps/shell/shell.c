@@ -1206,7 +1206,9 @@ static uint32_t album_key(const char *album, const char *artist);
 static bool load_tags(struct column *c)
 {
     static const int tag_of[] = {
-        [K_ARTISTS] = tag_artist, [K_ALBUMS] = tag_album,
+        /* an artist is the one an album names (canonicalartist is the
+           albumartist tag, the track's own artist where it is missing) */
+        [K_ARTISTS] = tag_virt_canonicalartist, [K_ALBUMS] = tag_album,
         [K_GENRES] = tag_genre, [K_TRACKS] = tag_title,
     };
     struct tagcache_search tcs;
@@ -1218,7 +1220,8 @@ static bool load_tags(struct column *c)
        an artist's tracks, which only a menu loads, go album by album too */
     bool all_albums = c->kind == K_ALBUMS && !c->nfilt;
     bool genre_tracks = c->kind == K_TRACKS && c->nfilt
-                        && (c->filt_tag[0] == tag_genre || c->filt_tag[0] == tag_artist);
+                        && (c->filt_tag[0] == tag_genre
+                            || c->filt_tag[0] == tag_virt_canonicalartist);
     c->two = all_albums || genre_tracks;
 
     if (!rb->tagcache_search(&tcs, tag_of[c->kind]))
@@ -12789,8 +12792,8 @@ static void header_base(int d)
 {
     struct column *c = &cols[d];
     char count[48];
-    const char *noun = c->kind == K_ARTISTS ? "artists" : c->kind == K_ALBUMS ? "albums"
-                     : c->kind == K_GENRES ? "genres" : "tracks";
+    const char *noun = c->kind == K_ARTISTS ? "artist" : c->kind == K_ALBUMS ? "album"
+                     : c->kind == K_GENRES ? "genre" : "track";
     if (c->kind == K_ROOT)
     {
         struct tagcache_stat *st = rb->tagcache_get_stat();
@@ -12924,7 +12927,7 @@ static void header_base(int d)
                       : cols[d - 1].items[cols[d - 1].sel].name, "", count);
         return;
     }
-    rb->snprintf(count, sizeof(count), "%d %s", c->count, noun);
+    fmt_count(count, sizeof(count), c->count, noun);
     /* how the column was reached, or what it belongs to */
     const struct column *up = &cols[d - 1];
     if (up->kind == K_ROOT)
@@ -13848,14 +13851,14 @@ static void book_resume(void)
    that artist's */
 static void cat_filters(const struct column *c, int k, struct column *n)
 {
-    n->filt_tag[0] = c->kind == K_ARTISTS ? tag_artist
+    n->filt_tag[0] = c->kind == K_ARTISTS ? tag_virt_canonicalartist
                    : c->kind == K_GENRES ? tag_genre : tag_album;
     n->filt_seek[0] = c->items[k].seek;
     n->nfilt = 1;
     n->gpat = c->kind == K_GENRES ? c->items[k].file : NULL;
-    if (c->kind == K_ALBUMS && c->nfilt && c->filt_tag[0] == tag_artist)
+    if (c->kind == K_ALBUMS && c->nfilt && c->filt_tag[0] == tag_virt_canonicalartist)
     {
-        n->filt_tag[1] = tag_artist;
+        n->filt_tag[1] = tag_virt_canonicalartist;
         n->filt_seek[1] = c->filt_seek[0];
         n->nfilt = 2;
     }
@@ -16188,7 +16191,7 @@ static void home_scan(void)
     {
         lib_tracks = st->total_entries;
         lib_albums = count_unique(tag_album);
-        lib_artists = count_unique(tag_artist);
+        lib_artists = count_unique(tag_virt_canonicalartist);
         /* the panels' walks, away from the keypress */
         scans_owed |= OWE_POD | OWE_BOOK;
     }

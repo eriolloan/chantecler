@@ -463,6 +463,41 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Music › Artist liste les artistes d'album
+- **Portée** : `apps/tagcache.c` (construction de la base) et
+  `apps/shell/shell.c` (`load_tags`, `cat_filters`, `home_scan`).
+- **Constat** : Artist listait l'artiste de *piste*. Une compilation
+  dont chaque piste porte son invité apparaissait sous autant
+  d'artistes, et l'artiste d'album, le seul sous lequel l'album se
+  range, n'était listé nulle part.
+- **Correction** : la liste et ses filtres passent au tag
+  `canonicalartist`, et ce tag est désormais construit comme
+  « l'artiste sous lequel la piste est rangée » : l'artiste d'album
+  quand il est renseigné, l'artiste de piste sinon (le cœur le
+  construisait dans l'autre sens). Les lignes de détail, elles, gardent
+  l'artiste de la piste : une piste reste nommée par qui la joue.
+- **Résultat** (simulateur) : une compilation ajoutée à la base de test
+  (album « Compil Album », artiste d'album « Various Hosts », trois
+  pistes d'invités différents) donne une seule entrée « Various Hosts »
+  dans Artist, un album dessous, ses trois pistes ; les invités ne sont
+  plus listés. Dans Add Tracks, cocher l'artiste coche bien ses trois
+  pistes. Les 13 autres artistes de la base, qui n'ont pas de tag
+  d'artiste d'album, sont inchangés.
+- **À faire une fois sur l'appareil** : le tag est écrit à la
+  construction de la base. Tant qu'elle n'est pas refaite, Artist liste
+  encore les artistes de piste. Settings › General › Rebuild Library
+  la refait en gardant les compteurs de lecture.
+
+### Le compte d'une liste s'accorde
+- **Portée** : `apps/shell/shell.c` (`header_base`).
+- **Constat** : l'en-tête d'une liste écrivait « 1 albums », « 1
+  artists », « 1 genres » : le nom était déjà au pluriel et le nombre
+  n'était pas regardé.
+- **Correction** : le nom est au singulier et passe par `fmt_count()`,
+  qui accorde et sépare les milliers comme ailleurs dans l'interface.
+- **Résultat** : « 1 album » sous Various Hosts, « 51 albums » sous
+  All music.
+
 ### La racine de Music ne prend que la largeur de ses mots
 - **Portée** : interface. `apps/shell/shell.c` (`root_pair()`,
   `root_lab_w()`, `hdr_nat()`, `root_w()`, `act_x()`, `slot()`,
