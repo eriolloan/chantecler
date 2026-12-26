@@ -1375,6 +1375,46 @@ void w_check(int x, int cy, unsigned c, int alpha)
     capsule((x + 4) * 64, (cy + 4) * 64, (x + 11) * 64, (cy - 5) * 64, 77, c, alpha);
 }
 
+/* a filled disc of radius r (1/64 px), centred in the viewport */
+void w_dot(int cx, int cy, int r, unsigned c, int alpha)
+{
+    int x = (cx + clip_x) * 64 + 32, y = (cy + clip_y) * 64 + 32;
+    capsule(x, y, x, y, r, c, alpha);
+}
+
+/* done of all as an arc clockwise from 12 o'clock, the rest of the ring
+   in the same colour at track_a (0..256), so it reads on a selected row
+   as on a plain one. Centre in the viewport, centre radius r and half
+   stroke hw in 1/64 px. A share that has begun always shows an arc, and
+   only a whole one closes the ring */
+void w_ring(int cx, int cy, int r, int hw, long done, long all,
+            unsigned c, int track_a, int alpha)
+{
+    int ang = all > 0 ? (int)((int64_t)1024 * done / all) : 0;
+    if (done > 0 && done < all)
+        ang = clampi(ang, 128, 960);
+    uint32_t cs = spread(c);
+    int x64 = (cx + clip_x) * 64 + 32, y64 = (cy + clip_y) * 64 + 32, ro = r + hw;
+    int x0 = MAX((x64 - ro) >> 6, bl_x0), x1 = MIN((x64 + ro) >> 6, bl_x1 - 1);
+    int y0 = MAX((y64 - ro) >> 6, bl_y0), y1 = MIN((y64 + ro) >> 6, bl_y1 - 1);
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++)
+        {
+            int dx = (x << 6) + 32 - x64, dy = (y << 6) + 32 - y64;
+            int d = isqrt(dx * dx + dy * dy);
+            int cv = cov64(hw - (d > r ? d - r : r - d));
+            if (!cv)
+                continue;
+            /* the arc's two edges are sampled four times a pixel: a ring
+               this small shows their steps otherwise */
+            int lit = 0;
+            for (int s = 0; s < 4; s++)
+                lit += angle_cw(dx + (s & 1 ? 16 : -16), dy + (s & 2 ? 16 : -16)) < ang;
+            int pa = track_a + (256 - track_a) * lit / 4;
+            blend_at(x, y, cs, (uint32_t)(((cv * alpha) >> 4) * pa) >> 13);
+        }
+}
+
 /* a segment with round ends, anti-aliased, kept inside the clip; ends and
    half width in 1/64 px */
 void capsule(int ax, int ay, int bx, int by, int hw, unsigned c, int alpha)

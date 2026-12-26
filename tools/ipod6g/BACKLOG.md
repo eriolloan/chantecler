@@ -145,11 +145,14 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   place rendue (`act_x()`). Reste ouvert : les listes de la bibliothèque
   elles-mêmes (Artists, Albums, Genres) gardent `COL_W`, et une liste
   passive se décale encore verticalement quand on passe à la suivante.
-- **Indicateurs de lecture des podcasts et des audiobooks** : le carré de
-  7 px d'un épisode neuf (`list_state()`, `apps/shell/shell.c`, dont le
-  commentaire dit déjà « a dot ») est ambigu ; une pastille ronde est
-  plus attendue. Revoir les deux marqueurs ensemble, le neuf et la barre
-  de progression des épisodes, des livres et des chapitres.
+- ~~**Indicateurs de lecture des podcasts et des audiobooks** : le carré
+  de 7 px d'un épisode neuf est ambigu ; une pastille ronde est plus
+  attendue. Revoir les deux marqueurs ensemble, le neuf et la barre de
+  progression des épisodes, des livres et des chapitres.~~ Fait le
+  26/12 : une famille de deux marqueurs de 10 px au bout de la ligne,
+  pastille pleine pour un épisode neuf, anneau dont l'arc est la part
+  écoutée pour un épisode, un livre ou un chapitre entamé (`w_dot`,
+  `w_ring`, `apps/shell/widgets.c`).
 - **Polices CJK** : les polices du thème sont converties pour le latin-1
   seulement (`tools/ipod6g/theme_fonts.py`, `convttf`). À décider avant
   de promettre les titres chinois, japonais ou coréens : jeu de glyphes

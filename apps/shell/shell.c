@@ -3496,7 +3496,11 @@ static void select_row(struct column *c, int s)
 #define STACK_BY    2
 #define STACK_DW    6       /* the stack is that much wider */
 #define STACK_DH    5       /* and taller */
-#define EP_W        28          /* an episode's state, at its row's end */
+#define EP_W        18          /* an episode's state, at its row's end */
+#define EP_DOT      Q6(4)       /* new: a filled dot of that radius */
+#define EP_RING     Q6(4)       /* under way: a ring of that centre radius */
+#define EP_STROKE   Q6(1.1)     /* its half stroke */
+#define EP_TRACK    96          /* what is left of it, of 256 */
 
 /* the lead of a list's labels: the thumbnail, wider by the stack's
    offsets where a row has one */
@@ -7774,24 +7778,27 @@ static void list_check(const struct row *r, const struct row_part *p, int x, int
     w_check(x, y + r->h / 2, mix(C_ACCENT, C_ONSEL, r->cover), r->al);
 }
 
-/* a list row's trail: an episode's state, a dot when new, a bar under
-   way; a book's or a chapter's, a bar under way */
+/* a list row's trail: an episode's state, a dot when new, a ring filled
+   with what was heard when under way; a book's or a chapter's, that same
+   ring. Both are 10 px across, so a row's end keeps its shape whatever
+   the state */
 static void list_state(const struct row *r, const struct row_part *p, int x, int y)
 {
+    (void)p;
     const struct column *c = r->c;
     const struct item *it = r->it;
-    int ew = p->w, ey = y + r->h / 2, rp = r->al;
+    /* the gap to the label is EP_W's slack, the indent p's extra width:
+       the marker sits between them */
+    int cx = x + EP_W - 5, cy = y + r->h / 2, rp = r->al;
     unsigned on = mix(C_ACCENT, C_ONSEL, r->cover);
     if (it->sort == EP_NEW)
-        fill(x + ew - 7, ey - 3, 7, 7, mix(C_BG, on, rp));
+        w_dot(cx, cy, EP_DOT, on, rp);
     else
     {
         /* a book: heard of its length, which is in at */
         int32_t done = c->kind == K_BOOKS ? it->at - it->len : it->at;
         int32_t all = c->kind == K_BOOKS ? it->at : it->len;
-        w_bar(x + 4, ey - 2, ew - 4, 4, 0, done, all,
-              mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), r->cover), rp),
-              mix(C_BG, on, rp));
+        w_ring(cx, cy, EP_RING, EP_STROKE, done, all, on, EP_TRACK, rp);
     }
 }
 
@@ -7897,10 +7904,12 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         int indent = SEL_INDENT * open / 256;
         /* an album's thumbnail leads its label: the two move as one block */
         int th = lead_w(c);
-        /* an episode's state closes its row: a dot when new, a bar under
-           way; a book's or a chapter's, a bar under way */
+        /* an episode's state closes its row: a dot when new, a ring under
+           way; a book's or a chapter's, a ring under way. It keeps the
+           label's inset on its own side, the selection's indent included,
+           so both margins stay equal as the row slides */
         int ew = c->kind == K_EPISODES || c->kind == K_BOOKS || c->kind == K_CHAPTERS
-                 ? EP_W : 0;
+                 ? EP_W + indent : 0;
         /* the category's label is on its way to the title; In Progress's
            alone, its stack and its count go with the list */
         bool morphing = sets_morph && c == &cols[0] && k == c->sel;
@@ -16964,7 +16973,6 @@ static void usb_art(int y, int vis)
    px, each with its coverage and how far along its line it lies (the
    ring's angle clockwise from 12 o'clock, the stroke's length), for it to
    draw itself. */
-#define Q6(v)   ((int)((v) * 64 + 0.5))
 #define TICK_CX Q6(159.5)
 #define TICK_CY Q6(88.5)
 struct tickpx { short x, y, u; unsigned char cov, ring; };

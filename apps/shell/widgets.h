@@ -153,6 +153,9 @@ static inline void blend_at(int x, int y, uint32_t c, uint32_t a)
 /* the share of a pixel inside an edge it is e (1/64 px) within, 0..64 */
 static inline int cov64(int e) { return clampi(e + 32, 0, 64); }
 
+/* px -> the 1/64 px the anti-aliased strokes are drawn in */
+#define Q6(v)   ((int)((v) * 64 + 0.5))
+
 /* the variant the settings ask for, auto's by the clock: true when the
    colours changed */
 bool pal_apply(void);
@@ -260,6 +263,13 @@ void wrap2(const char *s, int f, int w, char l[2][64], int *lines, int *rest);
    fill_r rounds; done BAR_UNKNOWN: a segment sliding by the clock */
 void w_bar(int x, int y, int w, int h, int r, long done, long all,
            unsigned track, unsigned on);
+/* a filled disc of radius r (1/64 px), centred in the viewport */
+void w_dot(int cx, int cy, int r, unsigned c, int alpha);
+/* done of all as an arc clockwise from 12 o'clock, the rest of the ring
+   in the same colour at track_a (0..256); centre radius r and half
+   stroke hw in 1/64 px */
+void w_ring(int cx, int cy, int r, int hw, long done, long all,
+            unsigned c, int track_a, int alpha);
 
 /* ---------- toasts ---------- */
 /* a dark block at the bottom, an icon (the kind's colour; the kind's

@@ -463,6 +463,31 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Podcasts et audiobooks : pastille et anneau au bout de la ligne
+- **Portée** : interface. `apps/shell/widgets.c` (`w_dot`, `w_ring`),
+  `apps/shell/shell.c` (`list_state`, `EP_W`).
+- **Constat** : un épisode neuf était marqué d'un carré de 7 px, ce qui
+  ne se lit pas comme un état, et un épisode, un livre ou un chapitre
+  entamé d'une barre de 24 px par 4, trop pâle sur la ligne
+  sélectionnée. Les deux marqueurs n'avaient rien en commun.
+- **Correction** : une famille de deux marqueurs de 10 px, à la fin de
+  la ligne. Neuf : une pastille pleine Ø 8, anti-aliasée. Entamé : un
+  anneau dont l'arc, dans le sens des aiguilles depuis midi, est la
+  part écoutée ; le reste de l'anneau est la même couleur à 96/256, si
+  bien qu'il se lit aussi bien sur une ligne sélectionnée que sur une
+  ligne ordinaire. Une part commencée montre toujours au moins un
+  huitième de tour, et seule une part entière ferme l'anneau. L'arc est
+  échantillonné quatre fois par pixel, sans quoi ses marches se voient
+  à cette taille. La fin de ligne passe de 28 à 18 px, le titre y gagne,
+  et le marqueur garde du bord droit la marge que le libellé garde du
+  bord gauche — l'indentation de la sélection comprise, donc les deux
+  marges restent égales pendant que la ligne glisse.
+- **Résultat** (simulateur) : pastille des épisodes neufs, anneau d'un
+  épisode en cours (« 2 min left »), d'un livre presque fini
+  (« 5 min left ») et d'un chapitre à peine entamé ; marges mesurées au
+  pixel, 12 px des deux côtés sur la ligne sélectionnée, 4 px sur les
+  autres. Appareil : à confirmer.
+
 ### Le fondu sous la barre d'état part deux pixels plus bas
 - **Portée** : interface. `apps/shell/widgets.c` (`fade_band`),
   `apps/shell/shell.c` (`FADE_SOLID`).
