@@ -31,10 +31,12 @@ iPod:
     make -j8 2>&1 | grep -E "error|warning:" | head
     make install >/dev/null 2>&1; make zip >/dev/null 2>&1; echo IPOD=$?
 
-The generated `Makefile`s no longer call `ccache` (it is not installed),
-and `build-sim/Makefile` points at Homebrew's SDL2 headers and libraries.
-Re-running `tools/configure` would bring `/usr/bin/ccache` and
-`/usr/include/SDL2` back: fix the two lines again if it ever happens.
+The two build directories were configured when `ccache` and `SDL2-devel`
+were still installed, and their `Makefile`s were fixed by hand: no
+`ccache`, Homebrew's SDL2 headers and libraries. A fresh
+`tools/configure` gets both right on its own (it looks `ccache` up in the
+PATH and asks `sdl2-config`), so re-configuring is the simpler cure if a
+build directory ever goes stale.
 
 A clean build prints neither `error` nor `warning:`. Run `git diff --check`
 afterwards.
