@@ -30,8 +30,40 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   suivait était `boot_status()` repeignant sa seule bande sur ce fond
   noir. Sous `HAVE_SHELL`, le commit est rejoué sans question (détail
   dans CHANGES.md). Vérifié au simulateur avec un `database_tmp.tcd`
-  posé avant le démarrage ; à confirmer sur l'appareil, où la barre a de
-  vraies étapes.
+  posé avant le démarrage. Confirmé sur l'appareil le 26/12 :
+  « Updating library » et sa barre sous le logo, au thème, sans dialogue
+  du cœur.
+  - Pour le provoquer : il faut un commit en attente au démarrage, donc
+    un `database_tmp.tcd` garni et rien pour le commiter avant. Auto
+    Update éteint (sinon le scan du retrait de l'USB l'avale), des
+    fichiers aux noms jamais indexés, `database_commit.ignore` posé dans
+    `.rockbox`, Update Library à la main, puis le drapeau retiré par USB
+    et MENU+SELECT. Une base absente ne suffit pas : elle est
+    reconstruite en tâche de fond, sans écran.
+- **Après un commit au démarrage, la base est inutilisable** (relevé le
+  26/12 sur l'appareil, en provoquant l'écran ci-dessus) : deux secondes
+  de barre, puis le shell sans polices du thème (« Fonts missing: UI
+  font »), « Database not ready », ni compteurs ni pochettes. Au
+  branchement suivant la base ne tenait plus que les 199 entrées en
+  attente (`database_idx.tcd` de 426 Ko à 19 128 octets, `commit
+  written`, copie RAM de 70 Ko) : les index avaient été écrits à partir
+  de rien et non fusionnés, ce que signe le « tag file open (tag 12) »
+  du log. Remise d'aplomb en supprimant la base, que le shell
+  reconstruit.
+  - Non reproduit au simulateur : un commit en attente y fusionne bien
+    (118 + 99, puis + 100 entrées), après un arrêt propre comme après un
+    `kill -9`. Vu une fois au premier essai : base entièrement effacée
+    et un `tmp` portant tous les fichiers, ce que donnerait un rebuild
+    dont le commit bute sur le drapeau ; cause non établie.
+  - Pistes : `build_index()` appelle `remove_files()` quand
+    `open_master_fd()` échoue, et rien d'autre qu'un rebuild n'efface la
+    base ; un commit lancé au retrait de l'USB puis coupé par le
+    MENU+SELECT ; `boot_status()` qui charge les polices pendant que le
+    commit tient toute la mémoire.
+  - La prochaine fois, copier `database_*.tcd` à chaque branchement : il
+    a manqué l'état du disque entre les deux démarrages. Le `frames.txt`
+    rapatrié juste après portait les chiffres de la session d'avant, et
+    une copie perd sa date : la relever sur l'appareil.
 
 ## Interface
 
