@@ -250,10 +250,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   que la copie RAM n'a pas ; la recherche relit alors le tag des chemins
   sur le disque.~~ Corrigé le 23/12 (`find_index` : la copie RAM fait
   foi). Confirmé sur l'appareil le 23/12.
-- **Lancer depuis une playlist : la vignette vole vers Now Playing**
+- ~~**Lancer depuis une playlist : la vignette vole vers Now Playing**
   (idée du 23/12) : la vignette de la ligne partirait vers la pochette
   de Now Playing, comme le fait la pochette d'en-tête d'un album.
-  Aujourd'hui la pochette monte en fondu.
+  Aujourd'hui la pochette monte en fondu.~~ Fait le 26/12 (`art_fly_ok`,
+  détail dans CHANGES.md), partout où la ligne montre la même pochette
+  que Now Playing.
 - ~~**Les pistes jouées depuis une playlist ne sont pas reconnues par la
   base** (23/12, lu dans le code) : leur chemin n'a pas de volume
   (`/Music/…` contre `/<HDD0>/Music/…`), la recherche par chemin échoue.

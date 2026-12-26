@@ -463,6 +463,30 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### La vignette de la ligne vole vers Now Playing
+- **Portée** : interface. `apps/shell/shell.c` (`row_cover_of()`,
+  `np_cover()`, `art_fly_ok()`, `scene_build()`, `draw_column()`,
+  `launch_ask()`, `np_toggle()`).
+- **Constat** : la pochette de Now Playing ne volait que depuis l'en-tête
+  d'un niveau qui en porte une (les pistes d'un album, les épisodes d'une
+  émission). Partout ailleurs — une piste de playlist, les pistes d'un
+  genre — elle montait en fondu alors que la même pochette était sous les
+  yeux, en vignette, dans la ligne qu'on venait de choisir.
+- **Correction** : quand le niveau n'a pas de pochette à lui, la vignette
+  de la ligne sélectionnée devient l'autre bout du vol
+  (`NID(ND_ART, 0)`), à condition de montrer exactement la pochette que
+  Now Playing va montrer — clés comparées, celle de la ligne contre celle
+  de la piste lancée. La ligne laisse alors sa place vide le temps du vol,
+  comme elle le fait déjà pour la pile d'une playlist, et le retour par
+  MENU rejoue le vol à l'envers, sans la feuille qui descend.
+  Les lignes à pile (playlists, In Progress, Recent) gardent leur propre
+  vol ; à clés différentes, le fondu d'avant reste.
+- **Résultat** (simulateur) : vol capturé image par image au ralenti
+  (×6 et ×30) à l'aller et au retour depuis une piste de playlist — la
+  pochette part de la vignette, grandit jusqu'à sa place, et la ligne ne
+  montre pas deux fois sa pochette ; le vol de l'en-tête d'un album est
+  inchangé. Appareil : à confirmer.
+
 ### Interrupteurs, curseurs et segments fondent pour de vrai
 - **Portée** : interface. `apps/shell/widgets.c` (`w_slide`,
   `draw_switch`, `w_seg`).

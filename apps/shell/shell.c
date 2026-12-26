@@ -6242,6 +6242,9 @@ static unsigned long tk_t0;
 static bool view_push;
 static bool tk_on;
 static bool art_rides;      /* the cover leaves with the sheet, not alone */
+/* the flight's browser end is the selected row's thumbnail, not a cover
+   of the level's own: on while the flight lasts */
+static bool art_fly;
 
 enum fxrole { FX_PAIR, FX_IN, FX_OUT };
 /* off: the missing end of a one-sided node is synthesized from its own
@@ -6359,6 +6362,64 @@ static bool row_thumb(int k, int *x, int *y)
     *y = top + (h - pq_gap(c, k) - THUMB_S
                 - (c->kind == K_PLAYLISTS || ip_row(c, k) ? STACK_DH : 0)) / 2;
     return *y > s.top - THUMB_S && *y < LCD_HEIGHT;
+}
+
+/* the cover of row k, when the row draws a plain thumbnail: a stack
+   flies as a stack (ND_STACK), and New Playlist's plus is no cover */
+static bool row_cover_of(const struct column *c, int k, uint32_t *key, uint32_t *ukey)
+{
+    const struct item *it = &c->items[k];
+    if (!thumbs_in(c) || !it->file || c->kind == K_PLAYLISTS
+        || rc_prev(c, k) || ip_row(c, k) || (c == lift.c && psel.moving && k == c->sel))
+        return false;
+    *key = it->key;
+    *ukey = 0;
+    if (c->kind == K_EPISODES || (c->kind == K_QUEUE && is_episode(it->file)))
+    {
+        *key = ep_key(it->file);
+        *ukey = it->key;
+    }
+    return true;
+}
+
+/* the cover Now Playing shows: the track being launched, the one
+   playing, or the one a resume would take up */
+static void np_cover(uint32_t *key, uint32_t *ukey, int32_t *seek)
+{
+    struct mp3entry *id3 = playing_id3();
+    *key = 0;
+    *ukey = 0;
+    /* launching, resuming: the track is not loaded yet, its cover is
+       known */
+    if (pend_on)
+    {
+        *key = pend_key;
+        *ukey = pend_show;
+    }
+    else if (id3)
+        track_cover(id3, key, ukey);
+    else if (resume_ok)
+    {
+        *key = resume_key;
+        *ukey = resume_show;
+    }
+    *seek = pend_on ? -5 : id3 ? -1 : -2;
+}
+
+/* a level with a cover of its own flies that one; everywhere else the
+   thumbnail of the selected row stands in for it, as long as it is the
+   very same cover: a playlist's track, a genre's, a flat episode */
+static bool art_fly_ok(void)
+{
+    const struct column *c = &cols[depth];
+    uint32_t key, ukey, nkey, nukey;
+    int32_t seek;
+    int x, y;
+    if (home_on || view || art_at(depth) || !c->count)
+        return false;
+    np_cover(&nkey, &nukey, &seek);
+    return nkey && row_cover_of(c, c->sel, &key, &ukey) && key == nkey && ukey == nukey
+           && row_thumb(c->sel, &x, &y);
 }
 
 /* a stack's cover: an episode's is keyed by its file, on its show's */
@@ -6488,22 +6549,7 @@ static int scene_build(struct node *out)
            flying to the browser's slot above a sheet that hides everything */
         p = nd(out, &n, NID(ND_ART, art_rides ? 1 : 0), !art_rides);
         p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
-        struct mp3entry *id3 = playing_id3();
-        /* launching, resuming: the track is not loaded yet, its cover is
-           known */
-        if (pend_on)
-        {
-            p->rect.key = pend_key;
-            p->rect.ukey = pend_show;
-        }
-        else if (id3)
-            track_cover(id3, &p->rect.key, &p->rect.ukey);
-        else if (resume_ok)
-        {
-            p->rect.key = resume_key;
-            p->rect.ukey = resume_show;
-        }
-        p->rect.seek = pend_on ? -5 : id3 ? -1 : -2;
+        np_cover(&p->rect.key, &p->rect.ukey, &p->rect.seek);
     }
     else if (home_on)
     {
@@ -6534,6 +6580,20 @@ static int scene_build(struct node *out)
         p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
         art_rect(depth, &p->rect.x, &p->rect.y, &p->rect.w, &p->rect.h);
         art_of_level(depth, &p->rect.key, &p->rect.seek, &p->rect.ukey);
+    }
+    else if (!view && art_fly)
+    {
+        /* no cover on this level: the selected row's thumbnail is the
+           other end of Now Playing's flight */
+        int x, y;
+        if (row_thumb(cols[depth].sel, &x, &y))
+        {
+            p = nd(out, &n, NID(ND_ART, 0), false);
+            p->rect.x = x;
+            p->rect.y = y;
+            p->rect.w = p->rect.h = THUMB_S;
+            np_cover(&p->rect.key, &p->rect.ukey, &p->rect.seek);
+        }
     }
     if (np_open)
     {
@@ -7939,7 +7999,8 @@ static void draw_column(struct column *c, const struct slotpos *sa,
            drawn by the flight */
         bool flying = ((c->kind == K_PLAYLISTS || ip_row(c, k)) && stack_pair && k == c->sel)
                       || ((c->kind == K_PLTRACKS || ip_list(c)) && k < 2
-                          && (stack_pair >> k & 1));
+                          && (stack_pair >> k & 1))
+                      || (art_fly && c == &cols[depth] && k == c->sel);
         if (th)
             r.lead = (struct row_part){ .kind = flying ? RP_SPACE : RP_CUSTOM, .w = th,
                                         .draw = list_thumb };
@@ -13791,6 +13852,7 @@ static void launch_ask(int kind, const struct column *c, bool one, const struct 
     pend_set(it, kind == LA_PLFILE, el);
     snd_req = *rb->current_tick;
     art_rides = false;      /* the cover flies in, it does not ride */
+    art_fly = art_fly_ok();
     scene_capture();
     np_open = true;
     np_quick = false;
@@ -15186,10 +15248,12 @@ static void np_toggle(bool open)
 {
     if (np_open == open)
         return;
-    /* the level underneath shows the cover: closing is the opening
-       flight played backwards, with no sheet. Otherwise the sheet
-       slides down and wipes the cover on its way. */
-    bool fly = !open && !home_on && art_at(depth);
+    /* the level underneath shows the cover, as a cover of its own or in
+       the selected row's thumbnail: closing is the opening flight played
+       backwards, with no sheet. Otherwise the sheet slides down and
+       wipes the cover on its way. */
+    art_fly = art_fly_ok();
+    bool fly = !open && !home_on && (art_at(depth) || art_fly);
     art_rides = !open && !fly;
     /* the capture blends the transition under way: it comes before go() */
     scene_capture();
@@ -15683,7 +15747,10 @@ static bool update(unsigned long now)
     if (tk_on)
     {
         if ((int)((now - tk_t0) / 1000) >= tk_total[tkind])
+        {
             tk_on = false;
+            art_fly = false;    /* the row draws its own thumbnail again */
+        }
         anim = true;
     }
     if (edit_p != tw_edit.to)
