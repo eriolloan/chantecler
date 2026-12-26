@@ -144,8 +144,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   gauche, ses libellés ferrés à droite ; la liste de droite prend la
   place rendue (`act_x()`). Et le 26/12, cette liste de droite s'arrête
   à `LIST_R`, la marge que toutes les autres listes respectent, au lieu
-  de `ACTIVE_X + COL_W`. Reste ouvert : une liste passive se décale
-  encore verticalement quand on passe à la suivante.
+  de `ACTIVE_X + COL_W`. Le même jour, la racine passive garde le haut
+  et l'ancrage qu'elle avait active (`root_top()`), et la liste de
+  droite prend sa première ligne pour ligne de focus (`root_focus()`) :
+  plus de saut vertical à l'ouverture du niveau.
 - ~~**Indicateurs de lecture des podcasts et des audiobooks** : le carré
   de 7 px d'un épisode neuf est ambigu ; une pastille ronde est plus
   attendue. Revoir les deux marqueurs ensemble, le neuf et la barre de

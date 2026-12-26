@@ -6002,6 +6002,13 @@ static int list_top(int d)
     return MAX(hdr_bottom(d) + 8, art_at(d) ? ART2_Y + ART2_H + 4 : 0);
 }
 
+/* the root rests at its top, its selection moving down it, and it keeps
+   that place once it is passive: so the two-list level hangs on its
+   grid, the list beside it taking the root's first row as its focus
+   line, and nothing slides vertically as the level opens */
+static int root_top(int d) { return hdr_bottom(d) + 4; }
+static int root_focus(int d) { return root_top(d) + 4 + row_sel(&cols[0]) / 2; }
+
 static struct slotpos slot(int i, int d)
 {
     struct slotpos s;
@@ -6021,13 +6028,15 @@ static struct slotpos slot(int i, int d)
             /* as wide as its words, against the screen's left edge */
             s.w = root_w(d);
             s.x = 0;
+            s.top = root_top(d);
+            s.anchor = 0;
         }
     }
     if (d == 0)
     {
         s.x = i == 0 ? HOME_X : LCD_WIDTH + 8;
         if (i == 0)
-            s.top = hdr_bottom(0) + 4;
+            s.top = root_top(0);
         if (i == 0 && (cols[0].kind == K_SHOWS || cols[0].kind == K_PLAYLISTS
                        || cols[0].kind == K_BOOKS))
         {
@@ -6061,6 +6070,8 @@ static struct slotpos slot(int i, int d)
     {
         s.x = act_x(d);
         s.w = LIST_R - s.x;     /* the room the root freed, up to the margin */
+        if (root_pair(d))
+            s.focus = root_focus(d);
         if (cols[d].kind == K_MENU || at_pane(d))
             s.top = ptop;   /* its rows pass under the header, not over it */
     }

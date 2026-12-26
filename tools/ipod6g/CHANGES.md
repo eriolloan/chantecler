@@ -463,6 +463,28 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### La racine ne saute plus quand elle devient passive
+- **Portée** : interface. `apps/shell/shell.c` (`slot()`, `root_top()`,
+  `root_focus()`).
+- **Constat** : la racine de Music et celle d'Add Tracks sont posées à
+  leur haut quand elles sont actives, la sélection descendant le long de
+  la liste (`anchor` 0) ; en devenant passives elles passaient à
+  `anchor` 256 et `grid_focus()` recentrait la ligne sélectionnée sur la
+  ligne de focus. Le libellé choisi glissait donc de neuf pixels en
+  ouvrant le niveau à deux listes, et de beaucoup plus pour un libellé
+  du bas.
+- **Correction** : passive, la racine garde le haut et l'ancrage qu'elle
+  avait active (`root_top()`), et c'est la liste de droite qui vient se
+  poser sur sa grille : sa ligne de focus est la première ligne de la
+  racine (`root_focus()`). Rien ne bouge verticalement et les deux
+  colonnes partagent leurs lignes.
+- **Résultat** (simulateur) : mesuré au pixel, la boîte de sélection de
+  la racine est à 95–126 avant comme après l'ouverture pour Artist,
+  Album et Genre, à 80–111 dans Add Tracks, et la première ligne de la
+  liste de droite tombe sur la même bande. Reste le cas de Recent, dont
+  le sous-titre du niveau deux tient sur deux lignes : l'en-tête
+  grandit de quinze pixels et la liste suit. Appareil : à confirmer.
+
 ### Les listes de la bibliothèque s'arrêtent toutes à la même marge
 - **Portée** : interface. `apps/shell/shell.c` (`slot()`, `LIST_L`,
   `LIST_R`).
