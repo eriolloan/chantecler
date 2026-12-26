@@ -5828,12 +5828,34 @@ static bool at_pane(int d)
 /* under the title on levels 0-1; deeper the title is gone and the name
    heads the screen in the headline font */
 static int hdr_y(int d) { return titled(d) ? HDR_Y : HDR_Y2; }
+static bool root_pair(int d);
+static int root_lab_w(void);
+/* the longest word of a text: no block of it can be narrower */
+static int word_w(const char *s, int f)
+{
+    char w[64];
+    int best = 0;
+    while (*s)
+    {
+        const char *e = s;
+        while (*e && *e != ' ')
+            e++;
+        int n = MIN((int)(e - s), (int)sizeof(w) - 1);
+        rb->memcpy(w, s, n);
+        w[n] = '\0';
+        best = MAX(best, text_w(w, f));
+        s = *e ? e + 1 : e;
+    }
+    return best;
+}
 static int hdr_w(int d)
 {
     if (d == 0 || at_pane(d) || at_exit(d))
         return LCD_WIDTH - 2 * HOME_X;
     if (art_at(d))
         return ART2_X - HOME_X - 8;
+    if (root_pair(d))
+        return root_lab_w();    /* beside the root: as narrow as its labels */
     return wide_at(d) || cols[d].kind == K_MENU ? LCD_WIDTH - 2 * HOME_X
                                                 : ACTIVE_X - HOME_X - 12;
 }
@@ -5877,13 +5899,76 @@ static void set_header(int d, const char *ctx, const char *sub, const char *coun
 {
     struct header *h = &hdrs[d];
     h->font = titled(d) ? F_LIST : F_HEAD;
-    wrap2(ctx, h->font, hdr_w(d), h->ctx, &h->lines, NULL);
-    rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hdr_w(d))), sizeof(h->sub));
+    int hw = hdr_w(d);
+    /* beside the root the block is as narrow as the labels and the count
+       under it need. Its context line keeps its line while it is no
+       wider than the labels' own box, and is broken at a space past
+       that; a word wider still widens the block, never cut */
+    if (root_pair(d))
+    {
+        int keep = root_lab_w() + SEL_INDENT + 2 * TEXT_INSET;
+        hw = MAX(hw, text_w(count, F_SUB));
+        hw = MAX(hw, MAX(word_w(ctx, h->font), word_w(sub, F_SUB)));
+        if (text_w(ctx, h->font) <= MAX(hw, keep))
+            hw = MAX(hw, text_w(ctx, h->font));
+    }
+    wrap2(ctx, h->font, hw, h->ctx, &h->lines, NULL);
+    rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hw)), sizeof(h->sub));
     rb->strlcpy(h->count, count, sizeof(h->count));
     h->busy = h->hot = h->apart = false;
 }
 
 /* ---------- layout per level ---------- */
+/* Music's root beside a list: two columns, the root's labels flushed
+   right against the screen's left edge */
+static bool root_pair(int d)
+{
+    return d == 1 && cols[0].kind == K_ROOT && !wide_at(1) && !at_exit(1);
+}
+
+/* the width the root's labels need, bold as the selected row draws them */
+static int root_lab_w(void)
+{
+    const struct column *c = &cols[0];
+    int w = 0;
+    for (int k = 0; k < c->count; k++)
+        if (c->items[k].name)
+            w = MAX(w, text_w(c->items[k].name, F_LISTB));
+    return w;
+}
+
+/* what the header block above the root takes, its lines already broken
+   to hdr_w(): where it is full width, under the title, nothing */
+static int hdr_nat(int d)
+{
+    const struct header *h = &hdrs[d];
+    if (at_pane(d))
+        return 0;
+    int w = 0;
+    for (int l = 0; l < h->lines; l++)
+        w = MAX(w, text_w(h->ctx[l], h->font));
+    if (h->sub[0])
+        w = MAX(w, text_w(h->sub, F_SUB));
+    if (h->count[0])
+        w = MAX(w, text_w(h->count, F_SUB) + (h->busy ? 8 + HDR_BAR_W : 0));
+    return w;
+}
+
+/* the left column of a two-column level: the widest of its labels and of
+   the header block over them, the block's left edge where the title's is;
+   its labels are flushed right against its own edge */
+static int root_w(int d)
+{
+    return HOME_X + MAX(root_lab_w(), hdr_nat(d)) + TEXT_INSET;
+}
+
+/* where the active list starts: against the left column, which the
+   header no longer reaches past */
+static int act_x(int d)
+{
+    return root_pair(d) ? root_w(d) + 16 : ACTIVE_X;
+}
+
 /* fol: 256 = the list rests at its top and only scrolls once the
    selection passes the focus line */
 struct slotpos { int x, w, top, focus, anchor, fol, pas; };
@@ -5920,6 +6005,12 @@ static struct slotpos slot(int i, int d)
     {
         s.top = ptop;
         s.focus = grid_focus(ptop, row_sel(&cols[i]));
+        if (root_pair(d) && i == 0)
+        {
+            /* as wide as its words, against the screen's left edge */
+            s.w = root_w(d);
+            s.x = 0;
+        }
     }
     if (d == 0)
     {
@@ -5957,14 +6048,15 @@ static struct slotpos slot(int i, int d)
     }
     if (i == d)
     {
-        s.x = ACTIVE_X;
+        s.x = act_x(d);
+        s.w = ACTIVE_X + COL_W - s.x;   /* the room the root freed */
         if (cols[d].kind == K_MENU || at_pane(d))
             s.top = ptop;   /* its rows pass under the header, not over it */
     }
-    else if (i < d)
+    else if (i < d && !(root_pair(d) && i == 0))
         s.x = at_exit(d) ? -(COL_W + 16) - COL_STEP * (d - 1 - i)
                          : PASSIVE_X - COL_STEP * (d - 1 - i);
-    else
+    else if (i > d)
         s.x = LCD_WIDTH + 8;
     return s;
 }
@@ -12839,9 +12931,11 @@ static void header_base(int d)
     {
         if (c->recent)
         {
+            /* "recently played" takes two lines of its own: a count of
+               the tracks last heard would say nothing more */
             int n = c->count - (c->count && rc_prev(c, 0));
             if (n)
-                rb->snprintf(count, sizeof(count), "%d track%s", n, n == 1 ? "" : "s");
+                count[0] = '\0';
             else
                 rb->strlcpy(count, "No tracks yet", sizeof(count));
         }

@@ -463,6 +463,36 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### La racine de Music ne prend que la largeur de ses mots
+- **Portée** : interface. `apps/shell/shell.c` (`root_pair()`,
+  `root_lab_w()`, `hdr_nat()`, `root_w()`, `act_x()`, `slot()`,
+  `set_header()`, `header_base()`).
+- **Constat** : au niveau à deux listes de Music (Artist / Album /
+  Genre / Recent à gauche, la liste de la bibliothèque à droite), la
+  liste de gauche gardait les 168 px d'une liste active (`COL_W`) et
+  partait donc à −48 px, coupée par le bord de l'écran, pendant que la
+  liste de droite restait tenue à 168 px elle aussi.
+- **Correction** : au niveau à deux listes, la colonne de gauche est
+  large du plus long de ses libellés (mesuré en gras, comme la ligne
+  sélectionnée les dessine) et du bloc d'en-tête au-dessus d'elle, plus
+  les marges ; elle est collée au bord gauche, ses libellés ferrés à
+  droite, le plus long aligné sur le titre et sur l'en-tête. L'en-tête
+  est replié dans cette largeur : sa ligne de contexte garde sa ligne
+  tant qu'elle n'est pas plus large que la boîte des libellés, sinon
+  elle est coupée à une espace (« recently played » passe sur deux
+  lignes), jamais au milieu d'un mot. Recent n'affiche plus le compte
+  de pistes sous ce contexte, qui n'apprenait rien ; « No tracks yet »
+  reste quand la liste est vide. La liste de droite commence contre la
+  colonne de gauche et garde sa hauteur. Add Tracks, dont les deux
+  panneaux sont les mêmes, en profite pareillement.
+- **Résultat** (simulateur, base de test) : la colonne de gauche va du
+  bord à 80 px (Artist), 86 px (Album), 83 px (Genre), 80 px (Recent) et
+  74 px dans Add Tracks ; « Recent » commence à 24 px, comme l'en-tête.
+  La liste de droite part de 96, 102, 99, 96 et 90 px au lieu de 136, et
+  passe de 168 px de large à 208, 202, 205, 208 et 214 px. Les niveaux
+  plus profonds, les podcasts, les livres et les playlists sont
+  inchangés. Appareil : à confirmer.
+
 ### Music › Recent liste les pistes, 100 au plus
 - **Portée** : interface. `apps/shell/shell.c` (`load_recent`,
   `recent_add`, `rc_prev`, `recent_sync`, `queue_build`, `enter`).
