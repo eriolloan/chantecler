@@ -38,8 +38,30 @@ void rtc_init(void)
   tzset();
 }
 
+#ifdef SIMULATOR
+/* Minutes since midnight pinned by the simulator's control fifo, so that
+   captures of the status bar are reproducible; -1 is the host's time */
+int sim_clock_pin = -1;
+#endif
+
 int rtc_read_datetime(struct tm *tm)
 {
+#ifdef SIMULATOR
+    if (sim_clock_pin >= 0)
+    {
+        /* a still clock, on a fixed date */
+        tm->tm_sec = 0;
+        tm->tm_min = sim_clock_pin % 60;
+        tm->tm_hour = sim_clock_pin / 60;
+        tm->tm_mday = 1;
+        tm->tm_mon = 0;
+        tm->tm_year = 126;
+        tm->tm_wday = 4;    /* 2026-01-01, a Thursday */
+        tm->tm_yday = 0;
+        tm->tm_isdst = -1;
+        return 0;
+    }
+#endif
     time_t now = time(NULL);
     *tm = *localtime(&now);
 

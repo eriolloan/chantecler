@@ -1,0 +1,10 @@
+# Music's by-artist level: the full-width count line under the title,
+# two columns below it, and a long artist name cut, never colliding.
+c "key return" "delay 500"
+shot 01-music
+c "key return" "delay 600"
+shot 02-artists
+c "key down" "delay 300"
+shot 03-long-selected
+c "key return" "delay 600"
+shot 04-artist-albums

@@ -7,9 +7,11 @@
 #   k KEY...           press keys: Escape=MENU Return=SELECT space=PLAY
 #                      Up/Down=wheel Left/Right=prev/next
 #   hold KEY SECONDS   long press
-#   shot NAME          screen dump to $SHOTS/NAME.png
+#   shot NAME [GEOM]   screen dump to $SHOTS/NAME.png, cut to WxH+X+Y
 #   burst NAME N SECS  N dumps SECS apart, one strip in $SHOTS/NAME.png
 SIMDIR=${SIMDIR:-$HOME/rockbox-fork/build-sim}
+# the simulator's disk; set SIMROOT to run it on another one (--root)
+SIMDISK=${SIMROOT:-$SIMDIR/simdisk}
 SHOTS=${SHOTS:-/tmp/shots}
 # in the runtime directory, where no other user can lay a fifo first
 SIMFIFO=${SIMFIFO:-${XDG_RUNTIME_DIR:-/tmp}/rockbox-sim.ctrl}
@@ -23,9 +25,10 @@ c() { printf '%s\n' "$@" > "$SIMFIFO"; }
 # detached: closing this shell leaves the simulator running
 simr() {
     simq
-    rm -f "$SIMFIFO" "$SIMDIR"/simdisk/dump*.bmp
+    rm -f "$SIMFIFO" "$SIMDISK"/dump*.bmp
     ( cd "$SIMDIR" && SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
-        setsid nohup ./rockboxui --nobackground --ctrl "$SIMFIFO" > "$SIMLOG" 2>&1 & )
+        setsid nohup ./rockboxui --nobackground ${SIMROOT:+--root "$SIMROOT"} \
+        --ctrl "$SIMFIFO" > "$SIMLOG" 2>&1 & )
     local i
     for i in $(seq 1 60); do
         grep -q "^Control fifo:" "$SIMLOG" 2>/dev/null && break
@@ -51,25 +54,26 @@ hold() { c "down $1" "delay $(awk "BEGIN{printf \"%d\", $2 * 1000}")" "up $1"; }
 sim_dump_wait() {
     local i
     for i in $(seq 1 40); do
-        ls "$SIMDIR"/simdisk/dump*.bmp >/dev/null 2>&1 && { sleep 0.3; return 0; }
+        ls "$SIMDISK"/dump*.bmp >/dev/null 2>&1 && { sleep 0.3; return 0; }
         sleep 0.25
     done
     return 1
 }
 
 shot() {
-    rm -f "$SIMDIR"/simdisk/dump*.bmp
+    rm -f "$SIMDISK"/dump*.bmp
     c "key Keypad_0"
     sim_dump_wait || { echo "no dump"; return 1; }
     local f
-    f=$(ls -t "$SIMDIR"/simdisk/dump*.bmp | head -1)
-    magick "$f" "$SHOTS/$1.png" && rm -f "$SIMDIR"/simdisk/dump*.bmp
+    f=$(ls -t "$SIMDISK"/dump*.bmp | head -1)
+    magick "$f" ${2:+-crop "$2" +repage} "$SHOTS/$1.png" \
+        && rm -f "$SIMDISK"/dump*.bmp
 }
 
 # dumps taken in the same second share a name: each frame is moved out
 # before the next one is asked for
 burst() {
-    local S="$SIMDIR/simdisk" D="$SHOTS/.burst" i f fs=()
+    local S="$SIMDISK" D="$SHOTS/.burst" i f fs=()
     rm -rf "$D"; mkdir -p "$D"
     rm -f "$S"/dump*.bmp
     for i in $(seq 1 "$2"); do

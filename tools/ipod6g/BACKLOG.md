@@ -372,6 +372,13 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     avec une ligne `budget v1:` à clés, seuils dans `budgets.conf`,
     verdict par `verdict.sh` (CHANGES.md « Des budgets de
     performance »).
+  - Scénarios au simulateur (§9.4) posés le 27/12 : `scenarios.sh`
+    run/bless, bibliothèque inventée (`fixture.py`), horloge et
+    batterie épinglées par la fifo, cinq scénarios graines issus de
+    bugs passés, 15 captures de référence identiques au pixel sur
+    deux runs complets (CHANGES.md « Des scénarios au simulateur »).
+    La croissance est à la demande : un bug échappé ou un nouveau
+    comportement gagne son scénario, rien d'autre.
   - Une doc technique du projet et des consignes de contribution
     (contributeurs et agents) sont souhaitées à terme (§7.3).
 

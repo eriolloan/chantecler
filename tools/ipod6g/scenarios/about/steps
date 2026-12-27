@@ -1,0 +1,9 @@
+# Settings -> General -> About: the Version row names Chantecler and
+# Legal Notices opens on the licence list.
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 500" "key down" "delay 250" "key down" "delay 250" "key return" "delay 500"
+for i in $(seq 14); do c "key down" "delay 120"; done
+c "delay 500"
+shot 01-about 142x136+0+104
+c "key return" "delay 600"
+shot 02-legal

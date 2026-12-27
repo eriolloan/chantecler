@@ -76,6 +76,24 @@ and nothing ever shows on the desktop.
 - Before a test that changes the database or the playlists, back up
   `build-sim/simdisk/.rockbox/` and restore it afterwards.
 
+## Scenarios
+`tools/ipod6g/scenarios.sh run` plays every scenario under
+`tools/ipod6g/scenarios/` on a pristine disk — an invented library
+(`fixture.py`), a fresh install, the clock and battery pinned through the
+fifo (`clock 10:08`, `batt 80`) — and compares each capture with its
+blessed reference, pixel for pixel. Run it after any change that can
+touch the screens; after a *wanted* change of look, re-bless
+(`scenarios.sh bless NAME`) and say so in the commit.
+
+- A scenario is one user-visible claim, its `steps` driven only through
+  the fifo; growth is demand-driven: a new behavior or an escaped bug
+  earns a scenario, nothing else does.
+- The simulator does not see performance (no priorities, no disk waits):
+  scenarios judge pixels; budgets (`verdict.sh`) judge device logs only.
+- Never capture the home's cover mosaic (it keeps turning), a scrolling
+  label, or host-dependent data (the Storage row): frame the shot
+  (`shot name WxH+X+Y`) or capture at rest.
+
 ### Watching a transition in slow motion
 The three transition clock computations are found with
 `grep -n "tk_t0) / 1000" apps/shell/shell.c`. Append `/ 12` (or `/ 36`)

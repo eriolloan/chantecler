@@ -1,0 +1,18 @@
+# Add Tracks keeps a tri-state: a checked album gives its artist the
+# partial mark, and adding dedups what the playlist already holds.
+# With nothing playing, the playlist's held menu opens on Add Tracks.
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250" "key return" "delay 500"
+hold return 0.8
+c "delay 500" "key return" "delay 600"
+shot 01-add-root
+c "key return" "delay 500" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 500"
+hold return 0.8
+c "delay 400" "key return" "delay 400"
+shot 02-album-checked
+c "key Escape" "delay 400"
+shot 03-artist-partial
+c "key Escape" "delay 400" "key Escape" "delay 500"
+shot 04-add-menu
+c "key return" "delay 600"
+shot 05-playlist-grown

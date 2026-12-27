@@ -1255,6 +1255,40 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Des scénarios au simulateur, comparés au pixel
+- **Portée** : `tools/ipod6g/scenarios.sh`, `fixture.py`,
+  `scenarios/{about,twocol,longtitle,tristate,launch}/` (nouveaux) ;
+  `sim.sh` (`SIMROOT`, `shot NOM GÉOMÉTRIE`) ;
+  `firmware/target/hosted/sdl/ctrl-sdl.c` (commandes `batt`, `clock`),
+  `uisimulator/common/powermgmt-sim.c`, `firmware/target/hosted/rtc.c`
+  (épingles, simulateur seulement) ; `AGENTS.md` — étape 4 du plan
+  d'audit (AUDIT.md §9).
+- **Constat** : aucun verdict automatique sur l'interface (AUDIT §6.2) ;
+  les captures dépendaient de la médiathèque du poste, de l'heure et de
+  la batterie simulée.
+- **Correction** : `scenarios.sh run` rejoue chaque scénario sur un
+  disque vierge — bibliothèque inventée et déterministe (`fixture.py` :
+  silence ffmpeg, tags ID3v2.3 et pochettes PNG écrits à la main),
+  installation fraîche, base gardée du premier boot du gabarit, horloge
+  et batterie épinglées par la fifo (`clock 10:08`, `batt 80`) — puis
+  compare chaque capture à sa référence bénie, au pixel près
+  (`magick compare -metric AE`, zéro écart exigé) ; `bless` adopte un
+  changement d'apparence voulu. Cinq scénarios graines, chacun un bug
+  corrigé ou une affirmation visible : About/Chantecler + mentions
+  légales, niveau deux-colonnes avec artiste long, titre « Podcasts In
+  Progress » poussé, tri-état d'Add Tracks (coche partielle, ajout
+  dédupliqué), lancement vers Now Playing en pause à 0:00.
+- **Résultat** : deux runs complets indépendants, 15 captures sur 15
+  identiques au pixel (`EXIT=0`). Écueils neutralisés : la mosaïque de
+  l'accueil tourne sans fin (jamais capturée ; `settle()` ne regarde
+  que la colonne de gauche), la ligne Storage affiche le disque de
+  l'hôte et la ligne Version le hash du commit (capture cadrée
+  `142x136+0+104`), le menu contextuel d'une playlist change selon
+  qu'une lecture est en cours. Le simulateur ne voyant pas la perf,
+  les budgets restent aux relevés de l'appareil. Builds simulateur et
+  iPod sans erreur ni avertissement ; rien ne change sur l'appareil
+  (épingles sous `SIMULATOR` seulement).
+
 ### Le projet s'appelle Chantecler
 - **Portée** : `apps/shell/shell.c` (`info_value`), `AGENTS.md` ;
   dépôt poussé sur `github.com/eriolloan/chantecler` (privé).

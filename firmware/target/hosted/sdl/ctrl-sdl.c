@@ -60,6 +60,11 @@ const char *sim_ctrl_path = NULL;
 
 static int ctrl_fd = -1;
 
+/* The pins behind `batt` and `clock`, owned by the simulated battery
+   (uisimulator/common/powermgmt-sim.c) and clock (target/hosted/rtc.c) */
+extern void sim_battery_pin(int pct, int charge);
+extern int sim_clock_pin;
+
 static void ctrl_key(SDL_Keycode key, bool pressed)
 {
     SDL_Event event;
@@ -109,6 +114,37 @@ static void ctrl_line(char *line)
             return;
         }
         SDL_Delay(atoi(arg));
+    }
+    else if (!strcmp(cmd, "batt"))
+    {
+        if (!arg)
+        {
+            printf("ctrl: batt needs a percentage or 'auto'\n");
+            return;
+        }
+        if (!strcmp(arg, "auto"))
+            sim_battery_pin(-1, 0);
+        else
+            sim_battery_pin(atoi(arg), opt && !strcmp(opt, "charge"));
+    }
+    else if (!strcmp(cmd, "clock"))
+    {
+        int h, m;
+        if (!arg)
+        {
+            printf("ctrl: clock needs HH:MM or 'auto'\n");
+            return;
+        }
+        if (!strcmp(arg, "auto"))
+            sim_clock_pin = -1;
+        else if (sscanf(arg, "%d:%d", &h, &m) == 2
+                 && h >= 0 && h < 24 && m >= 0 && m < 60)
+            sim_clock_pin = h * 60 + m;
+        else
+        {
+            printf("ctrl: no such time '%s'\n", arg);
+            return;
+        }
     }
     else if (!strcmp(cmd, "key") || !strcmp(cmd, "down") || !strcmp(cmd, "up"))
     {

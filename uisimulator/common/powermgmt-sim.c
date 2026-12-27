@@ -43,6 +43,27 @@ static unsigned int batt_millivolts = BATT_MAXMVOLT;
 static unsigned int batt_percent = 100;
 static unsigned int batt_runtime = BATT_MAXRUNTIME;
 static unsigned int batt_current = 0;
+static int batt_pin = -1;   /* level pinned by the control fifo; -1 frees
+                               the charge/discharge model */
+
+/* Pin the battery to pct and the charger to charge, so that captures of
+   the status bar are reproducible; pct < 0 lets the model run again */
+void sim_battery_pin(int pct, int charge)
+{
+    if (pct > 100)
+        pct = 100;
+    batt_pin = pct;
+    if (pct < 0)
+        return;
+    batt_millivolts = BATT_MINMVOLT
+                      + (BATT_MAXMVOLT - BATT_MINMVOLT) * pct / 100;
+    batt_percent = pct;
+    batt_runtime = batt_percent * BATT_MAXRUNTIME;
+    charging = charge;
+#if CONFIG_CHARGING
+    charger_input_state = charge ? CHARGER_PLUGGED : CHARGER_UNPLUGGED;
+#endif
+}
 
 void powermgmt_init_target(void) {}
 
@@ -50,6 +71,9 @@ static void battery_status_update(void)
 {
     /* Delay next battery update until tick */
     static long update_after_tick = 0;
+
+    if (batt_pin >= 0) /* the fifo holds the battery still */
+        return;
 #if CONFIG_CHARGING >= CHARGING_MONITOR
     /* When greater than 0, the tick to unplug the external power at */
     static unsigned int ext_power_until_tick = 0;
