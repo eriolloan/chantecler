@@ -26,9 +26,35 @@
 #define _SHELL_INTERNAL_H_
 
 #include "plugin.h"
+#include "shell/widgets.h"     /* the layout below reads the theme's metrics */
 
 /* a microsecond count as ms with one decimal, for the logs */
 #define MS(us) (us) / 1000, (us) / 100 % 10
+
+/* ---------- the layout every screen shares ---------- */
+#define HOME_X      24      /* layout.home.x */
+#define TITLE_Y     20
+#define HDR_Y       (met->hdr_y)
+
+/* a segmented control's box sliding from one half to the other: the
+   clock's 24h / AM-PM and the restart prompt's buttons */
+#define T_CLK_STEP  140
+
+/* ---------- transitions ---------- */
+/* what is playing out; tk_total, in shell.c, holds each one's length */
+enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
+          TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE,
+          TK_UNPLAY, TK_HOME_OPEN, TK_HOME_BACK, TK_VIEW_OPEN, TK_VIEW_CLOSE,
+          TK_ADDT_OPEN, TK_ADDT_CLOSE };
+/* start one, and name it for the frame log */
+void go(int kind, const char *what);
+/* keep what is on screen as the transition's starting point; a screen
+   calls it before it opens or closes */
+void scene_capture(void);
+
+/* MENU is held: the quick screen owns it, so a screen declines its own
+   MENU when this is set. Owned by handle(), in shell.c. */
+extern bool menu_long;
 
 /* the track the core plays, NULL when nothing does */
 struct mp3entry *playing_id3(void);

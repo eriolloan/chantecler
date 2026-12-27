@@ -1255,6 +1255,31 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Time & Date dans son fichier (vague G1)
+- **Portée** : interface. `apps/shell/clock.c`, `apps/shell/clock.h`
+  (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
+  `apps/SOURCES` — première vague du découpage (BACKLOG §9.7, groupe
+  G1, les écrans autonomes).
+- **Constat** : l'écran qui règle l'heure et la date — ses molettes,
+  ses champs, son dessin — tenait 364 lignes au milieu de `shell.c`,
+  sans rien partager avec ses voisins qu'une poignée de macros de
+  mise en page et le drapeau du MENU maintenu.
+- **Correction** : le bloc déménage **verbatim** dans `clock.c`.
+  `clock.h` n'expose que ce que la boucle appelle : `clk_enter()`,
+  `clk_handle()`, `draw_clock()`, `clk_moving()` ; tout le reste reste
+  `static`, `imod()` et `clk_days()` compris. Ce qui est vraiment
+  partagé monte dans `shell_internal.h` au lieu d'être dupliqué :
+  `HOME_X`, `TITLE_Y`, `HDR_Y`, l'`enum tk` avec `go()` et
+  `scene_capture()`, le pas `T_CLK_STEP` (l'invite de redémarrage
+  anime ses boutons avec), et `menu_long`, que chaque écran lit pour
+  décliner son propre MENU. Les trois autres appuis longs
+  (`play_long`, `sel_long`, `ep_press`) restent privés à `shell.c`.
+- **Résultat** : `shell.c` passe de 17 649 à 17 283 lignes. Builds
+  simulateur et iPod sans `error` ni `warning:`, scénarios 14/15 — le
+  seul écart est `about/01-about`, l'instabilité connue de la ligne
+  Version qui défile, aucun bless. Aucun pixel de l'écran de
+  l'horloge ne bouge : la boucle l'appelle exactement comme avant.
+
 ### La feuille de route du découpage
 - **Portée** : documentation. `tools/ipod6g/BACKLOG.md` — étape 6 du
   plan d'audit (AUDIT.md §9) cochée, et l'orchestration des vagues de

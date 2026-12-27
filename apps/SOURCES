@@ -36,6 +36,7 @@ menus/main_menu.c
 shell/shell.c
 shell/widgets.c
 shell/stats.c
+shell/clock.c
 #else
 menus/settings_panel.c
 gui/panel.c
