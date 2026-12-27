@@ -1255,6 +1255,32 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### La doc technique et les consignes de contribution
+- **Portée** : `tools/ipod6g/ARCHITECTURE.md`, `DECISIONS.md`
+  (nouveaux, en anglais) ; `AGENTS.md` (liste des documents, section
+  « Contributing (agents) ») — étape 5 du plan d'audit (AUDIT.md §9),
+  avant le découpage pour qu'il ait une cible.
+- **Constat** : la carte de `shell.c`, le modèle d'exécution, le
+  contrat avec le cœur, la recette de build complète (chaîne ARM et
+  `tools/configure` compris) et les règles de concurrence n'étaient
+  écrits nulle part (AUDIT §7.3) ; les décisions qui contraignent le
+  code étaient noyées dans CHANGES.md (AUDIT §7.2).
+- **Correction** : `ARCHITECTURE.md` — table des matières, vue
+  d'ensemble, contrat `shell.h` + les 13 fichiers du cœur sous
+  `HAVE_SHELL`, modèle d'exécution (deux tâches, priorités 16/20,
+  les règles apprises : seule la boucle lit la file des boutons, la
+  tâche des pochettes ne touche pas l'état, `db_blocked()`,
+  `recent_sync()`), déroulé d'une passe de `run()` relu dans le code,
+  carte par bannières (les numéros de ligne périment, pas les
+  bannières), état, mesure (`frame log v1`, `budget v1:`,
+  `verdict.sh`), builds vérifiés contre `tools/configure` et
+  `rockboxdev.sh` (`--target=a`), simulateur/scénarios, tronc.
+  `DECISIONS.md` — 29 décisions en registre, la règle puis la
+  raison. `AGENTS.md` renvoie aux deux et fixe les consignes dures
+  (concurrence, fichiers partagés du tronc, mesure, preuve).
+- **Résultat** : ancres des tables des matières vérifiées par script
+  (28 liens, 0 cassé) ; aucune ligne de code touchée, builds inchangés.
+
 ### Des scénarios au simulateur, comparés au pixel
 - **Portée** : `tools/ipod6g/scenarios.sh`, `fixture.py`,
   `scenarios/{about,twocol,longtitle,tristate,launch}/` (nouveaux) ;

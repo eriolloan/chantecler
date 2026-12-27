@@ -7,10 +7,16 @@ The interface is a custom shell, `apps/shell/shell.c` and
 `apps/shell/widgets.c`.
 
 ## Project documents
+- `tools/ipod6g/ARCHITECTURE.md`: how the interface lives in Rockbox,
+  the execution model, the map of `shell.c`, builds, measurement.
+  Read it before touching `shell.c`.
+- `tools/ipod6g/DECISIONS.md`: the rules that still constrain the
+  code, one entry each. Changing one means changing the code with it.
 - `tools/ipod6g/BACKLOG.md`: what is left to do.
 - `tools/ipod6g/CHANGES.md`: the change log, one entry per change.
 - `tools/ipod6g/DESIGN.md`, `tools/ipod6g/NOTES.md`: interface decisions
   and measurements.
+- `tools/ipod6g/AUDIT.md`: the 27/12 audit; its §9 is the work order.
 
 ## Language
 - UI labels, commit subjects and code comments are in English.
@@ -132,6 +138,30 @@ the device log is `/run/media/$USER/IPOD/.rockbox/frames.txt`.
 
 BACKLOG.md: strike the item through (`~~…~~` + « Corrigé le … »), then
 « Confirmé sur l'appareil le … ».
+
+## Contributing (agents)
+The hard rules; ARCHITECTURE.md explains each one.
+
+- **Concurrency**: only the main loop reads the button queue. The
+  covers thread decodes, wakes the disk and runs the launch body —
+  nothing else, and it never touches interface state. Nothing on the
+  loop waits on the disk while `db_blocked()`; long walks run in
+  budgeted slices (`stor_step`, `plf_step`), never to completion.
+- **Core calls**: two conventions coexist (`rb->` and direct); match
+  the surrounding code until AUDIT.md §10 settles it.
+- **Shared trunk files** (`keymap-ipod.c`, `settings_list.c`,
+  `plugin.h`, `tagcache.c`…) serve other targets: keep diffs narrow,
+  and list genuine core fixes under « Correctifs à proposer en
+  amont » in BACKLOG.md rather than burying them.
+- **Measurement**: counters are written from the logic they time;
+  when moving code, move its counters with it, and never put a
+  behavior gate inside measurement code.
+- **Proof**: timing and disk behavior are proven on the device with
+  `frames.txt` and `verdict.sh`; screens are proven with
+  `scenarios.sh run`. The simulator shows neither priorities nor the
+  disk.
+- A decision worth keeping goes to DECISIONS.md in the same commit;
+  a measurement or a lead goes to NOTES.md or BACKLOG.md.
 
 ## Interface preferences
 - The screens' exit fade is intended: never remove it.

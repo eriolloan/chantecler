@@ -379,8 +379,12 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     deux runs complets (CHANGES.md « Des scénarios au simulateur »).
     La croissance est à la demande : un bug échappé ou un nouveau
     comportement gagne son scénario, rien d'autre.
-  - Une doc technique du projet et des consignes de contribution
-    (contributeurs et agents) sont souhaitées à terme (§7.3).
+  - Doc technique et consignes (§9.5) posées le 27/12 :
+    `ARCHITECTURE.md` (modèle d'exécution, carte de `shell.c` par
+    bannières, contrat du cœur, builds, mesure), `DECISIONS.md`
+    (29 décisions en registre), consignes dures dans `AGENTS.md`
+    (CHANGES.md « La doc technique et les consignes de
+    contribution »). Prochaine étape : §9.6, préparer le découpage.
 
 ## Ultra-optimisation
 Tolérable en l'état ; à ne reprendre que s'il ne reste rien de plus

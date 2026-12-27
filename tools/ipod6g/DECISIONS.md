@@ -1,0 +1,103 @@
+# Decisions
+
+The choices that still constrain the code, one entry each: the rule,
+then why. History and measurements live in CHANGES.md (French);
+interface rules in DESIGN.md. Changing a rule here means changing the
+code that relies on it — say so in the commit.
+
+- [Place in Rockbox](#place-in-rockbox)
+- [Input](#input)
+- [Rendering and performance](#rendering-and-performance)
+- [Audio](#audio)
+- [Database and files](#database-and-files)
+- [Measurement and tooling](#measurement-and-tooling)
+- [Defaults changed](#defaults-changed)
+
+## Place in Rockbox
+
+1. **The interface lives in the core under `HAVE_SHELL`** and replaces
+   the root menu, the System screen and the WPS. A plugin cannot own
+   the whole lifecycle (boot, USB, shutdown); the core can.
+2. **Legal text stays off the firmware.** Licences are read from
+   `.rockbox/docs/` at run time; the GPL attribution to Rockbox must
+   never be removed by the fork's renaming.
+3. **Other targets are left behind for now** (AUDIT.md §10): no
+   `HAVE_SHELL` guard campaign before publication; the trunk's code
+   stays readable to support more targets later.
+
+## Input
+
+4. **The wheel posts the real detent count.** Collapsing turns into
+   one event made fast scrolling feel dead; every detent reaches
+   `handle()`.
+5. **Unplugging the headphones always pauses.** The setting is gone;
+   resuming by accident in a pocket is worse than pressing play again.
+6. **« Pause After » replaces single mode**, and it does not persist:
+   a sleep-timer-like intent, not a mode to forget on.
+
+## Rendering and performance
+
+7. **The CPU sleeps while a frame is sent**; the LCD DMA finishes
+   without it.
+8. **Double buffer: the next frame is prepared during the send.**
+9. **The CPU is boosted during animations** and only then; an idle
+   interface must not hold the boost.
+10. **Covers are decoded only while the screen is still**, on the
+    covers thread; a decode under a transition steals its frames.
+11. **The launch's heavy half runs on the covers thread**, so the
+    loop keeps drawing while the disk wakes.
+12. **The playback scroller is cadenced by the display**, not by a
+    timer of its own.
+13. **The interface runs below the codec's priority** and the DSP
+    yields every 3 ms; sound over smoothness.
+14. **Low-latency mode must not starve the interface**; it is enabled
+    only while the effects panel shows.
+
+## Audio
+
+15. **Audio decoding never blocks the interface**; buffering happens
+    on the codec's side of the fence.
+16. **The CS42L55's mute is a real mute** (trunk fix), and the volume
+    range reaches −80 dB.
+
+## Database and files
+
+17. **Covers are stored by album and artist**, not by file: one
+    cover per album, found without reading tags.
+18. **No database commit when there is nothing to add**; a boot must
+    not pay for an empty scan.
+19. **A database file the core cannot read is not « absent »**: only
+    a missing file triggers a rebuild, a short read never does.
+20. **The boot-time commit replays without a dialog** under
+    `HAVE_SHELL`; the device must come up by itself.
+21. **An interrupted RAM load of the database is not a failure**; it
+    resumes when the disk returns.
+22. **While the database owns the disk, library columns defer**
+    (`db_blocked()`/`db_watch()`): a column loads empty and `stale`,
+    and reloads when the copy returns, instead of freezing the loop.
+23. **`recent_sync()` runs only from the main loop**, never while a
+    launch is waiting.
+24. **Auto-resume is the default for audiobooks and podcasts**; a
+    book that forgets its place is broken.
+
+## Measurement and tooling
+
+25. **`frames.txt`, written at USB plug, is the reference
+    instrument** (`frame log v1` + `budget v1:`); a performance claim
+    without a log line is an impression.
+26. **Budgets judge device logs only** (`budgets.conf`,
+    `verdict.sh`); simulator timings depend on the host.
+27. **The simulator is driven through a fifo, not a container**; the
+    host builds both the simulator and the device firmware.
+28. **Scenario captures are compared pixel-for-pixel on an invented
+    library**, with the clock and battery pinned; growth is
+    demand-driven — an escaped bug or a new behavior earns a
+    scenario, nothing else does.
+
+## Defaults changed
+
+29. **Core defaults flipped to on** for every target
+    (`settings_list.c`): automatic resume, runtime database,
+    timestretch, hardware keyclick, ReplayGain anti-clipping. The
+    device must behave well out of the box; the cost is a wider
+    trunk diff (AUDIT.md §5.3).
