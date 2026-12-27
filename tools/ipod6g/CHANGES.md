@@ -1255,6 +1255,38 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Storage dans son fichier (vague G1)
+- **Portée** : interface. `apps/shell/diskuse.c`, `apps/shell/diskuse.h`
+  (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
+  `apps/SOURCES` — deuxième vague du découpage (BACKLOG §9.7, groupe
+  G1).
+- **Constat** : l'écran Storage — la marche du disque, les quatre
+  familles de fichiers, la barre et sa légende — tenait 243 lignes dans
+  `shell.c`, et la boucle principale fouillait son état directement :
+  `stor.depth`, `stor.known`, `stor.known_t0`.
+- **Correction** : le bloc déménage **verbatim**. Les deux fouilles
+  deviennent deux fonctions qui reproduisent exactement ce que la
+  boucle faisait : `stor_walk(budget_us)` (marche une tranche, rend
+  vrai quand elle vient de finir) et `stor_fading(now)`. `diskuse.h`
+  n'expose que ces deux-là plus `stor_enter`, `stor_handle`,
+  `draw_storage` et `stor_busy` ; la marche elle-même (`stor_step`,
+  `stor_done`, `stor_stop`) et les couleurs des familles restent
+  `static`. `fmt_size()` devient partagé (déclaré dans
+  `shell_internal.h`) : Track Info et le panneau d'information le
+  lisent aussi.
+- **Le nom du fichier** : `diskuse`, pas `storage`. Une inclusion entre
+  guillemets cherche d'abord le dossier du fichier qui l'écrit : un
+  `apps/shell/storage.h` masquerait le `storage.h` du cœur pour
+  `shell.c` et `stats.c`, qui l'incluent tous deux. Les symboles
+  gardent leur préfixe `stor_` et la bannière reste « Storage ».
+- **Résultat** : `shell.c` passe de 17 283 à 17 034 lignes. Builds
+  simulateur et iPod sans `error` ni `warning:`, scénarios 14/15 (seul
+  `about/01-about`, l'instabilité connue, aucun bless). Aucun scénario
+  ne visite l'écran Storage, et il n'en aura pas : au simulateur, la
+  taille et l'espace libre viennent du disque de l'hôte, donc l'écran
+  n'est pas reproductible au pixel. L'équivalence des deux fonctions
+  extraites est établie par lecture.
+
 ### Time & Date dans son fichier (vague G1)
 - **Portée** : interface. `apps/shell/clock.c`, `apps/shell/clock.h`
   (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,

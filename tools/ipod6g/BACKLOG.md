@@ -464,7 +464,9 @@ Règles de toutes les vagues, sans exception :
   bannières non.
 
 **G1, les écrans autonomes** (8 vagues, le plus facile d'abord) :
-`clock.c` (bannière Time & Date), `storage.c` (Storage), `trackinfo.c`
+`clock.c` (bannière Time & Date), `diskuse.c` (Storage ; nommé ainsi
+parce qu'un `shell/storage.h` masquerait le `storage.h` du cœur pour
+tous les fichiers du dossier), `trackinfo.c`
 (Track Info), `legal.c` (Legal Notices), `keyboard.c` (keyboard),
 `langs.c` (languages), `eq.c` (Equalizer + audio effects),
 `usbscreen.c` (USB screen + restart + charging screen + les splashes du

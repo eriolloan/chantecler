@@ -56,6 +56,9 @@ void scene_capture(void);
    MENU when this is set. Owned by handle(), in shell.c. */
 extern bool menu_long;
 
+/* kib in MB under a GB, then in GB, one decimal under 100 */
+void fmt_size(char *buf, size_t n, unsigned long kib);
+
 /* the track the core plays, NULL when nothing does */
 struct mp3entry *playing_id3(void);
 
