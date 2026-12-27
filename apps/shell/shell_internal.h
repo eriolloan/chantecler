@@ -27,6 +27,12 @@
 
 #include "plugin.h"
 
+/* a microsecond count as ms with one decimal, for the logs */
+#define MS(us) (us) / 1000, (us) / 100 % 10
+
+/* the track the core plays, NULL when nothing does */
+struct mp3entry *playing_id3(void);
+
 /* ---------- the screens ---------- */
 /* what the browser shows; also home's rows, in this order */
 enum { H_NP, H_MUSIC, H_PODCASTS, H_BOOKS, H_PLAYLISTS, H_SETTINGS, H_COUNT };
@@ -72,6 +78,10 @@ struct shell_ui {
     /* the flight's browser end is the selected row's thumbnail, not a
        cover of the level's own: on while the flight lasts */
     bool art_fly;
+    /* decodes held until the pressed track sounds: the first buffering
+       has the drive to itself. True exactly while a sound is being
+       measured (snd_req != 0), set and cleared at its four sites. */
+    bool art_hold;
 };
 extern struct shell_ui ui;
 

@@ -1255,6 +1255,49 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### La mesure dans son fichier, la garde du son hors de la mesure
+- **Portée** : interface. `apps/shell/stats.c`, `apps/shell/stats.h`
+  (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
+  `apps/SOURCES` — étape 6 du plan d'audit (AUDIT.md §9), quatrième
+  bloqueur du découpage (§4.3 : « la mesure est tissée dans la
+  logique », §4.4).
+- **Constat** : `snd_req`, l'horodatage qui sert à mesurer le délai
+  entre l'appui et le premier son, commandait aussi le comportement :
+  `art_can()` et `art_job()` refusaient de décoder une pochette tant
+  qu'il n'était pas nul. Une mesure gouvernait donc le chargeur — on ne
+  pouvait ni la retirer ni la déplacer sans changer ce que fait
+  l'appareil. Et les cinq cents lignes de compteurs, de sessions, de
+  gels et d'écriture du journal vivaient en tête de `shell.c`, mêlées à
+  son état.
+- **Correction**, deux temps :
+  1. La garde devient un état nommé, `ui.art_hold` (« les décodages
+     attendent que la piste demandée sonne »), écrit aux quatre sites
+     qui écrivent déjà `snd_req` — armement, expiration au bout de
+     30 s, mesure consommée, lancement échoué — et lu par `art_can()`
+     et `art_job()`. Invariant inscrit sur le champ : `art_hold` vaut
+     exactement `snd_req != 0`. `snd_req` ne gouverne plus rien.
+  2. `stats.c` prend le journal et son stockage : les sessions, les
+     images en retard, les gels (`wd_*`), les temps CPU et les
+     interruptions, `session_frame()`, `wd_note()`, `write_log()` et
+     la ligne à clés `budget v1:` de `verdict.sh`. `stats.h` dit ce
+     qu'il offre et ce qu'il lit. La règle qui a manqué jusqu'ici y est
+     écrite : ce fichier ne lit ni n'écrit jamais l'état de l'interface,
+     et les compteurs attachés à une logique restent avec elle dans
+     `shell.c` (déclarés `extern` pour le journal seul). Trois accès
+     directs à son stockage depuis la boucle sont devenus des appels —
+     `wd_pass_begin()`, `lcd_cpu_roll()`, `session_on()`.
+- **Résultat** : `shell.c` perd 509 lignes (18 158 → 17 649) ;
+  `stats.c` en fait 560, `stats.h` 100. `art_log()` reste dans
+  `shell.c` — il lit la grille, les panneaux et le cache des
+  pochettes — et le journal l'appelle par son prototype, ce qui garde
+  une trentaine de compteurs privés. Builds simulateur et iPod sans
+  erreur ni avertissement ; scénarios au pixel sans retouche de
+  référence (14 sur 15 identiques, le quinzième — la ligne Version de
+  l'écran About — diffère au gré du défilement de son texte, écart
+  reproduit sur le dépôt intact avant toute modification de cette
+  séance, et deux relevés du même binaire ne donnent pas les mêmes
+  pixels : le scénario est à rendre insensible, c'est au BACKLOG).
+
 ### L'état de l'interface dans une seule structure
 - **Portée** : interface. `apps/shell/shell_internal.h` (nouveau),
   `apps/shell/shell.c` — étape 6 du plan d'audit (AUDIT.md §9),

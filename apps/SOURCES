@@ -35,6 +35,7 @@ menus/main_menu.c
 #ifdef HAVE_SHELL
 shell/shell.c
 shell/widgets.c
+shell/stats.c
 #else
 menus/settings_panel.c
 gui/panel.c
