@@ -280,7 +280,8 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - **Départ de la lecture, ce qui reste** (mesuré le 23/12, premier son
   à 1,0-1,2 s) : ~~la lecture n'est demandée qu'à la fin de l'animation
   d'ouverture (430-460 ms)~~ demandée à l'appui depuis le 26/12, sur la
-  tâche des pochettes (à confirmer sur l'appareil) ; le cœur décode une
+  tâche des pochettes (confirmé sur l'appareil le 27/12, gain depuis le
+  silence non chiffré) ; le cœur décode une
   seconde d'audio avant le premier son (340-400 ms).
 - ~~**Le réveil du disque payé à l'appui** (23/12) : une fois le tampon
   audio plein le disque s'éteint, et son réveil prend 640 ms. Mesuré :

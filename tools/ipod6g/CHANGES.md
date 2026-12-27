@@ -1285,11 +1285,16 @@ Le champ **Portée** dit à qui la modification profite :
   transition ») ; la passe dure 449 ms, fondu compris. Premier son :
   1 410 ms au plus sur trois départs, le dernier par-dessus un morceau,
   d'une playlist et disque éteint (1 710 à 1 990 ms par-dessus un
-  morceau le 23/12). Le gain depuis le silence n'est pas chiffré : le
-  journal ne garde que le dernier départ et le plus long. À ce dernier
-  départ une pochette en cache a attendu 955 ms, derrière le réveil du
-  disque (644 ms) ; 650 ms le 23/12 dans le même cas, la passe du
-  lancement sur la même tâche peut y être pour le reste, non établi.
+  morceau le 23/12). Le journal garde depuis chaque départ (`snd_log`,
+  les 12 derniers : silence ou morceau, disque, délai, passe). Second
+  relevé, neuf départs : depuis le silence disque allumé 630, 670 et
+  650 ms (1,0 à 1,2 s le 23/12), disque éteint 730 ms ; par-dessus un
+  morceau disque allumé 990, 970 et 760 ms (1 710 à 1 990 ms le 23/12),
+  disque éteint 1 260 et 1 590 ms. La passe : 180 à 320 ms depuis le
+  silence, 415 à 570 ms par-dessus un morceau (son fondu). Ouvertures à
+  41-43 images/s, sauf la première (38,6, un écart de 61,5 ms). La
+  pochette disque éteint arrive avec le titre (utilisateur) ; l'attente
+  de 955 ms du premier relevé ne s'est pas reproduite (165 ms au plus).
 
 ### Lancer un morceau : Now Playing s'ouvre à l'appui, la file se fait après
 - **Portée** : `apps/shell/shell.c` (`launch_ask`, `launch_run`,

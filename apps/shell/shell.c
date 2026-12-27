@@ -295,6 +295,24 @@ static long snd_req;        /* tick of the build; 0: nothing armed */
 static int snd_n;
 static unsigned long snd_last_ms, snd_max_ms;
 static unsigned long launch_last_ms, launch_max_ms;     /* the queue made and started */
+/* each start, the last ones kept: the last and the slowest alone do not
+   tell a start from silence from one over a track, the drive up or down */
+#define SND_KEPT 12
+static struct snd_start {
+    unsigned short up_s, ms, pass_ms;
+    char how;               /* 'l'aunch, 'q'ueue made in the press, 'r'esume */
+    bool over, disk;        /* a track played, the drive was up, as it began */
+} snd_log[SND_KEPT], snd_now;
+
+static void snd_arm(char how)
+{
+    snd_req = *rb->current_tick;
+    snd_now.how = how;
+    snd_now.up_s = snd_req / HZ;
+    snd_now.over = rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING;
+    snd_now.disk = storage_disk_is_active();
+    launch_last_ms = 0;
+}
 static const char *pending_what = "idle";
 static struct seg seg_prev, seg_cur;
 
@@ -3189,7 +3207,7 @@ static int queue_new(const char *dir, const char *file)
         rb->audio_stop();
     if (!snd_req
         && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
-        snd_req = *rb->current_tick;
+        snd_arm('q');
     int r = rb->playlist_create(dir, file);
     if (r != -1 && keep && rb->file_exists(PLAYLIST_CONTROL_FILE ".old"))
     {
@@ -5675,6 +5693,17 @@ static void art_log(int fd)
         rb->fdprintf(fd, "sound: %d starts, the press or the silence to the first sample: "
                      "last %lu ms, max %lu ms\n",
                      snd_n, snd_last_ms, snd_max_ms);
+    for (int i = MAX(0, snd_n - SND_KEPT); i < snd_n; i++)
+    {
+        const struct snd_start *s = &snd_log[i % SND_KEPT];
+        rb->fdprintf(fd, "  up=%us %s %s, drive %s: %u ms", s->up_s,
+                     s->how == 'l' ? "launch" : s->how == 'r' ? "resume" : "queue",
+                     s->over ? "over a track" : "from silence",
+                     s->disk ? "up" : "down", s->ms);
+        if (s->pass_ms)
+            rb->fdprintf(fd, ", its pass %u ms", s->pass_ms);
+        rb->fdprintf(fd, "\n");
+    }
     if (launch_max_ms)
         rb->fdprintf(fd, "launch: the queue made and its track started under the opening: "
                      "last %lu ms, max %lu ms\n", launch_last_ms, launch_max_ms);
@@ -13930,7 +13959,7 @@ static void launch_ask(int kind, const struct column *c, bool one, const struct 
     launch.failed = false;
     launch.sent = art_tid && !art_quit;
     pend_set(it, kind == LA_PLFILE, el);
-    snd_req = *rb->current_tick;
+    snd_arm('l');
     art_poke();
     art_rides = false;      /* the cover flies in, it does not ride */
     art_fly = art_fly_ok();
@@ -16937,6 +16966,9 @@ static void run(void)
             snd_last_ms = (*rb->current_tick - snd_req) * (1000 / HZ);
             if (snd_last_ms > snd_max_ms)
                 snd_max_ms = snd_last_ms;
+            snd_now.ms = MIN(snd_last_ms, 65535ul);
+            snd_now.pass_ms = MIN(launch_last_ms, 65535ul);
+            snd_log[snd_n % SND_KEPT] = snd_now;
             snd_n++;
             snd_req = 0;
             art_poke();         /* the hero's decode waited on the start */
@@ -17056,7 +17088,7 @@ static void run(void)
             {
                 if (!snd_req
                     && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
-                    snd_req = *rb->current_tick;
+                    snd_arm('r');
                 rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
                                           gs->resume_elapsed, gs->resume_offset);
             }
