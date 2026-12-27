@@ -294,6 +294,7 @@ static int disk_wakes[2];
 static long snd_req;        /* tick of the build; 0: nothing armed */
 static int snd_n;
 static unsigned long snd_last_ms, snd_max_ms;
+static unsigned long launch_last_ms, launch_max_ms;     /* the queue made and started */
 static const char *pending_what = "idle";
 static struct seg seg_prev, seg_cur;
 
@@ -3067,6 +3068,12 @@ static void resume_find(void);
 static void col_place(struct column *c, int s);
 static void header_for(int d);
 static bool load_column(struct column *c);
+static void launch_settle(void);
+
+/* Recent's lists are to be read again (recent_sync), by the loop: the
+   queue may have been replaced on the loader's thread, which leaves the
+   lists alone */
+static bool recent_stale;
 
 /* a queue replaced or taken back: Recent's lists read again, each on the
    row it was on */
@@ -3189,7 +3196,7 @@ static int queue_new(const char *dir, const char *file)
         rb->remove(PQ_FILE);
         if (rb->rename(PLAYLIST_CONTROL_FILE ".old", PQ_FILE) == 0)
             pq_write(&q);
-        recent_sync();
+        recent_stale = true;
     }
     return r;
 }
@@ -3347,6 +3354,7 @@ static const char *const load_names[K_LANGS + 1] = {
    half built, which it is while the database reads yield */
 static bool load_column(struct column *c)
 {
+    launch_settle();    /* a launch under way reads a list's rows */
     if (plf.c == c)
         plf_stop();
     unsigned long t0 = NOW_US();
@@ -5133,6 +5141,8 @@ static bool hx_fill_job(void)
 /* the next piece of work, most urgent first: the covers on screen, the
    thumbnails on screen, then the album list around its selection, unless
    Now Playing hides it */
+static bool launch_job(void);
+
 static bool art_job(void)
 {
     art_deferred = false;
@@ -5161,6 +5171,8 @@ static bool art_job(void)
         return true;
     }
 #endif
+    if (launch_job())
+        return true;
     /* the grid's boot file: one read, before anything else, so home's
        Music panel starts full; its write-back is idle work */
     art_what = "the grid's file";
@@ -5663,6 +5675,9 @@ static void art_log(int fd)
         rb->fdprintf(fd, "sound: %d starts, the press or the silence to the first sample: "
                      "last %lu ms, max %lu ms\n",
                      snd_n, snd_last_ms, snd_max_ms);
+    if (launch_max_ms)
+        rb->fdprintf(fd, "launch: the queue made and its track started under the opening: "
+                     "last %lu ms, max %lu ms\n", launch_last_ms, launch_max_ms);
 }
 
 /* how much of pixel [p, p + 256) the span [a, b) covers, 1/256 units */
@@ -6260,11 +6275,13 @@ static int np_chip;
 #define NCHIPS 3
 static const struct settings_list *chip_set[2];     /* shuffle, repeat */
 
-/* a launch a press asked for, run once Now Playing has opened over the
-   list (launch_run): stopping what plays waits its fade out, 0.4 s, and
-   making the queue writes the disk, behind its wake when it is down:
-   0.5 to 1.1 s of a press with nothing moving, measured on device. The
-   wake goes on under the opening. */
+/* a launch a press asked for, run by the covers' thread while Now
+   Playing opens over the list (launch_job): stopping what plays waits
+   its fade out, 0.4 s, and making the queue writes the disk, behind its
+   wake when it is down: 0.5 to 1.1 s of a press with nothing moving,
+   measured on device, were it run in the press. Run once the opening
+   was over, as it was first, the opening's 430-460 ms came before the
+   first sound. */
 enum { LA_NONE, LA_LIST, LA_PLFILE, LA_BOOK };
 static struct {
     int kind;
@@ -6274,6 +6291,9 @@ static struct {
     long el, off;           /* from el ms and byte off; 0, 0: where the
                                core resumes it */
     long ran;               /* the tick it ran at; 0: still to run */
+    bool sent;              /* the covers' thread has it to run */
+    bool busy;              /* and is running it */
+    bool failed;            /* its queue could not be made */
 } launch;
 
 /* its track, which Now Playing shows from the press on: the queue is not
@@ -13756,24 +13776,78 @@ static void launch_cancel(void)
 }
 
 /* the launch asked for: the queue made, its track started. Both are
-   synchronous (the fade out, the disk, the core's start: 660 ms seen):
-   once the opening is over, or ahead of a button that would find the
-   queue it replaces. */
+   synchronous (the fade out, the disk, the core's start: 660 ms seen). */
+static void launch_do(void)
+{
+    if (queue_build(launch.kind, launch.c, launch.one))
+        rb->playlist_start(launch.idx, launch.el, launch.off);
+    else
+        launch.failed = true;
+    launch.ran = *rb->current_tick | 1;
+}
+
+/* the covers' thread runs it, at the interface's priority: at its own
+   the opening's frames would pass it over */
+static bool launch_job(void)
+{
+    if (!launch.sent || !launch_waiting())
+        return false;
+    art_what = "the launch";
+    launch.busy = true;
+    unsigned long t0 = NOW_US();
+    art_urgent(true);
+    launch_do();
+    art_urgent(false);
+    launch.busy = false;
+    launch_last_ms = (NOW_US() - t0) / 1000 + 1;
+    launch_max_ms = MAX(launch_max_ms, launch_last_ms);
+    return true;
+}
+
+/* the loop waits for a launch the covers' thread has: nothing reads the
+   list's rows or the queue under it. Run here if that thread is gone. */
+static void launch_settle(void)
+{
+    if (launch.busy && rb->thread_self() == art_tid)
+        return;
+    while (launch.sent && launch_waiting())
+    {
+        if (art_quit || !art_tid)
+        {
+            launch_do();
+            break;
+        }
+        art_poke();
+        rb->sleep(1);
+    }
+}
+
+/* a launch whose queue could not be made: Now Playing closes on it */
+static bool launch_fail(void)
+{
+    if (!launch.failed)
+        return false;
+    bool reading = launch.kind == LA_PLFILE;
+    launch.failed = false;
+    launch_cancel();
+    snd_req = 0;
+    np_toggle(false);
+    play_failed(reading);
+    return true;
+}
+
+/* the launch done on return: ahead of a button that would find the queue
+   it replaces, or for want of the covers' thread */
 static void launch_run(void)
 {
-    if (!launch_waiting())
-        return;
-    if (!queue_build(launch.kind, launch.c, launch.one))
+    if (launch_waiting())
     {
-        bool reading = launch.kind == LA_PLFILE;
-        launch_cancel();
-        snd_req = 0;
-        np_toggle(false);
-        play_failed(reading);
-        return;
+        if (launch.sent)
+            launch_settle();
+        else
+            launch_do();
     }
-    rb->playlist_start(launch.idx, launch.el, launch.off);
-    launch.ran = *rb->current_tick | 1;
+    launch_fail();
 }
 
 /* the launch's track is the playing one, tags read: Now Playing shows
@@ -13842,7 +13916,7 @@ static void pend_set(const struct item *it, bool pltrack, long el)
 }
 
 /* a press launches a queue: Now Playing opens at once on its track, the
-   queue is made and started once it has (launch_run) */
+   queue is made and started under its opening (launch_job) */
 static void launch_ask(int kind, const struct column *c, bool one, const struct item *it,
                        int idx, long el, long off)
 {
@@ -13853,8 +13927,11 @@ static void launch_ask(int kind, const struct column *c, bool one, const struct 
     launch.el = el;
     launch.off = off;
     launch.ran = 0;
+    launch.failed = false;
+    launch.sent = art_tid && !art_quit;
     pend_set(it, kind == LA_PLFILE, el);
     snd_req = *rb->current_tick;
+    art_poke();
     art_rides = false;      /* the cover flies in, it does not ride */
     art_fly = art_fly_ok();
     scene_capture();
@@ -16841,6 +16918,18 @@ static void run(void)
             snd_req = 0;        /* a build no play followed */
             art_poke();         /* the hero's decode waited on the start */
         }
+        if (launch.sent && launch.ran)      /* the covers' thread ran it */
+        {
+            launch.sent = false;
+            dirty = true;
+        }
+        dirty |= launch_fail();
+        if (recent_stale && !launch_waiting())
+        {
+            recent_stale = false;
+            recent_sync();
+            dirty = true;
+        }
         dirty |= pend_watch();
         if (snd_req && !launch_waiting()    /* what it replaces still plays */
             && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING)
@@ -16949,9 +17038,9 @@ static void run(void)
             if (scr_ms == 0)
                 scr_step(t0);
         }
-        /* a launch asked for runs once the transition is over: it is
-           synchronous and would freeze it */
-        if (!tk_on && launch_waiting())
+        /* a launch the covers' thread could not take runs once the
+           transition is over: it is synchronous and would freeze it */
+        if (!tk_on && launch_waiting() && !launch.sent)
         {
             launch_run();
             dirty = true;

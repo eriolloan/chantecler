@@ -1255,6 +1255,42 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Lancer un morceau : la file et le départ se font pendant l'ouverture
+- **Portée** : `apps/shell/shell.c` (`launch_job`, `launch_do`,
+  `launch_settle`, `launch_fail`, `launch_run`, `launch_ask`,
+  `art_job`, `queue_new`, `load_column`, boucle principale, journal).
+- **Constat** : premier son 1,0 à 1,2 s après l'appui (23/12), dont 430
+  à 460 ms d'animation d'ouverture pendant lesquels rien n'était demandé
+  au cœur.
+- **Cause** : l'arrêt de l'ancien morceau, la file et le départ sont
+  synchrones ; dans la boucle de l'interface ils auraient figé
+  l'ouverture, ils attendaient donc sa fin.
+- **Correction** : ils passent sur la tâche des pochettes
+  (`launch_job`), à la priorité de l'interface le temps du lancement,
+  dès l'appui. Cette tâche ne décode rien pendant un lancement (la
+  grande pochette attend déjà le premier son). La boucle attend la fin
+  du lancement avant de relire une liste ou de traiter un bouton autre
+  que la molette (`launch_settle`) ; un échec referme Now Playing
+  depuis la boucle (`launch_fail`) ; les listes de Recent se relisent
+  depuis la boucle, après (`recent_stale`). Sans tâche des pochettes,
+  l'ancien chemin. L'ancien morceau s'arrête donc à l'appui et non plus
+  à la fin de l'ouverture. Journal : ligne `launch:`, durée de la passe.
+- **Résultat** : au simulateur, lancement depuis le silence, par-dessus
+  un morceau, d'un livre ; piste suivante pressée 60 ms après l'appui
+  (la nouvelle file est trouvée). Sur l'appareil le 27/12 : ouverture
+  fluide, confirmée par l'utilisateur et par le journal (trois
+  ouvertures à 41-43 images/s, écart le plus long 31,7 ms, aucune image
+  en retard), alors que le démarrage du cœur la figeait quand il se
+  faisait dans la boucle (« La lecture démarre à la fin de la
+  transition ») ; la passe dure 449 ms, fondu compris. Premier son :
+  1 410 ms au plus sur trois départs, le dernier par-dessus un morceau,
+  d'une playlist et disque éteint (1 710 à 1 990 ms par-dessus un
+  morceau le 23/12). Le gain depuis le silence n'est pas chiffré : le
+  journal ne garde que le dernier départ et le plus long. À ce dernier
+  départ une pochette en cache a attendu 955 ms, derrière le réveil du
+  disque (644 ms) ; 650 ms le 23/12 dans le même cas, la passe du
+  lancement sur la même tâche peut y être pour le reste, non établi.
+
 ### Lancer un morceau : Now Playing s'ouvre à l'appui, la file se fait après
 - **Portée** : `apps/shell/shell.c` (`launch_ask`, `launch_run`,
   `queue_build`, `queue_new`, `pend_set`, `pend_watch`, `shown_id3`,
