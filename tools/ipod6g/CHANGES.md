@@ -1255,6 +1255,31 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Des budgets de performance sur le relevé
+- **Portée** : `apps/shell/shell.c` (`write_log`, `budget_log`),
+  `tools/ipod6g/budgets.conf` (nouveau), `tools/ipod6g/verdict.sh`
+  (nouveau) — étape 3 du plan d'audit (AUDIT.md §9).
+- **Constat** : `frames.txt` est en prose ; juger un relevé demande de
+  le lire en entier, et rien ne dit si une mesure a régressé.
+- **Correction** : l'en-tête du relevé porte une version (`frame log
+  v1`) et une ligne à clés `budget v1: clé=valeur …` résume ce qui se
+  juge : gels (nombre et pire passe), pire trou d'animation, départs
+  de son (nombre et pire), passe du lancement, attente des pochettes
+  en cache (pire et demi-secondes), chutes de « ready », chargements
+  différés, resets du disque, dernier scan. `budgets.conf` donne un
+  plafond aux clés jugées (les autres sont du contexte) ;
+  `verdict.sh <frames.txt>` compare et sort 0 (dans les clous),
+  1 (dépassement), 2 (relevé d'un ancien build, sans la ligne).
+- **Résultat** : builds simulateur et iPod sans erreur ni
+  avertissement. Au simulateur (`u` simule le branchement) : relevé
+  sain tout en « ok », sortie 0 ; relevé altéré à la main
+  (freezes=3, gap=80) : deux FAIL, sortie 1 ; relevé d'avant la
+  version : sortie 2. Les plafonds viennent des mesures appareil
+  (son ≤ 1500 ms, passe du lancement ≤ 700 ms, trou ≤ 60 ms,
+  gels/chutes/resets = 0) ; un relevé pris après un protocole
+  d'indexation peut dépasser « freezes » tant que la reprise au
+  démarrage n'est pas différée (voir BACKLOG).
+
 ### Naviguer pendant l'indexation ne fige plus la boucle
 - **Portée** : `apps/shell/shell.c` (`db_blocked`, `load_column`,
   `db_watch`, `struct column`, journal).

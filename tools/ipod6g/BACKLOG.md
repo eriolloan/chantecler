@@ -368,6 +368,10 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   - Les trois défauts du §3 (lancement pendant un commit de la base,
     réveil perdu) et `install.sh` sont corrigés le 27/12 (CHANGES.md
     « Lancer pendant un commit de la base »).
+  - Budgets de performance (§9.3) posés le 27/12 : `frames.txt` v1
+    avec une ligne `budget v1:` à clés, seuils dans `budgets.conf`,
+    verdict par `verdict.sh` (CHANGES.md « Des budgets de
+    performance »).
   - Une doc technique du projet et des consignes de contribution
     (contributeurs et agents) sont souhaitées à terme (§7.3).
 

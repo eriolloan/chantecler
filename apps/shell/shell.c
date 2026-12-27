@@ -579,12 +579,13 @@ static void session_end(void)
 
 #define MS(us) (us) / 1000, (us) / 100 % 10
 static void art_log(int fd);
+static void budget_log(int fd, int resets);
 static void write_log(void)
 {
     int fd = rb->open(ROCKBOX_DIR "/frames.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         return;
-    rb->fdprintf(fd, "frame log (%s)\n", fonts_missing ?
+    rb->fdprintf(fd, "frame log v1 (%s)\n", fonts_missing ?
                  "FONTS MISSING, UI font used" : "Red Hat Display");
     rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame  cpu\n");
     for (int i = 0; i < nsessions; i++)
@@ -693,6 +694,7 @@ static void write_log(void)
     rb->fdprintf(fd, "drive commands: %lu, %lu.%lu ms each on average, %lu.%lu ms at most; "
                  "%lu yields waiting for the drive past the 2 ms polled on the spot\n",
                  cmds, MS(cmd_avg), MS(cmd_max), cmd_yields);
+    budget_log(fd, resets);
 #ifndef SIMULATOR
     /* who answered the plugs so far, this one's still under way */
     usb_handover_log(fd);
@@ -5740,6 +5742,28 @@ static void art_log(int fd)
     if (launch_max_ms)
         rb->fdprintf(fd, "launch: the queue made and its track started under the opening: "
                      "last %lu ms, max %lu ms\n", launch_last_ms, launch_max_ms);
+}
+
+/* one keyed line for tools/ipod6g/verdict.sh; budgets.conf names the
+   keys it judges, the rest ride along as context */
+static void budget_log(int fd, int resets)
+{
+    unsigned long wd_worst = 0, gap_worst = 0;
+    for (int i = 0; i < WD_N; i++)
+        if (wds[i].work_us > wd_worst)
+            wd_worst = wds[i].work_us;
+    for (int i = 0; i < nsessions; i++)
+        if (sessions[i].max_gap_us > gap_worst)
+            gap_worst = sessions[i].max_gap_us;
+    struct tagcache_stat *ts = rb->tagcache_get_stat();
+    rb->fdprintf(fd, "budget v1: freezes=%d freeze_worst_ms=%lu gap_max_ms=%lu"
+                 " sound_starts=%d sound_max_ms=%lu launch_max_ms=%lu"
+                 " cover_wait_max_ms=%lu cover_late=%d ready_drops=%d"
+                 " deferred=%d drive_resets=%d scan_last_ms=%ld\n",
+                 wd_count, wd_worst / 1000, gap_worst / 1000,
+                 snd_n, snd_max_ms, launch_max_ms,
+                 aw_max[1] / 1000, aw_late, ts->unready_count,
+                 db_defers, resets, ts->scan_ticks * (1000 / HZ));
 }
 
 /* how much of pixel [p, p + 256) the span [a, b) covers, 1/256 units */
