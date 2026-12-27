@@ -147,6 +147,16 @@ void tick(void);
    faster it turns; 1 turned slowly */
 int wheel_notches(void);
 
+/* a list row's height, and the extra left margin its label takes in
+   focus: every list screen is laid out on these */
+#define ROW_H       (met->row_h)
+#define ROW_SEL_H   (met->row_sel_h)
+#define SEL_INDENT  8       /* extra left margin of the selected label */
+
+/* the analog volume makes up for the DSP's cuts ahead of its boosts:
+   cb tenth dB, down at once, up once the audio already buffered played */
+void makeup_to(int cb);
+
 /* the track the core plays, NULL when nothing does */
 struct mp3entry *playing_id3(void);
 

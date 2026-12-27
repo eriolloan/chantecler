@@ -1,0 +1,12 @@
+# Settings -> Sound -> Equalizer: the curve over the preset list, and
+# Custom's five sliders under it.
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 700"
+c "key return" "delay 700"
+c "key return" "delay 900"
+shot 01-presets
+c "key down" "delay 200" "key down" "delay 200" "key down" "delay 200"
+c "key down" "delay 200" "key down" "delay 200" "delay 600"
+shot 02-custom-row
+c "key return" "delay 800"
+shot 03-custom

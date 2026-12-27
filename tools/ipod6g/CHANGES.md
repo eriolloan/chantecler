@@ -1255,6 +1255,43 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### L'Equalizer dans son fichier (vague G1)
+- **Portée** : interface. `apps/shell/eq.c`, `apps/shell/eq.h`
+  (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
+  `apps/SOURCES`, `tools/ipod6g/scenarios/eq/` (nouveau) — cinquième
+  vague du découpage (BACKLOG §9.7, groupe G1).
+- **Constat** : l'Equalizer tenait 437 lignes dans `shell.c` : les six
+  préréglages, les gains de Custom rangés cinq bits par bande, la
+  courbe Catmull-Rom, les cinq curseurs, et l'écriture des réglages du
+  cœur. C'est le plus gros écran autonome du groupe.
+- **Correction** : le bloc déménage **verbatim**. `eq.h` expose
+  `eq_name` (la valeur de la rangée Sound), `eq_open`, `eq_enter`,
+  `eq_handle`, `eq_moving` et `draw_eq` ; tout le reste — l'état,
+  `eq_set`, `eq_current`, `eq_custom_get`/`put`, les deux dessins —
+  reste `static`.
+- **Le passage par le quick screen, en une fonction** : `qs_eq()`
+  écrivait cinq champs de l'écran à la main (`eq.from_qs`, `eq.np`,
+  `eq.q`, `eq.home`, `eq.view`) pour que l'Equalizer sache quoi
+  remettre en se fermant. C'est devenu
+  `eq_enter_from_qs(np, q, home, view)` : l'appelant capture la scène
+  et éteint les drapeaux, l'écran garde sa propre mémoire. Même
+  séquence, même ordre.
+- **Deux choses passent en partage** dans `shell_internal.h` :
+  `ROW_H`, `ROW_SEL_H` et `SEL_INDENT`, la géométrie des rangées, dont
+  tout écran de liste a besoin (les vagues G4 à G6 la lisent toutes) ;
+  et `makeup_to()`, le rattrapage de volume analogique qui suit les
+  coups de gain du DSP — l'Equalizer l'appelle à chaque réglage, le
+  bloc « audio effects » le garde chez lui.
+- **Vérification** : nouveau scénario `eq`, l'écran n'en avait pas.
+  Settings → Sound → Equalizer, cinq crans jusqu'à Custom, puis
+  SELECT : la courbe plate au-dessus de la liste des préréglages, la
+  rangée Custom en focus, et les cinq curseurs avec leur étiquette de
+  bande. Références adoptées après lecture à l'écran, reproduites à
+  l'identique par une deuxième exécution.
+- **Résultat** : `shell.c` passe de 16 435 à 15 992 lignes. Builds
+  simulateur et iPod sans `error` ni `warning:`, 18/19 scénarios — le
+  seul écart reste `about/01-about`, l'instabilité connue.
+
 ### Legal Notices dans son fichier (vague G1)
 - **Portée** : interface. `apps/shell/legal.c`, `apps/shell/legal.h`
   (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
