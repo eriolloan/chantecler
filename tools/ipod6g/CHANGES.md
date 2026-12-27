@@ -1255,6 +1255,27 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Le jalon appareil du groupe G1 : rien de mesurable n'a bougé
+- **Portée** : mesure, aucun code. Relevé pris sur l'iPod après les
+  sept vagues du groupe G1 (`clock`, `diskuse`, `trackinfo`, `legal`,
+  `eq`, `keyboard`, `usbscreen`), soit 3 400 lignes déplacées depuis
+  l'A/B d'avant le découpage.
+- **Protocole** : installation, éjection, **MENU+SELECT**, puis album →
+  lecture → Now Playing → retour et défilement de listes, rebranchement.
+- **Verdict** (`verdict.sh` contre `budgets.conf`) : **les huit clés
+  dans les clous, sortie 0**. `freezes 0` (budget 0), `gap_max 54`
+  (60), `sound 650` (1500), `launch 235` (700), `cover_wait 230`
+  (500), `cover_late 0`, `ready_drops 0`, `drive_resets 0`.
+- **À noter** : aucune image en retard au-delà du seuil du journal,
+  les deux seules passes au-dessus de 40 ms sont au démarrage, pendant
+  le décodage des pochettes (`covers 31,2 ms`), transfert LCD en cours
+  — le dessin lui-même tient en 39,5 ms et n'attend rien. L'attente de
+  pochette monte à 230 ms contre 21-39 ms aux relevés précédents :
+  c'est une session qui a ouvert un album jamais décodé, pas une
+  régression de l'ordonnancement, le budget étant à 500.
+- **Conclusion** : le découpage reste neutre à la mesure, comme l'A/B
+  l'avait établi à l'étape 6. Le groupe G1 est clos côté appareil.
+
 ### Les écrans plein écran dans leur fichier (vague G1)
 - **Portée** : interface. `apps/shell/usbscreen.c`,
   `apps/shell/usbscreen.h` (nouveaux), `apps/shell/shell.c`,
