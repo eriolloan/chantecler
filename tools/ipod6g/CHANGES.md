@@ -1255,6 +1255,40 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Le lancement a une phase, au lieu de trois drapeaux
+- **Portée** : interface. `apps/shell/shell.c` — étape 6 du plan
+  d'audit (AUDIT.md §9), premier des quatre bloqueurs du découpage
+  (§4.3).
+- **Constat** : l'état d'un lancement tenait dans trois drapeaux
+  croisés — `sent` (la tâche des pochettes l'a), `busy` (elle
+  l'exécute), `failed` (la file n'a pas pu être faite) — écrits par
+  deux tâches. Répondre à « où en est ce lancement » demandait de les
+  combiner avec `kind` et `ran`, et chaque site les combinait à sa
+  façon : `!sent || !launch_waiting()`, `busy && thread_self() ==
+  art_tid`, `launch_waiting() && !sent`. Pire, `sent` restait vrai
+  après l'exécution jusqu'à ce que la boucle le retombe : c'était un
+  front (« la tâche vient de finir ») déguisé en drapeau d'état.
+- **Correction** : un `phase` unique, `LP_IDLE → LP_ASKED → LP_SENT →
+  LP_BUSY → LP_RAN | LP_FAILED`, avec le même contrat de concurrence
+  que les drapeaux qu'il remplace (écriture d'un mot, un seul
+  propriétaire par transition : la boucle possède ASKED et IDLE, la
+  tâche des pochettes SENT → BUSY → RAN ou FAILED, et rend la main en
+  ASKED quand un commit de la base est en cours). Le front sort du
+  drapeau d'état : un `seen` dédié (« la boucle a vu qu'il était
+  fini »), posé à la demande selon qui exécutera, tiré une fois quand
+  `ran` paraît. Les dix sites de lecture deviennent des comparaisons
+  de phase ; `launch_waiting()` est exactement « ASKED, SENT ou
+  BUSY ».
+- **Résultat** : à comportement identique, démontré cas par cas
+  (lancement par la tâche, lancement par la boucle, tâche absente,
+  reprise après échec) et vérifié au simulateur — scénarios rejoués,
+  dont `launch` (appui sur un album → Now Playing), sans aucune
+  retouche de référence. Builds simulateur et iPod sans erreur ni
+  avertissement ; plus une seule occurrence de `launch.sent`,
+  `launch.busy` ou `launch.failed`. Le chemin de la remise à la boucle
+  (commit de la base en cours au moment de l'appui) ne se joue pas au
+  simulateur : il est vérifié par lecture seulement.
+
 ### La doc technique et les consignes de contribution
 - **Portée** : `tools/ipod6g/ARCHITECTURE.md`, `DECISIONS.md`
   (nouveaux, en anglais) ; `AGENTS.md` (liste des documents, section

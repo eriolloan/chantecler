@@ -6369,6 +6369,12 @@ static const struct settings_list *chip_set[2];     /* shuffle, repeat */
    was over, as it was first, the opening's 430-460 ms came before the
    first sound. */
 enum { LA_NONE, LA_LIST, LA_PLFILE, LA_BOOK };
+/* the launch's phase; kind stays the job's data. The loop owns ASKED
+   and IDLE; the covers' thread owns SENT -> BUSY -> RAN or FAILED, and
+   hands back to ASKED when a database commit is under way. Same
+   cross-thread contract as the flags it replaces: single-word writes,
+   one owner per transition. */
+enum { LP_IDLE, LP_ASKED, LP_SENT, LP_BUSY, LP_RAN, LP_FAILED };
 static struct {
     int kind;
     const struct column *c; /* LA_LIST, LA_BOOK: its tracks are the queue */
@@ -6377,9 +6383,8 @@ static struct {
     long el, off;           /* from el ms and byte off; 0, 0: where the
                                core resumes it */
     long ran;               /* the tick it ran at; 0: still to run */
-    bool sent;              /* the covers' thread has it to run */
-    bool busy;              /* and is running it */
-    bool failed;            /* its queue could not be made */
+    int phase;              /* LP_*: where it is */
+    bool seen;              /* the loop noticed it finished */
 } launch;
 
 /* its track, which Now Playing shows from the press on: the queue is not
@@ -13853,12 +13858,14 @@ static bool queue_build(int kind, const struct column *c, bool one)
 
 static bool launch_waiting(void)
 {
-    return launch.kind != LA_NONE && !launch.ran;
+    return launch.phase == LP_ASKED || launch.phase == LP_SENT
+        || launch.phase == LP_BUSY;
 }
 
 static void launch_cancel(void)
 {
     launch.kind = LA_NONE;
+    launch.phase = LP_IDLE;
     pend_on = false;
 }
 
@@ -13867,9 +13874,12 @@ static void launch_cancel(void)
 static void launch_do(void)
 {
     if (queue_build(launch.kind, launch.c, launch.one))
+    {
         rb->playlist_start(launch.idx, launch.el, launch.off);
+        launch.phase = LP_RAN;
+    }
     else
-        launch.failed = true;
+        launch.phase = LP_FAILED;
     launch.ran = *rb->current_tick | 1;
 }
 
@@ -13877,23 +13887,23 @@ static void launch_do(void)
    the opening's frames would pass it over */
 static bool launch_job(void)
 {
-    if (!launch.sent || !launch_waiting())
+    if (launch.phase != LP_SENT)
         return false;
     /* a database commit under way: starting the queue would wait it
        out here while the loop reads buttons too. The loop takes the
        launch back (launch_run), its wait showing the commit's toast */
     if (tagcache_commit_busy())
     {
-        launch.sent = false;
+        launch.phase = LP_ASKED;
+        launch.seen = true;
         return false;
     }
     art_what = "the launch";
-    launch.busy = true;
+    launch.phase = LP_BUSY;
     unsigned long t0 = NOW_US();
     art_urgent(true);
-    launch_do();
+    launch_do();                /* it leaves LP_RAN or LP_FAILED */
     art_urgent(false);
-    launch.busy = false;
     launch_last_ms = (NOW_US() - t0) / 1000 + 1;
     launch_max_ms = MAX(launch_max_ms, launch_last_ms);
     return true;
@@ -13903,11 +13913,11 @@ static bool launch_job(void)
    list's rows or the queue under it. Run here if that thread is gone. */
 static void launch_settle(void)
 {
-    if (launch.busy && rb->thread_self() == art_tid)
+    if (launch.phase == LP_BUSY && rb->thread_self() == art_tid)
         return;
     while (launch_waiting())
     {
-        if (!launch.sent || art_quit || !art_tid)
+        if (launch.phase == LP_ASKED || art_quit || !art_tid)
         {
             launch_do();    /* handed back, or no thread to wait for */
             break;
@@ -13920,10 +13930,9 @@ static void launch_settle(void)
 /* a launch whose queue could not be made: Now Playing closes on it */
 static bool launch_fail(void)
 {
-    if (!launch.failed)
+    if (launch.phase != LP_FAILED)
         return false;
     bool reading = launch.kind == LA_PLFILE;
-    launch.failed = false;
     launch_cancel();
     snd_req = 0;
     np_toggle(false);
@@ -13937,10 +13946,10 @@ static void launch_run(void)
 {
     if (launch_waiting())
     {
-        if (launch.sent)
-            launch_settle();
-        else
+        if (launch.phase == LP_ASKED)
             launch_do();
+        else
+            launch_settle();
     }
     launch_fail();
 }
@@ -14022,8 +14031,9 @@ static void launch_ask(int kind, const struct column *c, bool one, const struct 
     launch.el = el;
     launch.off = off;
     launch.ran = 0;
-    launch.failed = false;
-    launch.sent = art_tid && !art_quit && !tagcache_commit_busy();
+    launch.phase = art_tid && !art_quit && !tagcache_commit_busy()
+                 ? LP_SENT : LP_ASKED;
+    launch.seen = launch.phase != LP_SENT;
     pend_set(it, kind == LA_PLFILE, el);
     snd_arm('l');
     art_poke();
@@ -17026,9 +17036,9 @@ static void run(void)
             snd_req = 0;        /* a build no play followed */
             art_poke();         /* the hero's decode waited on the start */
         }
-        if (launch.sent && launch.ran)      /* the covers' thread ran it */
+        if (!launch.seen && launch.ran)     /* the covers' thread ran it */
         {
-            launch.sent = false;
+            launch.seen = true;
             dirty = true;
         }
         dirty |= launch_fail();
@@ -17151,7 +17161,7 @@ static void run(void)
         }
         /* a launch the covers' thread could not take runs once the
            transition is over: it is synchronous and would freeze it */
-        if (!tk_on && launch_waiting() && !launch.sent)
+        if (!tk_on && launch.phase == LP_ASKED)
         {
             launch_run();
             dirty = true;
