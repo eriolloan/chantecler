@@ -1255,6 +1255,43 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Track Info dans son fichier, et le modèle de données en partage (vague G1)
+- **Portée** : interface. `apps/shell/trackinfo.c`,
+  `apps/shell/trackinfo.h` (nouveaux), `apps/shell/shell.c`,
+  `apps/shell/shell_internal.h`, `apps/SOURCES`,
+  `tools/ipod6g/scenarios/trackinfo/` (nouveau) — troisième vague du
+  découpage (BACKLOG §9.7, groupe G1).
+- **Constat** : Track Info, Album Info et Chapter Info tenaient
+  273 lignes dans `shell.c`. Contrairement à l'horloge et à Storage,
+  l'écran lit la base : il a besoin du modèle de données et de la
+  poignée de fonctions qui l'interrogent.
+- **Correction** : le bloc déménage **verbatim** ; `trackinfo.h`
+  n'expose que `info_open`, `info_handle` et `draw_info`. Ce que la
+  vague a dû mettre en partage dans `shell_internal.h`, parce que
+  l'écran ne peut rien lire sans : le **modèle de données** lui-même
+  (`enum colkind`, `struct item`, `struct arena`, `struct column`, et
+  les états `EP_NEW`/`EP_PROG`/`EP_DONE`), les interrogations de la
+  base (`entry_tag`, `add_filters`, `cat_filters`, `db_rel`,
+  `left_str`, `bcol`, et les tampons `tcs_buf`/`sub_buf` avec leur
+  contrat « UI thread only » en commentaire) et le clic `tick()`, que
+  trois écrans appellent déjà. `wheel_notches()` reste dans `shell.c` :
+  il était sous la bannière de Track Info, mais Legal Notices et
+  `handle()` s'en servent.
+- **Le modèle en en-tête est un acquis, pas une concession** : les
+  vagues G4 à G6 lisent toutes `struct column`. Les tampons, eux, ne
+  font que passer : G4 les emmène dans `loaders.c`.
+- **Vérification** : nouveau scénario `trackinfo`, qui manquait — la
+  file d'un album, SELECT maintenu pour le menu contextuel, Track Info,
+  puis quatre crans de molette. Deux captures : les tags alignés à
+  droite de leurs étiquettes, et les rangées défilées sous un en-tête
+  fixe, celles qui montent fondant dans le fond. Références adoptées
+  après lecture à l'écran, et reproduites à l'identique par une
+  deuxième exécution.
+- **Résultat** : `shell.c` passe de 17 034 à 16 704 lignes. Builds
+  simulateur et iPod sans `error` ni `warning:`, 15/16 scénarios — le
+  seul écart reste `about/01-about`, l'instabilité connue de la ligne
+  Version qui défile, aucun bless d'une référence existante.
+
 ### Storage dans son fichier (vague G1)
 - **Portée** : interface. `apps/shell/diskuse.c`, `apps/shell/diskuse.h`
   (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,

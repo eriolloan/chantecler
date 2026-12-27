@@ -59,6 +59,90 @@ extern bool menu_long;
 /* kib in MB under a GB, then in GB, one decimal under 100 */
 void fmt_size(char *buf, size_t n, unsigned long kib);
 
+/* ---------- the data model ---------- */
+/* A column is a level of the browser: its rows, its selection, the
+   filters that loaded it. shell.c owns the four levels and the context
+   menu over them; every screen that reads a row takes one of these. */
+struct pstate;
+
+enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE,
+               K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES, K_PLAYLISTS, K_PLTRACKS,
+               K_BOOKS, K_CHAPTERS, K_MENU, K_LANGS };
+
+struct item {
+    const char *name;
+    const char *sub;        /* second, muted line: artist, album */
+    const char *file;       /* tracks */
+    int32_t seek;           /* tag file position, for filters */
+    int sort;
+    uint32_t key;           /* albums, shows: their cover */
+    union {
+        /* episodes, chapters: length and resume position; books: time
+           left and length; ms */
+        struct { int32_t len, at; };
+        /* playlists: the second track, whose cover is under the first's */
+        struct { const char *file2; uint32_t key2; };
+    };
+    int32_t idx;            /* episodes: their database entry; chapters:
+                               when heard last, INT32_MIN never */
+    short fit_w, fit_len;   /* cached ellipsis for the last width and weight,
+                               and fonts (FIT_KEY) */
+    short sfit_w, sfit_len; /* the same for the second line */
+};
+
+struct arena { char *base; size_t size, items_used, str_used; };
+
+struct column {
+    enum colkind kind;
+    struct item *items;
+    int count;
+    int sel;                /* target row */
+    int pos;                /* animated row position, 1/256 */
+    /* the selected row opens its margins over time, the previous one
+       closes: both run on the clock, not on the list's position */
+    int open_row, close_row;
+    struct tween open_tw, close_tw;     /* 0..256, linear: see row_open */
+    bool two;               /* rows carry a second line */
+    int filt_tag[2];
+    int32_t filt_seek[2];
+    int nfilt;
+    const char *gpat;       /* a merged genre's raw strings, '|'-joined */
+    uint32_t show;          /* episodes: their show's key, 0: those under way;
+                               chapters: their book's */
+    const char *title, *author;     /* chapters: their book's */
+    struct arena *ar;
+    struct pstate *ps;      /* a settings panel's rows */
+    bool pick;              /* playlists: Add to Playlist's, to choose one */
+    bool recent;            /* albums: Music › Recent's */
+    bool review;            /* tracks: Add Tracks' selection, under review */
+    bool stale;             /* its load deferred while the database worked */
+};
+
+/* an episode or a chapter: never played, under way with a resume
+   position, or heard to the end */
+enum { EP_NEW, EP_PROG, EP_DONE };
+
+/* ---------- the database, as the interface reads it ---------- */
+/* UI thread only: the loaders and the screens share these, one at a
+   time, and never touch them from the covers' thread */
+extern char tcs_buf[TAG_MAXLEN + 32], sub_buf[2 * TAG_MAXLEN + 8];
+/* one tag of the entry the search stands on; "<Untagged>" counts as none */
+bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n);
+/* narrow a search to what loaded the column */
+void add_filters(struct tagcache_search *tcs, const struct column *c);
+/* the filters that would load row k of c, into n */
+void cat_filters(const struct column *c, int k, struct column *n);
+/* database paths carry a volume specifier (/<HDD0>/...), playback paths
+   don't */
+const char *db_rel(const char *path);
+/* how long a book or a chapter lasts, has left, or that it was heard */
+void left_str(char *buf, size_t n, int state, long ms, bool book);
+/* the book whose chapters are listed */
+extern struct column bcol;
+
+/* the keyclick, when the hardware has one and the setting asks */
+void tick(void);
+
 /* the track the core plays, NULL when nothing does */
 struct mp3entry *playing_id3(void);
 

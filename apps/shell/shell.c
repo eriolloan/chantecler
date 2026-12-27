@@ -65,6 +65,7 @@
 #include "shell/shell.h"
 #include "shell/clock.h"
 #include "shell/diskuse.h"
+#include "shell/trackinfo.h"
 #include "shell/shell_internal.h"
 #include "shell/stats.h"
 #include "shell/widgets.h"
@@ -218,59 +219,6 @@ static void snd_arm(char how)
 
 
 /* ---------- data ---------- */
-enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE,
-               K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES, K_PLAYLISTS, K_PLTRACKS,
-               K_BOOKS, K_CHAPTERS, K_MENU, K_LANGS };
-
-struct item {
-    const char *name;
-    const char *sub;        /* second, muted line: artist, album */
-    const char *file;       /* tracks */
-    int32_t seek;           /* tag file position, for filters */
-    int sort;
-    uint32_t key;           /* albums, shows: their cover */
-    union {
-        /* episodes, chapters: length and resume position; books: time
-           left and length; ms */
-        struct { int32_t len, at; };
-        /* playlists: the second track, whose cover is under the first's */
-        struct { const char *file2; uint32_t key2; };
-    };
-    int32_t idx;            /* episodes: their database entry; chapters:
-                               when heard last, INT32_MIN never */
-    short fit_w, fit_len;   /* cached ellipsis for the last width and weight,
-                               and fonts (FIT_KEY) */
-    short sfit_w, sfit_len; /* the same for the second line */
-};
-
-struct arena { char *base; size_t size, items_used, str_used; };
-
-struct column {
-    enum colkind kind;
-    struct item *items;
-    int count;
-    int sel;                /* target row */
-    int pos;                /* animated row position, 1/256 */
-    /* the selected row opens its margins over time, the previous one
-       closes: both run on the clock, not on the list's position */
-    int open_row, close_row;
-    struct tween open_tw, close_tw;     /* 0..256, linear: see row_open */
-    bool two;               /* rows carry a second line */
-    int filt_tag[2];
-    int32_t filt_seek[2];
-    int nfilt;
-    const char *gpat;       /* a merged genre's raw strings, '|'-joined */
-    uint32_t show;          /* episodes: their show's key, 0: those under way;
-                               chapters: their book's */
-    const char *title, *author;     /* chapters: their book's */
-    struct arena *ar;
-    struct pstate *ps;      /* a settings panel's rows */
-    bool pick;              /* playlists: Add to Playlist's, to choose one */
-    bool recent;            /* albums: Music › Recent's */
-    bool review;            /* tracks: Add Tracks' selection, under review */
-    bool stale;             /* its load deferred while the database worked */
-};
-
 /* header block: a name (2 lines max), a detail line and a count */
 struct header {
     int font;
@@ -538,13 +486,13 @@ static int cmp_genre_track(const void *a, const void *b)
     return r ? r : cmp_track(a, b);
 }
 
-static char tcs_buf[TAG_MAXLEN + 32];
+char tcs_buf[TAG_MAXLEN + 32];
 static char fn_buf[MAX_PATH];
-static char sub_buf[2 * TAG_MAXLEN + 8];
+char sub_buf[2 * TAG_MAXLEN + 8];
 static uint32_t uniqbuf[8192];
 
 /* one tag of the entry the search stands on; "<Untagged>" counts as none */
-static bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n)
+bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n)
 {
     return tcs->idx_id >= 0 && rb->tagcache_retrieve(tcs, tcs->idx_id, tag, buf, n)
            && buf[0] && buf[0] != '<';
@@ -690,7 +638,7 @@ static void genres_merge(struct column *c)
 /* a column's filters on a search; a merged genre goes as one clause
    over its raw strings. The seek filter must stay off then: a filter
    on the clause's tag makes the core drop the clause. */
-static void add_filters(struct tagcache_search *tcs, const struct column *c)
+void add_filters(struct tagcache_search *tcs, const struct column *c)
 {
     static struct tagcache_search_clause cl;
     for (int i = 0; i < c->nfilt; i++)
@@ -834,7 +782,6 @@ static bool load_tags(struct column *c)
    under /podcasts; a show is their album, else their folder; an episode is
    under way with a resume position, waiting when never played, and the
    playing one's position is live */
-enum { EP_NEW, EP_PROG, EP_DONE };
 struct epinfo { int state; long len, at, mtime, last; };
 #define POD_SHOWS 64
 
@@ -842,7 +789,7 @@ static uint32_t track_key(const struct mp3entry *id3);
 
 /* database paths carry a volume specifier (/<HDD0>/...), playback paths
    don't */
-static const char *db_rel(const char *path)
+const char *db_rel(const char *path)
 {
 #ifdef HAVE_MULTIVOLUME
     rb->path_strip_volume(path, &path, false);
@@ -1304,7 +1251,7 @@ static bool load_episodes(struct column *c)
 
 /* the chapters of the book playing or last started, which Now Playing
    names and skips between */
-static struct column bcol;
+struct column bcol;
 static char bk_mem[32 * 1024] __attribute__((aligned(16)));
 static struct arena barena = { bk_mem, sizeof(bk_mem), 0, 0 };
 
@@ -1724,7 +1671,7 @@ static long book_left(const struct column *c)
 }
 
 /* how long a book or a chapter lasts, has left, or that it was heard */
-static void left_str(char *buf, size_t n, int state, long ms, bool book)
+void left_str(char *buf, size_t n, int state, long ms, bool book)
 {
     if (state == EP_DONE)
     {
@@ -7294,8 +7241,6 @@ static void draw_menu_row(struct column *c, int k, int x, int y, int w, int h,
     w_row(&r);
 }
 
-static void cat_filters(const struct column *c, int k, struct column *n);
-
 /* Add Tracks: of the tracks row k holds, how many are checked */
 static void at_scan(const struct column *c, int k, struct acnt *a)
 {
@@ -9182,280 +9127,6 @@ static void draw_hpanel(int dx, int alpha)
 bool menu_long;
 static bool play_long, sel_long, ep_press;
 
-/* ---------- Track Info, Album Info ---------- */
-/* what a context menu tells of a track or an album: its tags and its
-   file, a row each, the value right; the wheel scrolls them */
-#define INFO_MAX    12
-#define INFO_ROW    26
-static struct {
-    const char *title;
-    char name[96];
-    int n, top;
-    struct { const char *lab; char val[48]; } r[INFO_MAX];
-} info;
-static struct mp3entry info_id3;
-static void tick(void);
-
-static void info_row(const char *lab, const char *val)
-{
-    if (!val || !val[0] || info.n >= INFO_MAX)
-        return;
-    info.r[info.n].lab = lab;
-    rb->strlcpy(info.r[info.n].val, val, sizeof(info.r[0].val));
-    info.n++;
-}
-
-static void fmt_length(char *buf, size_t n, unsigned long ms)
-{
-    unsigned long s = ms / 1000;
-    if (s >= 3600)
-        rb->snprintf(buf, n, "%lu:%02lu:%02lu", s / 3600, s / 60 % 60, s % 60);
-    else
-        rb->snprintf(buf, n, "%lu:%02lu", s / 60, s % 60);
-}
-
-/* a file's tags, the one playing's as playback has it, any other's read
-   from the file */
-static struct mp3entry *info_id3_of(const char *file)
-{
-    struct mp3entry *id3 = playing_id3();
-    if (id3 && !rb->strcmp(db_rel(id3->path), db_rel(file)))
-        return id3;
-    id3 = &info_id3;
-    rb->memset(id3, 0, sizeof(*id3));
-    int fd = rb->open(file, O_RDONLY);
-    if (fd >= 0)
-    {
-        rb->get_metadata(id3, fd, file);
-        rb->close(fd);
-    }
-    return id3;
-}
-
-/* what the file is: format, rates, size */
-static void info_tech(const struct mp3entry *id3)
-{
-    char buf[48];
-    if (id3->codectype)
-        info_row("Format", rb->get_codec_string(id3->codectype));
-    if (id3->bitrate)
-    {
-        rb->snprintf(buf, sizeof(buf), "%s%u kbps", id3->vbr ? "~" : "", id3->bitrate);
-        info_row("Bitrate", buf);
-    }
-    if (id3->frequency)
-    {
-        rb->snprintf(buf, sizeof(buf), "%lu.%lu kHz", id3->frequency / 1000,
-                     id3->frequency % 1000 / 100);
-        info_row("Sample Rate", buf);
-    }
-    if (id3->filesize)
-    {
-        fmt_size(buf, sizeof(buf), id3->filesize >> 10);
-        info_row("Size", buf);
-    }
-}
-
-static void info_track(const char *file)
-{
-    char buf[48];
-    struct mp3entry *id3 = info_id3_of(file);
-    const char *slash = rb->strrchr(file, '/');
-    info.title = "Track Info";
-    rb->strlcpy(info.name, id3->title ? id3->title : slash ? slash + 1 : file,
-                sizeof(info.name));
-    info_row("Artist", id3->artist);
-    info_row("Album", id3->album);
-    if (id3->albumartist && (!id3->artist || rb->strcmp(id3->albumartist, id3->artist)))
-        info_row("Album Artist", id3->albumartist);
-    info_row("Genre", id3->genre_string);
-    if (id3->year > 0)
-    {
-        rb->snprintf(buf, sizeof(buf), "%d", id3->year);
-        info_row("Year", buf);
-    }
-    if (id3->tracknum > 0)
-    {
-        rb->snprintf(buf, sizeof(buf), "%d", id3->tracknum);
-        info_row("Track", buf);
-    }
-    if (id3->discnum > 0)
-    {
-        rb->snprintf(buf, sizeof(buf), "%d", id3->discnum);
-        info_row("Disc", buf);
-    }
-    if (id3->length)
-    {
-        fmt_length(buf, sizeof(buf), id3->length);
-        info_row("Length", buf);
-    }
-    info_tech(id3);
-}
-
-/* a book's chapter: where it stands in the book and how far it was
-   heard, then the file it is or is a part of */
-static void info_chapter(const struct column *c, int k)
-{
-    char buf[48];
-    const struct item *it = &c->items[k];
-    info.title = "Chapter Info";
-    rb->strlcpy(info.name, it->name, sizeof(info.name));
-    /* Up next's chapters are bcol's rows, the book named there */
-    info_row("Book", c->title ? c->title : bcol.title);
-    info_row("Author", c->title ? c->author : bcol.author);
-    rb->snprintf(buf, sizeof(buf), "%d of %d", k + 1, c->count);
-    info_row("Chapter", buf);
-    if (it->seek >= 0)      /* a part of its file */
-    {
-        fmt_length(buf, sizeof(buf), it->seek);
-        info_row("Starts At", buf);
-    }
-    if (it->len > 0)
-    {
-        fmt_length(buf, sizeof(buf), it->len);
-        info_row("Length", buf);
-    }
-    if (it->sort == EP_NEW)
-        rb->strlcpy(buf, "Not started", sizeof(buf));
-    else
-        left_str(buf, sizeof(buf), it->sort, it->len - it->at, false);
-    info_row("Status", buf);
-    const char *slash = rb->strrchr(it->file, '/');
-    info_row("File", slash ? slash + 1 : it->file);
-    info_tech(info_id3_of(it->file));
-}
-
-static void cat_filters(const struct column *c, int k, struct column *n);
-
-/* an album's, from the database: its tracks and their length */
-static void info_album(const struct column *c, int k)
-{
-    char buf[48];
-    struct column t;
-    rb->memset(&t, 0, sizeof(t));
-    cat_filters(c, k, &t);
-    info.title = "Album Info";
-    rb->strlcpy(info.name, c->items[k].name, sizeof(info.name));
-    struct tagcache_search tcs;
-    int count = 0, year = 0;
-    unsigned long len = 0;
-    bool tagged = false;
-    if (rb->tagcache_search(&tcs, tag_title))
-    {
-        add_filters(&tcs, &t);
-        while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
-        {
-            count++;
-            len += MAX(0, rb->tagcache_get_numeric(&tcs, tag_length));
-            year = MAX(year, (int)rb->tagcache_get_numeric(&tcs, tag_year));
-            if (tagged)
-                continue;
-            tagged = true;
-            if (entry_tag(&tcs, tag_albumartist, sub_buf, sizeof(sub_buf))
-                || entry_tag(&tcs, tag_artist, sub_buf, sizeof(sub_buf)))
-                info_row("Artist", sub_buf);
-            if (entry_tag(&tcs, tag_genre, sub_buf, sizeof(sub_buf)))
-                info_row("Genre", sub_buf);
-        }
-        rb->tagcache_search_finish(&tcs);
-    }
-    if (year > 0)
-    {
-        rb->snprintf(buf, sizeof(buf), "%d", year);
-        info_row("Year", buf);
-    }
-    rb->snprintf(buf, sizeof(buf), "%d", count);
-    info_row("Tracks", buf);
-    if (len)
-    {
-        fmt_length(buf, sizeof(buf), len);
-        info_row("Length", buf);
-    }
-}
-
-/* over the menu it came from, which it gives back as it was */
-static void info_open(const struct column *c, int k)
-{
-    scene_capture();
-    info.n = info.top = 0;
-    if (c->kind == K_ALBUMS)
-        info_album(c, k);
-    else if (c->kind == K_CHAPTERS)
-        info_chapter(c, k);
-    else
-        info_track(c->items[k].file);
-    ui.view = V_INFO;
-    go(TK_VIEW_OPEN, "info open");
-}
-
-/* the rows scroll by whole rows until the last one is up, with a margin
-   under it: the last step can be less than a row */
-#define INFO_MARGIN 12
-/* the gap under the header: rows scrolled up fade out across it */
-#define INFO_FADE   12
-#define INFO_Y0     (HDR_Y + font_h[F_SUB] + INFO_FADE)
-static int info_max_off(void)
-{
-    return MAX(0, info.n * INFO_ROW + INFO_MARGIN - (LCD_HEIGHT - INFO_Y0));
-}
-
-static bool info_handle(long b)
-{
-    long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
-    switch (base)
-    {
-        case BUTTON_MENU:
-            if (!(b & BUTTON_REL) || menu_long)
-                return false;       /* held: the quick screen */
-            scene_capture();
-            ui.view = V_NONE;
-            go(TK_VIEW_CLOSE, "info close");
-            return true;
-        case BUTTON_SCROLL_FWD:
-        case BUTTON_SCROLL_BACK:
-            if (!(b & BUTTON_REL))
-            {
-                int top = clampi(info.top + (base == BUTTON_SCROLL_FWD ? 1 : -1), 0,
-                                 (info_max_off() + INFO_ROW - 1) / INFO_ROW);
-                if (top != info.top)
-                    tick();
-                info.top = top;
-            }
-            return true;
-        case BUTTON_SELECT:
-        case BUTTON_LEFT:
-        case BUTTON_RIGHT:
-            return true;
-    }
-    return false;
-}
-
-static void draw_info(int dx, int alpha)
-{
-    int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
-    unsigned fg = mix(C_BG, C_FG, alpha), muted = mix(C_BG, C_MUTED, alpha);
-    text_a(x0, TITLE_Y, info.title, F_TITLE, C_FG, alpha);
-    text_a(x0, HDR_Y, fitted(info.name, fit_len(info.name, F_SUB, W)), F_SUB, C_MUTED, alpha);
-    /* the rows under the header only, a separator between two */
-    int top = INFO_Y0 - INFO_FADE;
-    use_clip(0, top, LCD_WIDTH, LCD_HEIGHT - top);
-    int off = MIN(info.top * INFO_ROW, info_max_off());
-    int i = MAX(0, off / INFO_ROW - 1), y = INFO_FADE + i * INFO_ROW - off;
-    for (; i < info.n && y < LCD_HEIGHT - top; i++, y += INFO_ROW)
-    {
-        int lw = text_w(info.r[i].lab, F_SUB);
-        text(x0, y + 4, info.r[i].lab, F_SUB, muted);
-        const char *v = info.r[i].val;
-        text_right(x0 + W, y + 2, fitted(v, fit_len(v, F_LIST, W - lw - 12)), F_LIST, fg);
-        if (i + 1 < info.n)
-            fill(x0, y + INFO_ROW - 2, W, 1, mix(C_BG, C_SEP, alpha));
-    }
-    use_full();
-    /* scrolled: what went up fades into the ground across the gap */
-    int xa = clampi(x0, 0, LCD_WIDTH), xb = clampi(x0 + W, 0, LCD_WIDTH);
-    for (int j = 0; off && xb > xa && j < INFO_FADE; j++)
-        veil(xa, top + j, xb - xa, 1, C_BG, 256 - 256 * j / INFO_FADE);
-}
 
 /* the wheel's own acceleration: notches this event is worth, more the
    faster it turns; 1 turned slowly */
@@ -12352,7 +12023,6 @@ static void panel_open(struct column *n, const struct prow *src, int nsrc, struc
 }
 
 /* ---------- played / unplayed ---------- */
-static void tick(void);
 
 static void ep_write(int idx, bool played)
 {
@@ -12972,7 +12642,7 @@ static void book_resume(void)
 /* what row k of an artists', genres' or albums' list stands for, as the
    filters of the list one level down; an album's under an artist, only
    that artist's */
-static void cat_filters(const struct column *c, int k, struct column *n)
+void cat_filters(const struct column *c, int k, struct column *n)
 {
     n->filt_tag[0] = c->kind == K_ARTISTS ? tag_virt_canonicalartist
                    : c->kind == K_GENRES ? tag_genre : tag_album;
@@ -13368,7 +13038,7 @@ static void enter(void)
 
 /* the wheel clicks on the piezo, like the hardware button does, unless
    Wheel Clicks is off */
-static void tick(void)
+void tick(void)
 {
 #if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
     if (rb->global_settings->keyclick_hardware)

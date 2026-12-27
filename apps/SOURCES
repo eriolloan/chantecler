@@ -38,6 +38,7 @@ shell/widgets.c
 shell/stats.c
 shell/clock.c
 shell/diskuse.c
+shell/trackinfo.c
 #else
 menus/settings_panel.c
 gui/panel.c
