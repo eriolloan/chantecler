@@ -47,10 +47,15 @@ enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
           TK_UNPLAY, TK_HOME_OPEN, TK_HOME_BACK, TK_VIEW_OPEN, TK_VIEW_CLOSE,
           TK_ADDT_OPEN, TK_ADDT_CLOSE };
 /* start one, and name it for the frame log */
+extern const char *const home_names[];      /* home's entries, by section */
+
+
 void go(int kind, const char *what);
 /* keep what is on screen as the transition's starting point; a screen
    calls it before it opens or closes */
 void scene_capture(void);
+void seek_cancel(void);     /* the wheel stops moving a target */
+void book_start(int k, bool anim);  /* play chapter k of the live book */
 
 /* MENU is held: the quick screen owns it, so a screen declines its own
    MENU when this is set. Owned by handle(), in shell.c. */
@@ -63,7 +68,45 @@ void fmt_size(char *buf, size_t n, unsigned long kib);
 /* A column is a level of the browser: its rows, its selection, the
    filters that loaded it. shell.c owns the four levels and the context
    menu over them; every screen that reads a row takes one of these. */
-struct pstate;
+/* A long SELECT on a list's row opens its menu as one level more: the
+   list goes passive on the left, the menu is the active column, its row
+   on the focus line; MENU closes it. Up next has the same over Now
+   Playing. A row's action is its item's sort. */
+enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
+       MA_REMOVE, MA_MOVE, MA_RESHUFFLE, MA_PAUSE, MA_RATING, MA_ADDPL, MA_RENAME,
+       MA_PLMOVE, MA_DELETE, MA_CANCEL, MA_DELETE_OK, MA_SAVEPL, MA_PLREMOVE,
+       MA_PLREMOVE_OK, MA_REMOVE_OK, MA_PREVQ_OK, MA_REBUILD_OK, MA_SHOW_PLAYED,
+       MA_SHOW_UNPLAYED, MA_SHOW_PLAYED_OK, MA_SHOW_UNPLAYED_OK,
+       /* rows checked: this one on, this one off, up to this one, all,
+          none */
+       MA_SELECT, MA_DESELECT, MA_SELTO, MA_SELALL, MA_SELNONE,
+       /* Add Tracks: opened, its tracks added, its selection listed,
+          dropped and the drop confirmed; Up next's Add to Playlist, and
+          the playlist chosen */
+       MA_ADDT, MA_ADDT_OK, MA_REVIEW, MA_ADDT_DROP, MA_ADDT_DROP_OK,
+       MA_QADDPL, MA_QADDTO };
+#define MENU_MAX    12
+
+/* settings: the core's categories, each a panel of rows bound to the
+   core's own settings, which apply and save at once; links open screens
+   only the core has */
+/* P_PANEL: a panel over this one, its off the PANEL_ index */
+enum pkind { P_HEADER, P_SETTING, P_LINK, P_INFO, P_PANEL, P_ACTION };
+/* P_ACTION's, in off: the database scanned now, or removed and built anew */
+enum { ACT_UPDATE, ACT_REBUILD };
+enum { PANEL_FX, PANEL_BATTERY };
+/* what an info row reads, in its off */
+enum { INFO_VERSION, INFO_STORAGE, INFO_BATTERY };
+/* steps: a value SELECT steps through, though the core's setting is one
+   that would slide */
+struct prow { enum pkind kind; int lang; const char *text; size_t off; bool steps; };
+/* Battery's switch, a setting of the shell's own with no field: the
+   capacity set apart from the stock one */
+#define OFF_BIG_BATT sizeof(struct user_settings)
+#define BIG_BATT_SUB "Set its capacity for truer estimates"
+#define PROWS_MAX 16
+
+
 
 enum colkind { K_ROOT, K_ARTISTS, K_ALBUMS, K_GENRES, K_TRACKS, K_PANEL, K_QUEUE,
                K_HOME, K_SOON, K_SETS, K_SHOWS, K_EPISODES, K_PLAYLISTS, K_PLTRACKS,
@@ -91,6 +134,43 @@ struct item {
 };
 
 struct arena { char *base; size_t size, items_used, str_used; };
+
+/* a panel's rows, those shown, and their settings; a category's panel
+   and Audio Effects, over it, each have theirs */
+struct pstate {
+    const struct prow *src;
+    int nsrc;
+    struct prow rows[PROWS_MAX];
+    const struct settings_list *set[PROWS_MAX];
+    struct item items[PROWS_MAX];
+};
+
+/* Add Tracks: the library browsed for a playlist. Tracks are checked
+   there, one by one or by the album, the artist, the genre, and go to the
+   playlist together. Kept by path in the order checked, in the memory
+   level 1 has for a playlist's tracks, and found by hash. A row that
+   holds tracks is whole or in part by what the database says its tracks
+   are, whichever way they were checked: read when the row shows, and
+   again once the checked tracks changed (gen). */
+struct asel { uint32_t h; const char *file; };
+struct acnt { uint32_t id, gen; uint16_t n, tot; };     /* checked, of all its tracks */
+#define AT_SLOTS    16384       /* twice the most kept, PL_TRACKS */
+#define AT_CNTS     2048
+/* Add Tracks: the picker over a playlist, and what it has checked */
+struct addtrk {
+    bool on;
+    char pl[MAX_PATH];      /* the playlist they are for */
+    char name[64];
+    int n;
+    uint32_t gen;           /* one more each time the tracks checked change */
+    bool stale;             /* a row shows a count not read yet: draw again */
+    unsigned long scan_us;  /* when the last count was read: one a frame */
+    int last, last_d, last_up;  /* the track checked last, and its list */
+    struct asel *e;
+    size_t str_used;        /* the paths, from the top down */
+    int16_t slot[AT_SLOTS];
+    struct acnt cnt[AT_CNTS];
+};
 
 struct column {
     enum colkind kind;
@@ -132,6 +212,56 @@ bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n);
    NULL when it is full */
 void *arena_items(struct arena *a, size_t n);
 const char *arena_str(struct arena *a, const char *s);
+int pq_gap(const struct column *c, int k);   /* the gap a lifted row leaves */
+int row_h(const struct column *c, int k);    /* a row's height, gap included */
+
+/* a panel row's label, and how it behaves */
+const char *prow_label(const struct prow *p);
+bool set_is(const struct settings_list *s, uint32_t f);
+bool set_slides(const struct settings_list *s);
+bool row_slides(const struct prow *p, const struct settings_list *s);
+bool panel_slider(const struct column *c, int k);
+bool row_is_header(const struct column *c, int k);
+bool row_tall(const struct column *c, int k);   /* two lines high */
+extern int edit_p;      /* 0..256, a row opening while its slider has the wheel */
+extern int rate_v;      /* 0..10, half stars, while a rating is set */
+
+/* Add Tracks: what a row's tracks have checked, counted and kept */
+struct acnt *at_cnt(uint32_t id);
+uint32_t at_cid(const struct column *c, int k);
+void review_fill(struct column *c, int k);
+int at_find(const char *file);          /* the slot a checked path has, -1 none */
+bool rc_prev(const struct column *c, int k);    /* the row is the way back */
+extern struct addtrk addt;
+extern struct column qmcol;     /* Up next's menu */
+
+int row_cover(const struct column *c, int k);   /* its thumbnail's size, 0 none */
+int row_open(const struct column *c, int k);    /* how far it is open, 0..256 */
+int row_sel_k(const struct column *c, int k);   /* its selected height */
+bool col_moving(const struct column *c);        /* its scroll has not settled */
+extern bool vol_shown;      /* the volume overlay is up */
+int vol_vis(void);          /* how far it shows, 0..256 */
+
+/* the track the sheet shows: the playing one, or the resume track */
+struct mp3entry *shown_id3(void);
+extern bool resume_ok;              /* the resume track was read */
+extern char resume_path[MAX_PATH];
+extern struct mp3entry resume_id3;  /* its tags, valid with resume_ok */
+extern bool pend_on;                /* a press is waiting to sound */
+const char *leaf_name(const char *path);
+
+extern int qm_p;        /* 0..256, how far Up next's menu is open, linear */
+extern int qm_k;        /* the Up next row it is for */
+
+/* the core's setting a panel row is bound to, NULL for the rest */
+const struct settings_list *prow_setting(const struct prow *p);
+extern const struct prow fx_rows[];     /* Audio Effects' rows */
+void setting_step(const struct settings_list *s, int dir, int notches);
+
+void qs_eq(void);           /* the quick screen hands over to the EQ */
+void qs_page_go(int page);  /* its first page, or Audio Effects */
+void light_by(int dir);     /* the backlight a notch up or down */
+
 
 /* the raw genre strings of a loaded column collapse into single genres */
 void genres_merge(struct column *c);

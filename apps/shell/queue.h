@@ -1,0 +1,45 @@
+/***************************************************************************
+ *             __________               __   ___.
+ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+ *                     \/            \/     \/    \/            \/
+ *
+ * Copyright (C) 2026
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+ * KIND, either express or implied.
+ *
+ ****************************************************************************/
+
+#ifndef SHELL_QUEUE_H
+#define SHELL_QUEUE_H
+
+/* Up next, over Now Playing. Shared with the shell's input and drawing;
+   not part of the core contract (that is shell.h). */
+
+#include "shell/shell_internal.h"
+
+extern struct column qcol;      /* the queue's rows */
+extern struct arena qarena;
+extern int q_first;             /* the playlist index row 0 names */
+extern int q_amount;            /* how many tracks the playlist holds */
+extern bool q_book;             /* the rows are a book's chapters, bcol's own */
+
+/* name the block of rows around k, and give them their covers */
+void queue_fill(struct column *c, int k);
+
+/* read the column again, its selection on row sel (-1: the track
+   playing). False when there is nothing to list. */
+bool queue_load(int sel);
+
+void queue_show(bool open);     /* open or close it, with its transition */
+void queue_play(void);          /* play the selected row, and close */
+
+#endif /* SHELL_QUEUE_H */

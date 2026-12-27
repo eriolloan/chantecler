@@ -1255,6 +1255,54 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Le dessin dans ses fichiers (vague G5)
+- **Portée** : interface. `apps/shell/queue.c`, `apps/shell/queue.h`,
+  `apps/shell/rows.c`, `apps/shell/rows.h`, `apps/shell/chrome.c`,
+  `apps/shell/chrome.h`, `apps/shell/npdraw.c`, `apps/shell/npdraw.h`
+  (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
+  `apps/SOURCES` — groupe G5 du découpage (BACKLOG §9.7).
+- **`queue.c` (148 lignes)** : Up next. La playlist que le cœur joue,
+  nommée par blocs de 32 au fil du défilement, ou les chapitres d'un
+  livre qui en tiennent lieu pendant sa lecture.
+- **`rows.c` (918 lignes)** : une rangée et la liste qui les empile.
+  Ce que partagent une rangée de panneau, de menu et de liste — leur
+  texte, leur vignette, leurs marques de sélection et d'état — et
+  `draw_column`, avec le décalage qui fait entrer une liste.
+- **`chrome.c` (274 lignes)** : ce qui encadre les listes sans posséder
+  d'écran — la barre d'état, le titre et l'en-tête, la barre que le
+  travail de la base y pose, et les toasts du bas de l'écran.
+- **`npdraw.c` (518 lignes)** : Now Playing — sa pochette, ses mots, sa
+  progression, ses pastilles — Up next par-dessus, et l'écran rapide.
+  Le fondu du rétroéclairage y descend aussi : le premier bouton de
+  l'écran rapide est celui qui le règle.
+- **Deux écarts assumés au plan.** Le plan prévoyait un seul
+  `drawlist.c` pour la région « drawing: lists … scrolling text » ;
+  cette région mêle les rangées et le cadre qui les entoure, et
+  nommer `drawlist.c` un fichier qui contient la barre d'état et les
+  toasts aurait été un mensonge : d'où `rows.c` et `chrome.c`.
+  Symétriquement, `node_path`/`node_art`/`node_hero`/`draw_art` sont
+  **restés dans `shell.c`** : ils lisent `struct node`, donc ils
+  partiront avec le graphe de scène en G6, pas avec le panneau.
+- **Quatre fouilles d'état deviennent des appels** (même exception
+  qu'aux vagues précédentes) : `toast_clear()`, `toast_up()` et
+  `toast_tmo(tmo, now)` remplacent les lectures de `toast_on` et de
+  `toast.env` par la boucle ; `np_setup()` prend l'adresse fixe de
+  l'entrée jouée et lie les réglages des pastilles en un seul
+  rendez-vous ; `np_chip_at(i)` remplace l'indexation directe de la
+  table des pastilles.
+- **Le modèle de données monte dans `shell_internal.h`** : `enum
+  pkind` et `struct prow`, `struct pstate`, `struct asel`/`struct
+  acnt`/`struct addtrk`, l'énumération `MA_*` des actions de menu, et
+  les aides de rangée (`row_tall`, `row_slides`, `row_is_header`,
+  `panel_slider`, `set_is`, `prow_label`, `pq_gap`, `row_h`).
+  `struct qs_btn` — un bouton reproductible, caption, valeur, molette,
+  clic — est publié par `npdraw.h`, d'où l'écran rapide et la rangée
+  de pastilles le tirent.
+- **Résultat** : `shell.c` passe de 8 990 à 7 247 lignes, soit 60 % de
+  moins que les 18 158 du départ. Builds simulateur et iPod sans
+  `error` ni `warning:`, 23/24 scénarios — seul écart `about/01-about`,
+  l'instabilité connue.
+
 ### Listes, chargeurs et playlists dans leurs fichiers (vague G4)
 - **Portée** : interface. `apps/shell/genres.c`, `apps/shell/loaders.c`,
   `apps/shell/loaders.h`, `apps/shell/playlists.c`,

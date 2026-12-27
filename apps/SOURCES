@@ -41,6 +41,10 @@ shell/genres.c
 shell/grid.c
 shell/loaders.c
 shell/playlists.c
+shell/queue.c
+shell/chrome.c
+shell/npdraw.c
+shell/rows.c
 shell/layout.c
 shell/clock.c
 shell/diskuse.c
