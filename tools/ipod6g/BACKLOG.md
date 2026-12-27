@@ -416,10 +416,33 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
       mesure). L'attente de pochette de 596 ms tombe au même moment
       que la marche de la grille sur 503 albums (son plus long travail
       en travers : 187 ms), premier démarrage après installation.
-      **Reste à faire** : un second relevé, même build, protocole
-      ordinaire (lancer, naviguer, sans ouvrir Playlists ni Genres),
-      pour confirmer le retour dans les budgets. Les budgets ne
-      bougent pas.
+      Les budgets ne bougent pas.
+    - **A/B appareil du 27/12, fait** (le build d'avant le découpage,
+      `e63b4a1f21`, compilé dans un arbre à part et installé, puis le
+      build actuel, même protocole : démarrage, lancement d'un album,
+      30 s sur Now Playing, 10 s de défilement, rebranchement) :
+      avant `freezes 0, gap 58, son 630, lancement 223, attente de
+      pochette 39` ; après `freezes 2, gap 60, son 660, lancement 203,
+      attente 21`. Les deux gels du build actuel sont au **démarrage**
+      (`up=6s`, `up=7s`), rien ne jouait : du dessin pur, 92,9 et
+      92,6 ms, passes de 101,0 et 100,0 ms — juste au-dessus du seuil
+      du journal.
+    - **Contre-épreuve, seuil abaissé à 50 ms** (les deux builds
+      recompilés pour l'occasion, protocole réduit : démarrage puis
+      20 s d'accueil sans rien toucher) : **aucune passe au-dessus de
+      50 ms, ni avant ni après**, chiffres identiques des deux côtés
+      (`gap_max 42`, attente de pochette 21 et 22, image la plus
+      chère 40,9 ms, grille `0 saves`). Conclusion : le découpage ne
+      change pas le coût du dessin ; les deux images à ~93 ms du
+      relevé précédent tiennent à l'état du démarrage — la grille y
+      enregistrait des tuiles neuves (`1 saves`) pendant un scan de
+      base deux fois plus long (4 070 ms contre 2 030). Les trois
+      commits ne touchent d'ailleurs aucune ligne du dessin hors
+      renommages.
+    - **Reste ouvert** : les premières images de l'accueil peuvent
+      coûter ~93 ms quand la grille compose ses tuiles pendant que la
+      base travaille. À reprendre avec la vague `grid.c` (G3), le
+      journal des gels sous la main.
 
 ### Le découpage, vague par vague (§9.7)
 

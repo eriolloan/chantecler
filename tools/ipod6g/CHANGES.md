@@ -1277,8 +1277,16 @@ Le champ **Portée** dit à qui la modification profite :
   lancement 437 ms) ; quatre clés hors budget — gels, écart d'images,
   attente de pochette — toutes attribuées à des chargements de liste
   dans l'appui (défaut connu du 23/12) et à la marche de la grille au
-  premier démarrage, non au découpage. Le détail et la contre-mesure
-  à faire sont au BACKLOG ; les budgets ne bougent pas.
+  premier démarrage, non au découpage. **Vérifié par A/B sur
+  l'appareil** le même jour : le build d'avant le découpage
+  (`e63b4a1f21`) réinstallé, même protocole, puis le build actuel ;
+  seule différence, deux images de démarrage à 101 et 100 ms. Avec le
+  seuil du journal abaissé à 50 ms sur les deux builds et un protocole
+  réduit (démarrage, 20 s d'accueil), les deux relevés sont
+  identiques — aucune passe au-dessus de 50 ms de part ni d'autre. Le
+  coût du dessin ne bouge pas ; ces deux images tenaient à l'état du
+  démarrage (grille qui enregistre ses tuiles pendant un scan de base
+  deux fois plus long). Les budgets ne bougent pas.
 
 ### La mesure dans son fichier, la garde du son hors de la mesure
 - **Portée** : interface. `apps/shell/stats.c`, `apps/shell/stats.h`
