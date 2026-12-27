@@ -41,6 +41,7 @@ shell/diskuse.c
 shell/trackinfo.c
 shell/legal.c
 shell/eq.c
+shell/keyboard.c
 #else
 menus/settings_panel.c
 gui/panel.c

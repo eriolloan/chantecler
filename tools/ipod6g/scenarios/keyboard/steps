@@ -1,0 +1,15 @@
+# Playlists -> New Playlist opens the keyboard on a proposed name: the
+# ring of keys, the marks of the held buttons, the text selected. The
+# simulator has no wheel position, so turning the wheel walks the ring
+# and SELECT types the lit key; what is typed replaces the proposal.
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 900"
+c "key up" "delay 300"
+c "key return" "delay 900"
+shot 01-proposed
+c "key down" "delay 150" "key down" "delay 150" "key down" "delay 150"
+c "delay 400"
+shot 02-key-lit
+c "key return" "delay 500"
+c "key down" "delay 150" "key down" "delay 150" "key return" "delay 600"
+shot 03-typed

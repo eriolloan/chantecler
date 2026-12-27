@@ -147,6 +147,8 @@ void tick(void);
    faster it turns; 1 turned slowly */
 int wheel_notches(void);
 
+#define SB_H        16      /* statusbar.height */
+
 /* a list row's height, and the extra left margin its label takes in
    focus: every list screen is laid out on these */
 #define ROW_H       (met->row_h)

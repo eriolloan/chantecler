@@ -1255,6 +1255,40 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Le clavier dans son fichier (vague G1)
+- **Portée** : interface. `apps/shell/keyboard.c`,
+  `apps/shell/keyboard.h` (nouveaux), `apps/shell/shell.c`,
+  `apps/shell/shell_internal.h`, `apps/SOURCES`,
+  `tools/ipod6g/scenarios/keyboard/` (nouveau) — sixième vague du
+  découpage (BACKLOG §9.7, groupe G1).
+- **Constat** : le clavier tenait 528 lignes dans `shell.c` : l'anneau
+  de 29 touches posé comme la molette, le tracé antialiasé des arcs,
+  l'angle du pouce par une approximation d'arc tangente, la saisie
+  UTF-8 et le suivi des appuis maintenus.
+- **Correction** : le bloc déménage **verbatim**. `keyboard.h` expose
+  `kb_open`, `kb_handle`, `kb_step`, `kb_wheel`, `draw_kb` et la
+  constante `KB_MAX` (48 octets), sur laquelle les écrans qui
+  demandent un nom taillent leur tampon. `kb_arcs`, `kb_angle`,
+  `kb_type` et l'état restent `static`.
+- **Deux fouilles de la boucle deviennent des fonctions**, comme pour
+  Storage : `kb_swallow(base, rel, rep)` — la fin de l'appui qui a
+  fermé le clavier, que `handle()` doit laisser passer sans la traiter
+  — et `kb_following()`, qui dit à la boucle de suivre le pouce de
+  près (délai d'attente à un tick). Même logique, même ordre.
+- **`SB_H` passe en partage** : le clavier pose son titre juste sous
+  la barre d'état.
+- **Vérification** : nouveau scénario `keyboard`, l'écran n'en avait
+  pas. Playlists → New Playlist : l'anneau avec le nom proposé
+  surligné, une touche allumée et ses voisines agrandies, puis deux
+  lettres tapées — la bascule automatique en minuscules après la
+  capitale s'y voit. Au simulateur il n'y a pas de position de
+  molette : la molette parcourt l'anneau cran par cran, ce que le
+  scénario exerce. Références adoptées après lecture à l'écran,
+  reproduites à l'identique par une deuxième exécution.
+- **Résultat** : `shell.c` passe de 15 992 à 15 453 lignes. Builds
+  simulateur et iPod sans `error` ni `warning:`, 21/22 scénarios — le
+  seul écart reste `about/01-about`, l'instabilité connue.
+
 ### L'Equalizer dans son fichier (vague G1)
 - **Portée** : interface. `apps/shell/eq.c`, `apps/shell/eq.h`
   (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
