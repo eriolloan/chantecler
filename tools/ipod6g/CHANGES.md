@@ -1255,6 +1255,46 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Listes, chargeurs et playlists dans leurs fichiers (vague G4)
+- **Portée** : interface. `apps/shell/genres.c`, `apps/shell/loaders.c`,
+  `apps/shell/loaders.h`, `apps/shell/playlists.c`,
+  `apps/shell/playlists.h` (nouveaux), `apps/shell/shell.c`,
+  `apps/shell/shell_internal.h`, `apps/shell/trackinfo.c`,
+  `apps/SOURCES` — groupe G4 du découpage (BACKLOG §9.7).
+- **`genres.c` (183 lignes)** : les genres, que les tags épellent de
+  vingt façons. « Pop, Rock » compte comme Pop et comme Rock ; Hip Hop,
+  Hip-Hop et HipHop sont un seul genre, listé sous l'orthographe la
+  plus fréquente de la bibliothèque ; un genre fusionné cherche en une
+  clause sur ses chaînes brutes.
+- **`loaders.c` (1 077 lignes)** : d'où viennent les rangées. Les tags
+  de la base, les podcasts et leurs épisodes, les livres et leurs
+  chapitres. **Les quatre tampons de travail déménagent avec eux**
+  (`tcs_buf`, `fn_buf`, `sub_buf`, `uniqbuf`), leur contrat « le fil
+  d'interface les possède » écrit en tête de fichier.
+- **`playlists.c` (1 386 lignes)** : le catalogue, les rangées d'une
+  playlist, ses pistes, et tout ce qui les fabrique — créer, renommer,
+  ajouter, réordonner, supprimer, Save as Playlist.
+- **Une API sort de ce découpage, pas seulement des fichiers** : la
+  marche sur les fichiers de la base (`fw_begin`/`fw_next`/`fw_end`,
+  son cache et `fw_cold`) était une affaire interne aux podcasts ;
+  c'est désormais `loaders.h`, et `sw_cold` — qui fouillait
+  `fw_cache[]` depuis `shell.c` — devient `fw_cold(kind)`.
+  L'invalidation par un scan devient `fw_forget()`.
+- **Le passage de la base par lot** (`db_pass`, `plhash`, `path_hash`)
+  est publié de même : une playlist est un fichier de chemins, et son
+  cache de pochettes vient d'un seul parcours de la base sur les
+  chemins hachés, jamais d'une recherche par ligne. C'est ce qui tient
+  le coût de la liste des playlists.
+- **Ce que le tronc doit encore fournir** : `lift` (la rangée soulevée,
+  partagée avec Up next), `arenas`, `n_playlists`, `cap_held`,
+  `select_row`, `load_column`, `col_place`, `start_level`,
+  `reset_column`, `header_for`, `qm_reset` — tous déclarés dans
+  `shell_internal.h`, tous appelés à l'identique.
+- **Résultat** : `shell.c` passe de 11 569 à 8 990 lignes, la plus
+  forte baisse d'une vague. Builds simulateur et iPod sans `error` ni
+  `warning:`, 23/24 scénarios — seul écart `about/01-about`,
+  l'instabilité connue.
+
 ### La mise en page et la grille dans leurs fichiers (vague G3)
 - **Portée** : interface. `apps/shell/layout.c`, `apps/shell/layout.h`,
   `apps/shell/grid.c`, `apps/shell/grid.h` (nouveaux),

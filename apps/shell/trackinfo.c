@@ -24,6 +24,7 @@
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
+#include "shell/loaders.h"
 #include "shell/trackinfo.h"
 #include "shell/widgets.h"
 

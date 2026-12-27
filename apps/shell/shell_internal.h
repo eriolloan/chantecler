@@ -125,10 +125,22 @@ enum { EP_NEW, EP_PROG, EP_DONE };
 /* ---------- the database, as the interface reads it ---------- */
 /* UI thread only: the loaders and the screens share these, one at a
    time, and never touch them from the covers' thread */
-extern char tcs_buf[TAG_MAXLEN + 32], sub_buf[2 * TAG_MAXLEN + 8];
 /* one tag of the entry the search stands on; "<Untagged>" counts as none */
 bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n);
 /* narrow a search to what loaded the column */
+/* room in an arena: n items from its start, a string from its end;
+   NULL when it is full */
+void *arena_items(struct arena *a, size_t n);
+const char *arena_str(struct arena *a, const char *s);
+
+/* the raw genre strings of a loaded column collapse into single genres */
+void genres_merge(struct column *c);
+
+/* the orders a loaded column sorts in */
+int cmp_name(const void *a, const void *b);
+int cmp_track(const void *a, const void *b);
+int cmp_genre_track(const void *a, const void *b);
+
 void add_filters(struct tagcache_search *tcs, const struct column *c);
 /* the filters that would load row k of c, into n */
 void cat_filters(const struct column *c, int k, struct column *n);
@@ -185,6 +197,38 @@ bool ip_list(const struct column *c);
 
 /* the title at level d: what comes before the name, and the name */
 void title_of(int d, const char **pre, const char **name);
+
+/* a level opened, a column emptied for it, its header read */
+void start_level(int to, const char *what);
+void reset_column(struct column *n, int level);
+void header_for(int d);
+/* a column's selection placed at s, its row opened */
+void col_place(struct column *c, int s);
+/* the file of the playlist a row stands for */
+void pl_path(const struct item *it, char *buf, size_t n);
+
+/* a column's rows read, by its kind; where its selection sits */
+bool load_column(struct column *c);
+void select_row(struct column *c, int s);
+
+/* Up next's menu closed */
+void qm_reset(void);
+
+/* a row lifted, in Up next, the playlists or a playlist's tracks: the
+   wheel moves it among its list's rows from floor on, until dropped */
+struct liftrow {
+    struct column *c;       /* its list; NULL: none lifted */
+    int from, floor;
+    void (*fill)(struct column *c, int k);  /* a row read before it moves */
+};
+extern struct liftrow lift;
+
+/* the playlists the catalog holds, and the capture held for Recent */
+extern int n_playlists;
+extern bool cap_held;
+
+/* the levels' arenas */
+extern struct arena arenas[MAX_LEVELS];
 
 /* Add Tracks: the picker is up */
 bool addt_on(void);

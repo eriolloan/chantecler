@@ -1,0 +1,1386 @@
+/***************************************************************************
+ *             __________               __   ___.
+ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+ *                     \/            \/     \/    \/            \/
+ *
+ * Copyright (C) 2026
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+ * KIND, either express or implied.
+ *
+ ****************************************************************************/
+
+/* The playlists: the core's catalog of .m3u files, their rows (the
+   first two tracks' covers, in the order the file lists them), the
+   tracks of one, and making them -- new, renamed, appended to,
+   reordered, deleted.
+
+   A playlist is a file of paths, which the database may or may not
+   know: a row's cover comes from a pass over the database matching
+   those paths, hashed, never a lookup per line. */
+
+#include "plugin.h"
+#include "shell/shell_internal.h"
+#include "shell/loaders.h"
+#include "shell/art.h"
+#include "shell/layout.h"
+#include "shell/widgets.h"
+#include "shell/playlists.h"
+#include "shell/keyboard.h"
+
+/* ---------- playlists ---------- */
+/* the .m3u/.m3u8 files of the core's playlist catalog. A playlist's rows
+   are its lines as the core counts them, so that row n plays track n of
+   the file the core loads; the database names those it has. */
+#define PT_ADD      (-1)    /* an empty playlist's only row's sort: Add Tracks */
+#define PL_TRACKS 8192      /* the most listed; the file plays whole */
+#define PL_NEW      (-1)    /* the playlists' first row's sort: New Playlist */
+char pl_file[MAX_PATH];      /* the playlist whose tracks are listed */
+
+const char *pl_dir(void)
+{
+    const char *d = rb->global_settings->playlist_catalog_dir;
+    return d[0] ? d : "/Playlists";
+}
+
+/* their order, once one was moved: their files' names, one a line. Those
+   not in it come after those in it, by name. */
+#define PL_ORDER    ROCKBOX_DIR "/playlist_order.txt"
+#define PL_UNLISTED 0x7fffffff
+
+bool is_playlist(const char *name)
+{
+    const char *ext = rb->strrchr(name, '.');
+    return ext && (!rb->strcasecmp(ext, ".m3u") || !rb->strcasecmp(ext, ".m3u8"));
+}
+
+/* a playlist's lines as the core indexes them: '\n' and '\r' both end
+   one, empty ones are none, the UTF-8 BOM is skipped. Long lines are cut. */
+
+void pl_open(struct plreader *r, int fd)
+{
+    r->fd = fd;
+    r->n = r->at = 0;
+    r->first = true;
+}
+
+bool pl_line(struct plreader *r, char *line, int size)
+{
+    int len = 0;
+    while (1)
+    {
+        if (r->at >= r->n)
+        {
+            r->n = rb->read(r->fd, r->buf, sizeof(r->buf));
+            r->at = 0;
+            if (r->n <= 0)
+                break;
+        }
+        char ch = r->buf[r->at++];
+        if (ch == '\n' || ch == '\r')
+        {
+            if (len)
+                break;
+            continue;
+        }
+        if (len < size - 1)
+            line[len++] = ch;
+    }
+    line[len] = '\0';
+    bool bom = r->first && !rb->strncmp(line, "\xef\xbb\xbf", 3);
+    r->first = false;
+    if (bom)
+    {
+        rb->memmove(line, line + 3, len - 2);
+        len -= 3;
+        if (!len)
+            return pl_line(r, line, size);     /* nothing but the BOM */
+    }
+    return len > 0;
+}
+
+/* a line as a path from the root, the way the core reads it: '\' made
+   '/', trailing blanks and a drive dropped, relative to the playlist's
+   folder; "." and ".." folded */
+void pl_resolve(const char *dir, char *line, char *out, int size)
+{
+    char tmp[MAX_PATH];
+    int n = rb->strlen(line);
+    while (n && (line[n - 1] == ' ' || line[n - 1] == '\t'))
+        line[--n] = '\0';
+    for (char *p = line; *p; p++)
+        if (*p == '\\')
+            *p = '/';
+    const char *s = line;
+    if (((s[0] | 0x20) >= 'a' && (s[0] | 0x20) <= 'z') && s[1] == ':')
+        s += 2;
+    if (s[0] == '/')
+        rb->strlcpy(tmp, s, sizeof(tmp));
+    else
+        rb->snprintf(tmp, sizeof(tmp), "%s/%s", dir, s);
+    int o = 0;
+    for (const char *p = tmp; *p; )
+    {
+        while (*p == '/')
+            p++;
+        const char *e = p;
+        while (*e && *e != '/')
+            e++;
+        int l = e - p;
+        if (l == 2 && p[0] == '.' && p[1] == '.')
+            while (o > 0 && out[--o] != '/')
+                ;
+        else if (l && !(l == 1 && p[0] == '.') && o + 1 + l < size)
+        {
+            out[o++] = '/';
+            rb->memcpy(out + o, p, l);
+            o += l;
+        }
+        p = e;
+    }
+    if (!o)
+        out[o++] = '/';
+    out[o] = '\0';
+}
+
+/* a track's cover without its album's name: its folder's, as Now
+   Playing keys an untagged one */
+uint32_t dir_key(const char *path)
+{
+    char dir[MAX_PATH];
+    rb->strlcpy(dir, path, sizeof(dir));
+    char *sl = rb->strrchr(dir, '/');
+    if (sl)
+        *sl = '\0';
+    return name_key(dir) ^ 0x80000000u;
+}
+
+/* a path's hash, case folded as FAT names are */
+uint32_t path_hash(const char *s)
+{
+    uint32_t h = 2166136261u;
+    while (*s)
+    {
+        unsigned char ch = *s++;
+        h = (h ^ (ch >= 'A' && ch <= 'Z' ? ch | 0x20 : ch)) * 16777619u;
+    }
+    return h;
+}
+
+struct plhash pl_hs[PL_TRACKS];
+int cmp_plhash(const void *a, const void *b)
+{
+    const struct plhash *x = a, *y = b;
+    return x->h < y->h ? -1 : x->h > y->h;
+}
+
+/* the database's entry under tcs against the n sorted paths hashed in hs:
+   each one it is goes to hit() and out of hs; how many */
+int db_match(struct tagcache_search *tcs, struct plhash *hs, int n,
+                    const char *(*path)(int), void (*hit)(struct tagcache_search *, int))
+{
+    const char *p = db_rel(tcs_buf);
+    uint32_t h = path_hash(p);
+    int lo = 0, hi = n, got = 0;
+    while (lo < hi)
+    {
+        int mid = (lo + hi) / 2;
+        if (hs[mid].h < h)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (int j = lo; j < n && hs[j].h == h; j++)
+    {
+        int i = hs[j].i;
+        if (i < 0 || rb->strcasecmp(db_rel(path(i)), p))
+            continue;
+        hs[j].i = -1;
+        got++;
+        hit(tcs, i);
+    }
+    return got;
+}
+
+/* one pass over the database for the n paths hashed in pl_hs: each one
+   found goes to hit() with its entry, a path listed twice twice */
+struct column *db_col;
+void db_pass(int n, const char *(*path)(int), void (*hit)(struct tagcache_search *, int))
+{
+    rb->qsort(pl_hs, n, sizeof(pl_hs[0]), cmp_plhash);
+    struct tagcache_search tcs;
+    int left = n;
+    if (!left || !rb->tagcache_search(&tcs, tag_filename))
+        return;
+    while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+        left -= db_match(&tcs, pl_hs, n, path, hit);
+    rb->tagcache_search_finish(&tcs);
+}
+
+/* ---------- a playlist's tracks, checked by the row ---------- */
+struct psel psel;
+
+bool psel_has(int k)
+{
+    return k < PL_TRACKS && (psel.bits[k >> 3] >> (k & 7) & 1);
+}
+
+void psel_set(int k, bool on)
+{
+    if (k >= PL_TRACKS || psel_has(k) == on)
+        return;
+    psel.bits[k >> 3] ^= 1 << (k & 7);
+    psel.n += on ? 1 : -1;
+    if (on)
+        psel.last = k;
+}
+
+void psel_start(int k)
+{
+    rb->memset(&psel, 0, sizeof(psel));
+    psel.on = true;
+    psel_set(k, true);
+}
+
+/* the picker is up: the layout asks, it needs nothing else of it */
+
+/* ---------- a playlist's rows, and its tracks ---------- */
+/* the playlists' first two tracks, keyed by album as their rows will be */
+const char *pl_head_path(int i)
+{
+    const struct item *it = &db_col->items[i >> 1];
+    return i & 1 ? it->file2 : it->file;
+}
+
+void pl_head_hit(struct tagcache_search *tcs, int i)
+{
+    struct item *it = &db_col->items[i >> 1];
+    if (entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf)))
+        *(i & 1 ? &it->key2 : &it->key) = album_key(sub_buf,
+            entry_tag(tcs, tag_albumartist, fn_buf, sizeof(fn_buf))
+            || entry_tag(tcs, tag_artist, fn_buf, sizeof(fn_buf))
+                ? fn_buf : NULL);
+}
+
+/* the playlist of row it is the file named file */
+static bool pl_named(const struct item *it, const char *file)
+{
+    int n = rb->strlen(it->name);
+    return !rb->strncasecmp(file, it->name, n) && file[n] == '.'
+           && !rb->strcasecmp(file + n + 1, it->name + n + 1);
+}
+
+static int cmp_plorder(const void *a, const void *b)
+{
+    const struct item *x = a, *y = b;
+    if (x->sort != y->sort)
+        return x->sort < y->sort ? -1 : 1;
+    return rb->strcasecmp(x->name, y->name);
+}
+
+/* the rows in the order kept, by name without one */
+static void pl_order(struct column *c)
+{
+    static struct plreader r;
+    for (int i = 0; i < c->count; i++)
+        c->items[i].sort = PL_UNLISTED;
+    int fd = rb->open(PL_ORDER, O_RDONLY);
+    if (fd >= 0)
+    {
+        pl_open(&r, fd);
+        for (int rank = 0; pl_line(&r, tcs_buf, sizeof(tcs_buf)); rank++)
+            for (int i = 0; i < c->count; i++)
+                if (c->items[i].sort == PL_UNLISTED && pl_named(&c->items[i], tcs_buf))
+                {
+                    c->items[i].sort = rank;
+                    break;
+                }
+        rb->close(fd);
+    }
+    rb->qsort(c->items, c->count, sizeof(struct item), cmp_plorder);
+    for (int i = 0; i < c->count; i++)
+        c->items[i].sort = 0;
+}
+
+/* the order kept: list c's, its row k named file instead, or left out */
+void pl_order_write(const struct column *c, int k, const char *file)
+{
+    int fd = rb->open(PL_ORDER, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return;
+    for (int i = 0; i < c->count; i++)
+    {
+        const struct item *it = &c->items[i];
+        if (it->sort == PL_NEW)
+            continue;
+        if (i != k)
+            rb->fdprintf(fd, "%s.%s\n", it->name, it->name + rb->strlen(it->name) + 1);
+        else if (file)
+            rb->fdprintf(fd, "%s\n", file);
+    }
+    rb->close(fd);
+}
+
+/* a playlist made: last in the order, when there is one */
+void pl_order_add(const char *name, const char *ext)
+{
+    int fd = rb->open(PL_ORDER, O_WRONLY | O_APPEND);
+    if (fd < 0)
+        return;
+    rb->fdprintf(fd, "%s.%s\n", name, ext);
+    rb->close(fd);
+}
+
+bool pl_rows(struct column *c);
+
+/* New Playlist, then the catalog's playlists */
+bool load_playlists(struct column *c)
+{
+    bool ok = pl_rows(c);
+    struct item *it = arena_items(c->ar, 1);
+    if (it)
+    {
+        rb->memmove(c->items + 1, c->items, c->count * sizeof(struct item));
+        rb->memset(c->items, 0, sizeof(struct item));
+        c->items[0].name = "New Playlist";
+        c->items[0].sort = PL_NEW;
+        c->count++;
+    }
+    return ok || c->count;
+}
+
+/* the catalog's playlists, each with its count and the covers of its
+   first two tracks. The name is stored "Name\0ext": the file is name +
+   '.' + ext. */
+bool pl_rows(struct column *c)
+{
+    static struct plreader r;
+    struct arena *a = c->ar;
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    const char *pd = pl_dir();
+    DIR *dir = rb->opendir(pd);
+    if (!dir)
+        return false;
+    struct dirent *de;
+    while ((de = rb->readdir(dir)))
+    {
+        if (!is_playlist((char *)de->d_name))
+            continue;
+        struct item *it = arena_items(a, 1);
+        if (!it)
+            break;
+        rb->memset(it, 0, sizeof(*it));
+        char *name = (char *)arena_str(a, (char *)de->d_name);
+        if (!name)
+        {
+            a->items_used -= sizeof(struct item);
+            break;
+        }
+        *rb->strrchr(name, '.') = '\0';
+        it->name = name;
+        c->count++;
+    }
+    rb->closedir(dir);
+    pl_order(c);
+    char buf[32];
+    for (int i = 0; i < c->count; i++)
+    {
+        struct item *it = &c->items[i];
+        const char *ext = it->name + rb->strlen(it->name) + 1;
+        rb->snprintf(fn_buf, sizeof(fn_buf), "%s%s%s.%s", pd,
+                     pd[rb->strlen(pd) - 1] == '/' ? "" : "/", it->name, ext);
+        int n = 0;
+        int fd = rb->open(fn_buf, O_RDONLY);
+        if (fd >= 0)
+        {
+            rb->strlcpy(sub_buf, fn_buf, sizeof(sub_buf));
+            *rb->strrchr(sub_buf, '/') = '\0';
+            pl_open(&r, fd);
+            while (pl_line(&r, tcs_buf, sizeof(tcs_buf)))
+            {
+                if (tcs_buf[0] == '#')
+                    continue;
+                if (n++ < 2)
+                {
+                    pl_resolve(sub_buf, tcs_buf, fn_buf, sizeof(fn_buf));
+                    const char *f = arena_str(a, fn_buf);
+                    *(n == 1 ? &it->file : &it->file2) = f;
+                    *(n == 1 ? &it->key : &it->key2) = f ? dir_key(f) : 0;
+                }
+            }
+            rb->close(fd);
+        }
+        rb->snprintf(buf, sizeof(buf), "%d track%s", n, n == 1 ? "" : "s");
+        it->sub = arena_str(a, buf);
+    }
+    int nh = 0;
+    for (int i = 0; i < c->count && nh + 2 <= PL_TRACKS; i++)
+    {
+        const struct item *it = &c->items[i];
+        if (it->file)
+            pl_hs[nh++] = (struct plhash){ path_hash(db_rel(it->file)), 2 * i };
+        if (it->file2)
+            pl_hs[nh++] = (struct plhash){ path_hash(db_rel(it->file2)), 2 * i + 1 };
+    }
+    db_col = c;
+    db_pass(nh, pl_head_path, pl_head_hit);
+    return c->count > 0;
+}
+
+/* a playlist's track named from its entry */
+const char *pltrack_path(int i) { return db_col->items[i].file; }
+
+void pltrack_hit(struct tagcache_search *tcs, int i)
+{
+    struct item *it = &db_col->items[i];
+    struct arena *a = db_col->ar;
+    if (entry_tag(tcs, tag_title, sub_buf, sizeof(sub_buf)))
+        it->name = arena_str(a, sub_buf) ?: it->name;
+    if (entry_tag(tcs, tag_artist, sub_buf, sizeof(sub_buf)))
+        it->sub = arena_str(a, sub_buf);
+    /* an episode stands on its show's cover, keyed as the shows' list
+       keys it, when it embeds none of its own (Up next draws them so) */
+    if (db_col->kind == K_QUEUE && is_episode(it->file))
+        it->key = ep_show(tcs, it->file, sub_buf, sizeof(sub_buf));
+    else if (entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf)))
+        it->key = album_key(sub_buf,
+            entry_tag(tcs, tag_albumartist, fn_buf, sizeof(fn_buf))
+                ? fn_buf : it->sub);
+}
+
+/* the database off the disk, its pass takes seconds: the tracks show
+   under their files' names at once, and the pass goes on a slice a frame
+   (plf_step), naming them as it finds them. Its paths are its own, the
+   queue's naming uses pl_hs meanwhile; a track is found by its place in
+   the file (idx), the rows moving under it. */
+struct plfind plf;
+static struct plhash plf_hs[PL_TRACKS];
+
+void plf_stop(void)
+{
+    if (plf.searching)
+        rb->tagcache_search_finish(&plf.tcs);
+    plf.on = plf.searching = false;
+}
+
+/* the row of the track at place i in the file */
+static int plf_row(int i)
+{
+    const struct item *items = plf.c->items;
+    int n = plf.c->count;
+    for (int d = 0; d < n; d++)
+    {
+        if (i + d < n && items[i + d].idx == i)
+            return i + d;
+        if (d && i - d >= 0 && items[i - d].idx == i)
+            return i - d;
+    }
+    return i;
+}
+
+static const char *plf_path(int i) { return plf.c->items[plf_row(i)].file; }
+
+static void plf_hit(struct tagcache_search *tcs, int i)
+{
+    int k = plf_row(i);
+    pltrack_hit(tcs, k);
+    plf.c->items[k].fit_w = plf.c->items[k].sfit_w = 0;
+}
+
+/* the pass on for budget_us at most; true when rows were named */
+bool plf_step(unsigned long budget_us)
+{
+    if (!plf.on)
+        return false;
+    unsigned long t0 = NOW_US();
+    if (!plf.searching && !(plf.searching = rb->tagcache_search(&plf.tcs, tag_filename)))
+    {
+        plf_stop();
+        return false;
+    }
+    int left = plf.left;
+    bool end = false;
+    db_col = plf.c;
+    while (plf.left && !end && NOW_US() - t0 < budget_us)
+    {
+        if (!(end = !rb->tagcache_get_next(&plf.tcs, tcs_buf, sizeof(tcs_buf))))
+            plf.left -= db_match(&plf.tcs, plf_hs, plf.n, plf_path, plf_hit);
+    }
+    bool named = plf.left != left;
+    if (!plf.left || end)
+        plf_stop();
+    return named;
+}
+
+/* the name a track shows before the database names it, and the one it
+   keeps when the database does not know it: its file's, without the
+   extension, a track number ("03 ", "1-01 ") or underscores */
+const char *pl_pretty(struct arena *a, const char *file)
+{
+    const char *b = rb->strrchr(file, '/');
+    b = b ? b + 1 : file;
+    char tmp[256];
+    rb->strlcpy(tmp, b, sizeof(tmp));
+    char *dot = rb->strrchr(tmp, '.');
+    if (dot && dot != tmp)
+        *dot = '\0';
+    char *s = tmp;
+    for (int g = 0; g < 2; g++)     /* at most "disc-track": two groups */
+    {
+        char *p = s;
+        while (*p >= '0' && *p <= '9' && p - s < 3)
+            p++;
+        if (p == s || (*p != ' ' && *p != '-' && *p != '.' && *p != '_'))
+            break;
+        while (*p == ' ' || *p == '-' || *p == '.' || *p == '_')
+            p++;
+        s = p;
+    }
+    if (!*s)
+        s = tmp;
+    for (char *p = s; *p; p++)
+        if (*p == '_')
+            *p = ' ';
+    const char *r = rb->strcmp(s, b) ? arena_str(a, s) : NULL;
+    return r ? r : b;
+}
+
+/* the open playlist's tracks in its order; one pass over the database
+   names them, the file's name standing in for the others */
+bool load_pltracks(struct column *c)
+{
+    static struct plreader r;
+    struct arena *a = c->ar;
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    int fd = rb->open(pl_file, O_RDONLY);
+    if (fd < 0)
+        return false;
+    char dir[MAX_PATH];
+    rb->strlcpy(dir, pl_file, sizeof(dir));
+    *rb->strrchr(dir, '/') = '\0';
+    pl_open(&r, fd);
+    while (c->count < PL_TRACKS && pl_line(&r, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (tcs_buf[0] == '#')
+            continue;
+        pl_resolve(dir, tcs_buf, fn_buf, sizeof(fn_buf));
+        struct item *it = arena_items(a, 1);
+        if (!it)
+            break;
+        rb->memset(it, 0, sizeof(*it));
+        it->file = arena_str(a, fn_buf);
+        if (!it->file)
+        {
+            a->items_used -= sizeof(struct item);
+            break;
+        }
+        it->name = pl_pretty(a, it->file);
+        it->key = dir_key(it->file);
+        it->idx = c->count;     /* its place in the file, kept when moved */
+        pl_hs[c->count] = (struct plhash){ path_hash(db_rel(it->file)), c->count };
+        c->count++;
+    }
+    rb->close(fd);
+    if (!c->count)
+    {
+        /* none yet: the way to some */
+        struct item *it = arena_items(a, 1);
+        if (!it)
+            return false;
+        rb->memset(it, 0, sizeof(*it));
+        it->name = "Add Tracks";
+        it->sort = PT_ADD;
+        c->count = 1;
+        return true;
+    }
+    if (rb->tagcache_is_in_ram())
+    {
+        db_col = c;
+        db_pass(c->count, pltrack_path, pltrack_hit);
+    }
+    else if (c->count)
+    {
+        rb->memcpy(plf_hs, pl_hs, c->count * sizeof(pl_hs[0]));
+        rb->qsort(plf_hs, c->count, sizeof(plf_hs[0]), cmp_plhash);
+        plf.c = c;
+        plf.n = plf.left = c->count;
+        plf.on = true;
+    }
+    return c->count > 0;
+}
+
+/* ---------- making playlists ---------- */
+/* New Playlist; Add to Playlist, in a list's menu; Save as Playlist, in
+   Up next's; Rename, Move and Delete, in a playlist's */
+
+void pl_name_path(const char *name, const char *ext, char *buf, size_t n)
+{
+    const char *pd = pl_dir();
+    rb->snprintf(buf, n, "%s%s%s.%s", pd, pd[rb->strlen(pd) - 1] == '/' ? "" : "/",
+                 name, ext);
+}
+
+bool pl_exists(const char *name)
+{
+    char path[MAX_PATH];
+    pl_name_path(name, "m3u8", path, sizeof(path));
+    if (rb->file_exists(path))
+        return true;
+    pl_name_path(name, "m3u", path, sizeof(path));
+    return rb->file_exists(path);
+}
+
+int pl_count(void)
+{
+    int n = 0;
+    DIR *dir = rb->opendir(pl_dir());
+    if (dir)
+    {
+        struct dirent *de;
+        while ((de = rb->readdir(dir)))
+            n += is_playlist((char *)de->d_name);
+        rb->closedir(dir);
+    }
+    return n;
+}
+
+/* list c of playlists, at level d, read again: on the one named sel, else
+   on the one it was on, else on the same row */
+void pl_reload(struct column *c, int d, const char *sel)
+{
+    static char keep[MAX_PATH];
+    int s = c->sel;
+    if (!sel && s < c->count && c->items[s].sort != PL_NEW)
+    {
+        rb->strlcpy(keep, c->items[s].name, sizeof(keep));
+        sel = keep;
+    }
+    load_column(c);
+    for (int i = 0; sel && i < c->count; i++)
+        if (c->items[i].sort != PL_NEW && !rb->strcmp(c->items[i].name, sel))
+        {
+            s = i;
+            break;
+        }
+    col_place(c, clampi(s, 0, MAX(c->count - 1, 0)));
+    header_for(d);
+}
+
+/* a playlist made, written, renamed or deleted: the lists of playlists read
+   again, the current one on the one named sel if given; the tracks listed
+   read again when it is their playlist that was written; home's count */
+void pl_sync(const char *written, const char *sel)
+{
+    for (int d = 0; d <= depth; d++)
+    {
+        struct column *c = &cols[d];
+        if (c->kind == K_PLAYLISTS && !c->pick)
+            pl_reload(c, d, d == depth ? sel : NULL);
+        else if (c->kind == K_PLTRACKS && written && !rb->strcmp(pl_file, written))
+        {
+            int s = c->sel;
+            psel.on = false;    /* its rows are others now */
+            psel.moving = 0;
+            load_column(c);
+            col_place(c, clampi(s, 0, MAX(c->count - 1, 0)));
+            header_for(d);
+        }
+    }
+    n_playlists = pl_count();
+}
+
+/* s without its spaces at either end, in name; false, said, when a file
+   can't be named so */
+bool pl_trim(const char *s, char *name)
+{
+    while (*s == ' ')
+        s++;
+    rb->strlcpy(name, s, KB_MAX + 1);
+    for (int n = rb->strlen(name); n > 0 && name[n - 1] == ' '; n--)
+        name[n - 1] = '\0';
+    if (name[0] == '.')
+    {
+        toast_show(TK_ERROR, TI_KIND, "Can't start with a dot", NULL);
+        return false;
+    }
+    return true;
+}
+
+/* the playlist named s made, empty and open to write; its name in name,
+   its file in path (MAX_PATH). -1, said, when it can't be. */
+int pl_create(const char *s, char *name, char *path)
+{
+    if (!pl_trim(s, name))
+        return -1;
+    if (pl_exists(name))
+    {
+        toast_show(TK_ERROR, TI_KIND, "Already exists", name);
+        return -1;
+    }
+    rb->mkdir(pl_dir());
+    pl_name_path(name, "m3u8", path, MAX_PATH);
+    int fd = rb->open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        toast_show(TK_ERROR, TI_KIND, "Couldn't create it", NULL);
+    else
+        pl_order_add(name, "m3u8");
+    return fd;
+}
+
+/* a name a file can have, one the keyboard can show whole */
+bool pl_name_ok(const char *s)
+{
+    if (!s || !s[0] || s[0] == '.' || rb->strlen(s) > KB_MAX)
+        return false;
+    for (; *s; s++)
+        if (rb->strchr("/\\:*?\"<>|", *s))
+            return false;
+    return true;
+}
+
+/* a new playlist's name: hint, when it can be one and is free; else the
+   first free "Playlist N" */
+const char *pl_new_name(const char *hint)
+{
+    static char name[KB_MAX + 1];
+    if (pl_name_ok(hint) && !pl_exists(hint))
+        return hint;
+    int n = 1;
+    do
+        rb->snprintf(name, sizeof(name), "Playlist %d", n++);
+    while (pl_exists(name) && n < 1000);
+    return name;
+}
+
+/* Add to Playlist: what the menu's row holds, a track, or an artist's, an
+   album's, a genre's tracks. The playlists to choose from take the menu's
+   place, in the top of its level's memory; those tracks are below. */
+static struct {
+    const char *file;           /* a track */
+    struct column t;            /* or these */
+    struct arena ta, pa;        /* the tracks', the playlists' */
+    char src[MAX_PATH];         /* the playlist they are, if one */
+} pick;
+
+const char *pick_at(int i) { return pick.file ? pick.file : pick.t.items[i].file; }
+int pick_n(void) { return pick.file ? 1 : pick.t.count; }
+
+/* the n tracks of get() at the end of the playlist path, each on a line
+   of its own; those it has already are left out, and counted in dup. How
+   many went in, -1 when the file can't be written. */
+int pl_append(const char *path, int n, const char *(*get)(int), int *dup)
+{
+    static struct plreader r;
+    char dir[MAX_PATH], ch = '\n';
+    int have = 0, added = 0;
+    *dup = 0;
+    int fd = rb->open(path, O_RDWR);
+    if (fd < 0)
+        return -1;
+    rb->strlcpy(dir, path, sizeof(dir));
+    *rb->strrchr(dir, '/') = '\0';
+    pl_open(&r, fd);
+    while (have < PL_TRACKS && pl_line(&r, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (tcs_buf[0] == '#')
+            continue;
+        pl_resolve(dir, tcs_buf, fn_buf, sizeof(fn_buf));
+        pl_hs[have++].h = path_hash(db_rel(fn_buf));
+    }
+    rb->qsort(pl_hs, have, sizeof(pl_hs[0]), cmp_plhash);
+    if (rb->lseek(fd, 0, SEEK_END) > 0)
+    {
+        rb->lseek(fd, -1, SEEK_END);
+        rb->read(fd, &ch, 1);
+        rb->lseek(fd, 0, SEEK_END);
+    }
+    if (ch != '\n' && ch != '\r')
+        rb->write(fd, "\n", 1);
+    for (int i = 0; i < n; i++)
+    {
+        const char *f = get(i);
+        uint32_t h = path_hash(db_rel(f));
+        int lo = 0, hi = have;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (pl_hs[mid].h < h)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo < have && pl_hs[lo].h == h)
+            (*dup)++;
+        else
+        {
+            rb->fdprintf(fd, "%s\n", f);
+            added++;
+        }
+    }
+    return rb->close(fd) >= 0 ? added : -1;
+}
+
+/* what pl_append() did, said */
+void added_toast(int added, int dup, const char *name)
+{
+    char t[32], d[40];
+    if (added <= 0)
+    {
+        toast_show(added < 0 ? TK_ERROR : TK_INFO, TI_KIND,
+                   added < 0 ? "Couldn't add to it" : "Already in playlist", name);
+        return;
+    }
+    rb->snprintf(t, sizeof(t), "Added %d track%s", added, added == 1 ? "" : "s");
+    rb->snprintf(d, sizeof(d), dup == 1 ? "%d was already there" : "%d were already there", dup);
+    toast_show(TK_DONE, TI_KIND, t, dup ? d : name);
+}
+
+/* Select is over: the lists say so */
+void psel_end(void)
+{
+    psel.on = false;
+    psel.moving = 0;
+    for (int d = 0; d <= depth; d++)
+        if (cols[d].kind == K_PLTRACKS)
+            header_for(d);
+}
+
+/* a playlist's tracks, their paths alone, in t's memory */
+bool pl_paths(const char *path, struct column *t)
+{
+    static struct plreader r;
+    struct arena *a = t->ar;
+    char dir[MAX_PATH];
+    a->items_used = a->str_used = 0;
+    t->items = (struct item *)(void *)a->base;
+    t->count = 0;
+    int fd = rb->open(path, O_RDONLY);
+    if (fd < 0)
+        return false;
+    rb->strlcpy(dir, path, sizeof(dir));
+    *rb->strrchr(dir, '/') = '\0';
+    pl_open(&r, fd);
+    while (pl_line(&r, tcs_buf, sizeof(tcs_buf)))
+    {
+        if (tcs_buf[0] == '#')
+            continue;
+        pl_resolve(dir, tcs_buf, fn_buf, sizeof(fn_buf));
+        struct item *it = arena_items(a, 1);
+        if (!it)
+            break;
+        rb->memset(it, 0, sizeof(*it));
+        it->file = arena_str(a, fn_buf);
+        if (!it->file)
+        {
+            a->items_used -= sizeof(struct item);
+            break;
+        }
+        t->count++;
+    }
+    rb->close(fd);
+    return t->count > 0;
+}
+
+void pick_open(void)
+{
+    struct column *c = &cols[depth - 1];
+    struct arena *a = &arenas[depth];
+    bool from_pl = c->kind == K_PLTRACKS, sel = from_pl && psel.on;
+    bool track = (c->kind == K_TRACKS || from_pl) && !sel;
+    size_t r = (track ? a->size : MIN(a->size / 4, (size_t)32 << 10)) & ~(size_t)15;
+    pick.pa = (struct arena){ a->base + a->size - r, r, 0, 0 };
+    pick.ta = (struct arena){ a->base, a->size - r, 0, 0 };
+    rb->memset(&pick.t, 0, sizeof(pick.t));
+    pick.t.kind = K_TRACKS;
+    pick.t.ar = &pick.ta;
+    pick.file = track ? c->items[c->sel].file : NULL;
+    pick.src[0] = '\0';
+    if (sel)
+    {
+        /* the rows checked, as the list orders them */
+        pick.t.items = arena_items(&pick.ta, psel.n);
+        if (!pick.t.items)
+            return;
+        for (int i = 0; i < c->count; i++)
+            if (psel_has(i))
+                pick.t.items[pick.t.count++] = c->items[i];
+    }
+    else if (c->kind == K_PLAYLISTS)
+    {
+        /* a playlist's tracks, into another */
+        pl_path(&c->items[c->sel], pick.src, sizeof(pick.src));
+        if (!pl_paths(pick.src, &pick.t))
+            return;
+    }
+    else if (!track)
+    {
+        cat_filters(c, c->sel, &pick.t);
+        if (!load_column(&pick.t))
+            return;
+    }
+    /* the menu turns into the playlists */
+    scene_capture();
+    cap_held = true;
+    depth--;
+    struct column *n = &cols[depth + 1];
+    reset_column(n, depth + 1);
+    n->ar = &pick.pa;
+    n->kind = K_PLAYLISTS;
+    n->pick = true;
+    load_column(n);
+    /* a playlist's tracks go to another one */
+    const char *own = from_pl ? pl_file : pick.src;
+    for (int i = 1; own[0] && i < n->count; i++)
+    {
+        pl_path(&n->items[i], fn_buf, sizeof(fn_buf));
+        if (!rb->strcasecmp(fn_buf, own))
+        {
+            rb->memmove(&n->items[i], &n->items[i + 1], (n->count - i - 1) * sizeof(struct item));
+            n->count--;
+            break;
+        }
+    }
+    if (n->count > 1)
+        col_place(n, 1);    /* the first playlist, New Playlist above it */
+    header_for(depth + 1);
+    start_level(depth + 1, "add to playlist");
+    cap_held = false;
+}
+
+/* the tracks at the end of the playlist of row it, on a line of their own */
+void pick_add(const struct item *it)
+{
+    char path[MAX_PATH];
+    int dup;
+    pl_path(it, path, sizeof(path));
+    int n = pl_append(path, pick_n(), pick_at, &dup);
+    added_toast(n, dup, it->name);
+    start_level(depth - 1, "back");
+    pl_sync(path, NULL);
+    psel_end();
+}
+
+/* the typed name, its spaces trimmed: a playlist of that name, empty and
+   selected in the list; from Add to Playlist, with the tracks, and back on
+   their list */
+static bool pl_new_done(const char *s)
+{
+    char name[KB_MAX + 1], path[MAX_PATH];
+    int fd = pl_create(s, name, path);
+    if (fd < 0)
+        return false;
+    if (cols[depth].pick)
+    {
+        int dup;
+        rb->close(fd);
+        int n = pl_append(path, pick_n(), pick_at, &dup);
+        added_toast(n, dup, name);
+        depth--;        /* the keyboard closes on the tracks' list */
+        pl_sync(path, NULL);
+        psel_end();
+        return true;
+    }
+    rb->close(fd);
+    pl_sync(NULL, name);
+    return true;
+}
+
+void pl_new_open(void)
+{
+    /* an album, an artist, a genre added: its name proposed */
+    const char *hint = NULL;
+    if (cols[depth].pick)
+    {
+        const struct column *up = &cols[depth - 1];
+        if (up->kind != K_TRACKS && up->kind != K_PLTRACKS)
+            hint = up->items[up->sel].name;
+    }
+    kb_open("New Playlist", pl_new_name(hint), true, pl_new_done);
+}
+
+/* the playlist under the menu named s; the menu done, the list on it */
+static bool pl_rename_done(const char *s)
+{
+    struct column *c = &cols[depth - 1];
+    const struct item *it = &c->items[c->sel];
+    const char *ext = it->name + rb->strlen(it->name) + 1;
+    char name[KB_MAX + 1], from[MAX_PATH], to[MAX_PATH];
+    if (!pl_trim(s, name))
+        return false;
+    if (rb->strcmp(name, it->name))
+    {
+        /* FAT names are one in either case: a change of case is free */
+        if (rb->strcasecmp(name, it->name) && pl_exists(name))
+        {
+            toast_show(TK_ERROR, TI_KIND, "Already exists", name);
+            return false;
+        }
+        pl_path(it, from, sizeof(from));
+        pl_name_path(name, ext, to, sizeof(to));
+        if (rb->rename(from, to) < 0)
+        {
+            toast_show(TK_ERROR, TI_KIND, "Couldn't rename it", NULL);
+            return false;
+        }
+        if (rb->file_exists(PL_ORDER))
+        {
+            rb->snprintf(to, sizeof(to), "%s.%s", name, ext);
+            pl_order_write(c, c->sel, to);
+        }
+    }
+    depth--;            /* the keyboard closes on the list */
+    pl_sync(NULL, name);
+    return true;
+}
+
+void pl_rename_open(void)
+{
+    const struct column *c = &cols[depth - 1];
+    kb_open("Rename Playlist", c->items[c->sel].name, true, pl_rename_done);
+}
+
+/* the playlist under the menu deleted, the menu closed on the list */
+void pl_delete(void)
+{
+    struct column *c = &cols[depth - 1];
+    const struct item *it = &c->items[c->sel];
+    char path[MAX_PATH];
+    pl_path(it, path, sizeof(path));
+    bool ok = rb->remove(path) >= 0;
+    toast_show(ok ? TK_DONE : TK_ERROR, TI_KIND, ok ? "Deleted" : "Couldn't delete it",
+               it->name);
+    if (ok && rb->file_exists(PL_ORDER))
+        pl_order_write(c, c->sel, NULL);
+    start_level(depth - 1, "back");
+    if (ok)
+        pl_sync(NULL, NULL);
+}
+
+/* a playlist file's tracks, by their place in it: in pl_hs, free once a
+   list is loaded, where each one's lines start (h) and end (i). A track's
+   are the lines since the one before it, with its line breaks; the first
+   one's, its #EXTINF lines and its own. */
+struct plscan { int n, len; int32_t ls, run; char pfx[7]; bool in, brk; };
+
+/* the line from s->ls ended at at */
+void pl_scan_end(struct plscan *s, int32_t at)
+{
+    s->in = s->brk = false;
+    if (s->pfx[0] != '#')
+    {
+        if (s->n < PL_TRACKS)
+        {
+            pl_hs[s->n].h = s->n ? pl_hs[s->n - 1].i : s->run >= 0 ? s->run : s->ls;
+            pl_hs[s->n].i = at;
+            s->brk = true;
+        }
+        s->n++;
+        s->run = -1;
+    }
+    else if (s->len == 7 && !rb->strncasecmp(s->pfx, "#EXTINF", 7))
+    {
+        if (s->run < 0)
+            s->run = s->ls;
+    }
+    else
+        s->run = -1;
+}
+
+/* the tracks as load_pltracks counts them, a BOM skipped; how many, at
+   most PL_TRACKS, -1 when unread; the file's length in size */
+int pl_scan(int fd, int32_t *size)
+{
+    static char buf[512];
+    struct plscan s = { .run = -1 };
+    int32_t pos = 0;
+    int got;
+    if (rb->read(fd, buf, 3) == 3 && !rb->memcmp(buf, "\xef\xbb\xbf", 3))
+        pos = 3;
+    if (rb->lseek(fd, pos, SEEK_SET) != pos)
+        return -1;
+    while ((got = rb->read(fd, buf, sizeof(buf))) > 0)
+        for (int i = 0; i < got; i++, pos++)
+        {
+            char ch = buf[i];
+            if (ch == '\n' || ch == '\r')
+            {
+                if (s.in)
+                    pl_scan_end(&s, pos + 1);
+                else if (s.brk)
+                    pl_hs[s.n - 1].i = pos + 1;
+            }
+            else if (!s.in)
+            {
+                s.in = true;
+                s.ls = pos;
+                s.pfx[0] = ch;
+                s.len = 1;
+            }
+            else if (s.len < 7)
+                s.pfx[s.len++] = ch;
+        }
+    if (got < 0)
+        return -1;
+    if (s.in)
+        pl_scan_end(&s, pos);
+    *size = pos;
+    return MIN(s.n, PL_TRACKS);
+}
+
+/* bytes from to to of in, onto out; a line break after them when nl and
+   they end without one */
+bool pl_copy(int in, int out, int32_t from, int32_t to, bool nl)
+{
+    static char buf[512];
+    char last = '\n';
+    if (rb->lseek(in, from, SEEK_SET) != from)
+        return false;
+    while (from < to)
+    {
+        int n = rb->read(in, buf, MIN((int32_t)sizeof(buf), to - from));
+        if (n <= 0 || rb->write(out, buf, n) != n)
+            return false;
+        last = buf[n - 1];
+        from += n;
+    }
+    return !nl || last == '\n' || last == '\r' || rb->write(out, "\n", 1) == 1;
+}
+
+/* the open playlist written again, its tracks in list c's order but row
+   drop's, each with its lines; those past the list after them, what is
+   around them where it was. The file is replaced: the core plays on from
+   the one it has open, and finds its track again by name when resumed. */
+#define DROP_SEL    (-2)    /* pl_rewrite's drop: the rows checked */
+bool pl_rewrite(const struct column *c, int drop)
+{
+    char tmp[MAX_PATH];
+    int32_t size = 0;
+    int in = rb->open(pl_file, O_RDONLY);
+    if (in < 0)
+        return false;
+    int n = pl_scan(in, &size), out = -1;
+    bool ok = n > 0 && n >= c->count;    /* else changed since it was read */
+    if (ok)
+    {
+        rb->snprintf(tmp, sizeof(tmp), "%s.tmp", pl_file);
+        out = rb->open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        ok = out >= 0 && pl_copy(in, out, 0, pl_hs[0].h, false);
+    }
+    for (int j = 0; ok && j < n; j++)
+    {
+        int t = j < c->count ? c->items[j].idx : j;
+        ok = j == drop || (drop == DROP_SEL && psel_has(j))
+             || pl_copy(in, out, pl_hs[t].h, pl_hs[t].i, true);
+    }
+    ok = ok && pl_copy(in, out, pl_hs[n - 1].i, size, true);
+    if (out >= 0)
+        ok = rb->close(out) >= 0 && ok;
+    rb->close(in);
+    if (ok)
+        ok = rb->remove(pl_file) >= 0 && rb->rename(tmp, pl_file) >= 0;
+    else if (out >= 0)
+        rb->remove(tmp);
+    return ok;
+}
+
+/* the track under the menu out of its playlist, or the tracks checked;
+   the menu closed on the list */
+void pl_track_remove(void)
+{
+    start_level(depth - 1, "back");
+    if (!pl_rewrite(&cols[depth], psel.on ? DROP_SEL : cols[depth].sel))
+        toast_show(TK_ERROR, TI_KIND, "Couldn't remove it", NULL);
+    pl_sync(pl_file, NULL);
+}
+
+/* the selected row of c lifted, none above floor; fill, if any, reads a
+   row the list has not read yet */
+void lift_start(struct column *c, int floor, void (*fill)(struct column *, int))
+{
+    lift.c = c;
+    lift.from = c->sel;
+    lift.floor = floor;
+    lift.fill = fill;
+}
+
+/* the lifted row a place down or up; the list keeps it only once dropped */
+void lift_step(int dir)
+{
+    struct column *c = lift.c;
+    int k = c->sel, nk = k + dir;
+    if (nk < lift.floor || nk >= c->count)
+        return;
+    if (lift.fill && !c->items[k].name)
+        lift.fill(c, k);
+    if (lift.fill && !c->items[nk].name)
+        lift.fill(c, nk);
+    struct item t = c->items[k];
+    c->items[k] = c->items[nk];
+    c->items[nk] = t;
+    tick();
+    select_row(c, nk);
+}
+
+/* the lifted row let go: where it is, or back where it was */
+void lift_drop(bool keep)
+{
+    struct column *c = lift.c;
+    int k = c->sel, f = lift.from;
+    lift.c = NULL;
+    if (keep)
+        return;
+    struct item t = c->items[k];
+    if (k > f)
+        rb->memmove(&c->items[f + 1], &c->items[f], (k - f) * sizeof(t));
+    else
+        rb->memmove(&c->items[k], &c->items[k + 1], (f - k) * sizeof(t));
+    c->items[f] = t;
+    select_row(c, f);
+}
+
+/* the tracks checked lifted as one row, where the first of them was: the
+   others close up around it. They wait past the list's end, in its
+   memory; the row takes the first one's cover, on the second's. */
+static char grp_name[24], grp_sub[96];
+void grp_lift(void)
+{
+    struct column *c = &cols[depth];
+    struct arena *sa = &arenas[depth + 1];
+    struct item *park = (struct item *)(void *)sa->base;
+    int n = psel.n, m = c->count - n, p = -1, u = 0, s = 0;
+    if (n * sizeof(struct item) > sa->size || !arena_items(c->ar, 1))
+    {
+        toast_show(TK_ERROR, TI_KIND, "Couldn't move them", NULL);
+        return;
+    }
+    if (plf.c == c)
+        plf_stop();
+    for (int i = 0; i < c->count; i++)
+        if (psel_has(i))
+        {
+            if (p < 0)
+                p = u;
+            park[s++] = c->items[i];
+        }
+        else
+            c->items[u++] = c->items[i];
+    rb->memmove(&c->items[p + 1], &c->items[p], (m - p) * sizeof(struct item));
+    rb->memcpy(&c->items[m + 1], park, n * sizeof(struct item));
+    struct item *b = &c->items[p];
+    rb->memset(b, 0, sizeof(*b));
+    rb->snprintf(grp_name, sizeof(grp_name), "%d tracks", n);
+    grp_sub[0] = '\0';
+    for (int i = 0; i < n && rb->strlen(grp_sub) < sizeof(grp_sub) - 3; i++)
+    {
+        if (i)
+            rb->strlcat(grp_sub, ", ", sizeof(grp_sub));
+        rb->strlcat(grp_sub, park[i].name, sizeof(grp_sub));
+    }
+    b->name = grp_name;
+    b->sub = grp_sub;
+    b->file = park[0].file;
+    b->key = park[0].key;
+    if (n > 1)
+    {
+        b->file2 = park[1].file;
+        b->key2 = park[1].key;
+    }
+    c->count = m + 1;
+    psel.moving = n;
+    col_place(c, p);
+    lift_start(c, 0, NULL);
+    header_for(depth);
+}
+
+/* dropped: the tracks go where their row is, in the file too; or nothing
+   moved. The list is read again either way. */
+void grp_drop(bool keep)
+{
+    struct column *c = lift.c;
+    int n = psel.moving, q = c->sel, m = c->count - 1;
+    lift.c = NULL;
+    if (keep)
+    {
+        struct item *park = (struct item *)(void *)arenas[depth + 1].base;
+        rb->memcpy(park, &c->items[m + 1], n * sizeof(struct item));
+        rb->memmove(&c->items[q + n], &c->items[q + 1], (m - q) * sizeof(struct item));
+        rb->memcpy(&c->items[q], park, n * sizeof(struct item));
+        c->count = m + n;
+        if (!pl_rewrite(c, -1))
+            toast_show(TK_ERROR, TI_KIND, "Couldn't move them", NULL);
+    }
+    pl_sync(pl_file, NULL);
+}
+
+/* a playlist lifted, or a playlist's track: the wheel moves it among the
+   others, under New Playlist; SELECT drops it there, MENU puts it back.
+   Nothing else acts. */
+bool pl_move_handle(long b)
+{
+    struct column *c = lift.c;
+    long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
+    bool rel = b & BUTTON_REL, rep = b & BUTTON_REPEAT;
+    if ((base == BUTTON_SCROLL_FWD || base == BUTTON_SCROLL_BACK) && !rel)
+        lift_step(base == BUTTON_SCROLL_FWD ? 1 : -1);
+    else if (psel.moving)
+    {
+        if ((base == BUTTON_SELECT && !rel && !rep) || (base == BUTTON_MENU && rel))
+        {
+            grp_drop(base == BUTTON_SELECT);
+            tick();
+        }
+    }
+    else if (base == BUTTON_SELECT && !rel && !rep)
+    {
+        bool moved = c->sel != lift.from;
+        lift_drop(true);
+        if (moved && c->kind == K_PLAYLISTS)
+            pl_order_write(c, -1, NULL);
+        else if (moved)
+        {
+            if (!pl_rewrite(c, -1))
+                toast_show(TK_ERROR, TI_KIND, "Couldn't move it", NULL);
+            pl_sync(pl_file, NULL);
+        }
+        tick();
+    }
+    else if (base == BUTTON_MENU && rel)
+    {
+        lift_drop(false);
+        tick();
+    }
+    return true;
+}
+
+/* Up next, as it plays, in a new playlist named s; its menu done */
+bool q_save_done(const char *s)
+{
+    char name[KB_MAX + 1], path[MAX_PATH];
+    int fd = pl_create(s, name, path);
+    if (fd < 0)
+        return false;
+    struct playlist_track_info info;
+    int amount = rb->playlist_amount(), first = rb->playlist_get_first_index(NULL);
+    for (int i = 0; i < amount; i++)
+        if (rb->playlist_get_track_info(NULL, (first + i) % amount, &info) >= 0)
+            rb->fdprintf(fd, "%s\n", info.filename);
+    rb->close(fd);
+    toast_show(TK_DONE, TI_KIND, "Playlist saved", name);
+    qm_reset();
+    pl_sync(NULL, NULL);
+    return true;
+}
