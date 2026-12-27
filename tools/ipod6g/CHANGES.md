@@ -1255,6 +1255,43 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### L'état de l'interface dans une seule structure
+- **Portée** : interface. `apps/shell/shell_internal.h` (nouveau),
+  `apps/shell/shell.c` — étape 6 du plan d'audit (AUDIT.md §9),
+  deuxième et troisième bloqueurs du découpage (§4.3 : « l'état
+  d'écran n'a pas de variable », « une trentaine de variables lues
+  partout »).
+- **Constat** : quel écran est devant se lisait dans vingt-six
+  variables statiques éparpillées sur six mille lignes (`np_open`,
+  `qs_open`, `view`, `home_on`, `editing`, `tk_on`…), chacune
+  déclarée près du code qui l'ouvre, aucune ne disant l'ordre de
+  priorité qui les départage. Un fichier découpé n'aurait rien eu à
+  inclure : ces variables sont `static`, donc invisibles hors de
+  `shell.c`.
+- **Correction** : un en-tête interne, `shell_internal.h` — ce que les
+  fichiers de l'interface se disent entre eux, par opposition au
+  contrat avec le cœur (`shell.h`) et à la trousse de dessin
+  (`widgets.h`). Il porte les énumérations des écrans (`H_*` du
+  navigateur et de l'accueil, `V_*` des vues pleines) et une structure
+  unique, `struct shell_ui ui`, qui rassemble les vingt-six variables
+  avec leurs commentaires d'origine. En tête de la structure, l'ordre
+  de priorité des entrées, écrit noir sur blanc pour la première fois
+  (clavier > ligne soulevée > vues pleines > écran rapide > Now
+  Playing > accueil > curseur de panneau > liste), et la règle de
+  concurrence : la boucle principale en est seule propriétaire, la
+  tâche des pochettes n'y écrit jamais.
+- **Résultat** : 347 usages renommés `ui.X` par un passage qui ignore
+  commentaires et chaînes (les quatre champs homonymes — `view` du
+  journal des gels, de `struct node`.band et de l'égaliseur, plus le
+  paramètre de `wd_note` — remis à la main, le compilateur servant de
+  filet). Aucun changement de comportement : builds simulateur et iPod
+  sans erreur ni avertissement, scénarios 15/15 au pixel sans aucune
+  retouche de référence. L'`enum focus` que l'audit demandait n'est pas
+  livré ici : la cascade de `handle()` offre chaque bouton aux écrans
+  dans l'ordre et chacun peut décliner, donc aucun consommateur
+  d'aujourd'hui n'est exactement « l'écran du dessus » ; il naîtra avec
+  la vague `input`, qui réécrit `handle()`.
+
 ### Le lancement a une phase, au lieu de trois drapeaux
 - **Portée** : interface. `apps/shell/shell.c` — étape 6 du plan
   d'audit (AUDIT.md §9), premier des quatre bloqueurs du découpage

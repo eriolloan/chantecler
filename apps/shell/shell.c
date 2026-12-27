@@ -63,6 +63,7 @@
 #include "root_menu.h"
 #include "menus/exported_menus.h"
 #include "shell/shell.h"
+#include "shell/shell_internal.h"
 #include "shell/widgets.h"
 #include "powermgmt.h"
 #include "mv.h"
@@ -777,7 +778,9 @@ static struct arena arenas[MAX_LEVELS];
 static struct header hdrs[MAX_LEVELS];
 static int depth;           /* current level */
 static bool cols_busy;      /* a column is being loaded: no art prefetch */
-static bool np_open;        /* Now Playing, target state */
+
+/* the screens and overlays, all of them; shell_internal.h names them */
+struct shell_ui ui = { .section = H_MUSIC };
 
 static struct item root_items[] = {
     { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" }, { .name = "Recent" },
@@ -808,7 +811,6 @@ enum { MA_SEP, MA_NEXT, MA_QUEUE, MA_INFO, MA_PLAYED, MA_CHAPTERS, MA_FINISHED,
 static struct item menu_items[MENU_MAX];    /* the browser's menu */
 static struct item qm_items[MENU_MAX];      /* Up next's */
 static struct column qmcol;
-static bool qm_open;        /* Up next's menu, target state */
 static int qm_p;            /* 0..256, how far it is open, linear */
 static int qm_from;
 static unsigned long qm_t0;
@@ -822,11 +824,9 @@ static struct {
     int from, floor;
     void (*fill)(struct column *c, int k);  /* a row read before it moves */
 } lift;
-static bool rate_edit;      /* the wheel sets the playing track's rating */
 static int rate_v;          /* 0..10, half stars */
 
 /* ---------- home ---------- */
-enum { H_NP, H_MUSIC, H_PODCASTS, H_BOOKS, H_PLAYLISTS, H_SETTINGS, H_COUNT };
 static const char *const home_names[H_COUNT] = {
     "Now Playing", "Music", "Podcasts", "Audiobooks", "Playlists", "Settings",
 };
@@ -834,8 +834,6 @@ static struct column hcol;              /* the home menu */
 static struct item home_items[H_COUNT];
 static int home_ent[H_COUNT];           /* row -> entry: Now Playing drops out
                                            when nothing plays nor can resume */
-static bool home_on;                    /* home is the screen, target state */
-static int section = H_MUSIC;           /* what the browser shows */
 static bool resume_ok, resume_pending, resume_scan;
 static char resume_path[MAX_PATH];
 static uint32_t resume_key, resume_show;
@@ -980,7 +978,6 @@ struct pstate {
     struct item items[PROWS_MAX];
 };
 static struct pstate pst[2];
-static bool editing;
 static int edit_p;          /* 0..256, row opening while the slider has the wheel */
 static struct tween tw_edit;    /* edit_p, sampled once a frame */
 
@@ -5316,7 +5313,7 @@ static bool art_job(void)
     }
     art_what = "an artist's covers ahead";
     struct column *c = &cols[depth];
-    if (!cols_busy && !np_open && c->kind == K_ALBUMS && c->nfilt)
+    if (!cols_busy && !ui.np_open && c->kind == K_ALBUMS && c->nfilt)
         for (int d = 0, n = 0; d < c->count && n < ALBUM_AHEAD; d++)
             for (int sg = 1; sg >= -1 && n < ALBUM_AHEAD; sg -= 2)
             {
@@ -5330,7 +5327,7 @@ static bool art_job(void)
                     return true;
             }
     art_what = "a thumbnail ahead";
-    if (!cols_busy && !np_open && c->kind == K_ALBUMS)
+    if (!cols_busy && !ui.np_open && c->kind == K_ALBUMS)
         for (int d = 1; d <= PREFETCH; d++)
             for (int sg = 1; sg >= -1; sg -= 2)
             {
@@ -5909,7 +5906,7 @@ static bool wide_at(int d)
    category, Podcasts' In Progress */
 static bool subtitled(void)
 {
-    return section == H_SETTINGS || (section == H_PODCASTS && ip_list(&cols[1]));
+    return ui.section == H_SETTINGS || (ui.section == H_PODCASTS && ip_list(&cols[1]));
 }
 /* the title stays on: always beside columns; over a settings panel and
    In Progress too, where their name follows the section's */
@@ -6280,10 +6277,6 @@ static int title_x(int d)
    a list softens its cut edge by fading what is under it */
 /* ND_STACK is a playlist's two covers, flying between their stack on the
    playlist's row and the rows of its first two tracks */
-/* ND_VIEW is a screen of its own in place of the browser: Time & Date,
-   Storage, Equalizer, Track Info, Legal Notices */
-enum { V_NONE, V_CLOCK, V_STORAGE, V_EQ, V_INFO, V_KB, V_LEGAL };
-static int view;
 /* the order of the kinds is the order they are drawn in, bottom to top */
 enum nkind { ND_HOME, ND_HPANEL, ND_HDR, ND_LIST, ND_TITLE, ND_STACK, ND_BART, ND_VIEW,
              ND_SHEET, ND_NPMETA, ND_NPPROG, ND_NPCHIPS, ND_ART, ND_QUEUE, ND_QS, ND_SB,
@@ -6323,7 +6316,6 @@ struct node {
 #define SCENE_MAX   16
 static struct node sc_a[SCENE_MAX], sc_b[SCENE_MAX];
 static int n_a, n_b;
-static int cur_py;                      /* the sheet's top edge, this frame */
 
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
           TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE,
@@ -6332,32 +6324,20 @@ enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
 static const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260,
                                   200, 200, 360, 400, 400, 260, 260,
                                   300, 300 };
-static int tkind;
 
 /* Add Tracks replaces the playlist wholesale: nothing on the two sides
    names the same thing, so nothing pairs; the status bar alone stays */
 static bool tk_unpaired(int id)
 {
-    return (tkind == TK_ADDT_OPEN || tkind == TK_ADDT_CLOSE)
+    return (ui.tkind == TK_ADDT_OPEN || ui.tkind == TK_ADDT_CLOSE)
            && NKIND(id) != ND_SB;
 }
-static unsigned long tk_t0;
-/* the view last opened is a page that pushes the screen out, not a panel
-   over it: Track Info's; its close plays the same way */
-static bool view_push;
-static bool tk_on;
-static bool art_rides;      /* the cover leaves with the sheet, not alone */
-/* the flight's browser end is the selected row's thumbnail, not a cover
-   of the level's own: on while the flight lasts */
-static bool art_fly;
 
 enum fxrole { FX_PAIR, FX_IN, FX_OUT };
 /* off: the missing end of a one-sided node is synthesized from its own
    rect, projected just past the right edge, instead of a preset constant */
 struct fx { short delay, dur, dx, dy; unsigned char fade, stagger, off; };
 
-static bool np_quick;
-static int np_chip;
 #define NCHIPS 3
 static const struct settings_list *chip_set[2];     /* shuffle, repeat */
 
@@ -6406,42 +6386,31 @@ static struct mp3entry *shown_id3(void)
 #define QS_H        64
 #define QS_FX_H     112
 #define QS_CELL_H   48
-static bool qs_open;
-static int qs_page;
-static int qs_sel;          /* the cell in focus, in reading order */
-static int qs_h(void) { return qs_page ? QS_FX_H : QS_H; }
+static int qs_h(void) { return ui.qs_page ? QS_FX_H : QS_H; }
 static int sleep_idx;
 static const short sleep_min[] = { 0, 15, 30, 45, 60, 90, 120 };
 static struct envelope vol_env = { 0, 0, T_VOL_SHOW, T_VOL_FADE };
 static bool vol_shown;
 
-/* lookup: the wheel, or a held PREV / NEXT, moves a target position */
-static bool seek_on;
-static int seek_hold;       /* -1 / 1 while PREV / NEXT is held */
-static unsigned long seek_wind_t0, seek_wind_at;   /* held since, last moved */
-static long seek_ms;
-static unsigned long seek_t0;
-
 /* lookup dropped: playback never moved */
 static void seek_cancel(void)
 {
-    seek_on = false;
-    seek_hold = 0;
+    ui.seek_on = false;
+    ui.seek_hold = 0;
 }
 
 /* the queue, over Now Playing */
 static struct column qcol;
 static struct arena qarena;
 static int q_first, q_amount;
-static bool q_open;
 
 static void go(int kind, const char *what)
 {
-    tkind = kind;
-    tk_t0 = NOW_US();
-    tk_on = true;
+    ui.tkind = kind;
+    ui.tk_t0 = NOW_US();
+    ui.tk_on = true;
     if (kind == TK_VIEW_OPEN)
-        view_push = view == V_INFO;
+        ui.view_push = ui.view == V_INFO;
     session_end();
     session_mark(what);
 }
@@ -6530,7 +6499,7 @@ static bool art_fly_ok(void)
     uint32_t key, ukey, nkey, nukey;
     int32_t seek;
     int x, y;
-    if (home_on || view || art_at(depth) || !c->count)
+    if (ui.home_on || ui.view || art_at(depth) || !c->count)
         return false;
     np_cover(&nkey, &nukey, &seek);
     return nkey && row_cover_of(c, c->sel, &key, &ukey) && key == nkey && ukey == nukey
@@ -6590,17 +6559,17 @@ static int scene_build(struct node *out)
 {
     int n = 0;
     struct node *p;
-    bool playing = tk_on && (tkind == TK_PLAY || tkind == TK_UNPLAY);
+    bool playing = ui.tk_on && (ui.tkind == TK_PLAY || ui.tkind == TK_UNPLAY);
 
     /* the keyboard is a screen over anything, Now Playing too; so is a
        track's info opened from Up next */
-    if (view == V_KB || (view == V_INFO && np_open))
+    if (ui.view == V_KB || (ui.view == V_INFO && ui.np_open))
     {
         /* keyed by the view: a view replacing another (the quick
            screen's Equalizer over Track Info) must not pair with it */
-        nd(out, &n, NID(ND_VIEW, view), false)->band.view = view;
+        nd(out, &n, NID(ND_VIEW, ui.view), false)->band.view = ui.view;
         /* the quick screen opens over Track Info as anywhere else */
-        if (view == V_INFO && qs_open)
+        if (ui.view == V_INFO && ui.qs_open)
         {
             p = nd(out, &n, NID(ND_QS, 0), false);
             p->band.rely = LCD_HEIGHT - qs_h();
@@ -6610,7 +6579,7 @@ static int scene_build(struct node *out)
     }
     /* the browser is not part of Now Playing: under the sheet it is
        covered anyway, and starting playback sends it off to the left */
-    if (!np_open && home_on)
+    if (!ui.np_open && ui.home_on)
     {
         p = nd(out, &n, NID(ND_HOME, 0), false);
         p = nd(out, &n, NID(ND_HPANEL, 0), false);
@@ -6618,9 +6587,9 @@ static int scene_build(struct node *out)
         p->title.home = true;
         home_label_at(hcol.sel, &p->title.x, &p->title.y);
     }
-    else if (!np_open && view)
-        nd(out, &n, NID(ND_VIEW, view), false)->band.view = view;
-    else if (!np_open)
+    else if (!ui.np_open && ui.view)
+        nd(out, &n, NID(ND_VIEW, ui.view), false)->band.view = ui.view;
+    else if (!ui.np_open)
     {
         p = nd(out, &n, NID(ND_TITLE, 0), false);
         p->title.d = depth;
@@ -6652,27 +6621,27 @@ static int scene_build(struct node *out)
         }
         stack_nodes(out, &n);
     }
-    if (np_open && !playing)
+    if (ui.np_open && !playing)
     {
         p = nd(out, &n, NID(ND_SHEET, 0), false);
         p->sheet.py = SB_H;
     }
-    if (np_open)
+    if (ui.np_open)
     {
         /* on the way out the cover keeps its own id and stops following the
            sheet: unpaired and still, it fades where it sits instead of
            flying to the browser's slot above a sheet that hides everything */
-        p = nd(out, &n, NID(ND_ART, art_rides ? 1 : 0), !art_rides);
+        p = nd(out, &n, NID(ND_ART, ui.art_rides ? 1 : 0), !ui.art_rides);
         p->rect.x = 16; p->rect.y = 8; p->rect.w = 112; p->rect.h = 112;
         np_cover(&p->rect.key, &p->rect.ukey, &p->rect.seek);
     }
-    else if (home_on)
+    else if (ui.home_on)
     {
         /* Now Playing's panel holds the cover, which flies into the sheet
            when it opens; it slides and fades with the menu's position */
         if (hcol.count && home_ent[0] == H_NP && hcol.pos < 256)
         {
-            p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
+            p = nd(out, &n, NID(ui.art_rides ? ND_BART : ND_ART, 0), false);
             int side = HOME_ART_FILL ? LCD_HEIGHT : ART_S;
             p->rect.x = HOME_ART_FILL ? HPANEL_X + (LCD_WIDTH - HPANEL_X - side) / 2 : HART_X;
             p->rect.y = (HOME_ART_FILL ? 0 : HART_Y) - HP_SLIDE * hcol.pos / 256;
@@ -6690,13 +6659,13 @@ static int scene_build(struct node *out)
             p->rect.seek = id3 ? -1 : -2;
         }
     }
-    else if (!view && art_at(depth))
+    else if (!ui.view && art_at(depth))
     {
-        p = nd(out, &n, NID(art_rides ? ND_BART : ND_ART, 0), false);
+        p = nd(out, &n, NID(ui.art_rides ? ND_BART : ND_ART, 0), false);
         art_rect(depth, &p->rect.x, &p->rect.y, &p->rect.w, &p->rect.h);
         art_of_level(depth, &p->rect.key, &p->rect.seek, &p->rect.ukey);
     }
-    else if (!view && art_fly)
+    else if (!ui.view && ui.art_fly)
     {
         /* no cover on this level: the selected row's thumbnail is the
            other end of Now Playing's flight */
@@ -6710,7 +6679,7 @@ static int scene_build(struct node *out)
             np_cover(&p->rect.key, &p->rect.ukey, &p->rect.seek);
         }
     }
-    if (np_open)
+    if (ui.np_open)
     {
         static const short rely[3] = { 8, 132, 172 };
         for (int i = 0; i < 3; i++)
@@ -6719,18 +6688,18 @@ static int scene_build(struct node *out)
             p->band.rely = rely[i];
         }
     }
-    if (q_open)
+    if (ui.q_open)
     {
         p = nd(out, &n, NID(ND_QUEUE, 0), true);
         p->rect.x = 0;
     }
-    if (qs_open)
+    if (ui.qs_open)
     {
         p = nd(out, &n, NID(ND_QS, 0), false);
         p->band.rely = LCD_HEIGHT - qs_h();
     }
     p = nd(out, &n, NID(ND_SB, 0), false);
-    p->sb.w = np_open || view ? LCD_WIDTH : home_on ? HPANEL_X : sb_width(depth);
+    p->sb.w = ui.np_open || ui.view ? LCD_WIDTH : ui.home_on ? HPANEL_X : sb_width(depth);
     return n;
 }
 
@@ -6855,7 +6824,7 @@ static struct fx fx_for(int id, int role, int kind)
                view pushes the screen out to the left, edge to edge, and
                back. Nothing fades: Up next lies over the cover, which
                would show through */
-            if (np_open || view_push)
+            if (ui.np_open || ui.view_push)
             {
                 f.fade = 0;
                 f.dur = T_LEVEL;
@@ -7161,16 +7130,16 @@ static void scene_capture(void)
     if (cap_held)
         return;
     int nt = scene_build(tmp);
-    if (tk_on)
+    if (ui.tk_on)
     {
-        int ms = (int)((NOW_US() - tk_t0) / 1000);
+        int ms = (int)((NOW_US() - ui.tk_t0) / 1000);
         for (int i = 0; i < nt; i++)
         {
             int j = scene_find(sc_b, n_b, tmp[i].id);
             if (j < 0)
                 continue;       /* not on screen yet: as built */
             int k = tk_unpaired(tmp[i].id) ? -1 : scene_find(sc_a, n_a, tmp[i].id);
-            struct fx f = fx_for(tmp[i].id, k >= 0 ? FX_PAIR : FX_IN, tkind);
+            struct fx f = fx_for(tmp[i].id, k >= 0 ? FX_PAIR : FX_IN, ui.tkind);
             int p = ease(clampi((ms - f.delay) * 256 / f.dur, 0, 256));
             struct node from = k >= 0 ? sc_a[k] : sc_b[j];
             if (k < 0)
@@ -7278,7 +7247,7 @@ static bool queue_load(int sel)
 /* Up next's menu, a row lifted, a rating being set: all let go */
 static void qm_reset(void)
 {
-    qm_open = rate_edit = false;
+    ui.qm_open = ui.rate_edit = false;
     if (lift.c == &qcol)
         lift.c = NULL;
     qm_p = 0;
@@ -7290,7 +7259,7 @@ static void queue_show(bool open)
         return;
     qm_reset();
     scene_capture();
-    q_open = open;
+    ui.q_open = open;
     if (open)
         seek_cancel();      /* the wheel is the rows' now */
     go(open ? TK_QUEUE_OPEN : TK_QUEUE_CLOSE, open ? "queue open" : "queue close");
@@ -7798,7 +7767,7 @@ static const char *const pause_after_name[PAUSE_AFTER_NUM_MODES] = {
 static int rating_now(void)
 {
     struct mp3entry *id3 = playing_id3();
-    return rate_edit ? rate_v : id3 ? clampi(id3->rating, 0, 10) : 0;
+    return ui.rate_edit ? rate_v : id3 ? clampi(id3->rating, 0, 10) : 0;
 }
 
 /* the rating's stars, under Rating; being set, the unlit ones show the
@@ -7808,7 +7777,7 @@ static void row_stars(const struct row *r, const struct row_part *p, int x, int 
     (void)p;
     unsigned off = mix(C_BG, mix(C_SEP, mix(C_SEL, C_ONSEL, 96), r->cover), r->al);
     draw_stars(x, y + (font_h[F_ROW2] - 10) / 2, rating_now(),
-               row_ink(rate_edit ? C_FG : C_MUTED, r->cover, r->al), off);
+               row_ink(ui.rate_edit ? C_FG : C_MUTED, r->cover, r->al), off);
 }
 
 /* a label, cut with "..." to its room; two-line rows carry their value
@@ -8102,7 +8071,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         /* the category's label is on its way to the title; In Progress's
            alone, its stack and its count go with the list */
         bool morphing = sets_morph && c == &cols[0] && k == c->sel;
-        if (morphing && section == H_SETTINGS)
+        if (morphing && ui.section == H_SETTINGS)
             continue;
         struct list_place lp = { sa, sb, p, indent, rx - ox };
         struct row r = {
@@ -8116,7 +8085,7 @@ static void draw_column(struct column *c, const struct slotpos *sa,
         bool flying = ((c->kind == K_PLAYLISTS || ip_row(c, k)) && stack_pair && k == c->sel)
                       || ((c->kind == K_PLTRACKS || ip_list(c)) && k < 2
                           && (stack_pair >> k & 1))
-                      || (art_fly && c == &cols[depth] && k == c->sel);
+                      || (ui.art_fly && c == &cols[depth] && k == c->sel);
         if (th)
             r.lead = (struct row_part){ .kind = flying ? RP_SPACE : RP_CUSTOM, .w = th,
                                         .draw = list_thumb };
@@ -8220,7 +8189,7 @@ static void draw_statusbar(int w)
    then their name */
 static const char *sub_pre(void)
 {
-    return section == H_SETTINGS ? "Settings " : "Podcasts ";
+    return ui.section == H_SETTINGS ? "Settings " : "Podcasts ";
 }
 static void title_of(int d, const char **pre, const char **name)
 {
@@ -8232,7 +8201,7 @@ static void title_of(int d, const char **pre, const char **name)
         *name = "Add Tracks";
         return;
     }
-    *name = addt.on ? "Add Tracks" : home_names[section];
+    *name = addt.on ? "Add Tracks" : home_names[ui.section];
     if (d >= 1 && subtitled())
     {
         *pre = sub_pre();
@@ -8396,12 +8365,12 @@ static bool col_moving(const struct column *c);
 /* the focused list at rest, nothing over it */
 static bool row_scrolls(const struct column *c)
 {
-    if (!rb->global_settings->shell_scroll || tk_on || view || vol_shown || qs_open
-        || lift.c || editing || col_moving(c))
+    if (!rb->global_settings->shell_scroll || ui.tk_on || ui.view || vol_shown || ui.qs_open
+        || lift.c || ui.editing || col_moving(c))
         return false;
-    if (np_open)
-        return qm_open ? c == &qmcol : q_open && c == &qcol;
-    return home_on ? c == &hcol : c == &cols[depth];
+    if (ui.np_open)
+        return ui.qm_open ? c == &qmcol : ui.q_open && c == &qcol;
+    return ui.home_on ? c == &hcol : c == &cols[depth];
 }
 
 /* ---------- drawing: Now Playing panel ---------- */
@@ -8655,8 +8624,8 @@ static void draw_np_meta(int x0, int y, int a)
     int rest;
     wrap2(title, F_HEAD, 164, l, &lines, &rest);
     /* the cut line scrolls, on Now Playing at rest */
-    bool scroll = rest >= 0 && a == 256 && np_open && !q_open && !tk_on && !view
-                  && !vol_shown && !qs_open;
+    bool scroll = rest >= 0 && a == 256 && ui.np_open && !ui.q_open && !ui.tk_on && !ui.view
+                  && !vol_shown && !ui.qs_open;
     for (int i = 0; i < lines; i++, y += font_h[F_HEAD])
         if (!(scroll && i == (rest > 0)
               && scr_text(SCR_NP, (uintptr_t)title + rest, x0 + 140, y, 164,
@@ -8707,8 +8676,8 @@ static void draw_np_prog(int x0, int y, int a)
         el = rb->global_status->resume_elapsed;
         len = resume_id3.length;
     }
-    if (seek_on)
-        el = seek_ms;
+    if (ui.seek_on)
+        el = ui.seek_ms;
     /* a chapter of a file: its own part of it */
     const struct item *fc = file_chapter(id3, el);
     if (fc)
@@ -8716,18 +8685,18 @@ static void draw_np_prog(int x0, int y, int a)
         el = el > (unsigned long)fc->seek ? MIN(el - fc->seek, (unsigned long)fc->len) : 0;
         len = fc->len;
     }
-    int th = met->prog_h + (seek_on ? 2 : 0), ty = y + 2 - th / 2;
+    int th = met->prog_h + (ui.seek_on ? 2 : 0), ty = y + 2 - th / 2;
     int r = met->radius ? th / 2 : 0;
     w_bar(x0 + 16, ty, 288, th, r, el, len,
           mix(C_BG, C_SURFACE, a), mix(C_BG, C_ACCENT, a));
-    if (seek_on)
+    if (ui.seek_on)
     {
         int fw = len ? (int)(288ull * el / len) : 0;
         fill_r(x0 + 16 + MIN(fw, 284), y - 5, 4, 14, r ? 2 : 0, mix(C_BG, C_FG, a), 256);
     }
     rb->snprintf(buf, sizeof(buf), "%lu:%02lu", el / 60000, el / 1000 % 60);
-    text(x0 + 16, y + 10, buf, seek_on ? F_LISTB : F_CAP,
-         mix(C_BG, seek_on ? C_FG : C_MUTED, a));
+    text(x0 + 16, y + 10, buf, ui.seek_on ? F_LISTB : F_CAP,
+         mix(C_BG, ui.seek_on ? C_FG : C_MUTED, a));
     unsigned long rem = len > el ? len - el : 0;
     rb->snprintf(buf, sizeof(buf), "-%lu:%02lu", rem / 60000, rem / 1000 % 60);
     text_right(x0 + 304, y + 10, buf, F_CAP, mix(C_BG, C_MUTED, a));
@@ -8845,7 +8814,7 @@ static void draw_np_chips(int x0, int y, int a)
     {
         const struct qs_btn *b = &np_chip_btns[i];
         qs_cell(x0 + 16 + i * cw, y + 2, cw, b->cap, b->val(b->arg, buf, sizeof(buf)),
-                -1, false, np_quick && i == np_chip, a);
+                -1, false, ui.np_quick && i == ui.np_chip, a);
     }
 }
 
@@ -8897,7 +8866,7 @@ static void draw_queue(int x0, int py)
 static const struct settings_list *prow_setting(const struct prow *p);
 /* Audio Effects is on the quick screen while there is playback */
 static bool qs_fx_ok(void) { return rb->audio_status() & AUDIO_STATUS_PLAY; }
-static int qs_cells(void) { return qs_page ? 4 : qs_fx_ok() ? 3 : 2; }
+static int qs_cells(void) { return ui.qs_page ? 4 : qs_fx_ok() ? 3 : 2; }
 
 /* the settings of the quick screen's Audio Effects, cells 1 to 3 */
 static const struct settings_list *qs_fx_set(int i)
@@ -8970,7 +8939,7 @@ static const struct qs_btn qs_fx_btns[] = {
 };
 
 static const struct qs_btn *qs_btn_at(int i)
-{ return qs_page ? &qs_fx_btns[i] : &qs_main_btns[i]; }
+{ return ui.qs_page ? &qs_fx_btns[i] : &qs_main_btns[i]; }
 
 /* a cell: its caption, then its value or slider (fr >= 0), a chevron
    where it opens a screen */
@@ -8999,13 +8968,13 @@ static void draw_qs(int y, int a)
     fill(0, y, LCD_WIDTH, LCD_HEIGHT - y, C_BG);
     rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
     rb->lcd_hline(0, LCD_WIDTH - 1, y);
-    int n = qs_cells(), cols = qs_page ? 2 : n, w = (LCD_WIDTH - 32) / cols;
+    int n = qs_cells(), cols = ui.qs_page ? 2 : n, w = (LCD_WIDTH - 32) / cols;
     for (int i = 0; i < n; i++)
     {
         const struct qs_btn *b = qs_btn_at(i);
         const char *v = b->val ? b->val(b->arg, buf, sizeof(buf)) : NULL;
         qs_cell(16 + i % cols * w, y + 8 + i / cols * QS_CELL_H, w, b->cap, v,
-                b->val ? -1 : b->gauge(b->arg), b->chev, i == qs_sel, a);
+                b->val ? -1 : b->gauge(b->arg), b->chev, i == ui.qs_sel, a);
     }
 }
 
@@ -9763,7 +9732,7 @@ static int clk_days(int mon, int year)
 static bool clk_moving(void)
 {
     unsigned long now = NOW_US();
-    return view == V_CLOCK && (tw_moving(&tw_row, now) || tw_moving(&tw_hour, now)
+    return ui.view == V_CLOCK && (tw_moving(&tw_row, now) || tw_moving(&tw_hour, now)
                         || tw_moving(&tw_min, now) || tw_moving(&tw_seg, now)
                         || tw_moving(&tw_field, now)
                         || (clk_fade >= 0 && now - clk_fade_t0 < T_CLK_FADE * 1000ul));
@@ -9788,7 +9757,7 @@ static void clk_enter(void)
     tw_set(&tw_min, clk_macc * 256);
     tw_set(&tw_seg, clk_v[CI_FMT] * 256);
     tw_set(&tw_field, 0);
-    view = V_CLOCK;
+    ui.view = V_CLOCK;
     go(TK_VIEW_OPEN, "clock open");
 }
 
@@ -9815,7 +9784,7 @@ static void clk_close(void)
         rb->global_settings->timeformat = clk_v[CI_FMT];
         rb->settings_save();
     }
-    view = V_NONE;
+    ui.view = V_NONE;
     go(TK_VIEW_CLOSE, "clock close");
 }
 
@@ -10181,7 +10150,7 @@ static void stor_step(unsigned long budget_us)
 
 static bool stor_busy(void)
 {
-    return view == V_STORAGE
+    return ui.view == V_STORAGE
            && (stor.depth >= 0
                || (stor.known && NOW_US() - stor.known_t0 < T_STOR_FADE * 1000ul));
 }
@@ -10201,7 +10170,7 @@ static void stor_enter(void)
     stor.kind[0] = SK_MUSIC;
     stor.d[0] = rb->opendir("/");
     stor.depth = stor.d[0] ? 0 : -1;
-    view = V_STORAGE;
+    ui.view = V_STORAGE;
     go(TK_VIEW_OPEN, "storage open");
 }
 
@@ -10209,7 +10178,7 @@ static void stor_close(void)
 {
     scene_capture();
     stor_stop();
-    view = V_NONE;
+    ui.view = V_NONE;
     go(TK_VIEW_CLOSE, "storage close");
 }
 
@@ -10533,7 +10502,7 @@ static void info_open(const struct column *c, int k)
         info_chapter(c, k);
     else
         info_track(c->items[k].file);
-    view = V_INFO;
+    ui.view = V_INFO;
     go(TK_VIEW_OPEN, "info open");
 }
 
@@ -10557,7 +10526,7 @@ static bool info_handle(long b)
             if (!(b & BUTTON_REL) || menu_long)
                 return false;       /* held: the quick screen */
             scene_capture();
-            view = V_NONE;
+            ui.view = V_NONE;
             go(TK_VIEW_CLOSE, "info close");
             return true;
         case BUTTON_SCROLL_FWD:
@@ -10820,7 +10789,7 @@ static void legal_open(void)
     scene_capture();
     legal_load();
     legal.top = 0;
-    view = V_LEGAL;
+    ui.view = V_LEGAL;
     go(TK_VIEW_OPEN, "legal open");
 }
 
@@ -10833,7 +10802,7 @@ static bool legal_handle(long b)
             if (!(b & BUTTON_REL) || menu_long)
                 return false;       /* held: the quick screen */
             scene_capture();
-            view = V_NONE;
+            ui.view = V_NONE;
             go(TK_VIEW_CLOSE, "legal close");
             return true;
         case BUTTON_SCROLL_FWD:
@@ -11268,7 +11237,7 @@ static void kb_close(void)
     kb.swallow = kb.down;   /* its release is not the list's */
     kb.down = 0;
     scene_capture();
-    view = V_NONE;
+    ui.view = V_NONE;
     go(TK_VIEW_CLOSE, "keyboard close");
 }
 
@@ -11297,7 +11266,7 @@ static void kb_open(const char *title, const char *text, bool presel,
     kb.title = title;
     kb.done = done;
     scene_capture();
-    view = V_KB;
+    ui.view = V_KB;
     go(TK_VIEW_OPEN, "keyboard open");
 }
 
@@ -11350,7 +11319,7 @@ static bool kb_handle(long b)
    while one is down */
 static bool kb_step(void)
 {
-    if (view != V_KB || !kb.down)
+    if (ui.view != V_KB || !kb.down)
         return false;
     unsigned long now = NOW_US();
     int dir = kb.down == BUTTON_LEFT ? -1 : kb.down == BUTTON_RIGHT ? 1 : 0;
@@ -11382,7 +11351,7 @@ static bool kb_step(void)
    true when the lit key changed */
 static bool kb_wheel(void)
 {
-    if (view != V_KB)
+    if (ui.view != V_KB)
         return false;
     int p = rb->wheel_status(), was = kb.hl;
     unsigned long now = NOW_US();
@@ -12331,7 +12300,7 @@ static void eq_aim(unsigned long now)
 
 static bool eq_moving(void)
 {
-    if (view != V_EQ)
+    if (ui.view != V_EQ)
         return false;
     unsigned long now = NOW_US();
     bool m = tw_moving(&eq.scroll, now) || tw_moving(&eq.sub, now);
@@ -12352,7 +12321,7 @@ static void eq_open(void)
         tw_set(&eq.curve[i], g[i] * 256);
     tw_set(&eq.scroll, eq_scroll_for(eq.sel));
     tw_set(&eq.sub, 0);
-    view = V_EQ;
+    ui.view = V_EQ;
     go(TK_VIEW_OPEN, "eq open");
 }
 
@@ -12369,17 +12338,17 @@ static void eq_close(void)
     if (eq.from_qs)
     {
         /* back to the quick screen's Audio Effects, over what it was over */
-        view = eq.view;
-        np_open = eq.np;
-        q_open = eq.q;
-        home_on = eq.home;
-        qs_open = true;
-        qs_page = 1;
-        qs_sel = 0;
+        ui.view = eq.view;
+        ui.np_open = eq.np;
+        ui.q_open = eq.q;
+        ui.home_on = eq.home;
+        ui.qs_open = true;
+        ui.qs_page = 1;
+        ui.qs_sel = 0;
         eq.from_qs = false;
     }
     else
-        view = V_NONE;
+        ui.view = V_NONE;
     go(TK_VIEW_CLOSE, "eq close");
 }
 
@@ -12656,7 +12625,7 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                    title right behind it */
                 int q = b->title.d == 1 ? p : 256 - p;  /* 256: in the category */
                 int tx = lerp(HOME_X, HOME_X - TITLE_STEP, q);
-                text_a(tx, TITLE_Y, home_names[section], F_TITLE, mix(C_FG, C_MUTED, q),
+                text_a(tx, TITLE_Y, home_names[ui.section], F_TITLE, mix(C_FG, C_MUTED, q),
                        alpha);
                 int lx, ly;
                 sub_label_at(&lx, &ly);
@@ -12726,9 +12695,9 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
             darken(SB_H, py, 32 - 16 * op / 256);
             /* a view's page over Now Playing slides with nothing under the
                sheet: its ground would cover the view on its way out */
-            if (!(tk_on && (tkind == TK_VIEW_OPEN || tkind == TK_VIEW_CLOSE)))
+            if (!(ui.tk_on && (ui.tkind == TK_VIEW_OPEN || ui.tkind == TK_VIEW_CLOSE)))
                 fill(0, py, LCD_WIDTH, LCD_HEIGHT - py, C_BG);
-            cur_py = py;
+            ui.cur_py = py;
             break;
         }
         case ND_BART:
@@ -12738,7 +12707,7 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                sheet is measured from where the sheet comes to rest:
                riding the sheet while it moves would make the cover
                chase a target and dip on its way */
-            int base = a->rel && b->rel ? cur_py : SB_H;
+            int base = a->rel && b->rel ? ui.cur_py : SB_H;
             int ay = (a->rel ? base : 0) + a->rect.y;
             int by = (b->rel ? base : 0) + b->rect.y;
             /* in 1/256 px: a cover that flies or shrinks moves by fractions
@@ -12752,7 +12721,7 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                instead moves a solid block 25 px a frame, and the panel
                is still taking the frame before, so it shows the cover
                at several heights at once */
-            int cut = a->id == NID(ND_ART, 1) ? cur_py : -LCD_HEIGHT;
+            int cut = a->id == NID(ND_ART, 1) ? ui.cur_py : -LCD_HEIGHT;
             int dim = lerp(a->rect.dim, b->rect.dim, p);
             /* on home the cover stays on the panel, whatever its size */
             int xcut = lerp(a->rect.panel ? HPANEL_X : 0, b->rect.panel ? HPANEL_X : 0, p);
@@ -12764,7 +12733,7 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
         case ND_NPPROG:
         case ND_NPCHIPS:
         {
-            int base = a->rel && b->rel ? cur_py : SB_H;
+            int base = a->rel && b->rel ? ui.cur_py : SB_H;
             int ay = (a->rel ? base : 0) + a->band.rely;
             int by = (b->rel ? base : 0) + b->band.rely;
             int x = lerp(a->band.relx, b->band.relx, p), y = lerp(ay, by, p);
@@ -12799,7 +12768,7 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
                 draw_clock(lerp(a->band.relx, b->band.relx, p), alpha);
             break;
         case ND_QUEUE:
-            draw_queue(lerp(a->rect.x, b->rect.x, p), cur_py);
+            draw_queue(lerp(a->rect.x, b->rect.x, p), ui.cur_py);
             break;
         case ND_SB:
             draw_statusbar(lerp(a->sb.w, b->sb.w, p));
@@ -12849,7 +12818,7 @@ static void draw_frame(void)
     use_full();
     art_frame_begin();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);   /* clear_display skips in DRMODE_FG */
-    cur_py = SB_H;
+    ui.cur_py = SB_H;
     us_art = 0;
     node_worst_us = 0;
     node_worst_kind = -1;
@@ -12858,30 +12827,30 @@ static void draw_frame(void)
     {
         int ta = scene_find(sc_a, n_a, NID(ND_TITLE, 0));
         int tb = scene_find(sc_b, n_b, NID(ND_TITLE, 0));
-        title_morph = tk_on && ta >= 0 && tb >= 0
+        title_morph = ui.tk_on && ta >= 0 && tb >= 0
                       && sc_a[ta].title.home != sc_b[tb].title.home;
-        sets_morph = tk_on && ta >= 0 && tb >= 0 && subtitled()
+        sets_morph = ui.tk_on && ta >= 0 && tb >= 0 && subtitled()
                      && !sc_a[ta].title.home && !sc_b[tb].title.home
                      && sc_a[ta].title.d + sc_b[tb].title.d == 1;
         stack_pair = 0;
-        for (int k = 0; tk_on && k < 2; k++)
+        for (int k = 0; ui.tk_on && k < 2; k++)
             if (scene_find(sc_a, n_a, NID(ND_STACK, k)) >= 0
                 && scene_find(sc_b, n_b, NID(ND_STACK, k)) >= 0)
                 stack_pair |= 1 << k;
     }
 
     scr_frame_begin();
-    int ms = (int)((now_us - tk_t0) / 1000);
+    int ms = (int)((now_us - ui.tk_t0) / 1000);
     /* the layers are the kinds, in enum nkind's order, during a transition
        as after it. What leaves sits no higher than the lowest node that
        arrives, so it slips under it instead of fading over it */
     int low = ND_KINDS;
-    for (int i = 0; tk_on && i < n_b; i++)
+    for (int i = 0; ui.tk_on && i < n_b; i++)
         if (scene_find(sc_a, n_a, sc_b[i].id) < 0)
             low = MIN(low, NKIND(sc_b[i].id));
     for (int kind = 0; kind < ND_KINDS; kind++)
     {
-        if (!tk_on)
+        if (!ui.tk_on)
         {
             for (int i = 0; i < n_b; i++)
                 if (NKIND(sc_b[i].id) == kind)
@@ -12894,7 +12863,7 @@ static void draw_frame(void)
             if (MIN(NKIND(a->id), low) != kind
                 || (!tk_unpaired(a->id) && scene_find(sc_b, n_b, a->id) >= 0))
                 continue;
-            struct fx f = fx_for(a->id, FX_OUT, tkind);
+            struct fx f = fx_for(a->id, FX_OUT, ui.tkind);
             struct node out = *a;
             node_delta(&out, &f);
             int p = ease(clampi((ms - f.delay) * 256 / f.dur, 0, 256));
@@ -12907,7 +12876,7 @@ static void draw_frame(void)
             if (NKIND(b->id) != kind)
                 continue;
             int j = tk_unpaired(b->id) ? -1 : scene_find(sc_a, n_a, b->id);
-            struct fx f = fx_for(b->id, j >= 0 ? FX_PAIR : FX_IN, tkind);
+            struct fx f = fx_for(b->id, j >= 0 ? FX_PAIR : FX_IN, ui.tkind);
             int p = ease(clampi((ms - f.delay) * 256 / f.dur, 0, 256));
             struct node in = j >= 0 ? sc_a[j] : *b;
             if (j < 0)
@@ -12916,7 +12885,7 @@ static void draw_frame(void)
                       ms - f.delay, j < 0 ? f.stagger : 0);
         }
     }
-    if (!tk_on)
+    if (!ui.tk_on)
         scr_frame_end();
 }
 
@@ -13056,7 +13025,7 @@ static void header_base(int d)
     }
     if (c->kind == K_SOON)
     {
-        set_header(d, titled(d) && section == H_SETTINGS ? "" : soon_ctx, "", soon_count);
+        set_header(d, titled(d) && ui.section == H_SETTINGS ? "" : soon_ctx, "", soon_count);
         if (soon_db)
             hdr_db(d);
         return;
@@ -13556,7 +13525,7 @@ static void pod_reload(void)
     }
     if (c->count)
         header_for(depth);
-    else if (depth > 0 && np_open)
+    else if (depth > 0 && ui.np_open)
         depth--;                            /* under the sheet: no flight */
     else if (depth > 0)
         start_level(depth - 1, "back");     /* none left under way */
@@ -13688,7 +13657,7 @@ static bool pod_watch(void)
     rb->strlcpy(last, now, sizeof(last));
     if (hit)
         scans_owed |= OWE_POD;
-    return changed && home_on;
+    return changed && ui.home_on;
 }
 
 /* the books' columns read again */
@@ -13770,7 +13739,7 @@ static bool book_watch(void)
     rb->strlcpy(last, now, sizeof(last));
     if (hit || is)
         scans_owed |= OWE_BOOK;
-    return changed && home_on;
+    return changed && ui.home_on;
 }
 
 /* between reads, the playing book's rows follow playback: its chapters'
@@ -13778,7 +13747,7 @@ static bool book_watch(void)
 static bool book_live(void)
 {
     struct mp3entry *cur = playing_id3();
-    if (!cur || home_on || section != H_BOOKS || book_live_at(&bcol, cur) < 0)
+    if (!cur || ui.home_on || ui.section != H_BOOKS || book_live_at(&bcol, cur) < 0)
         return false;
     struct column *c = &cols[depth];
     if (c->kind == K_CHAPTERS && c->show == bcol.show)
@@ -13805,7 +13774,7 @@ static bool pod_live(void)
     static char sub[96];
     struct column *c = &cols[depth];
     struct mp3entry *cur = playing_id3();
-    if (!cur || home_on || section != H_PODCASTS || c->kind != K_EPISODES)
+    if (!cur || ui.home_on || ui.section != H_PODCASTS || c->kind != K_EPISODES)
         return false;
     const char *path = db_rel(cur->path);
     for (int i = 0; i < c->count; i++)
@@ -14037,13 +14006,13 @@ static void launch_ask(int kind, const struct column *c, bool one, const struct 
     pend_set(it, kind == LA_PLFILE, el);
     snd_arm('l');
     art_poke();
-    art_rides = false;      /* the cover flies in, it does not ride */
-    art_fly = art_fly_ok();
+    ui.art_rides = false;      /* the cover flies in, it does not ride */
+    ui.art_fly = art_fly_ok();
     scene_capture();
-    np_open = true;
-    np_quick = false;
+    ui.np_open = true;
+    ui.np_quick = false;
     seek_cancel();
-    q_open = false;
+    ui.q_open = false;
     qm_reset();
     vol_shown = false;
     go(TK_PLAY, "play");
@@ -14367,7 +14336,7 @@ static void addt_open(void)
     cols[0].kind = K_ROOT;
     cols[0].items = root_items;
     cols[0].count = ARRAYLEN(root_items);
-    section = H_MUSIC;
+    ui.section = H_MUSIC;
     depth = 0;
     header_for(0);
     tick();
@@ -14648,7 +14617,7 @@ static void addt_close(bool add)
         n = pl_append(addt.pl, addt.n, at_file, &dup);
     addt.on = false;
     arenas[1].size += PLTRACKS_MEM;
-    section = H_PLAYLISTS;
+    ui.section = H_PLAYLISTS;
     struct column *c = &cols[0], *t = &cols[1];
     reset_column(c, 0);
     c->kind = K_PLAYLISTS;
@@ -15138,7 +15107,7 @@ static void qm_show(bool open)
 {
     qm_from = qm_p;
     qm_t0 = NOW_US();
-    qm_open = open;
+    ui.qm_open = open;
 }
 
 /* the menu of row k: the track playing is rated, the others removed;
@@ -15279,14 +15248,14 @@ static void qm_act(void)
         case MA_RATING:
         {
             struct mp3entry *id3 = playing_id3();
-            if (!rate_edit)
+            if (!ui.rate_edit)
                 rate_v = id3 ? clampi(id3->rating, 0, 10) : 0;
             else if (id3 && id3->tagcache_idx)
             {
                 id3->rating = rate_v;
                 rb->tagcache_update_numeric(id3->tagcache_idx - 1, tag_rating, rate_v);
             }
-            rate_edit = !rate_edit;
+            ui.rate_edit = !ui.rate_edit;
             tick();
             break;
         }
@@ -15388,12 +15357,12 @@ static void panel_select(void)
         return;
     if (row_slides(p, s))
     {
-        editing = !editing;
-        tw_go(&tw_edit, editing ? 256 : 0, NOW_US(), T_EDIT);
-        if (!editing)
+        ui.editing = !ui.editing;
+        tw_go(&tw_edit, ui.editing ? 256 : 0, NOW_US(), T_EDIT);
+        if (!ui.editing)
             rb->settings_save();
         session_end();
-        session_mark(editing ? "edit open" : "edit close");
+        session_mark(ui.editing ? "edit open" : "edit close");
         return;
     }
     if (set_is(s, F_BOOL_SETTING))
@@ -15432,15 +15401,15 @@ static void home_refresh(void);
 
 static void np_toggle(bool open)
 {
-    if (np_open == open)
+    if (ui.np_open == open)
         return;
     /* the level underneath shows the cover, as a cover of its own or in
        the selected row's thumbnail: closing is the opening flight played
        backwards, with no sheet. Otherwise the sheet slides down and
        wipes the cover on its way. */
-    art_fly = art_fly_ok();
-    bool fly = !open && !home_on && (art_at(depth) || art_fly);
-    art_rides = !open && !fly;
+    ui.art_fly = art_fly_ok();
+    bool fly = !open && !ui.home_on && (art_at(depth) || ui.art_fly);
+    ui.art_rides = !open && !fly;
     /* the capture blends the transition under way: it comes before go() */
     scene_capture();
     if (fly)
@@ -15454,15 +15423,15 @@ static void np_toggle(bool open)
         }
         go(TK_UNPLAY, "np fly back");
     }
-    np_open = open;
-    np_quick = false;
+    ui.np_open = open;
+    ui.np_quick = false;
     seek_cancel();
-    q_open = false;
+    ui.q_open = false;
     qm_reset();
     vol_shown = false;
     if (!fly)
         go(open ? TK_NP_OPEN : TK_NP_CLOSE, open ? "np open" : "np close");
-    if (!open && home_on)
+    if (!open && ui.home_on)
         home_refresh();     /* playback may have stopped meanwhile */
     if (!open)
         book_live();        /* a chapter may have been skipped to */
@@ -15470,13 +15439,13 @@ static void np_toggle(bool open)
 
 static void qs_toggle(bool open)
 {
-    if (qs_open == open)
+    if (ui.qs_open == open)
         return;
     scene_capture();
-    qs_open = open;
+    ui.qs_open = open;
     if (open)
     {
-        qs_sel = qs_page = 0;
+        ui.qs_sel = ui.qs_page = 0;
         seek_cancel();      /* the wheel is the cells' now */
     }
     go(open ? TK_QS_OPEN : TK_QS_CLOSE, open ? "qs open" : "qs close");
@@ -15487,8 +15456,8 @@ static void qs_toggle(bool open)
 static void qs_page_go(int page)
 {
     scene_capture();
-    qs_page = page;
-    qs_sel = page ? 0 : qs_cells() - 1;
+    ui.qs_page = page;
+    ui.qs_sel = page ? 0 : qs_cells() - 1;
     go(TK_QS_OPEN, page ? "qs effects" : "qs back");
 }
 
@@ -15496,31 +15465,31 @@ static void qs_page_go(int page)
    under the quick screen; it comes back to the quick screen as it closes */
 static void qs_eq(void)
 {
-    if (view == V_EQ)
+    if (ui.view == V_EQ)
     {
         qs_toggle(false);       /* the view is under it already */
         return;
     }
     scene_capture();
     eq.from_qs = true;
-    eq.np = np_open;
-    eq.q = q_open;      /* Up next draws over any view: off while it shows */
-    eq.home = home_on;
-    eq.view = view;
-    qs_open = np_open = q_open = home_on = false;
+    eq.np = ui.np_open;
+    eq.q = ui.q_open;      /* Up next draws over any view: off while it shows */
+    eq.home = ui.home_on;
+    eq.view = ui.view;
+    ui.qs_open = ui.np_open = ui.q_open = ui.home_on = false;
     eq_open();
     /* Up next and the quick screen cannot fade: the view pushes the
        whole screen out to the left, edge to edge, as Track Info does */
-    view_push = true;
+    ui.view_push = true;
 }
 
 /* an effect being set: heard at once */
 static bool effects_shown(void)
 {
-    if (view == V_EQ || (qs_open && qs_page))
+    if (ui.view == V_EQ || (ui.qs_open && ui.qs_page))
         return true;
     const struct column *c = &cols[depth];
-    return !np_open && !home_on && !view && c->kind == K_PANEL && c->ps == &pst[1]
+    return !ui.np_open && !ui.home_on && !ui.view && c->kind == K_PANEL && c->ps == &pst[1]
            && pst[1].src == fx_rows;
 }
 
@@ -15709,8 +15678,8 @@ static void home_select(void)
         }
     }
     scene_capture();
-    section = e;
-    home_on = false;
+    ui.section = e;
+    ui.home_on = false;
     depth = 0;
     header_for(0);
     go(TK_HOME_OPEN, "home open");
@@ -15719,7 +15688,7 @@ static void home_select(void)
 static void home_back(void)
 {
     scene_capture();
-    home_on = true;
+    ui.home_on = true;
     home_refresh();
     go(TK_HOME_BACK, "home back");
 }
@@ -15757,9 +15726,9 @@ static void seek_start(void)
     struct mp3entry *id3 = playing_id3();
     if (!id3 || !id3->length)
         return;
-    seek_on = true;
-    seek_ms = id3->elapsed;
-    seek_t0 = NOW_US();
+    ui.seek_on = true;
+    ui.seek_ms = id3->elapsed;
+    ui.seek_t0 = NOW_US();
     session_mark("seek");
 }
 
@@ -15768,11 +15737,11 @@ static void seek_by(long ms)
     struct mp3entry *id3 = playing_id3();
     if (!id3)
     {
-        seek_on = false;
+        ui.seek_on = false;
         return;
     }
-    seek_ms = MAX(0, MIN(seek_ms + ms, (long)id3->length - 1));
-    seek_t0 = NOW_US();
+    ui.seek_ms = MAX(0, MIN(ui.seek_ms + ms, (long)id3->length - 1));
+    ui.seek_t0 = NOW_US();
 }
 
 /* Seeking follows the wheel's angle itself, read every frame (the wheel's
@@ -15789,7 +15758,7 @@ static int seek_v;              /* clicks a second, smoothed */
 static void seek_wheel(void)
 {
     unsigned long now = NOW_US();
-    int w = seek_on ? rb->wheel_status() : -1;
+    int w = ui.seek_on ? rb->wheel_status() : -1;
     if (w < 0 || seek_wpos < 0)
         seek_v = 0;             /* touched again: from slow */
     else
@@ -15804,7 +15773,7 @@ static void seek_wheel(void)
         if (d)
         {
             struct mp3entry *id3 = playing_id3();
-            const struct item *fc = file_chapter(id3, seek_ms);
+            const struct item *fc = file_chapter(id3, ui.seek_ms);
             long span = fc ? fc->len : id3 ? (long)id3->length : 0;
             long step = MAX(250L, span / 400);
             long f = MIN((long)seek_v, (long)SEEK_V_FULL) * 256 / SEEK_V_FULL;
@@ -15824,33 +15793,33 @@ static void seek_wheel(void)
 #define T_WIND_RAMP 3000000ul   /* us to full speed */
 static void seek_wind(void)
 {
-    if (!seek_on || !seek_hold)
+    if (!ui.seek_on || !ui.seek_hold)
         return;
     unsigned long now = NOW_US();
     struct mp3entry *id3 = playing_id3();
-    const struct item *fc = file_chapter(id3, seek_ms);
+    const struct item *fc = file_chapter(id3, ui.seek_ms);
     long span = fc ? fc->len : id3 ? (long)id3->length : 0;
-    int ramp = (int)(MIN(now - seek_wind_t0, T_WIND_RAMP) / (T_WIND_RAMP / 256));
+    int ramp = (int)(MIN(now - ui.seek_wind_t0, T_WIND_RAMP) / (T_WIND_RAMP / 256));
     long rate = MAX(8000L, span / 40);              /* ms a second */
     rate += 3 * (rate / 256) * ramp;
-    long dt = (long)MIN((now - seek_wind_at) / 1000, 100ul);    /* ms, a stall's capped */
+    long dt = (long)MIN((now - ui.seek_wind_at) / 1000, 100ul);    /* ms, a stall's capped */
     long ms = rate * dt / 1000;
     if (ms)
     {
-        seek_by(seek_hold * ms);
-        seek_wind_at = now;
+        seek_by(ui.seek_hold * ms);
+        ui.seek_wind_at = now;
     }
 }
 
 static void seek_apply(void)
 {
-    if (seek_on && playing_id3())
+    if (ui.seek_on && playing_id3())
     {
         rb->audio_pre_ff_rewind();
-        rb->audio_ff_rewind(seek_ms);
+        rb->audio_ff_rewind(ui.seek_ms);
     }
-    seek_on = false;
-    seek_hold = 0;
+    ui.seek_on = false;
+    ui.seek_hold = 0;
 }
 
 /* previous / next in a file of chapters: the chapter's start, or the one
@@ -15882,16 +15851,16 @@ static bool chapter_skip(int dir)
 /* SELECT, tapped, in Now Playing */
 static void np_select(void)
 {
-    if (q_open)
+    if (ui.q_open)
         queue_play();
-    else if (np_quick)
+    else if (ui.np_quick)
     {
-        if (np_chip < np_nchips())      /* the track may have changed */
-            np_chip_btns[np_chip].act(np_chip_btns[np_chip].arg);
+        if (ui.np_chip < np_nchips())      /* the track may have changed */
+            np_chip_btns[ui.np_chip].act(np_chip_btns[ui.np_chip].arg);
         else
-            np_chip = np_nchips() - 1;
+            ui.np_chip = np_nchips() - 1;
     }
-    else if (seek_on)
+    else if (ui.seek_on)
         seek_apply();
     else
         seek_start();
@@ -15930,12 +15899,12 @@ static bool update(unsigned long now)
     bool anim = false;
     hero_prefetch();
 
-    if (tk_on)
+    if (ui.tk_on)
     {
-        if ((int)((now - tk_t0) / 1000) >= tk_total[tkind])
+        if ((int)((now - ui.tk_t0) / 1000) >= tk_total[ui.tkind])
         {
-            tk_on = false;
-            art_fly = false;    /* the row draws its own thumbnail again */
+            ui.tk_on = false;
+            ui.art_fly = false;    /* the row draws its own thumbnail again */
         }
         anim = true;
     }
@@ -15949,20 +15918,20 @@ static bool update(unsigned long now)
         if (vol_vis() == 0) vol_shown = false;
         anim = true;
     }
-    if (seek_on && !seek_hold && now - seek_t0 > T_SEEK_IDLE * 1000ul)
+    if (ui.seek_on && !ui.seek_hold && now - ui.seek_t0 > T_SEEK_IDLE * 1000ul)
         seek_apply();
 
     int k = clampi(dt * 256 / (SCROLL_TAU + dt), 1, 256);
     for (int i = 0; i <= depth; i++)
         anim |= col_step(&cols[i], k);
-    if (home_on)
+    if (ui.home_on)
         anim |= col_step(&hcol, k);
-    if (q_open)
+    if (ui.q_open)
         anim |= col_step(&qcol, k);
-    if (qm_p != (qm_open ? 256 : 0))
+    if (qm_p != (ui.qm_open ? 256 : 0))
     {
         int t = clampi((int)((now - qm_t0) / 1000) * 256 / T_LEVEL, 0, 256);
-        qm_p = lerp(qm_from, qm_open ? 256 : 0, t);
+        qm_p = lerp(qm_from, ui.qm_open ? 256 : 0, t);
         anim = true;
     }
     if (qm_p)
@@ -16015,7 +15984,7 @@ static void handle(long b)
     }
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
     bool rep = b & BUTTON_REPEAT, rel = b & BUTTON_REL;
-    bool np = np_open;
+    bool np = ui.np_open;
 
     if (kb.swallow && base == kb.swallow)
     {
@@ -16029,22 +15998,22 @@ static void handle(long b)
         }
         kb.swallow = 0;
     }
-    if (view == V_KB && kb_handle(b))
+    if (ui.view == V_KB && kb_handle(b))
         return;
     if (lift.c && lift.c != &qcol && pl_move_handle(b))
         return;
-    if (view == V_CLOCK && !np && !qs_open && clk_handle(b))
+    if (ui.view == V_CLOCK && !np && !ui.qs_open && clk_handle(b))
         return;
-    if (view == V_STORAGE && !np && !qs_open && stor_handle(b))
+    if (ui.view == V_STORAGE && !np && !ui.qs_open && stor_handle(b))
         return;
-    if (view == V_EQ && !np && !qs_open && eq_handle(b))
+    if (ui.view == V_EQ && !np && !ui.qs_open && eq_handle(b))
         return;
     /* over Up next, the info keeps the keys but the quick screen's */
-    if (view == V_INFO && !qs_open
+    if (ui.view == V_INFO && !ui.qs_open
         && (info_handle(b)
             || (np && (b & ~(BUTTON_REPEAT | BUTTON_REL)) != BUTTON_MENU)))
         return;
-    if (view == V_LEGAL && !np && !qs_open && legal_handle(b))
+    if (ui.view == V_LEGAL && !np && !ui.qs_open && legal_handle(b))
         return;
     if (base == BUTTON_SCROLL_FWD || base == BUTTON_SCROLL_BACK)
     {
@@ -16052,33 +16021,33 @@ static void handle(long b)
             return;
         int dir = base == BUTTON_SCROLL_FWD ? 1 : -1;
         int fast = wheel_notches();
-        if (qs_open)
+        if (ui.qs_open)
         {
-            const struct qs_btn *qb = qs_btn_at(MIN(qs_sel, qs_cells() - 1));
+            const struct qs_btn *qb = qs_btn_at(MIN(ui.qs_sel, qs_cells() - 1));
             if (qb->step)
                 qb->step(qb->arg, dir * fast);
         }
-        else if (np && q_open && lift.c == &qcol)
+        else if (np && ui.q_open && lift.c == &qcol)
             lift_step(dir);
-        else if (np && q_open && rate_edit)
+        else if (np && ui.q_open && ui.rate_edit)
         {
             int v = clampi(rate_v + dir, 0, 10);
             if (v != rate_v)
                 tick();
             rate_v = v;
         }
-        else if (np && q_open && qm_open)
+        else if (np && ui.q_open && ui.qm_open)
             move_sel(&qmcol, dir);
-        else if (np && q_open)
+        else if (np && ui.q_open)
             move_sel(&qcol, dir);
-        else if (np && np_quick)
+        else if (np && ui.np_quick)
         {
             /* the wheel sets the value, as on the quick screens */
-            const struct qs_btn *qb = &np_chip_btns[MIN(np_chip, np_nchips() - 1)];
+            const struct qs_btn *qb = &np_chip_btns[MIN(ui.np_chip, np_nchips() - 1)];
             if (qb->step)
                 qb->step(qb->arg, dir * fast);
         }
-        else if (np && seek_on)
+        else if (np && ui.seek_on)
         {
 #ifdef HAVE_WHEEL_POSITION
             if (rb->wheel_status() >= 0)
@@ -16087,16 +16056,16 @@ static void handle(long b)
             /* a hundredth of the track, or of the chapter of a file, a
                notch; turned fast, up to a tenth an event */
             struct mp3entry *id3 = playing_id3();
-            const struct item *fc = file_chapter(id3, seek_ms);
+            const struct item *fc = file_chapter(id3, ui.seek_ms);
             long span = fc ? fc->len : id3 ? (long)id3->length : 0;
             long step = MAX(1000L, span / 100);
             seek_by(dir * MIN(step * fast, MAX(step, span / 10)));
         }
         else if (np)
             np_volume(dir);
-        else if (home_on)
+        else if (ui.home_on)
             move_sel(&hcol, dir);
-        else if (editing)
+        else if (ui.editing)
         {
             setting_step(cols[depth].ps->set[cols[depth].sel], dir, fast);
             pal_apply();    /* auto's hours */
@@ -16113,27 +16082,27 @@ static void handle(long b)
             if (rep && !menu_long)
             {
                 menu_long = true;
-                qs_toggle(!qs_open);
+                qs_toggle(!ui.qs_open);
                 break;
             }
             if (!rel)
                 break;
             if (menu_long)
                 menu_long = false;
-            else if (qs_open && qs_page) qs_page_go(0);
-            else if (qs_open) qs_toggle(false);
+            else if (ui.qs_open && ui.qs_page) qs_page_go(0);
+            else if (ui.qs_open) qs_toggle(false);
             else if (np)
             {
-                if (q_open && lift.c == &qcol) q_drop(false);
-                else if (q_open && rate_edit) rate_edit = false;
-                else if (q_open && qm_open) qm_show(false);
-                else if (q_open) queue_show(false);
-                else if (np_quick) np_quick = false;
-                else if (seek_on) seek_on = false;      /* cancel: playback never moved */
+                if (ui.q_open && lift.c == &qcol) q_drop(false);
+                else if (ui.q_open && ui.rate_edit) ui.rate_edit = false;
+                else if (ui.q_open && ui.qm_open) qm_show(false);
+                else if (ui.q_open) queue_show(false);
+                else if (ui.np_quick) ui.np_quick = false;
+                else if (ui.seek_on) ui.seek_on = false;      /* cancel: playback never moved */
                 else np_toggle(false);
             }
-            else if (editing) panel_select();
-            else if (home_on) np_resume_open();
+            else if (ui.editing) panel_select();
+            else if (ui.home_on) np_resume_open();
             else if (psel.on && cols[depth].kind == K_PLTRACKS)
             {
                 /* Select ends, the list stays */
@@ -16146,7 +16115,7 @@ static void handle(long b)
             else home_back();
             break;
         case BUTTON_SELECT:
-            if (qs_open)
+            if (ui.qs_open)
             {
                 /* the wheel sets a value, PREV/NEXT move the focus: the
                    click acts. Audio Effects opens its page, the Equalizer
@@ -16154,13 +16123,13 @@ static void handle(long b)
                    Light only follows the wheel */
                 if (!rel)
                     break;
-                qs_sel = MIN(qs_sel, qs_cells() - 1);   /* playback may have stopped */
-                const struct qs_btn *qb = qs_btn_at(qs_sel);
+                ui.qs_sel = MIN(ui.qs_sel, qs_cells() - 1);   /* playback may have stopped */
+                const struct qs_btn *qb = qs_btn_at(ui.qs_sel);
                 if (qb->act)
                     qb->act(qb->arg);
                 break;
             }
-            if (np && q_open && (qm_open || lift.c == &qcol))
+            if (np && ui.q_open && (ui.qm_open || lift.c == &qcol))
             {
                 /* the menu's row acts, the lifted row drops, at once */
                 if (rel)
@@ -16180,13 +16149,13 @@ static void handle(long b)
                 if (rep && !sel_long)
                 {
                     sel_long = true;
-                    if (q_open)
+                    if (ui.q_open)
                         qm_open_for(qcol.sel);
                     else
                     {
                         seek_cancel();
-                        np_quick = !np_quick;
-                        np_chip = 0;
+                        ui.np_quick = !ui.np_quick;
+                        ui.np_chip = 0;
                     }
                 }
                 else if (rel)
@@ -16199,7 +16168,7 @@ static void handle(long b)
             }
             /* a row with a menu acts on release: held, its menu opens. A
                book goes on where it was left. */
-            if (!home_on && menu_on(cols[depth].kind))
+            if (!ui.home_on && menu_on(cols[depth].kind))
             {
                 bool book = cols[depth].kind == K_BOOKS;
                 if (!rel && !rep)
@@ -16224,7 +16193,7 @@ static void handle(long b)
                 sel_long = ep_press = false;    /* a mark may have left the episodes */
             if (rel || rep)
                 break;
-            if (home_on)
+            if (ui.home_on)
                 home_select();
             else if (cols[depth].kind == K_PANEL)
                 panel_select();
@@ -16232,7 +16201,7 @@ static void handle(long b)
                 menu_act();
             else
                 enter();
-            if (np_open)
+            if (ui.np_open)
                 sel_long = true;    /* the release belongs to this press */
             break;
         case BUTTON_PLAY:
@@ -16247,7 +16216,7 @@ static void handle(long b)
                 if (!playing_id3() && !resume_pending)
                     resume_scan = true;
                 if (!np) np_toggle(true);
-                else if (playing_id3()) queue_show(!q_open);
+                else if (playing_id3()) queue_show(!ui.q_open);
             }
             else if (rel)
             {
@@ -16265,43 +16234,43 @@ static void handle(long b)
         case BUTTON_LEFT:
         case BUTTON_RIGHT:
         {
-            if (qs_open)
+            if (ui.qs_open)
             {
                 if (rel)    /* round the cells, the last one next to the first */
-                    qs_sel = (qs_sel + (base == BUTTON_RIGHT ? 1 : qs_cells() - 1))
+                    ui.qs_sel = (ui.qs_sel + (base == BUTTON_RIGHT ? 1 : qs_cells() - 1))
                              % qs_cells();
                 break;
             }
-            if (np && !q_open && np_quick)
+            if (np && !ui.q_open && ui.np_quick)
             {
                 if (rel)
-                    np_chip = (np_chip + (base == BUTTON_RIGHT ? 1 : np_nchips() - 1))
+                    ui.np_chip = (ui.np_chip + (base == BUTTON_RIGHT ? 1 : np_nchips() - 1))
                               % np_nchips();
                 break;
             }
             /* tap: previous / next track; hold: wind, jumping on release */
             int dir = base == BUTTON_RIGHT ? 1 : -1;
-            if (!np || q_open || !playing_id3())
+            if (!np || ui.q_open || !playing_id3())
                 break;
             if (rep)
             {
-                if (!seek_hold)
+                if (!ui.seek_hold)
                 {
                     seek_start();
-                    if (!seek_on)
+                    if (!ui.seek_on)
                         break;
-                    seek_hold = dir;
-                    seek_wind_t0 = seek_wind_at = NOW_US();
+                    ui.seek_hold = dir;
+                    ui.seek_wind_t0 = ui.seek_wind_at = NOW_US();
                 }
                 /* seek_wind moves it, every frame */
             }
             else if (rel)
             {
-                if (seek_hold)
+                if (ui.seek_hold)
                     seek_apply();
                 else
                 {
-                    seek_on = false;
+                    ui.seek_on = false;
                     if (!chapter_skip(dir))
                     {
                         if (dir > 0) rb->audio_next();
@@ -16482,7 +16451,7 @@ static void home_scan(void)
 static bool home_watch(void)
 {
     static long due;
-    if (home_db_ready || !home_on || !TIME_AFTER(*rb->current_tick, due))
+    if (home_db_ready || !ui.home_on || !TIME_AFTER(*rb->current_tick, due))
         return false;
     due = *rb->current_tick + HZ / 2;
     struct tagcache_stat *st = rb->tagcache_get_stat();
@@ -16513,7 +16482,7 @@ static bool db_gen_watch(void)
     db_updating = st && st->updating;
     db_checked = db_updating ? st->processed_entries : 0;
     /* General's Update Library row counts along */
-    bool moved = (home_on || cols[depth].kind == K_PANEL)
+    bool moved = (ui.home_on || cols[depth].kind == K_PANEL)
                  && (db_updating != was || db_checked != checked);
     if (lib_asked && st && st->scans != lib_scans && !st->updating)
     {
@@ -16547,7 +16516,7 @@ static void sw_pod_done(void)
     pod = sw.p;
     pod_known = true;
     pp_mark();
-    if (!home_on && section == H_PODCASTS
+    if (!ui.home_on && ui.section == H_PODCASTS
         && (cols[depth].kind == K_SHOWS || cols[depth].kind == K_EPISODES))
         pod_reload();
 }
@@ -16565,7 +16534,7 @@ static void sw_book_done(void)
         char title[8];
         bcol_load(book_of(cur->path, id3_book_tag(cur), title, sizeof(title)));
     }
-    if (q_open && q_book)
+    if (ui.q_open && q_book)
     {
         if (is && bcol.count > 1)
         {
@@ -16576,7 +16545,7 @@ static void sw_book_done(void)
         else
             queue_show(false);
     }
-    if (!home_on && section == H_BOOKS
+    if (!ui.home_on && ui.section == H_BOOKS
         && (cols[depth].kind == K_BOOKS || cols[depth].kind == K_CHAPTERS))
         book_reload();
 }
@@ -16655,7 +16624,7 @@ static bool sw_step(void)
             sw_book_done();
         sw.phase = SW_IDLE;
         sw.run = 0;
-        if (home_on)
+        if (ui.home_on)
             home_refresh();
         sw_done_max = MAX(sw_done_max, NOW_US() - te);
         return true;
@@ -16711,7 +16680,7 @@ static void setup(void)
 static void open_home(void)
 {
     depth = 0;
-    np_open = q_open = qs_open = editing = false;
+    ui.np_open = ui.q_open = ui.qs_open = ui.editing = false;
     lift.c = NULL;
     qm_reset();
     edit_p = 0;
@@ -16719,7 +16688,7 @@ static void open_home(void)
     reset_column(&cols[0], 0);
     reset_column(&hcol, 0);
     home_scan();
-    home_on = true;
+    ui.home_on = true;
     home_refresh();
     n_a = 0;
     go(TK_HOME_BACK, "open");
@@ -16808,7 +16777,7 @@ static bool batt_hdr_watch(void)
     static char seen[40];
     char now[40];
     const struct column *c = &cols[depth];
-    if (home_on || c->kind != K_PANEL || c->ps->src != battery_rows)
+    if (ui.home_on || c->kind != K_PANEL || c->ps->src != battery_rows)
     {
         seen[0] = '\0';
         return false;
@@ -16831,7 +16800,7 @@ static bool batt_hdr_watch(void)
 static unsigned long db_seen_us;
 static bool db_watch(unsigned long now)
 {
-    if (home_on || now - db_seen_us < 100000)
+    if (ui.home_on || now - db_seen_us < 100000)
         return false;
     db_seen_us = now;
     bool changed = false;
@@ -16851,7 +16820,7 @@ static bool db_watch(unsigned long now)
     if (soon_db && depth == 0 && cols[0].kind == K_SOON && !db_pending())
     {
         reset_column(&cols[0], 0);
-        section_list(&cols[0], section);
+        section_list(&cols[0], ui.section);
         header_for(0);
         changed = true;
     }
@@ -16903,17 +16872,17 @@ static void run(void)
     live = true;
     while (!quit)
     {
-        bool anim = tk_on || vol_shown || edit_p != (editing ? 256 : 0) || clk_moving()
+        bool anim = ui.tk_on || vol_shown || edit_p != (ui.editing ? 256 : 0) || clk_moving()
                     || light_easing()
-                    || stor_busy() || eq_moving() || seek_on || mk.at
-                    || (q_open && col_moving(&qcol)) || qm_p != (qm_open ? 256 : 0)
+                    || stor_busy() || eq_moving() || ui.seek_on || mk.at
+                    || (ui.q_open && col_moving(&qcol)) || qm_p != (ui.qm_open ? 256 : 0)
                     || (qm_p && col_moving(&qmcol)) || art_fading()
                     || toast_moving(NOW_US());
         for (int i = 0; i <= depth; i++)
             anim |= col_moving(&cols[i]);
-        if (home_on)
+        if (ui.home_on)
             anim |= col_moving(&hcol);
-        anim |= hg_step(home_on && !tk_on && hcol.count
+        anim |= hg_step(ui.home_on && !ui.tk_on && hcol.count
                         && home_ent[hcol.sel] == H_MUSIC
                         && rb->is_backlight_on(true), &dirty);
         boost(&ui_up, anim);
@@ -16921,9 +16890,9 @@ static void run(void)
             session_end();      /* idle: the next movement is a new animation */
         /* while the art loader works, look for what it brings in often */
         long tmo = art_idle ? HZ / 2 : HZ / 25;
-        if (np_open && !tk_on)
+        if (ui.np_open && !ui.tk_on)
             tmo = MIN(tmo, HZ / 4);     /* the elapsed time redraws at 4 Hz */
-        if (view == V_KB && kb.touched)
+        if (ui.view == V_KB && kb.touched)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
         if (plf.on)
             tmo = 1;            /* a playlist's tracks being named */
@@ -17002,7 +16971,7 @@ static void run(void)
         seek_wind();
         dirty |= light_step(NOW_US());
         bool kb_held = kb_step();
-        if (!anim && !tk_on)
+        if (!anim && !ui.tk_on)
         {
             unsigned long ww = NOW_US();
             dirty |= home_watch();
@@ -17069,14 +17038,14 @@ static void run(void)
         now_us = t_up;
         /* the screen moving holds the decodes back, a cover fading in does not */
         bool moving = update(t_up);
-        if (moving || tk_on)
+        if (moving || ui.tk_on)
             ui_move_us = t_up;
         anim = moving || hg_moving()
                || art_fading() || toast_moving(t_up) || clk_moving() || eq_moving()
-               || seek_on       /* the playhead follows the wheel or a held key */
+               || ui.seek_on       /* the playhead follows the wheel or a held key */
                || kb_held       /* a held button fills its mark */
                || light_easing() /* brightness glides between frames too */
-               || (view == V_STORAGE && stor.known
+               || (ui.view == V_STORAGE && stor.known
                    && t_up - stor.known_t0 < T_STOR_FADE * 1000ul);
         if (art_arrival != art_seen)
         {
@@ -17098,7 +17067,7 @@ static void run(void)
             pal_apply();    /* auto turning */
             dirty = true;
         }
-        if (np_open && !tk_on && t_up - np_drawn >= 250000)
+        if (ui.np_open && !ui.tk_on && t_up - np_drawn >= 250000)
             dirty = true;       /* elapsed time moves */
         if (addt.stale)
         {
@@ -17144,7 +17113,7 @@ static void run(void)
             art_prev = us_art;
             dec_prev = art_decoding;
             dirty = false;
-            if (np_open && !tk_on)
+            if (ui.np_open && !ui.tk_on)
                 np_drawn = t0;
             /* no blind sleep here: Now Playing's pace lives in the button
                wait's timeout, so a wheel notch or a key wakes the loop at
@@ -17161,12 +17130,12 @@ static void run(void)
         }
         /* a launch the covers' thread could not take runs once the
            transition is over: it is synchronous and would freeze it */
-        if (!tk_on && launch.phase == LP_ASKED)
+        if (!ui.tk_on && launch.phase == LP_ASKED)
         {
             launch_run();
             dirty = true;
         }
-        if (!tk_on && resume_pending)
+        if (!ui.tk_on && resume_pending)
         {
             struct system_status *gs = rb->global_status;
             resume_pending = false;
@@ -17181,12 +17150,12 @@ static void run(void)
                 rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
                                           gs->resume_elapsed, gs->resume_offset);
             }
-            if (home_on && !np_open)
+            if (ui.home_on && !ui.np_open)
                 home_refresh();     /* Resume is Now Playing now */
         }
         /* a long PLAY with nothing loaded: Now Playing opened empty; the
            resume's track and cover are read once the slide is over */
-        if (!tk_on && resume_scan)
+        if (!ui.tk_on && resume_scan)
         {
             resume_scan = false;
             if (!playing_id3() && !resume_pending)
@@ -17195,7 +17164,7 @@ static void run(void)
         t_end = NOW_US();
         seg_prev.after = t2 ? t_end - t2 : 0;
         if (t_end - t_in > WD_US)
-            wd_note(t_end - t_in, t_hd - t_in, wd_b, view, np_open, tk_on);
+            wd_note(t_end - t_in, t_hd - t_in, wd_b, ui.view, ui.np_open, ui.tk_on);
     }
     session_end();
     boost(&ui_up, false);
