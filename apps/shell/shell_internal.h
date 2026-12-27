@@ -143,6 +143,10 @@ extern struct column bcol;
 /* the keyclick, when the hardware has one and the setting asks */
 void tick(void);
 
+/* the wheel's own acceleration: notches this event is worth, more the
+   faster it turns; 1 turned slowly */
+int wheel_notches(void);
+
 /* the track the core plays, NULL when nothing does */
 struct mp3entry *playing_id3(void);
 

@@ -39,6 +39,7 @@ shell/stats.c
 shell/clock.c
 shell/diskuse.c
 shell/trackinfo.c
+shell/legal.c
 #else
 menus/settings_panel.c
 gui/panel.c

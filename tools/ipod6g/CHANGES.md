@@ -1255,6 +1255,30 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Legal Notices dans son fichier (vague G1)
+- **Portée** : interface. `apps/shell/legal.c`, `apps/shell/legal.h`
+  (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
+  `apps/SOURCES` — quatrième vague du découpage (BACKLOG §9.7, groupe
+  G1).
+- **Constat** : l'écran des licences tenait 269 lignes dans `shell.c` :
+  la lecture des deux documents de `docs`, le recollage des
+  paragraphes que les fichiers coupent dur, l'habillage à la largeur de
+  l'écran, la table des lignes et le défilement.
+- **Correction** : le bloc déménage **verbatim**. `legal.h` n'expose
+  que `legal_open`, `legal_handle` et `draw_legal` ; le tampon de
+  32 Ko, la table de 1 536 lignes, `legal_read`, `legal_wrap` et le
+  reste restent `static`. Une seule chose devait sortir de `shell.c` :
+  `wheel_notches()`, l'accélération de la molette, que l'écran
+  consulte à chaque cran — il devient partagé (déclaré dans
+  `shell_internal.h`), `handle()` l'appelle toujours. Il était déjà
+  rangé juste avant la bannière de Legal Notices, hors du bloc : rien
+  n'a bougé de place.
+- **Résultat** : `shell.c` passe de 16 704 à 16 435 lignes. Builds
+  simulateur et iPod sans `error` ni `warning:`, et **16/16
+  scénarios** — y compris `about/02-legal`, qui visite précisément
+  l'écran déplacé, et `about/01-about`, dont l'instabilité de
+  défilement ne s'est pas manifestée cette fois.
+
 ### Track Info dans son fichier, et le modèle de données en partage (vague G1)
 - **Portée** : interface. `apps/shell/trackinfo.c`,
   `apps/shell/trackinfo.h` (nouveaux), `apps/shell/shell.c`,
