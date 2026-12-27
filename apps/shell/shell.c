@@ -66,12 +66,14 @@
 #include "shell/clock.h"
 #include "shell/diskuse.h"
 #include "shell/eq.h"
+#include "shell/grid.h"
 #include "shell/keyboard.h"
 #include "shell/legal.h"
 #include "shell/trackinfo.h"
 #include "shell/usbscreen.h"
 #include "shell/shell_internal.h"
 #include "shell/art.h"
+#include "shell/layout.h"
 #include "shell/stats.h"
 #include "shell/widgets.h"
 #include "powermgmt.h"
@@ -105,38 +107,6 @@ void boost(bool *up, bool on)
     (void)on;
 #endif
 }
-
-/* home's labels sit in by their distance from the selection (a bell);
-   off: one left edge, the text style alone marks the selection */
-#define HOME_BELL   false
-/* Now Playing's cover on home: true fills the panel's height and runs
-   past its sides, cut at the panel's left edge; false sits it inside */
-#define HOME_ART_FILL true
-
-#define ROW2_H      (met->row2_h)
-#define ROW2_SEL_H  (met->row2_sel_h)
-#define ROW_EDIT_H  40      /* size.list.row-editing */
-#define HEADER_H    22      /* size.list.header */
-#define TEXT_INSET  4       /* space.list.text-inset */
-#define FOCUS_Y     120     /* layout.focus.y */
-#define ROOT_W      168
-#define PASSIVE_X   (-48)   /* layout.passive.x */
-#define ACTIVE_X    136     /* layout.active.x */
-#define COL_W       168     /* layout.column.width */
-#define COL_STEP    (ACTIVE_X - PASSIVE_X)
-#define LIST_L      (HOME_X - TEXT_INSET)   /* every list's own margins */
-#define LIST_R      (LCD_WIDTH - LIST_L)
-#define TITLE_STEP  48      /* layout.title.step */
-#define HDR_Y2      24      /* deeper levels: no title, the name heads the block */
-#define HDR_BAR_W   56      /* a wait's bar, after its name in the header */
-#define LEAD_CUT    (met->lead_cut)
-#define ART2_X      184     /* layout.art.l2.x */
-#define ART2_Y      (-40)   /* layout.art.l2.y */
-#define ART2_H      140
-#define WIDE_FOCUS  168     /* levels 2+: one list under the header and cover */
-#define FADE_H      24      /* bg -> transparent band where lists get cut */
-#define FADE_SOLID  2       /* its first rows wholly bg: the descenders of
-                               a row cut by the status bar showed through */
 
 #define T_LEVEL     260     /* ms, enter / leave a level */
 #define T_NP_OPEN   300
@@ -244,24 +214,10 @@ static void snd_arm(char how)
 
 
 /* ---------- data ---------- */
-/* header block: a name (2 lines max), a detail line and a count */
-struct header {
-    int font;
-    char ctx[2][64];
-    int lines;
-    char sub[64];
-    char count[80];
-    bool hot;               /* the count is of rows checked: in the accent */
-    bool busy;              /* the count names a work under way: */
-    int wait;               /* its bar, db_progress()'s */
-    bool apart;             /* Add Tracks': the count is a node of its own,
-                               the one line that stays across its levels */
-};
-
 /* four of lists, and a context menu one deeper than the last */
 struct column cols[MAX_LEVELS];
 static struct arena arenas[MAX_LEVELS];
-static struct header hdrs[MAX_LEVELS];
+struct header hdrs[MAX_LEVELS];
 int depth;           /* current level */
 bool cols_busy;      /* a column is being loaded: no art prefetch */
 
@@ -316,7 +272,7 @@ static int rate_v;          /* 0..10, half stars */
 static const char *const home_names[H_COUNT] = {
     "Now Playing", "Music", "Podcasts", "Audiobooks", "Playlists", "Settings",
 };
-static struct column hcol;              /* the home menu */
+struct column hcol;              /* the home menu */
 static struct item home_items[H_COUNT];
 static int home_ent[H_COUNT];           /* row -> entry: Now Playing drops out
                                            when nothing plays nor can resume */
@@ -1945,7 +1901,8 @@ struct asel { uint32_t h; const char *file; };
 struct acnt { uint32_t id, gen; uint16_t n, tot; };     /* checked, of all its tracks */
 #define AT_SLOTS    16384       /* twice the most kept, PL_TRACKS */
 #define AT_CNTS     2048
-static struct {
+/* Add Tracks: the picker over a playlist, and what it has checked */
+struct addtrk {
     bool on;
     char pl[MAX_PATH];      /* the playlist they are for */
     char name[64];
@@ -1958,7 +1915,11 @@ static struct {
     size_t str_used;        /* the paths, from the top down */
     int16_t slot[AT_SLOTS];
     struct acnt cnt[AT_CNTS];
-} addt;
+};
+static struct addtrk addt;
+
+/* the picker is up: the layout asks, it needs nothing else of it */
+bool addt_on(void) { return addt.on; }
 
 static int at_find(const char *file)
 {
@@ -2967,7 +2928,7 @@ bool thumbs_in(const struct column *c)
 }
 static bool tall_rows(const struct column *c) { return c->two || thumbs_in(c); }
 static int row_base(const struct column *c) { return tall_rows(c) ? ROW2_H : ROW_H; }
-static int row_sel(const struct column *c) { return tall_rows(c) ? ROW2_SEL_H : ROW_SEL_H; }
+int row_sel(const struct column *c) { return tall_rows(c) ? ROW2_SEL_H : ROW_SEL_H; }
 
 /* the selected height of row k */
 static int row_sel_k(const struct column *c, int k)
@@ -2981,7 +2942,7 @@ bool ip_row(const struct column *c, int k)
     return c->kind == K_SHOWS && k == 0 && c->count && c->items[0].sort < 0;
 }
 /* In Progress's list: its first two rows' covers are its row's stack */
-static bool ip_list(const struct column *c)
+bool ip_list(const struct column *c)
 {
     return c->kind == K_EPISODES && !c->show;
 }
@@ -3020,424 +2981,6 @@ static void select_row(struct column *c, int s)
 }
 
 
-/* ---------- home layout ---------- */
-/* the menu on the left half, the selected entry in a taller row; the
-   panel on the right half shows what the entry holds */
-#define HOME_LX     16      /* labels' block, left edge */
-#define HROW_SEL_H  ROW_H   /* the selected entry keeps its row: only its type changes */
-#define HPANEL_X    160
-#define HP_SLIDE    24      /* a panel's content travels this far as it changes */
-#define HART_X      (HPANEL_X + 10)
-#define HART_Y      50
-
-static int home_top(void)
-{
-    int total = ROW_H * (hcol.count - 1) + HROW_SEL_H;
-    return SB_H + (LCD_HEIGHT - SB_H - total) / 2;
-}
-
-/* the bell: how far in a label sits, by its distance from the selection
-   (1/256 rows); returns 1/256 px */
-static int home_indent(int d)
-{
-    static const unsigned char bell[4] = { 12, 10, 6, 2 };
-    if (!HOME_BELL)
-        return 0;
-    if (d < 0)
-        d = -d;
-    int i = d >> 8;
-    if (i >= 3)
-        return bell[3] * 256;
-    return bell[i] * 256 + (bell[i + 1] - bell[i]) * (d & 255);
-}
-
-/* where the selected label rests: what a section's title grows from */
-static void home_label_at(int k, int *x, int *y)
-{
-    *x = HOME_LX + home_indent(0) / 256;
-    *y = home_top() + k * ROW_H + (HROW_SEL_H - font_h[F_HOME]) / 2;
-}
-
-/* ---------- what each level shows ---------- */
-/* from level 2 on, one full-width list: an artist's albums, an album's or a
-   genre's tracks; a settings panel, a show's episodes and an empty page
-   take the screen from level 1 */
-/* Add Tracks' exit menu, on MENU over the library's root: the level it
-   opens on keeps the picker's own header and title, and the root stays
-   off the screen, so only the menu moves */
-static bool at_exit(int d)
-{
-    return addt.on && d == 1 && cols[0].kind == K_ROOT && cols[1].kind == K_MENU;
-}
-
-static bool wide_at(int d)
-{
-    if (cols[d].kind == K_MENU)
-        return false;
-    return d >= 2 || (d == 1 && (cols[1].kind == K_PANEL || cols[1].kind == K_EPISODES
-                                 || cols[1].kind == K_PLTRACKS || cols[1].kind == K_SOON
-                                 || cols[1].kind == K_CHAPTERS));
-}
-/* level 1 named in the title, after its section's name: a settings
-   category, Podcasts' In Progress */
-static bool subtitled(void)
-{
-    return ui.section == H_SETTINGS || (ui.section == H_PODCASTS && ip_list(&cols[1]));
-}
-/* the title stays on: always beside columns; over a settings panel and
-   In Progress too, where their name follows the section's */
-static bool titled(int d)
-{
-    if (cols[d].kind == K_MENU)
-        return at_exit(d);  /* the row it is for heads it, the picker's own does */
-    return !wide_at(d) || (d == 1 && subtitled());
-}
-static bool sets_morph;     /* this frame a category's label is the title's */
-/* this frame the stack's covers fly, bit k the one of row k */
-static int stack_pair;
-/* the cover shows with an artist's albums, with an album's tracks, with
-   a show's episodes and with a book's chapters */
-static bool art_at(int d)
-{
-    return (d >= 2 && (cols[d].kind == K_ALBUMS
-                       || (cols[d].kind == K_TRACKS && cols[d].filt_tag[0] == tag_album)))
-           || (d >= 1 && ((cols[d].kind == K_EPISODES && cols[d].show)
-                          || cols[d].kind == K_CHAPTERS));
-}
-/* Add Tracks' two-pane level: one full-width header line under the
-   title, both panes kept below. The left texts and the rows can never
-   meet. */
-static bool at_pane(int d)
-{
-    return addt.on && d == 1 && cols[0].kind == K_ROOT && !wide_at(1)
-           && cols[1].kind != K_MENU;
-}
-
-/* ---------- header blocks ---------- */
-/* under the title on levels 0-1; deeper the title is gone and the name
-   heads the screen in the headline font */
-static int hdr_y(int d) { return titled(d) ? HDR_Y : HDR_Y2; }
-static bool root_pair(int d);
-static int root_lab_w(void);
-/* the longest word of a text: no block of it can be narrower */
-static int word_w(const char *s, int f)
-{
-    char w[64];
-    int best = 0;
-    while (*s)
-    {
-        const char *e = s;
-        while (*e && *e != ' ')
-            e++;
-        int n = MIN((int)(e - s), (int)sizeof(w) - 1);
-        rb->memcpy(w, s, n);
-        w[n] = '\0';
-        best = MAX(best, text_w(w, f));
-        s = *e ? e + 1 : e;
-    }
-    return best;
-}
-static int hdr_w(int d)
-{
-    if (d == 0 || at_pane(d) || at_exit(d))
-        return LCD_WIDTH - 2 * HOME_X;
-    if (art_at(d))
-        return ART2_X - HOME_X - 8;
-    if (root_pair(d))
-        return root_lab_w();    /* beside the root: as narrow as its labels */
-    return wide_at(d) || cols[d].kind == K_MENU ? LCD_WIDTH - 2 * HOME_X
-                                                : ACTIVE_X - HOME_X - 12;
-}
-static int lead(int f) { return font_h[f] - LEAD_CUT; }    /* line step inside a block */
-/* Add Tracks' levels from 2 on: the count at the top, the name under it,
-   its last line on the list, room kept for two and a detail line */
-static bool addt_deep(int d) { return hdrs[d].apart && wide_at(d); }
-static int addt_top(void)
-{
-    return MAX(ART2_Y + ART2_H + 4,
-               HDR_Y2 + font_h[F_SUB] + 8 + 2 * lead(F_HEAD) + font_h[F_SUB] + 8);
-}
-/* the name and its detail, the count aside */
-static int name_h(const struct header *h)
-{
-    int y = h->lines * lead(h->font);
-    if (h->sub[0])
-        return y + font_h[F_SUB];
-    return h->lines ? y - lead(h->font) + font_h[h->font] : 0;
-}
-static int hdr_bottom(int d)
-{
-    const struct header *h = &hdrs[d];
-    if (!h->lines && !h->count[0])
-        return TITLE_Y + font_h[F_TITLE];
-    int y = hdr_y(d) + h->lines * lead(h->font);
-    if (h->sub[0])
-        y += lead(F_SUB);
-    return y + font_h[F_SUB];
-}
-static int hdr_top(int d)
-{
-    return addt_deep(d) ? addt_top() - 8 - name_h(&hdrs[d]) : hdr_y(d);
-}
-static int count_y(int d)
-{
-    return addt_deep(d) ? HDR_Y2 : hdr_bottom(d) - font_h[F_SUB];
-}
-
-static void set_header(int d, const char *ctx, const char *sub, const char *count)
-{
-    struct header *h = &hdrs[d];
-    h->font = titled(d) ? F_LIST : F_HEAD;
-    int hw = hdr_w(d);
-    /* beside the root the block is as narrow as the labels and the count
-       under it need. Its context line keeps its line while it is no
-       wider than the labels' own box, and is broken at a space past
-       that; a word wider still widens the block, never cut */
-    if (root_pair(d))
-    {
-        int keep = root_lab_w() + SEL_INDENT + 2 * TEXT_INSET;
-        hw = MAX(hw, text_w(count, F_SUB));
-        hw = MAX(hw, MAX(word_w(ctx, h->font), word_w(sub, F_SUB)));
-        if (text_w(ctx, h->font) <= MAX(hw, keep))
-            hw = MAX(hw, text_w(ctx, h->font));
-    }
-    wrap2(ctx, h->font, hw, h->ctx, &h->lines, NULL);
-    rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hw)), sizeof(h->sub));
-    rb->strlcpy(h->count, count, sizeof(h->count));
-    h->busy = h->hot = h->apart = false;
-}
-
-/* ---------- layout per level ---------- */
-/* Music's root beside a list: two columns, the root's labels flushed
-   right against the screen's left edge */
-static bool root_pair(int d)
-{
-    return d == 1 && cols[0].kind == K_ROOT && !wide_at(1) && !at_exit(1);
-}
-
-/* the width the root's labels need, bold as the selected row draws them */
-static int root_lab_w(void)
-{
-    const struct column *c = &cols[0];
-    int w = 0;
-    for (int k = 0; k < c->count; k++)
-        if (c->items[k].name)
-            w = MAX(w, text_w(c->items[k].name, F_LISTB));
-    return w;
-}
-
-/* what the header block above the root takes, its lines already broken
-   to hdr_w(): where it is full width, under the title, nothing */
-static int hdr_nat(int d)
-{
-    const struct header *h = &hdrs[d];
-    if (at_pane(d))
-        return 0;
-    int w = 0;
-    for (int l = 0; l < h->lines; l++)
-        w = MAX(w, text_w(h->ctx[l], h->font));
-    if (h->sub[0])
-        w = MAX(w, text_w(h->sub, F_SUB));
-    if (h->count[0])
-        w = MAX(w, text_w(h->count, F_SUB) + (h->busy ? 8 + HDR_BAR_W : 0));
-    return w;
-}
-
-/* the left column of a two-column level: the widest of its labels and of
-   the header block over them, the block's left edge where the title's is;
-   its labels are flushed right against its own edge */
-static int root_w(int d)
-{
-    return HOME_X + MAX(root_lab_w(), hdr_nat(d)) + TEXT_INSET;
-}
-
-/* where the active list starts: against the left column, which the
-   header no longer reaches past */
-static int act_x(int d)
-{
-    return root_pair(d) ? root_w(d) + 16 : ACTIVE_X;
-}
-
-/* fol: 256 = the list rests at its top and only scrolls once the
-   selection passes the focus line */
-struct slotpos { int x, w, top, focus, anchor, fol, pas; };
-
-/* a passive list's selection lands on the active list's row grid */
-static int grid_focus(int top, int selh)
-{
-    int f = FOCUS_Y;
-    while (f - ROW_H - selh / 2 >= top)
-        f -= ROW_H;
-    while (f - selh / 2 < top)
-        f += ROW_H;
-    return f;
-}
-
-static int list_top(int d)
-{
-    if (addt_deep(d))
-        return addt_top();
-    return MAX(hdr_bottom(d) + 8, art_at(d) ? ART2_Y + ART2_H + 4 : 0);
-}
-
-/* the root rests at its top, its selection moving down it, and it keeps
-   that place once it is passive: so the two-list level hangs on its
-   grid, the list beside it taking the root's first row as its focus
-   line, and nothing slides vertically as the level opens */
-static int root_top(int d) { return hdr_bottom(d) + 4; }
-static int root_focus(int d) { return root_top(d) + 4 + row_sel(&cols[0]) / 2; }
-
-static struct slotpos slot(int i, int d)
-{
-    struct slotpos s;
-    int ptop = hdr_bottom(d) + 6;
-    s.w = i == 0 ? ROOT_W : COL_W;
-    s.top = SB_H;
-    s.focus = FOCUS_Y;
-    s.anchor = 256;             /* selection centred on the focus line */
-    s.fol = 0;
-    s.pas = i < d ? 256 : 0;    /* passive: labels flushed right */
-    if (i < d)
-    {
-        s.top = ptop;
-        s.focus = grid_focus(ptop, row_sel(&cols[i]));
-        if (root_pair(d) && i == 0)
-        {
-            /* as wide as its words, against the screen's left edge */
-            s.w = root_w(d);
-            s.x = 0;
-            s.top = root_top(d);
-            s.anchor = 0;
-        }
-    }
-    if (d == 0)
-    {
-        s.x = i == 0 ? HOME_X : LCD_WIDTH + 8;
-        if (i == 0)
-            s.top = root_top(0);
-        if (i == 0 && (cols[0].kind == K_SHOWS || cols[0].kind == K_PLAYLISTS
-                       || cols[0].kind == K_BOOKS))
-        {
-            /* the shows, the playlists, the books: wide, scrolling once
-               the selection is down */
-            s.x = LIST_L;
-            s.w = LIST_R - s.x;
-            s.focus = WIDE_FOCUS;
-            s.fol = 256;
-        }
-        else if (i == 0)
-            s.anchor = 0;       /* the root stays put, its selection moves */
-        return s;
-    }
-    if (wide_at(d))
-    {
-        /* one list, full width under the header and the cover */
-        if (i == d)
-        {
-            s.x = LIST_L;
-            s.w = LIST_R - s.x;
-            s.top = list_top(d);
-            s.focus = WIDE_FOCUS;
-            s.fol = 256;
-        }
-        else
-            s.x = -(COL_W + 16) - COL_STEP * (d - 1 - i);
-        return s;
-    }
-    if (i == d)
-    {
-        s.x = act_x(d);
-        s.w = LIST_R - s.x;     /* the room the root freed, up to the margin */
-        if (root_pair(d))
-            s.focus = root_focus(d);
-        if (cols[d].kind == K_MENU || at_pane(d))
-            s.top = ptop;   /* its rows pass under the header, not over it */
-    }
-    else if (i < d && !(root_pair(d) && i == 0))
-        s.x = at_exit(d) ? -(COL_W + 16) - COL_STEP * (d - 1 - i)
-                         : PASSIVE_X - COL_STEP * (d - 1 - i);
-    else if (i > d)
-        s.x = LCD_WIDTH + 8;
-    return s;
-}
-
-static void art_rect(int d, int *x, int *y, int *w, int *h)
-{
-    *x = art_at(d) ? ART2_X : LCD_WIDTH;
-    *y = ART2_Y;
-    *w = LCD_WIDTH - ART2_X;
-    *h = ART2_H;
-}
-
-/* the episodes whose covers the last scenes showed (seek -4): the one
-   selected and the one before, which a transition may still draw */
-struct epart { uint32_t key; char path[MAX_PATH]; };
-static struct epart ep_arts[2];
-static int ep_art_last;
-
-static const struct epart *ep_art_of(uint32_t key)
-{
-    for (int i = 0; i < 2; i++)
-        if (ep_arts[i].key == key)
-            return &ep_arts[i];
-    return NULL;
-}
-
-/* the album the browser's cover shows at level d: the one selected among
-   an artist's albums, or the one whose tracks are listed; for a show's
-   episodes, the selected one's (seek -4) standing on the show's (ukey),
-   else the show's (seek -3), as a book's is for its chapters */
-static void art_of_level(int d, uint32_t *key, int32_t *seek, uint32_t *ukey)
-{
-    const struct column *c = cols[d].kind == K_ALBUMS ? &cols[d] : &cols[d - 1];
-    *key = 0;
-    *seek = 0;
-    *ukey = 0;
-    if (cols[d].kind == K_CHAPTERS)
-    {
-        *key = cols[d].show;
-        *seek = -3;
-    }
-    else if (cols[d].kind == K_EPISODES)
-    {
-        const struct column *e = &cols[d];
-        *key = e->show;
-        *seek = -3;
-        const char *f = e->show && e->count > 0 ? e->items[e->sel].file : NULL;
-        if (!f)
-            return;
-        *key = ep_key(f);
-        *seek = -4;
-        *ukey = e->show;
-        if (!ep_art_of(*key))
-        {
-            ep_art_last ^= 1;
-            struct epart *a = &ep_arts[ep_art_last];
-            a->key = *key;
-            rb->strlcpy(a->path, f, sizeof(a->path));
-        }
-    }
-    else if (c->count > 0 && c->kind == K_ALBUMS)
-    {
-        *key = c->items[c->sel].key;
-        *seek = c->items[c->sel].seek;
-    }
-}
-
-
-static int sb_width(int d) { return art_at(d) ? ART2_X : LCD_WIDTH; }
-static void title_of(int d, const char **pre, const char **name);
-/* off the screen, a long one too: "Podcasts In Progress" under a menu */
-static int title_x(int d)
-{
-    if (d == 0 || at_pane(d) || at_exit(d))
-        return HOME_X;
-    if (titled(d))
-        return HOME_X - TITLE_STEP;
-    const char *pre, *name;
-    title_of(d, &pre, &name);
-    return MIN(-240, -(text_w(pre, F_TITLE) + text_w(name, F_TITLE)));
-}
 
 /* ---------- scene graph ---------- */
 /* A screen is a list of nodes with stable ids, emitted in drawing order.
@@ -5358,7 +4901,7 @@ static const char *sub_pre(void)
 {
     return ui.section == H_SETTINGS ? "Settings " : "Podcasts ";
 }
-static void title_of(int d, const char **pre, const char **name)
+void title_of(int d, const char **pre, const char **name)
 {
     *pre = "";
     if (d < 0)
@@ -6305,459 +5848,6 @@ static void draw_book(int x0, int dy, int a)
            buf, F_CAP, C_MUTED, a);
 }
 
-/* ---------- home: the Music panel's artwork grid ----------
-   Random albums' covers, bleeding off the panel's top, right and bottom,
-   cut on its left edge; a colored tile stands in while a cover loads or
-   when an album has none. Now and then one to three tiles flip like cards
-   to another album: the starts of a series follow one another, never
-   together, and a pause separates the series; the incoming face is asked
-   of the loader during the pause, so no flip waits on the disk. */
-#define HG_CELL     HGP_S
-#define HG_GAP      2
-#define HG_XREL     (-48)       /* a sliver of the first column shows */
-#define HG_YREL     (-14)
-#define HG_PITCH    (HG_CELL + HG_GAP)
-#define HG_SPEED    7           /* the drift, px/s */
-#define HG_FLIP_MS  420
-#define HG_LAG_MS   190         /* from one start to the next, plus jitter */
-#define HG_PERSP    48          /* the near edge swells by this /256 */
-
-static const unsigned hg_pal[] = {
-    LCD_RGBPACK(0x4a, 0x7a, 0xb8), LCD_RGBPACK(0xe2, 0xcf, 0x3a),
-    LCD_RGBPACK(0xc2, 0x56, 0x9c), LCD_RGBPACK(0x55, 0xb0, 0x77),
-    LCD_RGBPACK(0xaa, 0xb3, 0x4c), LCD_RGBPACK(0xdf, 0x7d, 0xe4),
-    LCD_RGBPACK(0x5c, 0xc4, 0xbd), LCD_RGBPACK(0xd3, 0x94, 0x2c),
-    LCD_RGBPACK(0x7a, 0x72, 0xd9), LCD_RGBPACK(0xd0, 0x54, 0x60),
-};
-#define HG_NCOL ((int)ARRAYLEN(hg_pal))
-
-static unsigned char hg_tilec[HG_N];    /* each tile's fallback color */
-static bool hg_seeded, hg_vis;
-static struct { signed char cell, to_slot; unsigned char to; unsigned long t0; } hg_fl[3];
-static int hg_nfl;
-static signed char hg_in[3];    /* the next series' incoming faces */
-static int hg_nin;
-static long hg_due;                     /* the tick the next series is due */
-static long hg_born;                    /* the seed's tick: the save's clock */
-static long hg_save_due;
-static long hg_bag_retry;
-static long hg_sx;                      /* the drift, 1/256 px */
-static unsigned long hg_t;              /* the drift's last advance */
-
-/* a pool slot asked to load the bag's next album, -1 when neither has
-   room; the color tile stays up until the cover lands. The bag's first
-   album not already on the board is served; a small library may leave
-   only repeats, and then a repeat beats a bare color. */
-static int hg_request(void)
-{
-    int s = -1;
-    for (int t = 0; t < HGP_SLOTS; t++)
-        if (hgp_state[t] == HGP_FREE)
-        {
-            s = t;
-            break;
-        }
-    if (s < 0 || hg_bag_used >= hg_bag_n)
-        return -1;
-    int32_t *bag = hg_bag[hg_bag_a];
-    int pick = hg_bag_used;
-    for (int i = hg_bag_used; i < hg_bag_n; i++)
-    {
-        bool dup = false;
-        for (int t = 0; t < HGP_SLOTS; t++)
-            dup |= hgp_state[t] != HGP_FREE && hgp_state[t] != HGP_NONE
-                   && hgp_seek[t] == bag[i];
-        if (!dup)
-        {
-            pick = i;
-            break;
-        }
-    }
-    int32_t seek = bag[pick];
-    bag[pick] = bag[hg_bag_used];
-    hg_bag_used++;
-    hgp_seek[s] = seek;
-    hgp_state[s] = HGP_WANT;
-    art_poke();
-    return s;
-}
-
-static void hg_seed(void)
-{
-    if (hg_seeded)
-        return;
-    hg_seeded = true;
-    struct tm *tm = rb->get_time();
-    rb->srand(*rb->current_tick
-              ^ (tm ? (tm->tm_hour * 60 + tm->tm_min) * 60 + tm->tm_sec : 0));
-    for (int i = 0; i < HG_N; i++)
-    {
-        int c = rb->rand() % HG_NCOL;
-        /* not the tile to the left nor the one above */
-        while ((i % HG_COLS && c == hg_tilec[i - 1])
-               || (i >= HG_COLS && c == hg_tilec[i - HG_COLS]))
-            c = rb->rand() % HG_NCOL;
-        hg_tilec[i] = c;
-    }
-    rb->memset(hg_slot, -1, sizeof(hg_slot));
-    /* the pool's states stay as they are: the loader may already have
-       read the boot file's tiles into it while the UI was coming up */
-    hg_bag_want = true;
-    art_poke();
-    hg_bag_retry = *rb->current_tick + HZ / 2;
-    hg_due = *rb->current_tick + 2 * HZ;
-    hg_born = *rb->current_tick;
-    hg_save_due = hg_born + 45 * HZ;
-    hg_t = NOW_US();
-}
-
-/* run the series' clock; true while a flip wants frames on the screen.
-   visible: home is up, Music selected, the light on — off it, flips end
-   on their own time and no new series starts. */
-static bool hg_step(bool visible, bool *dirty)
-{
-    static unsigned seen;
-    hg_vis = visible;
-    hg_seed();      /* from the first pass: the grid fills while home
-                       idles, not from the panel's first showing */
-    unsigned long now = NOW_US();
-    /* covers that landed since the last look */
-    if (hgp_gen != seen)
-    {
-        seen = hgp_gen;
-        if (visible)
-            *dirty = true;
-    }
-    /* the bag resamples before it runs dry, so the walk works while the
-       rest still serves — and briskly while it never filled, which is
-       the database still coming up at boot */
-    if (!hg_bag_want && hg_bag_n - hg_bag_used <= HG_BAG / 8
-        && TIME_AFTER(*rb->current_tick, hg_bag_retry))
-    {
-        hg_bag_want = true;
-        hg_bag_retry = *rb->current_tick + (hg_bag_n ? 5 * HZ : HZ / 2);
-        art_poke();
-    }
-    /* cells without a cover ask for one: last session's tiles first,
-       till the database wakes, then the bag; an album without art is
-       dropped and the bag's next tried in its place */
-    for (int k = 0; k < HG_N; k++)
-    {
-        if (hg_slot[k] >= 0 && hgp_state[(int)hg_slot[k]] == HGP_NONE)
-        {
-            hgp_state[(int)hg_slot[k]] = HGP_FREE;
-            hg_slot[k] = -1;
-        }
-        if (hg_slot[k] == -1)
-            hg_slot[k] = hg_boot_used < hg_boot_n ? hg_boot_used++
-                                                  : hg_request();
-    }
-    /* a loaded slot no cell, series, or flip holds goes back to the
-       pool: whatever lets one slip (the stamp race above all), it must
-       not shrink the pool for good. The boot file's tiles still waiting
-       for adoption are the one legitimate unheld kind. */
-    static long hg_sweep_due;
-    if (TIME_AFTER(*rb->current_tick, hg_sweep_due))
-    {
-        hg_sweep_due = *rb->current_tick + HZ;
-        bool held[HGP_SLOTS] = {false};
-        for (int k = 0; k < HG_N; k++)
-            if (hg_slot[k] >= 0)
-                held[(int)hg_slot[k]] = true;
-        for (int i = 0; i < hg_nin; i++)
-            if (hg_in[i] >= 0)
-                held[hg_in[i]] = true;
-        for (int i = 0; i < hg_nfl; i++)
-            if (hg_fl[i].to_slot >= 0)
-                held[(int)hg_fl[i].to_slot] = true;
-        for (int s = 0; s < HGP_SLOTS; s++)
-            if (!held[s] && !(s >= hg_boot_used && s < hg_boot_n)
-                && (hgp_state[s] == HGP_OK || hgp_state[s] == HGP_NONE))
-            {
-                hgp_state[s] = HGP_FREE;
-                hg_swept++;
-            }
-    }
-    /* every so often the grid as it stands becomes the next boot's
-       file; a much sparser grid than the file already holds is not
-       worth a regression, so those passes are let by. So is the grid
-       the file holds already: off screen it stands still, and saving
-       it every 90 s all the same woke the drive each time (396 saves
-       in one session on device). */
-    if (!hg_save_want && TIME_AFTER(*rb->current_tick, hg_save_due))
-    {
-        static uint32_t saved_sig;
-        int n = 0;
-        uint32_t sig = 0;
-        for (int k = 0; k < HG_N; k++)
-            if (hg_slot[k] >= 0 && hgp_state[(int)hg_slot[k]] == HGP_OK)
-            {
-                n++;
-                sig = sig * 31 + (uint32_t)hgp_seek[(int)hg_slot[k]] + k + 1;
-            }
-        if (n >= 12 && n + 4 >= hg_saved_n && sig != saved_sig)
-        {
-            saved_sig = sig;
-            hg_save_want = true;
-            art_poke();
-        }
-        hg_save_due = *rb->current_tick + 90 * HZ;
-    }
-    /* the grid drifts left; past a full pitch the columns shift, the one
-       off the left edge comes back on the right with fresh colors */
-    unsigned long dt = now - hg_t;
-    hg_t = now;
-    if (visible)
-    {
-        long last = hg_sx;
-        hg_sx += (long)MIN(dt, 200000ul) * HG_SPEED * 256 / 1000000;
-        if (hg_sx >= HG_PITCH * 256L)
-        {
-            hg_sx -= HG_PITCH * 256L;
-            for (int r = 0; r < HG_ROWS; r++)
-            {
-                if (hg_slot[r * HG_COLS] >= 0)
-                    hgp_state[(int)hg_slot[r * HG_COLS]] = HGP_FREE;
-                for (int c = 0; c < HG_COLS - 1; c++)
-                {
-                    hg_tilec[r * HG_COLS + c] = hg_tilec[r * HG_COLS + c + 1];
-                    hg_slot[r * HG_COLS + c] = hg_slot[r * HG_COLS + c + 1];
-                }
-            }
-            for (int r = 0; r < HG_ROWS; r++)
-            {
-                int i = r * HG_COLS + HG_COLS - 1;
-                int c = rb->rand() % HG_NCOL;
-                while (c == hg_tilec[i - 1] || (r && c == hg_tilec[i - HG_COLS]))
-                    c = rb->rand() % HG_NCOL;
-                hg_tilec[i] = c;
-                hg_slot[i] = -1;        /* a fresh album, asked for above */
-            }
-            /* a flip caught on the leaving column goes with it */
-            for (int i = 0; i < hg_nfl; )
-                if (hg_fl[i].cell % HG_COLS == 0)
-                {
-                    if (hg_fl[i].to_slot >= 0)
-                        hgp_state[(int)hg_fl[i].to_slot] = HGP_FREE;
-                    hg_fl[i] = hg_fl[--hg_nfl];
-                }
-                else
-                    hg_fl[i++].cell--;
-            if (!hg_nfl)
-                hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
-        }
-        if (hg_sx != last)
-            *dirty = true;
-    }
-    for (int i = 0; i < hg_nfl; )
-    {
-        if ((long)(now - hg_fl[i].t0) >= HG_FLIP_MS * 1000L)
-        {
-            int c = hg_fl[i].cell;
-            hg_tilec[c] = hg_fl[i].to;
-            if (hg_slot[c] >= 0)
-                hgp_state[(int)hg_slot[c]] = HGP_FREE;
-            hg_slot[c] = hg_fl[i].to_slot >= 0 ? hg_fl[i].to_slot : -1;
-            hg_fl[i] = hg_fl[--hg_nfl];
-            if (!hg_nfl)        /* the series is over: a pause */
-                hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
-        }
-        else
-            i++;
-    }
-    if (!visible)
-        return false;
-    if (!hg_nfl && TIME_AFTER(*rb->current_tick, hg_due))
-    {
-        if (!hg_nin)
-        {
-            /* the pause begins the next series' loads; the flips start
-               once every incoming face is a cover in hand */
-            int n = 1 + rb->rand() % 3;
-            for (int i = 0; i < n; i++)
-                hg_in[hg_nin++] = hg_request();
-            hg_due = *rb->current_tick + HZ / 4;
-            return hg_nfl > 0;
-        }
-        for (int i = 0; i < hg_nin; i++)
-        {
-            int in = hg_in[i];
-            if (in >= 0 && hgp_state[in] == HGP_NONE)
-            {
-                /* no art: let it go, try the bag's next */
-                hgp_state[in] = HGP_FREE;
-                hg_in[i] = in = hg_request();
-            }
-            else if (in < 0)
-                hg_in[i] = in = hg_request();
-            if (in >= 0 && hgp_state[in] == HGP_WANT)
-            {
-                hg_due = *rb->current_tick + HZ / 4;
-                return hg_nfl > 0;
-            }
-        }
-        unsigned long t0 = now;
-        int n = 0;
-        for (int i = 0; i < hg_nin; i++)
-        {
-            int in = hg_in[i];
-            if (in < 0 || hgp_state[in] != HGP_OK)
-                continue;       /* the bag ran dry: a smaller series */
-            int cell = -1;
-            for (int tries = 0; tries < 2 * HG_N && cell < 0; tries++)
-            {
-                int c = rb->rand() % HG_N;
-                bool dup = false;
-                for (int j = 0; j < n; j++)
-                    dup |= hg_fl[j].cell == c;
-                if (!dup)
-                    cell = c;
-            }
-            if (cell < 0)
-            {
-                hgp_state[in] = HGP_FREE;
-                continue;
-            }
-            hg_fl[n].cell = cell;
-            hg_fl[n].to_slot = in;
-            hg_fl[n].to = (hg_tilec[cell] + 1 + rb->rand() % (HG_NCOL - 1))
-                          % HG_NCOL;
-            hg_fl[n].t0 = t0;
-            t0 += (HG_LAG_MS + rb->rand() % 120) * 1000ul;
-            n++;
-        }
-        hg_nfl = n;
-        hg_nin = 0;
-        if (!n)
-            hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
-    }
-    return hg_nfl > 0;
-}
-
-/* a flip on view wants the next frame too: the loop's second look at anim,
-   past update(), would drop it and show only the flip's two ends */
-static bool hg_moving(void)
-{
-    return hg_nfl > 0 && hg_vis;
-}
-
-/* one tile at fx8, 1/256 px; p 0..256 turns it: the width follows the
-   cosine, front to the half, back after, and the edge coming near swells.
-   xclip cuts what crosses the panel's left edge. A still tile blends its
-   vertical edges by the subpixel part: the drift moves less than a pixel
-   between frames, and whole-pixel steps would tick. */
-static void hg_tile(long fx8, int y, unsigned col, int p, int a, int xclip)
-{
-    int x = (int)(fx8 >> 8), frac = (int)(fx8 & 255);
-    if (p <= 0 || p >= 256)
-    {
-        int xl = frac ? x + 1 : x;      /* the first pixel fully covered */
-        int w = HG_CELL - (frac != 0);
-        if (frac && x >= xclip)
-            fill_a(x, y, 1, HG_CELL, col, a * (256 - frac) / 256);
-        w -= MAX(xclip - xl, 0);
-        fill_a(MAX(xl, xclip), y, w, HG_CELL, col, a);
-        if (frac && x + HG_CELL >= xclip)
-            fill_a(x + HG_CELL, y, 1, HG_CELL, col, a * frac / 256);
-        return;
-    }
-    x += frac >= 128;   /* the flip's own motion hides the pixel step */
-    int deg = p * 180 / 256;
-    long f = fp14_cos(deg), s = fp14_sin(deg);
-    int wv = (int)(HG_CELL * (f < 0 ? -f : f) >> 14);
-    if (wv < 2)
-        return;
-    int swell = (int)((HG_CELL * HG_PERSP >> 8) * s >> 14);
-    int hl = HG_CELL + (f >= 0 ? swell : -swell);
-    int hr = 2 * HG_CELL - hl;
-    int cx = x + HG_CELL / 2, cy = y + HG_CELL / 2;
-    for (int i = 0; i < wv; i++)
-    {
-        int px = cx - wv / 2 + i;
-        if (px < xclip)
-            continue;
-        int hh = hl + (hr - hl) * i / (wv > 1 ? wv - 1 : 1);
-        fill_a(px, cy - hh / 2, 1, hh, col, a);
-    }
-}
-
-/* a cover tile at rest: scale_cover's edge coverage carries the drift's
-   subpixel part, as fill_a does for the color tiles */
-static void hg_tile_cover(const fb_data *src, long fx8, int y, int a, int xclip)
-{
-    int xl = MAX((int)(fx8 >> 8), xclip);
-    int xr = MIN((int)((fx8 + HG_CELL * 256 + 255) >> 8), LCD_WIDTH);
-    int yt = MAX(y, 0), yb = MIN(y + HG_CELL, LCD_HEIGHT);
-    if (xl < xr && yt < yb)
-        scale_cover(src, HGP_S, fb, fb_stride, xl, xr, yt, yb,
-                    (int)fx8, y * 256, HG_CELL * 256, HG_CELL * 256, 65536, a);
-}
-
-/* a cover face mid-flip: the trapezoid's columns sample the tile nearest */
-static void hg_flip_cover(const fb_data *src, long fx8, int y, int p, int a, int xclip)
-{
-    int x = (int)(fx8 >> 8) + ((fx8 & 255) >= 128);
-    int deg = p * 180 / 256;
-    long f = fp14_cos(deg), s = fp14_sin(deg);
-    int wv = (int)(HG_CELL * (f < 0 ? -f : f) >> 14);
-    if (wv < 2)
-        return;
-    int swell = (int)((HG_CELL * HG_PERSP >> 8) * s >> 14);
-    int hl = HG_CELL + (f >= 0 ? swell : -swell);
-    int hr = 2 * HG_CELL - hl;
-    int cx = x + HG_CELL / 2, cy = y + HG_CELL / 2;
-    unsigned a32 = a * 32 / 256;
-    if (!a32)
-        return;
-    for (int i = 0; i < wv; i++)
-    {
-        int px = cx - wv / 2 + i;
-        if (px < xclip || px >= LCD_WIDTH)
-            continue;
-        int hh = hl + (hr - hl) * i / (wv > 1 ? wv - 1 : 1);
-        const fb_data *col = src + i * HG_CELL / wv;
-        int top = cy - hh / 2;
-        for (int r = 0; r < hh; r++)
-            blend_at(px, top + r,
-                     spread(col[MIN(r * HG_CELL / hh, HG_CELL - 1) * HG_CELL]), a32);
-    }
-}
-
-static void draw_hgrid(int x0, int dy, int a)
-{
-    unsigned long now = NOW_US();
-    for (int k = 0; k < HG_N; k++)
-    {
-        long fx8 = 256L * (x0 + HG_XREL + (k % HG_COLS) * HG_PITCH) - hg_sx;
-        int y = HG_YREL + (k / HG_COLS) * HG_PITCH + dy;
-        if ((int)(fx8 >> 8) + HG_CELL <= x0)
-            continue;
-        int p = 0;
-        unsigned col = hg_pal[hg_tilec[k]];
-        const fb_data *img = hg_slot[k] >= 0 && hgp_state[(int)hg_slot[k]] == HGP_OK
-                             ? hgp_px + hg_slot[k] * HGP_PX : NULL;
-        for (int i = 0; i < hg_nfl; i++)
-            if (hg_fl[i].cell == k)
-            {
-                long us = (long)(now - hg_fl[i].t0);
-                p = clampi(us / (HG_FLIP_MS * 1000L / 256), 0, 256);
-                if (p >= 128)    /* the incoming face */
-                {
-                    col = hg_pal[hg_fl[i].to];
-                    int in = hg_fl[i].to_slot;
-                    img = in >= 0 && hgp_state[in] == HGP_OK
-                          ? hgp_px + in * HGP_PX : NULL;
-                }
-                break;
-            }
-        if (img && (p <= 0 || p >= 256))
-            hg_tile_cover(img, fx8, y, a, x0);
-        else if (img)
-            hg_flip_cover(img, fx8, y, p, a, x0);
-        else
-            hg_tile(fx8, y, col, p, a, x0);
-    }
-}
 
 /* a panel with nothing to show, once a walk or the boot file says so:
    its illustration at a quarter strength, then where the files go, all
@@ -11936,7 +11026,7 @@ static void run(void)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
         if (plf.on)
             tmo = 1;            /* a playlist's tracks being named */
-        if (hg_vis)
+        if (hg_showing())
             tmo = MIN(tmo, HZ / 25);    /* the drift: subpixel edges at 25 Hz */
         if (sw.phase || scans_owed)
             tmo = MIN(tmo, HZ / 25);    /* the panels' walk under way */

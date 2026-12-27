@@ -37,6 +37,8 @@ shell/shell.c
 shell/widgets.c
 shell/stats.c
 shell/art.c
+shell/grid.c
+shell/layout.c
 shell/clock.c
 shell/diskuse.c
 shell/trackinfo.c

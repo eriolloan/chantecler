@@ -1255,6 +1255,34 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### La mise en page et la grille dans leurs fichiers (vague G3)
+- **Portée** : interface. `apps/shell/layout.c`, `apps/shell/layout.h`,
+  `apps/shell/grid.c`, `apps/shell/grid.h` (nouveaux),
+  `apps/shell/shell.c`, `apps/shell/shell_internal.h`, `apps/SOURCES` —
+  groupe G3 du découpage (BACKLOG §9.7).
+- **`layout.c` (431 lignes)** : où tout se pose. Ce que montre chaque
+  niveau (`wide_at`, `titled`, `art_at`, `root_pair`, les deux cas
+  d'Add Tracks), la mise en page de l'accueil, les blocs d'en-tête
+  sous le titre, et la géométrie des colonnes (`slot`, `act_x`,
+  `list_top`, `art_rect`). **Rien n'y dessine** : c'est de
+  l'arithmétique sur les colonnes et les métriques du thème.
+  `layout.h` emporte avec lui les constantes d'écran (`ACTIVE_X`,
+  `FOCUS_Y`, `ART2_*`, `HDR_Y2`, `LEAD_CUT`, `TEXT_INSET`…) et
+  `struct header`, qui n'avaient rien à faire dans `shell.c`.
+- **`grid.c` (489 lignes)** : la grille de pochettes du panneau Music.
+  Quels albums les cellules montrent, quand une tuile se retourne, et
+  le dessin en perspective. Le remplissage du bassin de tuiles reste
+  au chargeur (`art.c`, vague G2) : `grid.h` n'expose que `hg_step`,
+  `hg_showing`, `hg_moving` et `draw_hgrid`.
+- **Deux accès directs deviennent des fonctions** : la boucle lisait
+  `hg_vis` pour caler son délai d'attente à 25 Hz, c'est
+  `hg_showing()` ; et `layout.c` lisait `addt.on` dans une structure
+  de 80 Ko qu'il aurait fallu publier en entier, c'est `addt_on()`.
+- **Résultat** : `shell.c` passe de 12 479 à 11 569 lignes. Builds
+  simulateur et iPod sans `error` ni `warning:`, 23/24 scénarios —
+  seul écart `about/01-about`, l'instabilité connue. `grid.c` ne
+  touche aucun champ de `ui`, `layout.c` un seul.
+
 ### Les pochettes et leur fil dans leur fichier (vague G2)
 - **Portée** : interface. `apps/shell/art.c`, `apps/shell/art.h`
   (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,

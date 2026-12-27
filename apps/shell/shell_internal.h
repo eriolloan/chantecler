@@ -177,6 +177,18 @@ extern struct bookpanel bk;
 /* how deep the scene of columns goes */
 #define MAX_LEVELS 5
 
+/* home's menu, as a column of its own */
+extern struct column hcol;
+/* a row's selection, and whether a column is Podcasts' In Progress */
+int row_sel(const struct column *c);
+bool ip_list(const struct column *c);
+
+/* the title at level d: what comes before the name, and the name */
+void title_of(int d, const char **pre, const char **name);
+
+/* Add Tracks: the picker is up */
+bool addt_on(void);
+
 /* the columns on screen, and the level the active one is at */
 extern struct column cols[MAX_LEVELS];
 extern int depth;
