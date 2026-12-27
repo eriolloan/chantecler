@@ -379,12 +379,99 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     deux runs complets (CHANGES.md « Des scénarios au simulateur »).
     La croissance est à la demande : un bug échappé ou un nouveau
     comportement gagne son scénario, rien d'autre.
+    - **À corriger** : la capture `about/01-about` n'est pas
+      déterministe — la valeur de la ligne Version défile, et deux
+      relevés du même binaire donnent des pixels différents (constaté
+      le 27/12 sur le dépôt intact, écart confiné à la ligne de la
+      valeur, 59x10 px). Rendre la capture insensible (cadrage, ou
+      texte arrêté pendant la pose) puis bénir une fois.
   - Doc technique et consignes (§9.5) posées le 27/12 :
     `ARCHITECTURE.md` (modèle d'exécution, carte de `shell.c` par
     bannières, contrat du cœur, builds, mesure), `DECISIONS.md`
     (29 décisions en registre), consignes dures dans `AGENTS.md`
     (CHANGES.md « La doc technique et les consignes de
-    contribution »). Prochaine étape : §9.6, préparer le découpage.
+    contribution »).
+  - Préparation du découpage (§9.6) posée le 27/12, les quatre
+    bloqueurs du §4.3 levés en trois commits : une phase explicite
+    pour le lancement (`LP_*` + `seen`, les trois drapeaux croisés
+    supprimés), l'état de l'interface dans `struct shell_ui ui` avec
+    l'ordre de priorité des entrées écrit et un en-tête interne
+    (`shell_internal.h`), la mesure dans `stats.c`/`stats.h` avec la
+    garde du son (`ui.art_hold`) sortie de `snd_req`. `shell.c` :
+    18 158 → 17 649 lignes.
+    - **Relevé d'appareil du 27/12** (build de ces trois commits,
+      384 s de session) : `sound_max_ms` 750, `launch_max_ms` 437,
+      `ready_drops` 0, `drive_resets` 0 — dans les clous ;
+      `verdict.sh` sort 1 sur quatre clés : `freezes` 5 (budget 0),
+      `gap_max_ms` 64 (60), `cover_wait_max_ms` 596 (500),
+      `cover_late` 1 (0). Les cinq gels sont tous du temps `handle`
+      (345 ms une fois, puis 110 à 213 ms) et tombent sur des
+      chargements de liste que cette session a été la première à
+      jouer : `playlists 121,7 ms`, `genres 57,8 ms`, `playlist
+      tracks 56,8 ms` — c'est le défaut connu « L'appui direct qui lit
+      le disque éteint » (23/12), pas une régression du découpage :
+      les trois commits ne touchent ni `handle()`, ni les chargeurs,
+      ni l'ordonnancement des pochettes (les seules lignes ajoutées
+      sont des déclarations, la phase du lancement et le câblage de la
+      mesure). L'attente de pochette de 596 ms tombe au même moment
+      que la marche de la grille sur 503 albums (son plus long travail
+      en travers : 187 ms), premier démarrage après installation.
+      **Reste à faire** : un second relevé, même build, protocole
+      ordinaire (lancer, naviguer, sans ouvrir Playlists ni Genres),
+      pour confirmer le retour dans les budgets. Les budgets ne
+      bougent pas.
+
+### Le découpage, vague par vague (§9.7)
+
+Règles de toutes les vagues, sans exception :
+
+- une vague = un fichier nouveau = un commit ;
+- les fonctions déménagent **verbatim** : `static` conservé quand le
+  nouveau fichier est leur seul lecteur, sinon prototype dans
+  `shell_internal.h` — surface minimale, et déplacer un helper vaut
+  mieux que l'exporter ;
+- les compteurs suivent leur logique (règle d'`AGENTS.md`) : ils
+  partent avec le code qu'ils mesurent, `stats.h` les déclare pour le
+  journal ;
+- scénarios 15/15 **sans bless** : un pixel qui bouge est un bug du
+  refactor, pas un changement d'apparence ;
+- installation sur l'iPod et `verdict.sh` à la fin de chaque groupe ;
+- chaque vague commence par **relire ses bannières** dans `shell.c` :
+  les numéros de ligne de cette feuille de route périment, les
+  bannières non.
+
+**G1, les écrans autonomes** (8 vagues, le plus facile d'abord) :
+`clock.c` (bannière Time & Date), `storage.c` (Storage), `trackinfo.c`
+(Track Info), `legal.c` (Legal Notices), `keyboard.c` (keyboard),
+`langs.c` (languages), `eq.c` (Equalizer + audio effects),
+`usbscreen.c` (USB screen + restart + charging screen + les splashes du
+cœur). → jalon.
+
+**G2, les pochettes** : `art.c` (bannières album art … full-size
+covers, ~2 300 lignes, la tâche des pochettes avec). → jalon.
+
+**G3, mise en page et grille** : `layout.c` (home layout … layout per
+level, arithmétique pure), `grid.c` (la grille de pochettes du panneau
+Music et la part `hg_*` de drawing: home). → jalon.
+
+**G4, listes, chargeurs, playlists** : `genres.c` (`genre_*`),
+`loaders.c` (les sept chargeurs + `load_column` + `load_tags` ; les
+tampons `tcs_buf`, `fn_buf`, `sub_buf`, `uniqbuf` déménagent avec eux,
+leur contrat « UI thread only » en commentaire), `playlists.c`
+(bannière playlists … Music › Recent + making playlists). Puis les
+**tests PC des playlists** (§9.8) : harnais `tools/ipod6g/tests/`, à
+concevoir dans sa propre séance. → jalon.
+
+**G5, le dessin** : `drawlist.c` (drawing: lists … scrolling text),
+`npdraw.c` (drawing: Now Playing panel + quick screens), `queue.c`
+(the queue, avec Now Playing). → jalon.
+
+**G6, le noyau, en dernier** : `scene.c` (scene graph + full frame +
+navigation), `input.c` (`handle()` + context menus: building + Add
+Tracks: checking + Up next's menu + home) — c'est là que naît
+l'`enum focus` avec `focus_top()`, la cascade de `handle()` étant
+réécrite ; `run()` et le lancement restent dans `shell.c`. → jalon
+final, avec relevé complet.
 
 ## Ultra-optimisation
 Tolérable en l'état ; à ne reprendre que s'il ne reste rien de plus

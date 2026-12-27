@@ -1255,6 +1255,31 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### La feuille de route du découpage
+- **Portée** : documentation. `tools/ipod6g/BACKLOG.md` — étape 6 du
+  plan d'audit (AUDIT.md §9) cochée, et l'orchestration des vagues de
+  l'étape 7 (§9.7) écrite avant de commencer.
+- **Constat** : le découpage de `shell.c` était décidé mais son ordre
+  ne tenait que dans l'audit ; rien ne disait ce qu'une vague a le
+  droit de faire, ni où l'on s'arrête pour mesurer sur l'appareil.
+- **Correction** : six groupes de vagues au BACKLOG, des écrans
+  autonomes (G1) au noyau d'entrées (G6), chacun avec son fichier
+  cible et sa bannière d'origine, un jalon appareil à la fin de chaque
+  groupe ; et les règles qui valent pour toutes : une vague = un
+  fichier = un commit, déménagement verbatim, surface minimale dans
+  `shell_internal.h`, les compteurs qui suivent leur logique,
+  scénarios 15/15 sans bless, bannières relues avant chaque vague
+  (les numéros de ligne périment). L'`enum focus` est daté : il naît
+  avec la vague `input`, qui réécrit `handle()`.
+- **Résultat** : aucune ligne de code touchée. Le jalon d'appareil de
+  l'étape 6 a été joué le 27/12 sur le build des trois commits :
+  son, lancement, base et disque dans les clous (premier son 750 ms,
+  lancement 437 ms) ; quatre clés hors budget — gels, écart d'images,
+  attente de pochette — toutes attribuées à des chargements de liste
+  dans l'appui (défaut connu du 23/12) et à la marche de la grille au
+  premier démarrage, non au découpage. Le détail et la contre-mesure
+  à faire sont au BACKLOG ; les budgets ne bougent pas.
+
 ### La mesure dans son fichier, la garde du son hors de la mesure
 - **Portée** : interface. `apps/shell/stats.c`, `apps/shell/stats.h`
   (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
