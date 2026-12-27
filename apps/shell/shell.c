@@ -5336,19 +5336,22 @@ static void art_thread(void)
             continue;
         }
         art_idle = true;
+        /* poked during the pass (a launch, a cover asked as it ran):
+           the wake would be lost in the wait, so pass again instead */
+        if (!art_poked)
+            rb->queue_wait_w_tmo(&art_q, &ev, art_deferred ? HZ / 10 : HZ / 4);
         art_poked = false;
-        rb->queue_wait_w_tmo(&art_q, &ev, art_deferred ? HZ / 10 : HZ / 4);
         art_idle = false;
     }
 }
 
 static void art_poke(void)
 {
-    if (art_idle && !art_poked && !art_quit)
-    {
-        art_poked = true;
+    if (art_quit)
+        return;
+    if (art_idle && !art_poked)
         rb->queue_post(&art_q, 1, 0);
-    }
+    art_poked = true;       /* remembered over a pass under way */
 }
 
 /* the drive, for a read the loop makes in the background (a panels'
@@ -13821,6 +13824,14 @@ static bool launch_job(void)
 {
     if (!launch.sent || !launch_waiting())
         return false;
+    /* a database commit under way: starting the queue would wait it
+       out here while the loop reads buttons too. The loop takes the
+       launch back (launch_run), its wait showing the commit's toast */
+    if (tagcache_commit_busy())
+    {
+        launch.sent = false;
+        return false;
+    }
     art_what = "the launch";
     launch.busy = true;
     unsigned long t0 = NOW_US();
@@ -13839,11 +13850,11 @@ static void launch_settle(void)
 {
     if (launch.busy && rb->thread_self() == art_tid)
         return;
-    while (launch.sent && launch_waiting())
+    while (launch_waiting())
     {
-        if (art_quit || !art_tid)
+        if (!launch.sent || art_quit || !art_tid)
         {
-            launch_do();
+            launch_do();    /* handed back, or no thread to wait for */
             break;
         }
         art_poke();
@@ -13957,7 +13968,7 @@ static void launch_ask(int kind, const struct column *c, bool one, const struct 
     launch.off = off;
     launch.ran = 0;
     launch.failed = false;
-    launch.sent = art_tid && !art_quit;
+    launch.sent = art_tid && !art_quit && !tagcache_commit_busy();
     pend_set(it, kind == LA_PLFILE, el);
     snd_arm('l');
     art_poke();

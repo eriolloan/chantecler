@@ -1973,10 +1973,13 @@ static struct buflib_callbacks ops = {
 /*
  * Initialize playlist entries at startup
  */
+static unsigned int ui_thread;      /* playlist_init's caller, at boot */
+
 void playlist_init(void)
 {
     int handle;
     struct playlist_info* playlist = &current_playlist;
+    ui_thread = thread_self();
     mutex_init(&current_playlist.mutex);
     mutex_init(&on_disk_playlist.mutex);
 
@@ -2115,6 +2118,16 @@ static void wait_for_db_commit(void)
 {
     if (!tagcache_commit_busy())
         return;
+
+    /* Any other thread (the shell launches from its loader) neither
+     * polls the button queue, whose reader is the UI thread alone, nor
+     * draws: it just waits the commit out. */
+    if (thread_self() != ui_thread)
+    {
+        while (tagcache_commit_busy())
+            sleep(HZ/10);
+        return;
+    }
 
     int done = 0;
     splash_progress_set_delay(0);

@@ -1255,6 +1255,53 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Lancer pendant un commit de la base : plus qu'un lecteur de boutons
+- **Portée** : `apps/playlist.c` (`wait_for_db_commit`,
+  `playlist_init`), `apps/shell/shell.c` (`launch_ask`, `launch_job`,
+  `launch_settle`, `art_poke`, `art_thread`),
+  `tools/ipod6g/install.sh`.
+- **Constat** : trois défauts ouverts par « la file et le départ se
+  font pendant l'ouverture », trouvés par l'audit (`AUDIT.md` §3), non
+  observés sur l'appareil.
+- **Cause** : la file se fabrique désormais sur la tâche des
+  pochettes ; si un commit de la base est en cours (ajout de musique,
+  retour d'USB, Update Library), `wait_for_db_commit()` y lisait la
+  file des boutons en concurrence avec la boucle : appuis perdus,
+  branchement USB ou arrêt avalés, et la boucle figée sans borne dans
+  `launch_settle()`. Troisième défaut, indépendant : un appui pendant
+  que cette tâche travaille pouvait perdre son réveil, le lancement
+  attendant jusqu'à 250 ms de plus (`art_poke` ne postait qu'à la
+  tâche endormie, le drapeau se perdait).
+- **Correction** : `wait_for_db_commit()` ne lit les boutons et ne
+  dessine que sur la tâche d'interface (celle de `playlist_init`) ;
+  ailleurs elle dort simplement. Un lancement n'est confié à la tâche
+  des pochettes que si aucun commit n'est en cours (`launch_ask`), et
+  `launch_job()` le rend à la boucle si un commit a commencé entre
+  temps : la boucle le fait elle-même, toast du commit et annulation
+  par MENU à l'appui, comme avant le déplacement. `art_poke()` retient
+  le réveil pendant une passe en cours, la tâche refait une passe au
+  lieu de s'endormir. `install.sh` ne vise plus `/dev/sda` : le disque
+  est déduit du point de montage (`findmnt`, `lsblk`), `IPOD_DEV` le
+  force encore.
+- **Résultat** : builds simulateur et iPod sans erreur ni
+  avertissement. Au simulateur : lancement depuis le silence, piste
+  suivante pressée 150 ms après l'appui (nouvelle file trouvée, la
+  lecture avance). Sur l'appareil le 27/12 : usage courant inchangé
+  (quatre départs, 430 à 1 500 ms selon le cas, passes de 500 et
+  573 ms) ; aucun appui perdu pendant le protocole. La branche
+  « commit en cours à l'appui » n'a pas été traversée : les deux
+  lancements du protocole ont trouvé le commit fini (passes courtes au
+  journal), elle reste vérifiée par lecture seulement. Le protocole a
+  par contre révélé deux défauts distincts, versés au backlog : un
+  « back » dans la bibliothèque pendant l'indexation a tenu `handle`
+  15,4 s (chargement de colonne en concurrence disque avec le scan et
+  le commit, `searches wait 0`), et le son a sauté pendant le commit
+  (tampon de lecture à 0/49 Mo, le commit empruntant la RAM libre et
+  le disque). Ni l'un ni l'autre ne vient du déplacement du lancement :
+  aucun lancement n'était en cours au gel (aucune passe longue au
+  journal), et le chargement de colonne a toujours tourné dans la
+  boucle.
+
 ### Lancer un morceau : la file et le départ se font pendant l'ouverture
 - **Portée** : `apps/shell/shell.c` (`launch_job`, `launch_do`,
   `launch_settle`, `launch_fail`, `launch_run`, `launch_ask`,

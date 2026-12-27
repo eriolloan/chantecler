@@ -5,10 +5,12 @@
 set -e
 cd "$(dirname "$0")/../.."
 MNT=${IPOD_MNT:-/run/media/$USER/IPOD}
-DEV=${IPOD_DEV:-/dev/sda}
 RB=$MNT/.rockbox
 
 until [ -d "$RB" ]; do sleep 5; done
+# the device under the mount, never a guessed /dev/sda
+PART=$(findmnt -n -o SOURCE --target "$MNT")
+DEV=${IPOD_DEV:-/dev/$(lsblk -no pkname "$PART")}
 unzip -o -q build-ipod6g/rockbox.zip -d "$MNT/"
 mkdir -p "$RB/fonts"
 cp tools/ipod6g/fonts/*.fnt "$RB/fonts/"
@@ -26,7 +28,7 @@ echo INSTALL_OK
 ELF=${XDG_CACHE_HOME:-$HOME/.cache}/rockbox-ipod6g-elf
 mkdir -p "$ELF"
 cp build-ipod6g/rockbox.elf "$ELF/$(sed -n 's/^Version: //p' build-ipod6g/rockbox-info.txt).elf"
-udisksctl unmount -b "${DEV}1"
+udisksctl unmount -b "$PART"
 sleep 2
 udisksctl power-off -b "$DEV"
 echo EJECTED

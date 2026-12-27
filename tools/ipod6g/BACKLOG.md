@@ -280,9 +280,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 - **Départ de la lecture, ce qui reste** (mesuré le 23/12, premier son
   à 1,0-1,2 s) : ~~la lecture n'est demandée qu'à la fin de l'animation
   d'ouverture (430-460 ms)~~ demandée à l'appui depuis le 26/12, sur la
-  tâche des pochettes (confirmé sur l'appareil le 27/12, gain depuis le
-  silence non chiffré) ; le cœur décode une
-  seconde d'audio avant le premier son (340-400 ms).
+  tâche des pochettes (confirmé sur l'appareil le 27/12 : premier son à
+  630-730 ms depuis le silence, 760-990 ms par-dessus un morceau disque
+  allumé) ; le cœur décode une
+  seconde d'audio avant le premier son (340-400 ms). L'utilisateur
+  arrête là ce chantier le 27/12 ; la seconde tranche reste ouverte.
 - ~~**Le réveil du disque payé à l'appui** (23/12) : une fois le tampon
   audio plein le disque s'éteint, et son réveil prend 640 ms. Mesuré :
   deux appuis gelés 0,70 et 0,78 s (ouvrir une liste, lancer un morceau),
@@ -330,6 +332,38 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   pour elles. Piste : comparer les chemins sans leur volume.~~ Corrigé le
   23/12 (`tc_path_rel`). Confirmé sur l'appareil le 23/12 (cinq pistes
   d'une playlist avec compteur et date d'écoute dans la base).
+
+- **Naviguer dans la bibliothèque pendant l'indexation gèle la boucle**
+  (27/12, protocole du lancement pendant un commit) : un « back » dans
+  la bibliothèque a tenu `handle` 15,4 s (up=541 s), le chargement de
+  colonne disputant le disque au scan (10,8 s) puis au commit
+  (25,2 s) ; `searches wait 0`, donc pas la barrière « ready », la
+  concurrence disque elle-même. Pas de jauge à l'écran à ce moment-là
+  (elle n'apparaît qu'au commit). Pistes : différer le chargement tant
+  que la base s'engrange (l'en-tête a déjà sa jauge), ou le passer en
+  tâche de fond avec un état « chargement » sur la colonne.
+- **Le son saute pendant un commit** (27/12, même protocole) : tampon
+  de lecture à 0/49 Mo pendant le commit, coupure entendue peu après
+  l'apparition de la jauge. Le commit emprunte toute la RAM libre et
+  le disque : le re-remplissage ne suit plus. Pistes : laisser au
+  commit moins que toute la RAM libre quand l'audio joue, ou remplir
+  le tampon avant de céder le disque au commit. Cœur, pas interface.
+
+## Audit (27/12)
+
+- `AUDIT.md` : audit en lecture seule du fork, carte de `shell.c`,
+  concurrence, modifications du tronc, outillage, documentation. La
+  suite de travail proposée est son §9 ; décisions déjà prises :
+  - Sujets et corps de commit en anglais (règle d'`AGENTS.md`
+    confirmée le 27/12) ; les 16 commits en français ont été réécrits.
+  - Les autres cibles sont abandonnées pour l'instant (pas de garde
+    `HAVE_SHELL` à poser avant publication ; le code du tronc reste
+    consultable pour en supporter d'autres plus tard).
+  - Les trois défauts du §3 (lancement pendant un commit de la base,
+    réveil perdu) et `install.sh` sont corrigés le 27/12 (CHANGES.md
+    « Lancer pendant un commit de la base »).
+  - Une doc technique du projet et des consignes de contribution
+    (contributeurs et agents) sont souhaitées à terme (§7.3).
 
 ## Ultra-optimisation
 Tolérable en l'état ; à ne reprendre que s'il ne reste rien de plus
