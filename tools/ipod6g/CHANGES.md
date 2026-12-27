@@ -1255,6 +1255,40 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Les pochettes et leur fil dans leur fichier (vague G2)
+- **Portée** : interface. `apps/shell/art.c`, `apps/shell/art.h`
+  (nouveaux), `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
+  `apps/SOURCES` — groupe G2 du découpage (BACKLOG §9.7), la plus
+  grosse vague du plan.
+- **Constat** : 2 281 lignes, soit le cache des pochettes (index,
+  trois tailles, décodage JPEG et PNG) **et le fil de fond qui les
+  fabrique**. Ce fil ne porte pas que les pochettes : il fait aussi la
+  marche d'albums de la grille, l'instantané des panneaux de l'accueil
+  et la veille sur la base en construction. C'est la première vague
+  qui déplace un thread.
+- **Correction** : le bloc déménage **verbatim**. `art.h` déclare
+  23 fonctions (clés, lecture d'une pochette, dessin, vie du fil) et
+  l'état que l'interface lit — explicitement commenté « le chargeur
+  possède tout ceci, le fil d'interface ne fait que regarder ».
+  L'index, les emplacements, le décodage et les jobs restent privés.
+- **Deux paragraphes du journal reviennent dans `shell.c`** :
+  `art_log` imprimait aussi les chargements de listes, le son et le
+  lancement, dont les compteurs sont ceux du tronc. Plutôt que
+  d'exporter `snd_log`, `loadstats` et leurs voisins, `loads_log()` et
+  `sound_log()` sont appelés **à leur place exacte** dans `art_log` :
+  le fichier `frames.txt` ne change pas d'une ligne.
+- **Ce que le tronc doit au chargeur** : `pod`/`bk` (les panneaux),
+  `cols`/`depth`/`cols_busy`, `MAX_LEVELS`, et sept prédicats de
+  rangée (`thumbs_in`, `ip_row`, `is_episode`, `is_book_file`,
+  `loose_file`, `ep_key`, `track_cover`) passent dans
+  `shell_internal.h` ; `launch_job` et `sw_busy` restent dans
+  `shell.c`, appelés par la boucle de jobs — ce sont des travaux du
+  shell qui ont lieu sur le fil du chargeur.
+- **Résultat** : `shell.c` passe de 14 743 à 12 479 lignes, −15 % en
+  une vague. Builds simulateur et iPod sans `error` ni `warning:`,
+  23/24 scénarios — seul écart `about/01-about`, l'instabilité connue.
+  `art.c` ne touche que quatre champs de `ui`, tous en lecture.
+
 ### Le jalon appareil du groupe G1 : rien de mesurable n'a bougé
 - **Portée** : mesure, aucun code. Relevé pris sur l'iPod après les
   sept vagues du groupe G1 (`clock`, `diskuse`, `trackinfo`, `legal`,

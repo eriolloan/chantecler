@@ -155,6 +155,54 @@ int wheel_notches(void);
 #define ROW_SEL_H   (met->row_sel_h)
 #define SEL_INDENT  8       /* extra left margin of the selected label */
 
+struct podpanel {
+    bool any, in_prog;
+    char show[52], ep[64], path[MAX_PATH];
+    uint32_t key;
+    int left_min, unread;
+};
+extern struct podpanel pod;
+
+/* the book heard last, for home's panel; left_other: what is left of its
+   files but the one playing, which counts down live */
+struct bookpanel {
+    bool heard;
+    int count;
+    char title[52], path[MAX_PATH];
+    uint32_t key;
+    long left_other, left_file;
+};
+extern struct bookpanel bk;
+
+/* how deep the scene of columns goes */
+#define MAX_LEVELS 5
+
+/* the columns on screen, and the level the active one is at */
+extern struct column cols[MAX_LEVELS];
+extern int depth;
+/* a column is being loaded: no art prefetch */
+extern bool cols_busy;
+
+/* what a row shows, and what it is: the loader keys covers off these */
+bool thumbs_in(const struct column *c);
+bool ip_row(const struct column *c, int k);
+bool is_episode(const char *path);
+bool is_book_file(const char *path);
+bool loose_file(const char *path);
+uint32_t ep_key(const char *path);
+/* the playing track's cover key, and its show's where it has one */
+void track_cover(const struct mp3entry *id3, uint32_t *key, uint32_t *show);
+
+/* the loader's jobs that belong to the shell: the queue being made under
+   a launch, and the sweep of what Now Playing holds */
+bool launch_job(void);
+bool sw_busy(void);
+
+/* the journal's paragraphs whose counters stay in shell.c, printed from
+   art_log where they have always been */
+void loads_log(int fd);
+void sound_log(int fd);
+
 /* the interface owns the screen: false before it is up and once it has
    handed it back, when a full-screen state draws for the core instead.
    Owned by show() / hide(), in shell.c. */
