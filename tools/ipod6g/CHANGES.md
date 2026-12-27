@@ -1255,6 +1255,44 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Les écrans plein écran dans leur fichier (vague G1)
+- **Portée** : interface. `apps/shell/usbscreen.c`,
+  `apps/shell/usbscreen.h` (nouveaux), `apps/shell/shell.c`,
+  `apps/shell/shell_internal.h`, `apps/SOURCES`,
+  `tools/ipod6g/scenarios/usb/` (nouveau) — septième vague du
+  découpage (BACKLOG §9.7, groupe G1).
+- **Constat** : l'écran USB, l'invite de redémarrage après mise à
+  jour, l'attente de Rebuild Library et l'écran de charge tenaient
+  710 lignes à la fin de `shell.c`. Ce sont les états où l'interface
+  dessine sans le navigateur : chacun possède l'écran, dessine droit
+  dans le framebuffer et tourne sa propre boucle de boutons.
+- **Correction** : le bloc déménage **verbatim**. Les points d'entrée
+  du cœur (`shell_usb_*`, `shell_ask_restart`) étaient déjà publics
+  dans `shell.h` et le restent ; `usbscreen.h` n'ajoute que ce que les
+  fichiers de l'interface s'appellent entre eux : `big_title`,
+  `lib_rebuild`, `charge_screen`, `upd_later_taken()` et la place de
+  la batterie (`BATT_X`, `BATT_Y`), que l'écran « batterie vide »
+  partage. Le pixel du tic (1 600 points précalculés avec leur
+  couverture) et les deux boucles d'animation restent `static`.
+- **Quatre choses passent en partage** dans `shell_internal.h` :
+  `boost()` (le CPU qui sort de son ralenti), `draw_statusbar()`,
+  `toast_show()` et le drapeau `shell_up` — l'interface possède
+  l'écran ou non. Ce dernier s'appelait `ready` : trop vague pour un
+  en-tête partagé, renommé au passage (7 sites).
+- **Les splashes du cœur restent dans `shell.c`**, contrairement à ce
+  qu'annonçait le plan : ils sont soudés à `empty_screen`,
+  `boot_status` et `shell_shutdown`, c'est-à-dire aux points d'entrée
+  que la vague G6 déplacera. Les séparer maintenant aurait coûté plus
+  d'exports que de lignes gagnées.
+- **Vérification** : nouveau scénario `usb`. Le simulateur sait
+  simuler le branchement (`key u`) et l'éjection par l'hôte
+  (`key x`) : les deux états s'y dessinent pour de vrai, le connecteur
+  dock puis le tic tracé dans son anneau. C'est la première couverture
+  en pixels de cet écran.
+- **Résultat** : `shell.c` passe de 15 453 à 14 743 lignes. Builds
+  simulateur et iPod sans `error` ni `warning:`, 23/24 scénarios — le
+  seul écart reste `about/01-about`, l'instabilité connue.
+
 ### Le clavier dans son fichier (vague G1)
 - **Portée** : interface. `apps/shell/keyboard.c`,
   `apps/shell/keyboard.h` (nouveaux), `apps/shell/shell.c`,

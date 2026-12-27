@@ -155,6 +155,22 @@ int wheel_notches(void);
 #define ROW_SEL_H   (met->row_sel_h)
 #define SEL_INDENT  8       /* extra left margin of the selected label */
 
+/* the interface owns the screen: false before it is up and once it has
+   handed it back, when a full-screen state draws for the core instead.
+   Owned by show() / hide(), in shell.c. */
+extern bool shell_up;
+
+/* the CPU idles at a quarter of its speed: each thread holds its own
+   boost, *up its state */
+void boost(bool *up, bool on);
+
+/* the status bar across the top, w px wide */
+void draw_statusbar(int w);
+
+/* a message over the screen: kind TK_*, icon TI_*, the detail line NULL
+   for none */
+void toast_show(int kind, int icon, const char *title, const char *detail);
+
 /* the analog volume makes up for the DSP's cuts ahead of its boosts:
    cb tenth dB, down at once, up once the audio already buffered played */
 void makeup_to(int cb);

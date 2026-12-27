@@ -42,6 +42,7 @@ shell/trackinfo.c
 shell/legal.c
 shell/eq.c
 shell/keyboard.c
+shell/usbscreen.c
 #else
 menus/settings_panel.c
 gui/panel.c

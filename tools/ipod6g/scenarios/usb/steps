@@ -1,0 +1,7 @@
+# The USB screen, drawn for the core's: connected (title, subtitle, the
+# dock connector), then the host done with the disk (the tick drawn into
+# its ring, title, subtitle). `u` plugs in, `x` is the host ejecting.
+c "key u" "delay 1600"
+shot 01-connected
+c "key x" "delay 1600"
+shot 02-stopped

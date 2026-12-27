@@ -469,8 +469,17 @@ parce qu'un `shell/storage.h` masquerait le `storage.h` du cœur pour
 tous les fichiers du dossier), `trackinfo.c`
 (Track Info), `legal.c` (Legal Notices), `keyboard.c` (keyboard),
 `langs.c` (languages), `eq.c` (Equalizer + audio effects),
-`usbscreen.c` (USB screen + restart + charging screen + les splashes du
-cœur). → jalon.
+`usbscreen.c` (USB screen + restart + charging screen ; **les splashes
+du cœur y restent exclus** : ils sont soudés à `empty_screen`,
+`boot_status` et `shell_shutdown`, donc ils partiront avec les points
+d'entrée, en G6). → jalon.
+
+`langs.c` (languages) est **repoussé après G4** : l'écran ne fait que
+95 lignes mais il s'appuie sur `cols`/`depth`/`arenas`,
+`reset_column`, `col_place`, `start_level`, `header_for` et les
+arènes — une douzaine de symboles du tronc que G4 et G6 déplacent de
+toute façon. L'extraire avant eux reviendrait à hisser la navigation
+entière dans `shell_internal.h` pour un seul petit écran.
 
 **G2, les pochettes** : `art.c` (bannières album art … full-size
 covers, ~2 300 lignes, la tâche des pochettes avec). → jalon.
