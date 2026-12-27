@@ -333,15 +333,21 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   23/12 (`tc_path_rel`). Confirmé sur l'appareil le 23/12 (cinq pistes
   d'une playlist avec compteur et date d'écoute dans la base).
 
-- **Naviguer dans la bibliothèque pendant l'indexation gèle la boucle**
-  (27/12, protocole du lancement pendant un commit) : un « back » dans
-  la bibliothèque a tenu `handle` 15,4 s (up=541 s), le chargement de
-  colonne disputant le disque au scan (10,8 s) puis au commit
-  (25,2 s) ; `searches wait 0`, donc pas la barrière « ready », la
-  concurrence disque elle-même. Pas de jauge à l'écran à ce moment-là
-  (elle n'apparaît qu'au commit). Pistes : différer le chargement tant
-  que la base s'engrange (l'en-tête a déjà sa jauge), ou le passer en
-  tâche de fond avec un état « chargement » sur la colonne.
+- ~~**Naviguer dans la bibliothèque pendant l'indexation gèle la
+  boucle**~~ (27/12) : un « back » a tenu `handle` 15,4 s, une
+  recherche lisant les index sur le disque pendant que la copie RAM
+  était sortie pour le commit. Corrigé le 27/12 : les colonnes de la
+  bibliothèque attendent vides dans cette fenêtre et se refont dès que
+  la copie revient (CHANGES.md « Naviguer pendant l'indexation »).
+  Confirmé sur l'appareil le 27/12 (2 différés au journal, navigation
+  vivante, listes remplies à la fin).
+- **La reprise au démarrage pendant l'indexation fige la boucle**
+  (27/12) : `resume_find()` tourne dans « after » et lit playlist et
+  tags sur le disque ; pendant le commit du démarrage : 4,7 s figées
+  (up=20 s), premier son à 5,2 s. Même famille, autre voie — la
+  différer ou la passer en tâche de fond comme les colonnes. Les
+  chargements à fichiers (playlists, podcasts) disputent aussi le
+  disque au scan (~1 s dans `handle` à up=4 s), jugé tolérable.
 - **Le son saute pendant un commit** (27/12, même protocole) : tampon
   de lecture à 0/49 Mo pendant le commit, coupure entendue peu après
   l'apparition de la jauge. Le commit emprunte toute la RAM libre et

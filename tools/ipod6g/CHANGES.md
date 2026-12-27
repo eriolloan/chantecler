@@ -1255,6 +1255,38 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Naviguer pendant l'indexation ne fige plus la boucle
+- **Portée** : `apps/shell/shell.c` (`db_blocked`, `load_column`,
+  `db_watch`, `struct column`, journal).
+- **Constat** : pendant le protocole du 27/12, un « back » dans la
+  bibliothèque a tenu `handle` 15,4 s (up=541 s), sans jauge à l'écran ;
+  la jauge est apparue au dégel.
+- **Cause** : du début du commit au rechargement de la copie RAM, la
+  copie est hors service (`reuse_ramcache`) : une recherche ouverte
+  dans cette fenêtre lit les index sur le disque, en concurrence avec
+  les lectures et écritures de l'indexeur — 15,4 s pour un seul
+  chargement de colonne. Pas de jauge parce que c'est la boucle, figée,
+  qui la dessine. (Une recherche ouverte sur la copie avant la fenêtre
+  l'épingle : le commit l'attend, elle reste en RAM.)
+- **Correction** : `load_column()` ne charge pas une colonne de la
+  bibliothèque dans cette fenêtre (`db_blocked` : copie RAM sortie et
+  indexeur au travail) : la colonne attend vide, marquée `stale`, et
+  `db_watch()` la refait dès que la copie est revenue. Les colonnes à
+  fichiers (podcasts, livres, playlists) ne sont pas différées.
+  Journal : `database: N column loads deferred while it worked`.
+- **Résultat** : builds simulateur et iPod sans erreur ni
+  avertissement ; au simulateur la navigation ordinaire est inchangée
+  (fenêtre fermée, aucun report). Sur l'appareil le 27/12, indexation
+  au démarrage : navigation vivante pendant toute la fenêtre
+  (utilisateur), `2 column loads deferred` au journal, listes remplies
+  à la fin, plus aucun gel de la famille des 15 s — les deux gels du
+  relevé sont d'une autre voie : 1,0 s dans `handle` à up=4 s (des
+  chargements à fichiers, non différés, disputant le disque au scan)
+  et 4,7 s dans « after » à up=20 s (la reprise au démarrage lisant
+  playlist et tags sur le disque pendant le commit, premier son à
+  5,2 s), versée au backlog. Limite assumée : l'en-tête d'une liste
+  différée affiche « 0 tracks » le temps de la fenêtre.
+
 ### Lancer pendant un commit de la base : plus qu'un lecteur de boutons
 - **Portée** : `apps/playlist.c` (`wait_for_db_commit`,
   `playlist_init`), `apps/shell/shell.c` (`launch_ask`, `launch_job`,

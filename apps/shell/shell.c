@@ -751,6 +751,7 @@ struct column {
     bool pick;              /* playlists: Add to Playlist's, to choose one */
     bool recent;            /* albums: Music › Recent's */
     bool review;            /* tracks: Add Tracks' selection, under review */
+    bool stale;             /* its load deferred while the database worked */
 };
 
 /* header block: a name (2 lines max), a detail line and a count */
@@ -3370,11 +3371,38 @@ static const char *const load_names[K_LANGS + 1] = {
 
 /* the art loader prefetches from the list on screen: not while it is
    half built, which it is while the database reads yield */
+
+/* The RAM copy is out from the commit until it is reloaded: a search
+   opened then reads the indexes on disk, against the indexer's own
+   reads and writes, and one column load so held handle() 15.4 s on
+   device. (A search opened on the copy before that pins it: the
+   commit waits, the search stays in RAM.) Such a column waits empty
+   instead, and db_watch redoes it the moment the copy is back. */
+static bool db_cols_wait;
+static int db_defers;       /* for the journal */
+
+static bool db_blocked(void)
+{
+    struct tagcache_stat *st = rb->tagcache_get_stat();
+    return st && !st->ramcache && (st->updating || st->commit_step > 0);
+}
+
 static bool load_column(struct column *c)
 {
     launch_settle();    /* a launch under way reads a list's rows */
     if (plf.c == c)
         plf_stop();
+    c->stale = false;
+    if (db_blocked()
+        && c->kind != K_SHOWS && c->kind != K_EPISODES && c->kind != K_BOOKS
+        && c->kind != K_CHAPTERS && c->kind != K_PLAYLISTS)
+    {
+        c->count = 0;
+        c->stale = true;
+        db_cols_wait = true;
+        db_defers++;
+        return true;
+    }
     unsigned long t0 = NOW_US();
     bool up = storage_disk_is_active();
     cols_busy = true;
@@ -5657,6 +5685,8 @@ static void art_log(int fd)
                  ts->deleted_lookups,
                  ts->unready_count, unready[ts->unready_why], ts->unready_tag,
                  ts->unready_rc, ts->ready ? "yes" : "no");
+    rb->fdprintf(fd, "database: %d column loads deferred while it worked\n",
+                 db_defers);
     static const char *const rams[] = {
         "none tried", "loaded", "no memory", "read failed" };
     /* the block is the last one given, kept or not since: what it left
@@ -16770,6 +16800,19 @@ static bool db_watch(unsigned long now)
         return false;
     db_seen_us = now;
     bool changed = false;
+    if (db_cols_wait && !db_blocked())
+    {
+        /* the columns that waited out the indexer fill in */
+        db_cols_wait = false;
+        for (int i = 0; i <= depth; i++)
+            if (cols[i].stale)
+            {
+                load_column(&cols[i]);
+                col_place(&cols[i], 0);
+                header_for(i);
+                changed = true;
+            }
+    }
     if (soon_db && depth == 0 && cols[0].kind == K_SOON && !db_pending())
     {
         reset_column(&cols[0], 0);
