@@ -7332,7 +7332,8 @@ static const char *info_value(int id, char *buf, size_t n)
     switch (id)
     {
         case INFO_VERSION:
-            return rb->rbversion;
+            rb->snprintf(buf, n, "Chantecler %s", rb->rbversion);
+            return buf;
         case INFO_STORAGE:
             fmt_size(a, sizeof(a), info_free_kib);
             fmt_size(b, sizeof(b), info_size_kib);

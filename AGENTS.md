@@ -1,8 +1,10 @@
 # AGENTS.md
 
-Rockbox fork for the iPod 6G (Classic), whose disk is an SD card. Working
-branch: `fork-main`. The interface is a custom shell, `apps/shell/shell.c`
-and `apps/shell/widgets.c`.
+Chantecler: a Rockbox fork for the iPod 6G (Classic), whose disk is an SD
+card. Working branch: `fork-main`; remote `origin` is
+`github.com/eriolloan/chantecler` (upstream Rockbox is `upstream`).
+The interface is a custom shell, `apps/shell/shell.c` and
+`apps/shell/widgets.c`.
 
 ## Project documents
 - `tools/ipod6g/BACKLOG.md`: what is left to do.

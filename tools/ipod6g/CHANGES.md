@@ -1255,6 +1255,22 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Le projet s'appelle Chantecler
+- **Portée** : `apps/shell/shell.c` (`info_value`), `AGENTS.md` ;
+  dépôt poussé sur `github.com/eriolloan/chantecler` (privé).
+- **Constat** : le fork n'avait pas de nom ; le dépôt distant est créé
+  et le logo (un C en arc de cercle, une feuille) demandait un nom
+  en C. Chantecler : variété de pomme française, et « chante-clair ».
+- **Correction** : la ligne Version des réglages (section About) dit
+  « Chantecler <version> » ; `AGENTS.md` nomme le projet et le
+  remote (`origin` = chantecler, `upstream` = Rockbox). L'historique
+  a été poussé complet (le clone était shallow, `--unshallow` depuis
+  l'amont d'abord) ; la branche `backup-pre-translate` est supprimée.
+- **Résultat** : builds simulateur et iPod sans erreur ni
+  avertissement ; au simulateur, Settings → General → About affiche
+  « Chantecler 447325f05dM-261227 » sans coupure (31 octets, le
+  tampon de ligne en fait 40).
+
 ### Des budgets de performance sur le relevé
 - **Portée** : `apps/shell/shell.c` (`write_log`, `budget_log`),
   `tools/ipod6g/budgets.conf` (nouveau), `tools/ipod6g/verdict.sh`
