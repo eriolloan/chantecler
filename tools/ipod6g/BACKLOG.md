@@ -703,6 +703,21 @@ reprise puis Up next) laisse deux choses à instruire :
   `playlist_track_cached()`, derrière la lecture d'un autre fil.
   *À chronométrer : étendre la mesure de la lecture à cet appel.*
 
+#### Laissé le 29/12, après les gels des marques et la grille d'accueil
+
+1. **L'état différé se perd à SELECT+MENU** (réinitialisation
+   matérielle, le firmware n'est pas averti) : point de reprise,
+   réglages, compteurs de lecture. Les marques d'épisode ne le sont
+   plus (CHANGES.md « Marquer une émission entière… »). *À auditer :
+   ce qui n'est écrit qu'à l'extinction, et ce qu'un geste explicite
+   devrait écrire tout de suite.*
+2. **Les deux gels ci-dessus pas remesurés** : un réglage changé
+   (412 ms), la fermeture de Now Playing (112 ms). Aucun relevé du
+   29/12 ne passe par eux.
+3. **L'ouverture** : à chaque démarrage la ligne `open` montre une
+   image dessinée en 32 ms, dont 26 de pochette (nœud `cover` 28,9),
+   pour un budget de 23. *À instruire.*
+
 ### Après le découpage : tenir la structure (28/12)
 
 Le découpage a séparé les fichiers, pas les dépendances. Mesuré sur
