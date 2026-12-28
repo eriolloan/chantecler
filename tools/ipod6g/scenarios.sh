@@ -135,6 +135,10 @@ bless)
         mkdir -p "$SCEN/$n/ref"
         for f in "$WORK/$n"/*.png; do
             case $f in *-diff.png) continue ;; esac
+            # a capture its reference already equals stays as committed:
+            # the same pixels encode to different bytes from run to run
+            ref=$SCEN/$n/ref/$(basename "$f")
+            [ -f "$ref" ] && same "$ref" "$f" && continue
             cp "$f" "$SCEN/$n/ref/"
         done
         echo "$n: blessed"

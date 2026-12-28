@@ -3,8 +3,7 @@
 Chantecler: a Rockbox fork for the iPod 6G (Classic), whose disk is an SD
 card. Working branch: `fork-main`; remote `origin` is
 `github.com/eriolloan/chantecler` (upstream Rockbox is `upstream`).
-The interface is a custom shell, `apps/shell/shell.c` and
-`apps/shell/widgets.c`.
+The interface is a custom shell, the modules under `apps/shell/`.
 
 ## Project documents
 - `tools/ipod6g/ARCHITECTURE.md`: how the interface lives in Rockbox,
@@ -48,6 +47,38 @@ build directory ever goes stale.
 
 A clean build prints neither `error` nor `warning:`. Run `git diff --check`
 afterwards.
+
+## The gate
+`tools/ipod6g/check.sh` runs everything this computer can judge and
+gives one verdict: `CHECK OK`, or the steps that failed, each with its
+log under `/tmp/check/`. Run it before every commit.
+
+    tools/ipod6g/check.sh                # every step
+    tools/ipod6g/check.sh sim device tests deps docs diff   # no scenarios
+
+- `sim`, `device`: both builds, no error, no warning.
+- `tests`: the host tests. `scenarios`: every scenario, pixel for pixel
+  (minutes; leave it out only when no screen can have changed).
+- `deps`: the module graph against `deps.base` (below).
+- `docs`: every link, anchor and file name in the documents resolves
+  (`doccheck.py`). The journals are only held to their links.
+- `diff`: `git diff --check`, and no `/* DIAG */` probe left.
+
+It does not judge timing or the disk: those stay the device's.
+
+### The module graph
+`tools/ipod6g/deps.py` prints, from the device's objects, what each
+module under `apps/shell/` exports and which modules it uses;
+`deps.py why A B` lists the symbols of B that A uses. `deps.py check`
+fails when:
+
+- an export has no user outside its file: make it `static` (if the
+  compiler then calls it unused, delete it). A function starts `static`
+  and is exported when a second file, or a host test, needs it.
+- there is a new export, or a new dependency that closes a cycle: undo
+  it, or `deps.py bless` and say why in the commit.
+- anything else moved (an export or a dependency gone, a new dependency
+  on no cycle): `deps.py bless`, in the same commit.
 
 ## Headless simulator
 `tools/ipod6g/sim.sh` runs the simulator on SDL's `offscreen` driver and
@@ -125,10 +156,10 @@ touch the screens; after a *wanted* change of look, re-bless
 
 ### Watching a transition in slow motion
 The three transition clock computations are found with
-`grep -n "tk_t0) / 1000" apps/shell/shell.c`. Append `/ 12` (or `/ 36`)
+`grep -n "tk_t0) / 1000" apps/shell/*.c`. Append `/ 12` (or `/ 36`)
 right after `/ 1000` on each, tagged `/* DIAG */`, rebuild, then `burst`.
 Remove every `/* DIAG */` probe before the iPod build and the commit
-(`grep -n DIAG apps/shell/shell.c` must be empty).
+(`check.sh diff` refuses one left behind).
 
 ## Installing on the iPod
 `tools/ipod6g/install.sh` waits for the iPod to be mounted, copies the zip
@@ -147,7 +178,7 @@ the device log is `/run/media/$USER/IPOD/.rockbox/frames.txt`.
 
 ## Change cycle
 1. New interface: Penpot mockup first (below).
-2. Code, simulator, shots.
+2. Code, simulator, shots, then `tools/ipod6g/check.sh`.
 3. iPod build, armed install.
 4. Entry at the top of `## Corrections de plantages et de défauts du cœur`
    in CHANGES.md: `### Title`, then **Portée** / **Constat** / **Cause** /

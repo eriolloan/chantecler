@@ -1,9 +1,14 @@
-# Settings -> General -> About: the Version row names Chantecler and
-# Legal Notices opens on the licence list.
+# Settings -> General -> About: the section's header and its two rows,
+# and Legal Notices opens on the licence list.
+# The Version value is the commit's hash and the day, flush right: its
+# width, so where it starts, changes with every build. The shot stops
+# at x=80: the label ends at 71 and the row keeps 8 px between the two,
+# so a value starting left of 80 is one that cuts the label -- a
+# difference worth its DIFF.
 c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
 c "key return" "delay 500" "key down" "delay 250" "key down" "delay 250" "key return" "delay 500"
 for i in $(seq 14); do c "key down" "delay 120"; done
 c "delay 500"
-shot 01-about 142x136+0+104
+shot 01-about 80x136+0+104
 c "key return" "delay 600"
 shot 02-legal

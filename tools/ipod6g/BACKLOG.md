@@ -391,12 +391,18 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
     deux runs complets (CHANGES.md « Des scénarios au simulateur »).
     La croissance est à la demande : un bug échappé ou un nouveau
     comportement gagne son scénario, rien d'autre.
-    - **À corriger** : la capture `about/01-about` n'est pas
+    - ~~**À corriger** : la capture `about/01-about` n'est pas
       déterministe — la valeur de la ligne Version défile, et deux
       relevés du même binaire donnent des pixels différents (constaté
       le 27/12 sur le dépôt intact, écart confiné à la ligne de la
       valeur, 59x10 px). Rendre la capture insensible (cadrage, ou
-      texte arrêté pendant la pose) puis bénir une fois.
+      texte arrêté pendant la pose) puis bénir une fois.~~
+      Corrigé le 28/12, et le diagnostic était faux : rien ne défile.
+      Trois relevés du même binaire sont identiques au pixel ; ce qui
+      change, c'est le binaire — la valeur (hash du commit, « M » d'un
+      arbre modifié, jour) est calée à droite, donc sa largeur déplace
+      son début (x=86 dans la référence, x=95 le 28/12). La capture
+      s'arrête maintenant à x=80, avant la valeur.
   - Doc technique et consignes (§9.5) posées le 27/12 :
     `ARCHITECTURE.md` (modèle d'exécution, carte de `shell.c` par
     bannières, contrat du cœur, builds, mesure), `DECISIONS.md`
@@ -641,6 +647,55 @@ de G1 — le protocole d'alors ne les avait pas déclenchés.
 Le budget `freezes=0` **n'est pas élargi** : un appui qui fige l'écran
 deux dixièmes de seconde se voit, et ces deux chantiers sont la
 raison d'être du budget.
+
+### Après le découpage : tenir la structure (28/12)
+
+Le découpage a séparé les fichiers, pas les dépendances. Mesuré sur
+les objets du build iPod (`deps.py`) : 25 modules, 169 dépendances,
+44 paires mutuelles, **un seul enchevêtrement de 25 modules** ;
+`shell.c` reste noyau et socle à la fois (149 exports dont 76 données,
+utilisé par les 24 autres) ; `input.c` et `scene.c` connaissent 21 et
+17 modules. Seul `widgets.c` est une vraie API (19 utilisateurs, une
+dépendance — `rb`, pris dans `shell.c`).
+
+Décidé le 28/12 :
+- **On s'éloigne de Rockbox là où est l'interface, pas ailleurs** :
+  `apps/` se remodèle librement, `firmware/` et les codecs restent
+  fusionnables avec l'amont (DECISIONS.md, 3).
+- **Le code du cœur devenu inatteignable sort du build (`SOURCES`),
+  il n'est pas effacé** : un fichier supprimé est un conflit à chaque
+  reprise de l'amont.
+- **`rb->` ou appels directs** : à trancher dans l'audit ciblé
+  (étape 4). La table est aujourd'hui le point d'appui des tests hôte
+  (`fake.c` la remplace) ; passer en direct impose des substituts à
+  l'édition de liens.
+
+Ordre de travail :
+1. ~~Une porte unique~~ Fait le 28/12 : `check.sh` (CHANGES.md « Une
+   porte unique, et un cliquet sur le graphe des modules »).
+2. ~~Un script de dépendances et son cliquet~~ Fait le 28/12 :
+   `deps.py`, `deps.base` ; les 54 exports sans utilisateur sont
+   `static`, et le compilateur n'en a trouvé aucun de mort.
+3. **La doc** : `ARCHITECTURE.md` décrit encore l'avant-découpage —
+   §1 (« un programme de ~18 000 lignes »), §4 (le lancement en « une
+   énumération et cinq drapeaux »), §5 (carte par bannières : il en
+   reste 15), §6 (l'écran courant en « 14 drapeaux »). À réécrire en
+   carte des modules, le tableau généré par `deps.py` ; le contrat de
+   chaque module en tête de son `.h`.
+4. **Audit ciblé**, sur ce que les outils ne disent pas :
+   atteignabilité du code du cœur depuis les points d'entrée (les 172
+   plugins du zip, le moteur de skins, `tagtree`, `debug_menu`,
+   `onplay`, `tree`, `bookmark`, `shortcuts` — aucun `plugin_load`
+   dans `apps/shell`, le reste n'est pas tracé), état des redites
+   d'AUDIT §4.5, forme des deux API qui se dessinent : une interface
+   d'écran (les écrans feuilles tirent tous `rb`, `ui`, `go`,
+   `scene_capture`, `menu_long`, `tick`) et un socle pour le modèle
+   de données (`item`, `column`, arènes, `cols`, `depth`).
+5. **Refactorisations par vagues**, chacune avec son filet posé
+   avant : un scénario pour l'écran touché, un test hôte pour la
+   logique extraite. Sans scénario aujourd'hui : accueil, Now
+   Playing, Up next, fabrication de playlists, podcasts et livres,
+   horloge, stockage, panneaux de réglages, menus contextuels.
 
 ## Ultra-optimisation
 Tolérable en l'état ; à ne reprendre que s'il ne reste rien de plus

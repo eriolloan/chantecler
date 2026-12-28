@@ -21,9 +21,15 @@ code that relies on it — say so in the commit.
 2. **Legal text stays off the firmware.** Licences are read from
    `.rockbox/docs/` at run time; the GPL attribution to Rockbox must
    never be removed by the fork's renaming.
-3. **Other targets are left behind for now** (AUDIT.md §10): no
-   `HAVE_SHELL` guard campaign before publication; the trunk's code
-   stays readable to support more targets later.
+3. **The fork leaves Rockbox where the interface is, and nowhere
+   else.** Other targets are left behind: no `HAVE_SHELL` guard
+   campaign. Under `apps/` the code is the fork's to reshape — the
+   interface no longer bends to stay close to upstream. `firmware/`
+   and the codecs (`lib/rbcodec`) stay mergeable: upstream keeps
+   fixing drivers and decoders, and those fixes must still apply.
+   Core code the interface has made unreachable **leaves the build
+   (`SOURCES`), not the tree**: a deleted file conflicts at every
+   upstream merge, an uncompiled one does not.
 
 ## Input
 
@@ -93,10 +99,16 @@ code that relies on it — say so in the commit.
     library**, with the clock and battery pinned; growth is
     demand-driven — an escaped bug or a new behavior earns a
     scenario, nothing else does.
+29. **The module graph only loosens.** `deps.py` reads it from the
+    device's objects and `deps.base` holds it: an export nobody uses
+    outside its file fails, and so does a new export or a new
+    dependency that closes a cycle, unless blessed with its reason in
+    the commit. A function is `static` until a second file needs it —
+    then the compiler, not a reader, says what is dead.
 
 ## Defaults changed
 
-29. **Core defaults flipped to on** for every target
+30. **Core defaults flipped to on** for every target
     (`settings_list.c`): automatic resume, runtime database,
     timestretch, hardware keyclick, ReplayGain anti-clipping. The
     device must behave well out of the box; the cost is a wider

@@ -463,6 +463,56 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Une porte unique, et un cliquet sur le graphe des modules
+- **Portée** : `tools/ipod6g/check.sh`, `deps.py`, `deps.base`,
+  `doccheck.py` (nouveaux) ; `scenarios/about/` (cadrage, référence
+  rebénie) ; `apps/shell/` (54 symboles passés en `static`, leurs
+  déclarations retirées de 10 en-têtes) ; `AGENTS.md`,
+  `DECISIONS.md` (3 réécrite, 29 nouvelle).
+- **Constat** : le découpage a laissé 25 fichiers mais un seul
+  enchevêtrement — 169 dépendances, 44 paires mutuelles, 608 symboles
+  exportés dont 54 que personne n'utilise hors de leur fichier. Rien
+  n'empêchait le graphe d'empirer, et les vérifications d'avant commit
+  (deux builds, tests hôte, scénarios, `git diff --check`, sondes
+  `DIAG`) étaient six commandes à se rappeler. La doc périme sans que
+  rien ne le dise. Le scénario `about` sortait en `DIFF` sur un dépôt
+  intact.
+- **Cause** (scénario `about`) : pas un défilement, comme noté le
+  27/12. Trois relevés du même binaire sont identiques au pixel ; la
+  valeur de la ligne Version (hash, « M », jour) est calée à droite et
+  sa largeur change à chaque build, donc son début aussi (x=86 dans la
+  référence, x=95 ce jour).
+- **Correction** :
+  - `check.sh [étape…]` : `sim`, `device` (builds sans erreur ni
+    avertissement), `tests`, `deps`, `docs`, `diff`, `scenarios` ; un
+    verdict, `CHECK OK` ou les étapes en échec avec leur journal. Une
+    étape en échec n'arrête pas les autres, sauf celles qui jugeraient
+    ce qu'elle n'a pas construit.
+  - `deps.py` lit le graphe dans les objets du build iPod (`nm`) : ce
+    que voit l'éditeur de liens, macros et `#ifdef` résolus. `check`
+    échoue sur un export sans utilisateur hors de son fichier (non
+    bénissable), sur un nouvel export ou une nouvelle dépendance qui
+    ferme un cycle (composantes fortement connexes), et sur tout écart
+    avec `deps.base`, qu'on bénit comme une référence de scénario.
+    `why A B` nomme les symboles.
+  - `doccheck.py` : liens et ancres de tous les documents ; dans ceux
+    qui décrivent le code d'aujourd'hui, tout nom de fichier entre
+    accents graves doit exister dans le dépôt.
+  - 54 symboles en `static`. Le compilateur n'en signale aucun
+    d'inutilisé : il n'y avait pas de code mort parmi eux.
+  - `about/01-about` cadré `80x136+0+104` : le libellé finit à x=71
+    et la ligne garde 8 px avant la valeur, donc une valeur qui
+    commencerait avant 80 couperait le libellé — un écart qui mérite
+    son `DIFF`. L'affirmation « la ligne nomme Chantecler » sort du
+    scénario : aucun cadrage ne la tient sans le hash.
+- **Résultat** : 608 → 554 exports, 0 sans utilisateur ; `check.sh`
+  complet `CHECK OK` (builds simulateur et iPod sans avertissement,
+  71 cas hôte, graphe conforme, 8 documents, 9 scénarios au pixel).
+  Chaque étape vue en échec une fois sur une faute posée exprès.
+  Appareil : à confirmer (aucun comportement ne change ; des fonctions
+  devenues `static` peuvent être intégrées autrement par le
+  compilateur).
+
 ### Branché pendant un scan de la base, le disque se présente tout de suite
 - **Portée** : générique (`apps/tagcache.c`, `check_event_queue()`) ;
   trace de la passation dans `firmware/usb.c`, écrite dans
