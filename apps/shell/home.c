@@ -73,9 +73,9 @@ void fmt_count(char *buf, size_t n, int v, const char *noun)
 {
     const char *pl = v == 1 ? "" : "s";
     if (v >= 1000)
-        rb->snprintf(buf, n, "%d,%03d %s%s", v / 1000, v % 1000, noun, pl);
+        snprintf(buf, n, "%d,%03d %s%s", v / 1000, v % 1000, noun, pl);
     else
-        rb->snprintf(buf, n, "%d %s%s", v, noun, pl);
+        snprintf(buf, n, "%d %s%s", v, noun, pl);
 }
 
 /* the podcast and book panels' text, centred under the cover: a line
@@ -91,7 +91,7 @@ static int hp_line(int x, int y, int w, const char *s, int f, unsigned c, int a)
 static int hp_title(int x, int y, int w, const char *s, int n, int a)
 {
     char tmp[64];
-    rb->strlcpy(tmp, s, sizeof(tmp));
+    strlcpy(tmp, s, sizeof(tmp));
     char *p = tmp;
     for (int k = 1; *p && k < n && text_w(p, F_LISTB) > w; k++)
     {
@@ -141,15 +141,15 @@ static void draw_pod(int x0, int dy, int a)
         /* the one playing counts down */
         struct mp3entry *cur = playing_id3();
         int left = pod.left_min;
-        if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(pod.path)))
+        if (cur && !strcasecmp(db_rel(cur->path), db_rel(pod.path)))
             left = (int)((MAX(0, (long)cur->length - (long)cur->elapsed) + 59999) / 60000);
-        rb->snprintf(buf, sizeof(buf), "%d min left", left);
+        snprintf(buf, sizeof(buf), "%d min left", left);
         hp_line(x, y, w, buf, F_SUB, C_MUTED, a);
     }
     if (db_updating)
-        rb->strlcpy(buf, "Updating library", sizeof(buf));
+        strlcpy(buf, "Updating library", sizeof(buf));
     else
-        rb->snprintf(buf, sizeof(buf), "%d unplayed", pod.unread);
+        snprintf(buf, sizeof(buf), "%d unplayed", pod.unread);
     if (pod.unread || db_updating)  /* centred in the panel, under the cover */
         text_a(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
                buf, F_CAP, C_MUTED, a);
@@ -176,18 +176,18 @@ static void draw_book(int x0, int dy, int a)
         /* the file playing counts down */
         struct mp3entry *cur = playing_id3();
         long left = bk.left_other + bk.left_file;
-        if (cur && is_book_file(cur->path) && !rb->strcasecmp(db_rel(cur->path), db_rel(bk.path)))
+        if (cur && is_book_file(cur->path) && !strcasecmp(db_rel(cur->path), db_rel(bk.path)))
             left = bk.left_other + MAX(0, (long)cur->length - (long)cur->elapsed);
         dur_str(d, sizeof(d), left);
         /* a stand-in was never started: its whole length, no countdown */
         if (left <= 0)
-            rb->strlcpy(buf, "Finished", sizeof(buf));
+            strlcpy(buf, "Finished", sizeof(buf));
         else
-            rb->snprintf(buf, sizeof(buf), bk.heard ? "%s left" : "%s", d);
+            snprintf(buf, sizeof(buf), bk.heard ? "%s left" : "%s", d);
         hp_line(x, y, w, buf, F_SUB, C_MUTED, a);
     }
     if (db_updating)
-        rb->strlcpy(buf, "Updating library", sizeof(buf));
+        strlcpy(buf, "Updating library", sizeof(buf));
     else
         fmt_count(buf, sizeof(buf), bk.count, "book");
     text_a(x + (w - text_w(buf, F_CAP)) / 2, LCD_HEIGHT - 8 - font_h[F_CAP] + dy,
@@ -211,7 +211,7 @@ static void draw_empty_help(int x0, int dy, int a, const unsigned char *art,
     if (db_updating)
     {
         title = "Updating Library";
-        rb->snprintf(seen, sizeof(seen), "%d files checked", db_checked);
+        snprintf(seen, sizeof(seen), "%d files checked", db_checked);
         how = seen;
         folder = NULL;
     }

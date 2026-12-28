@@ -52,7 +52,7 @@ extern int fake_db_n;
 extern bool fake_db_ram;        /* the database's copy is in RAM */
 extern bool fake_db_commit;     /* a commit holds the database */
 extern bool fake_drive_up;
-extern volatile long fake_tick; /* the clock, 10 ms a tick */
+/* the clock is the core's current_tick, 10 ms a tick */
 extern int fake_read_ticks;     /* what a read of the playlist's file costs */
 /* what the code under test asked for */
 extern int fake_file_reads;     /* names read from the playlist's file */

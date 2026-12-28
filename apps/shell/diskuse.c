@@ -59,7 +59,7 @@ static struct {
 static void stor_stop(void)
 {
     for (; stor.depth >= 0; stor.depth--)
-        rb->closedir(stor.d[stor.depth]);
+        closedir(stor.d[stor.depth]);
 }
 
 static void stor_done(void)
@@ -83,10 +83,10 @@ static void stor_step(unsigned long budget_us)
     while (stor.depth >= 0 && NOW_US() - t0 < budget_us)
     {
         int dp = stor.depth;
-        struct dirent *e = rb->readdir(stor.d[dp]);
+        struct dirent *e = readdir(stor.d[dp]);
         if (!e)
         {
-            rb->closedir(stor.d[dp]);
+            closedir(stor.d[dp]);
             if (--stor.depth >= 0)
                 stor.path[stor.plen[stor.depth]] = '\0';
             else
@@ -96,21 +96,21 @@ static void stor_step(unsigned long budget_us)
         const char *name = e->d_name;
         if (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2])))
             continue;
-        struct dirinfo info = rb->dir_get_info(stor.d[dp], e);
+        struct dirinfo info = dir_get_info(stor.d[dp], e);
         if (!(info.attribute & ATTR_DIRECTORY))
         {
-            if ((rb->filetype_get_attr(name) & FILE_ATTR_MASK) == FILE_ATTR_AUDIO)
+            if ((filetype_get_attr(name) & FILE_ATTR_MASK) == FILE_ATTR_AUDIO)
                 stor.bytes[stor.kind[dp]] += info.size;
             continue;
         }
-        size_t n = stor.plen[dp], l = rb->strlen(name);
+        size_t n = stor.plen[dp], l = strlen(name);
         if (dp + 1 >= STOR_DEPTH || n + l + 2 > sizeof(stor.path))
             continue;
         char *p = stor.path + n;
         if (n > 1)
             *p++ = '/';
-        rb->memcpy(p, name, l + 1);
-        DIR *d = rb->opendir(stor.path);
+        memcpy(p, name, l + 1);
+        DIR *d = opendir(stor.path);
         if (!d)
         {
             stor.path[n] = '\0';
@@ -119,8 +119,8 @@ static void stor_step(unsigned long budget_us)
         stor.d[dp + 1] = d;
         stor.plen[dp + 1] = p + l - stor.path;
         stor.kind[dp + 1] = dp ? stor.kind[dp]
-                          : !rb->strcasecmp(name, "podcasts") ? SK_PODCASTS
-                          : !rb->strcasecmp(name, "audiobooks") ? SK_BOOKS : SK_MUSIC;
+                          : !strcasecmp(name, "podcasts") ? SK_PODCASTS
+                          : !strcasecmp(name, "audiobooks") ? SK_BOOKS : SK_MUSIC;
         stor.depth++;
     }
 }
@@ -141,11 +141,11 @@ void stor_enter(void)
     stor.free_kib = free;
     /* walked again each time, what was known stays up meanwhile */
     stor_stop();
-    rb->memset(stor.bytes, 0, sizeof(stor.bytes));
-    rb->strcpy(stor.path, "/");
+    memset(stor.bytes, 0, sizeof(stor.bytes));
+    strcpy(stor.path, "/");
     stor.plen[0] = 1;
     stor.kind[0] = SK_MUSIC;
-    stor.d[0] = rb->opendir("/");
+    stor.d[0] = opendir("/");
     stor.depth = stor.d[0] ? 0 : -1;
     ui.view = V_STORAGE;
     go(TK_VIEW_OPEN, "storage open");
@@ -186,7 +186,7 @@ static void stor_colors(unsigned c[SK_N])
 {
     c[SK_MUSIC] = C_ACCENT;
     c[SK_OTHER] = mix(C_BG, C_MUTED, 154);
-    if (rb->global_settings->shell_theme != TH_PLAT)
+    if (global_settings.shell_theme != TH_PLAT)
     {
         c[SK_PODCASTS] = C_FG;
         c[SK_BOOKS] = C_MUTED;
@@ -199,7 +199,7 @@ static void stor_colors(unsigned c[SK_N])
         { LCD_RGBPACK(0x1a, 0x9e, 0x8f), LCD_RGBPACK(0x2b, 0xb3, 0xa3), 1 << 5 | 1 << 6 },
         { LCD_RGBPACK(0xe0, 0x45, 0x7b), LCD_RGBPACK(0xec, 0x5f, 0x90), 1 << 2 | 1 << 3 },
     };
-    int acc = rb->global_settings->shell_accent, k = SK_PODCASTS;
+    int acc = global_settings.shell_accent, k = SK_PODCASTS;
     for (unsigned i = 0; i < ARRAYLEN(hue) && k <= SK_BOOKS; i++)
         if (!(hue[i].near & (1 << acc)))
             c[k++] = pal.dark ? hue[i].dark : hue[i].light;
@@ -211,7 +211,7 @@ void draw_storage(int dx, int alpha)
     static const struct { short y, h, gap, minw; } bars[3] = {
         { 96, 12, 2, 6 }, { 100, 14, 2, 6 }, { 90, 12, 3, 12 },
     };
-    int th = clampi(rb->global_settings->shell_theme, 0, 2);
+    int th = clampi(global_settings.shell_theme, 0, 2);
     int by = bars[th].y, bh = bars[th].h, gap = bars[th].gap;
     int rad = met->radius ? bh / 2 : 0;
     char a[16], b[16], s[48];
@@ -219,7 +219,7 @@ void draw_storage(int dx, int alpha)
     text_a(HOME_X + dx, TITLE_Y, "Storage", F_TITLE, C_FG, alpha);
     fmt_size(a, sizeof(a), stor.free_kib);
     fmt_size(b, sizeof(b), stor.size_kib);
-    rb->snprintf(s, sizeof(s), "%s free of %s", a, b);
+    snprintf(s, sizeof(s), "%s free of %s", a, b);
     text_a(HOME_X + dx, HDR_Y, s, F_SUB, C_MUTED, alpha);
 
     unsigned col[SK_N];

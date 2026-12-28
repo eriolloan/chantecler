@@ -27,6 +27,10 @@
    frame's slot, so these read the live lists and never write them. */
 
 #include "plugin.h"
+#include "version.h"
+#include "power.h"
+#include "powermgmt.h"
+#include "option_select.h"
 #include "shell/shell_internal.h"
 #include "shell/art.h"
 #include "shell/chrome.h"
@@ -47,19 +51,19 @@ void fmt_size(char *buf, size_t n, unsigned long kib)
 {
     unsigned long t = (unsigned long)((unsigned long long)kib * 10 / (1024 * 1024));
     if (t < 10)
-        rb->snprintf(buf, n, "%lu MB", (kib + 512) / 1024);
+        snprintf(buf, n, "%lu MB", (kib + 512) / 1024);
     else if (t < 1000)
-        rb->snprintf(buf, n, "%lu.%lu GB", t / 10, t % 10);
+        snprintf(buf, n, "%lu.%lu GB", t / 10, t % 10);
     else
-        rb->snprintf(buf, n, "%lu GB", (t + 5) / 10);
+        snprintf(buf, n, "%lu GB", (t + 5) / 10);
 }
 
 static void fmt_hm(char *buf, size_t n, int min)
 {
     if (min < 60)
-        rb->snprintf(buf, n, "%d min", min);
+        snprintf(buf, n, "%d min", min);
     else
-        rb->snprintf(buf, n, "%d h %d min", min / 60, min % 60);
+        snprintf(buf, n, "%d h %d min", min / 60, min % 60);
 }
 
 /* an About row's value, as of this frame */
@@ -69,24 +73,24 @@ const char *info_value(int id, char *buf, size_t n)
     switch (id)
     {
         case INFO_VERSION:
-            rb->snprintf(buf, n, "Chantecler %s", rb->rbversion);
+            snprintf(buf, n, "Chantecler %s", rbversion);
             return buf;
         case INFO_STORAGE:
             fmt_size(a, sizeof(a), info_free_kib);
             fmt_size(b, sizeof(b), info_size_kib);
-            rb->snprintf(buf, n, "%s free of %s", a, b);
+            snprintf(buf, n, "%s free of %s", a, b);
             return buf;
         default:    /* INFO_BATTERY */
         {
-            int pct = rb->battery_level();
+            int pct = battery_level();
             if (pct < 0)
                 return "Unknown";
-            if (rb->charging_state())
-                rb->snprintf(buf, n, "%d%% · Charging", pct);
+            if (charging_state())
+                snprintf(buf, n, "%d%% · Charging", pct);
             else
             {
-                fmt_hm(a, sizeof(a), rb->battery_time());
-                rb->snprintf(buf, n, "%d%% · %s left", pct, a);
+                fmt_hm(a, sizeof(a), battery_time());
+                snprintf(buf, n, "%d%% · %s left", pct, a);
             }
             return buf;
         }
@@ -211,7 +215,7 @@ static void w_row(struct row *r)
         /* fitted() has one buffer, which the second line's takes next */
         if (label != it->name)
         {
-            rb->strlcpy(lbuf, label, sizeof(lbuf));
+            strlcpy(lbuf, label, sizeof(lbuf));
             label = lbuf;
         }
         if (it->sfit_w != FIT_KEY(maxw) || r->sub_fresh)
@@ -253,7 +257,7 @@ static void row_swatch(const struct row *r, const struct row_part *p, int x, int
 {
     bool on = r->cover > 128;
     int al = r->al, sy = y + (r->h - 12) / 2;
-    if (p->arg == &rb->global_settings->shell_accent)
+    if (p->arg == &global_settings.shell_accent)
     {
         fill(x, sy, 12, 12, mix(C_BG, on ? C_ONSEL : C_ACCENT, al));
         if (on)
@@ -286,7 +290,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
 
     if (p->kind == P_HEADER)
     {
-        int i = rb->strlcpy(buf, it->name, sizeof(buf));
+        int i = strlcpy(buf, it->name, sizeof(buf));
         for (i = MIN(i, (int)sizeof(buf) - 1); i-- > 0;)
             if (buf[i] >= 'a' && buf[i] <= 'z')
                 buf[i] -= 'a' - 'A';
@@ -296,14 +300,14 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     if (p->kind == P_ACTION)
     {
         /* Rebuild asks first; Update says how far its scan is */
-        struct tagcache_stat *st = rb->tagcache_get_stat();
+        struct tagcache_stat *st = tagcache_get_stat();
         const char *v = ">";
         if (p->off == ACT_UPDATE)
         {
             v = st->ready ? "" : "Not ready";
             if (st->updating)
             {
-                rb->snprintf(buf, sizeof(buf), "%d files", st->processed_entries);
+                snprintf(buf, sizeof(buf), "%d files", st->processed_entries);
                 v = buf;
             }
         }
@@ -330,9 +334,9 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
     int count = 1, val = 0;
     if (s && !set_is(s, F_BOOL_SETTING))
     {
-        v = rb->option_get_valuestring(s, buf, sizeof(buf), *(int *)s->setting);
+        v = option_get_valuestring(s, buf, sizeof(buf), *(int *)s->setting);
         if (slides)
-            rb->get_setting_info_for_bar(s, 0, &count, &val);
+            get_setting_info_for_bar(s, 0, &count, &val);
     }
     int fr = count > 1 ? val * 256 / (count - 1) : 0;
     if (k == c->sel && slides && edit_p > 128)
@@ -345,7 +349,7 @@ static void draw_panel_row(struct column *c, int k, int ox, int y, int w, int h,
         return;
     }
     /* the widget on the right, the value left of it */
-    const struct user_settings *gs = rb->global_settings;
+    const struct user_settings *gs = &global_settings;
     struct row_part *t = r.trail;
     if (!s)
     {
@@ -576,22 +580,22 @@ static void at_scan(const struct column *c, int k, struct acnt *a)
     struct tagcache_search tcs;
     struct column t;
     char fn[MAX_PATH];
-    rb->memset(&t, 0, sizeof(t));
+    memset(&t, 0, sizeof(t));
     cat_filters(c, k, &t);
     a->n = a->tot = 0;
     a->gen = addt.gen;
-    if (rb->tagcache_search(&tcs, tag_title))
+    if (tagcache_search(&tcs, tag_title))
     {
         add_filters(&tcs, &t);
-        while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+        while (tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
         {
-            if (!rb->tagcache_retrieve(&tcs, tcs.idx_id, tag_filename, fn, sizeof(fn))
+            if (!tagcache_retrieve(&tcs, tcs.idx_id, tag_filename, fn, sizeof(fn))
                 || a->tot == 0xffff)
                 continue;
             a->tot++;
             a->n += at_find(fn) >= 0;
         }
-        rb->tagcache_search_finish(&tcs);
+        tagcache_search_finish(&tcs);
     }
     addt.scan_us = NOW_US();
 }
@@ -856,7 +860,7 @@ void draw_column(struct column *c, const struct slotpos *sa,
                         ? RP_CUSTOM : RP_SPACE,
                 .w = ew, .draw = list_state };
         /* the language in use, checked */
-        if (c->kind == K_LANGS && !rb->strcmp(it->file, rb->global_settings->lang_file))
+        if (c->kind == K_LANGS && !strcmp(it->file, global_settings.lang_file))
             r.trail[0] = (struct row_part){ .kind = RP_CUSTOM, .w = CHECK_W,
                                             .draw = list_check };
         int ck = row_check(c, k);
@@ -901,7 +905,7 @@ void draw_column(struct column *c, const struct slotpos *sa,
 /* the focused list at rest, nothing over it: its text may scroll */
 static bool row_scrolls(const struct column *c)
 {
-    if (!rb->global_settings->shell_scroll || ui.tk_on || ui.view || vol_shown || ui.qs_open
+    if (!global_settings.shell_scroll || ui.tk_on || ui.view || vol_shown || ui.qs_open
         || lift.c || ui.editing || col_moving(c))
         return false;
     if (ui.np_open)

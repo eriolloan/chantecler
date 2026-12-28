@@ -17,7 +17,10 @@ code that relies on it — say so in the commit.
 
 1. **The interface lives in the core under `HAVE_SHELL`** and replaces
    the root menu, the System screen and the WPS. A plugin cannot own
-   the whole lifecycle (boot, USB, shutdown); the core can.
+   the whole lifecycle (boot, USB, shutdown); the core can. It calls
+   the core by name, as any core file does: the plugin table is a
+   loader's artefact, not its interface, and with direct calls the
+   linker sees what the interface uses.
 2. **Legal text stays off the firmware.** Licences are read from
    `.rockbox/docs/` at run time; the GPL attribution to Rockbox must
    never be removed by the fork's renaming.

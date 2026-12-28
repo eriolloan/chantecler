@@ -48,19 +48,19 @@ static void album_artists(struct column *c)
 {
     struct tagcache_search tcs;
     int left = c->count;
-    if (!left || !rb->tagcache_search(&tcs, tag_title))
+    if (!left || !tagcache_search(&tcs, tag_title))
         return;
     /* a filtered list's tracks only: another artist's album of the same
        name must not name this one's artist (nor key its cover) */
     add_filters(&tcs, c);
-    while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (left && tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
     {
         if (!entry_tag(&tcs, tag_album, fn_buf, sizeof(fn_buf)))
             continue;
         int lo = 0, hi = c->count - 1, k = -1;     /* the list is sorted by name */
         while (lo <= hi)
         {
-            int m = (lo + hi) / 2, r = rb->strcasecmp(fn_buf, c->items[m].name);
+            int m = (lo + hi) / 2, r = strcasecmp(fn_buf, c->items[m].name);
             if (!r) { k = m; break; }
             if (r < 0) hi = m - 1; else lo = m + 1;
         }
@@ -73,7 +73,7 @@ static void album_artists(struct column *c)
             c->items[k].sub = "";
         left--;
     }
-    rb->tagcache_search_finish(&tcs);
+    tagcache_search_finish(&tcs);
 }
 
 
@@ -99,31 +99,31 @@ bool load_tags(struct column *c)
                             || c->filt_tag[0] == tag_virt_canonicalartist);
     c->two = all_albums || genre_tracks;
 
-    if (!rb->tagcache_search(&tcs, tag_of[c->kind]))
+    if (!tagcache_search(&tcs, tag_of[c->kind]))
         return false;
     add_filters(&tcs, c);
     if (c->nfilt)
-        rb->tagcache_search_set_uniqbuf(&tcs, uniqbuf, sizeof(uniqbuf));
+        tagcache_search_set_uniqbuf(&tcs, uniqbuf, sizeof(uniqbuf));
 
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
     {
         struct item *it = arena_items(a, 1);
         if (!it)
             break;
-        rb->memset(it, 0, sizeof(*it));
+        memset(it, 0, sizeof(*it));
         it->name = arena_str(a, tcs.result);
         it->seek = tcs.result_seek;
         if (c->kind == K_TRACKS)
         {
-            long disc = rb->tagcache_get_numeric(&tcs, tag_discnumber);
-            long trk = rb->tagcache_get_numeric(&tcs, tag_tracknumber);
+            long disc = tagcache_get_numeric(&tcs, tag_discnumber);
+            long trk = tagcache_get_numeric(&tcs, tag_tracknumber);
             it->sort = (disc > 0 ? disc : 0) * 1000 + (trk > 0 ? trk : 0);
-            if (rb->tagcache_retrieve(&tcs, tcs.idx_id, tag_filename, fn_buf, sizeof(fn_buf)))
+            if (tagcache_retrieve(&tcs, tcs.idx_id, tag_filename, fn_buf, sizeof(fn_buf)))
             {
                 it->file = arena_str(a, fn_buf);
                 /* no title tag: the file's name, as Now Playing shows it */
-                if (it->file && it->name && !rb->strcmp(it->name, UNTAGGED))
-                    it->name = rb->strrchr(it->file, '/') + 1;
+                if (it->file && it->name && !strcmp(it->name, UNTAGGED))
+                    it->name = strrchr(it->file, '/') + 1;
             }
         }
         if (genre_tracks)
@@ -133,9 +133,9 @@ bool load_tags(struct column *c)
                 it->key = album_key(fn_buf,
                     entry_tag(&tcs, tag_albumartist, sub_buf, sizeof(sub_buf))
                     || entry_tag(&tcs, tag_artist, sub_buf, sizeof(sub_buf)) ? sub_buf : "");
-            int n = entry_tag(&tcs, tag_artist, sub_buf, TAG_MAXLEN) ? (int)rb->strlen(sub_buf) : 0;
+            int n = entry_tag(&tcs, tag_artist, sub_buf, TAG_MAXLEN) ? (int)strlen(sub_buf) : 0;
             if (n)
-                n += rb->strlcpy(sub_buf + n, " \xc2\xb7 ", sizeof(sub_buf) - n);
+                n += strlcpy(sub_buf + n, " \xc2\xb7 ", sizeof(sub_buf) - n);
             if (!entry_tag(&tcs, tag_album, sub_buf + n, sizeof(sub_buf) - n))
                 sub_buf[n ? n - 4 : 0] = '\0';
             it->sub = arena_str(a, sub_buf);
@@ -147,10 +147,10 @@ bool load_tags(struct column *c)
         }
         c->count++;
     }
-    rb->tagcache_search_finish(&tcs);
+    tagcache_search_finish(&tcs);
     if (c->kind == K_GENRES)
         genres_merge(c);
-    rb->qsort(c->items, c->count, sizeof(struct item),
+    qsort(c->items, c->count, sizeof(struct item),
               genre_tracks ? cmp_genre_track : c->kind == K_TRACKS ? cmp_track : cmp_name);
     if (c->kind == K_ALBUMS)
     {
@@ -176,14 +176,14 @@ bool load_tags(struct column *c)
 const char *db_rel(const char *path)
 {
 #ifdef HAVE_MULTIVOLUME
-    rb->path_strip_volume(path, &path, false);
+    path_strip_volume(path, &path, false);
 #endif
     return path;
 }
 
 bool is_episode(const char *path)
 {
-    return !rb->strncasecmp(db_rel(path), "/podcasts/", 10);
+    return !strncasecmp(db_rel(path), "/podcasts/", 10);
 }
 
 /* episodes marked played or unplayed this session: the database takes
@@ -204,14 +204,14 @@ int ep_mark_find(int idx)
 void ep_read(struct tagcache_search *tcs, const char *path,
                     const struct mp3entry *cur, struct epinfo *e)
 {
-    long offset = rb->tagcache_get_numeric(tcs, tag_lastoffset);
-    e->at = rb->tagcache_get_numeric(tcs, tag_lastelapsed);
-    e->last = rb->tagcache_get_numeric(tcs, tag_lastplayed);
-    e->mtime = rb->tagcache_get_numeric(tcs, tag_mtime);
-    e->len = rb->tagcache_get_numeric(tcs, tag_length);
-    bool live = cur && !rb->strcasecmp(db_rel(cur->path), db_rel(path));
+    long offset = tagcache_get_numeric(tcs, tag_lastoffset);
+    e->at = tagcache_get_numeric(tcs, tag_lastelapsed);
+    e->last = tagcache_get_numeric(tcs, tag_lastplayed);
+    e->mtime = tagcache_get_numeric(tcs, tag_mtime);
+    e->len = tagcache_get_numeric(tcs, tag_length);
+    bool live = cur && !strcasecmp(db_rel(cur->path), db_rel(path));
     /* the playing episode marked played shows played while it plays on */
-    bool marked = live && tcs->idx_id == rb->tagtree_marked_played();
+    bool marked = live && tcs->idx_id == tagtree_marked_played();
     int m = ep_mark_find(tcs->idx_id);
     if (m >= 0 && live && !marked)
     {
@@ -231,7 +231,7 @@ void ep_read(struct tagcache_search *tcs, const char *path,
         e->last = LONG_MAX;
     }
     e->state = e->at > 0 || offset > 0 ? EP_PROG
-             : rb->tagcache_get_numeric(tcs, tag_playcount) > 0 ? EP_DONE : EP_NEW;
+             : tagcache_get_numeric(tcs, tag_playcount) > 0 ? EP_DONE : EP_NEW;
 }
 
 static struct fwcache {
@@ -252,8 +252,8 @@ static bool fw_is(int kind, const char *path)
 bool fw_cold(int kind)
 {
     struct fwcache *fc = &fw_cache[kind];
-    return !rb->tagcache_is_in_ram() || !fc->ok
-           || rb->tagcache_get_stat()->total_entries != fc->total;
+    return !tagcache_is_in_ram() || !fc->ok
+           || tagcache_get_stat()->total_entries != fc->total;
 }
 
 /* the database changed under them: every walk starts over */
@@ -268,12 +268,12 @@ void fw_forget(void)
 bool fw_begin(struct fwalk *w, int kind, struct tagcache_search *tcs, struct fwlist *l)
 {
     struct fwcache *fc = &fw_cache[kind];
-    if (!rb->tagcache_search(tcs, tag_filename))
+    if (!tagcache_search(tcs, tag_filename))
         return false;
     w->tcs = tcs;
     w->kind = kind;
     w->i = 0;
-    w->total = rb->tagcache_get_stat()->total_entries;
+    w->total = tagcache_get_stat()->total_entries;
     w->cached = fc->ok && w->total == fc->total;
     w->done = false;
     if (w->cached)
@@ -306,11 +306,11 @@ bool fw_next_in(struct fwalk *w, unsigned long t0, unsigned long budget_us,
     {
         if (w->i >= l->n)
             return false;
-        rb->strlcpy(tcs_buf, l->pool + l->off[w->i], sizeof(tcs_buf));
+        strlcpy(tcs_buf, l->pool + l->off[w->i], sizeof(tcs_buf));
         tcs->idx_id = l->ids[w->i++];
         return true;
     }
-    while (rb->tagcache_get_next(tcs, tcs_buf, sizeof(tcs_buf)))
+    while (tagcache_get_next(tcs, tcs_buf, sizeof(tcs_buf)))
     {
         if (!fw_is(w->kind, tcs_buf))
         {
@@ -321,12 +321,12 @@ bool fw_next_in(struct fwalk *w, unsigned long t0, unsigned long budget_us,
             }
             continue;
         }
-        size_t len = rb->strlen(tcs_buf) + 1;
+        size_t len = strlen(tcs_buf) + 1;
         if (l->n < FW_IDS && l->used + len <= FW_POOL)
         {
             l->ids[l->n] = tcs->idx_id;
             l->off[l->n] = l->used;
-            rb->memcpy(l->pool + l->used, tcs_buf, len);
+            memcpy(l->pool + l->used, tcs_buf, len);
             l->used += len;
             l->n++;
         }
@@ -349,15 +349,15 @@ void fw_end(struct fwalk *w)
 {
     struct fwcache *fc = &fw_cache[w->kind];
     struct fwlist *l = w->l;
-    rb->tagcache_search_finish(w->tcs);
+    tagcache_search_finish(w->tcs);
     if (w->cached || !w->done || l->full
-        || rb->tagcache_get_stat()->total_entries != w->total)
+        || tagcache_get_stat()->total_entries != w->total)
         return;
     if (l != &fc->l)
     {
-        rb->memcpy(fc->l.ids, l->ids, l->n * sizeof(int32_t));
-        rb->memcpy(fc->l.off, l->off, l->n * sizeof(uint16_t));
-        rb->memcpy(fc->l.pool, l->pool, l->used);
+        memcpy(fc->l.ids, l->ids, l->n * sizeof(int32_t));
+        memcpy(fc->l.off, l->off, l->n * sizeof(uint16_t));
+        memcpy(fc->l.pool, l->pool, l->used);
         fc->l.n = l->n;
         fc->l.used = l->used;
         fc->l.full = false;
@@ -381,17 +381,17 @@ uint32_t ep_key(const char *path) { return pod_key(name_key(db_rel(path)), 2); }
 uint32_t ep_untagged(const char *path, const char *artist, char *buf, size_t n)
 {
     char dir[MAX_PATH];
-    rb->strlcpy(dir, db_rel(path), sizeof(dir));
-    *rb->strrchr(dir, '/') = '\0';
-    bool loose = !rb->strcasecmp(dir, "/podcasts");
+    strlcpy(dir, db_rel(path), sizeof(dir));
+    *strrchr(dir, '/') = '\0';
+    bool loose = !strcasecmp(dir, "/podcasts");
     if (loose && artist && artist[0] && artist[0] != '<')
     {
         if (buf)
-            rb->strlcpy(buf, artist, n);
+            strlcpy(buf, artist, n);
         return pod_key(name_key(artist) ^ 0x40000000u, 1);
     }
     if (buf)
-        rb->strlcpy(buf, loose ? LOOSE_SHOW : rb->strrchr(dir, '/') + 1, n);
+        strlcpy(buf, loose ? LOOSE_SHOW : strrchr(dir, '/') + 1, n);
     return pod_key(name_key(dir) ^ 0x80000000u, 1);
 }
 
@@ -441,7 +441,7 @@ void track_cover(const struct mp3entry *id3, uint32_t *key, uint32_t *show)
 static int cmp_newest(const void *a, const void *b)
 {
     const struct item *x = a, *y = b;
-    return x->seek != y->seek ? (y->seek > x->seek ? 1 : -1) : rb->strcasecmp(x->name, y->name);
+    return x->seek != y->seek ? (y->seek > x->seek ? 1 : -1) : strcasecmp(x->name, y->name);
 }
 
 int32_t clamp32(long v) { return v > INT32_MAX ? INT32_MAX : (int32_t)v; }
@@ -484,7 +484,7 @@ bool load_shows(struct column *c)
             struct item *it = n <= POD_SHOWS ? arena_items(a, 1) : NULL;
             if (!it)
                 continue;
-            rb->memset(it, 0, sizeof(*it));
+            memset(it, 0, sizeof(*it));
             it->name = arena_str(a, sub_buf);
             it->file = arena_str(a, tcs_buf);
             it->key = key;
@@ -510,11 +510,11 @@ bool load_shows(struct column *c)
             {
                 ip_last[1] = ip_last[0];
                 ip_key[1] = ip_key[0];
-                rb->strcpy(ip_path[1], ip_path[0]);
+                strcpy(ip_path[1], ip_path[0]);
             }
             ip_last[s] = e.last;
             ip_key[s] = key;
-            rb->strlcpy(ip_path[s], tcs_buf, MAX_PATH);
+            strlcpy(ip_path[s], tcs_buf, MAX_PATH);
         }
     }
     fw_end(&w);
@@ -523,13 +523,13 @@ bool load_shows(struct column *c)
         struct item *it = &c->items[k];
         int u = unread[it->sort], t = total[it->sort];
         if (u)
-            rb->snprintf(buf, sizeof(buf), "%d unplayed", u);
+            snprintf(buf, sizeof(buf), "%d unplayed", u);
         else
-            rb->snprintf(buf, sizeof(buf), "%d episode%s", t, t == 1 ? "" : "s");
+            snprintf(buf, sizeof(buf), "%d episode%s", t, t == 1 ? "" : "s");
         it->sub = arena_str(a, buf);
     }
     struct item *ip = &c->items[0];
-    rb->memset(ip, 0, sizeof(*ip));
+    memset(ip, 0, sizeof(*ip));
     if (prog)
     {
         ip->key = ip_key[0];
@@ -538,17 +538,17 @@ bool load_shows(struct column *c)
             ip->key2 = ip_key[1];
         ip->sort = -1;                  /* not a show */
     }
-    rb->qsort(c->items + 1, n - 1, sizeof(struct item), cmp_newest);
+    qsort(c->items + 1, n - 1, sizeof(struct item), cmp_newest);
     if (prog)
     {
         ip->name = "In Progress";
-        rb->snprintf(buf, sizeof(buf), "%d episode%s", prog, prog == 1 ? "" : "s");
+        snprintf(buf, sizeof(buf), "%d episode%s", prog, prog == 1 ? "" : "s");
         ip->sub = arena_str(a, buf);
         c->count = n;
     }
     else
     {
-        rb->memmove(c->items, c->items + 1, (n - 1) * sizeof(struct item));
+        memmove(c->items, c->items + 1, (n - 1) * sizeof(struct item));
         a->items_used -= sizeof(struct item);
         c->count = n - 1;
     }
@@ -579,10 +579,10 @@ bool load_episodes(struct column *c)
         struct item *it = arena_items(a, 1);
         if (!it)
             break;
-        rb->memset(it, 0, sizeof(*it));
+        memset(it, 0, sizeof(*it));
         it->file = arena_str(a, tcs_buf);
         it->name = entry_tag(&tcs, tag_title, fn_buf, sizeof(fn_buf))
-                   ? arena_str(a, fn_buf) : it->file ? rb->strrchr(it->file, '/') + 1 : NULL;
+                   ? arena_str(a, fn_buf) : it->file ? strrchr(it->file, '/') + 1 : NULL;
         it->key = key;
         it->sort = e.state;
         it->idx = tcs.idx_id;
@@ -592,15 +592,15 @@ bool load_episodes(struct column *c)
         /* under way: how long is left; across the shows, whose it is */
         int m = 0;
         if (!c->show)
-            m = rb->snprintf(buf, sizeof(buf), "%s \xc2\xb7 ", sub_buf);
+            m = snprintf(buf, sizeof(buf), "%s \xc2\xb7 ", sub_buf);
         m = MIN(m, (int)sizeof(buf) - 1);
         if (e.state == EP_PROG)
-            rb->snprintf(buf + m, sizeof(buf) - m, "%ld min left",
+            snprintf(buf + m, sizeof(buf) - m, "%ld min left",
                          (MAX(0, e.len - e.at) + 59999) / 60000);
         else if (e.state == EP_DONE)
-            rb->snprintf(buf + m, sizeof(buf) - m, "Played");
+            snprintf(buf + m, sizeof(buf) - m, "Played");
         else
-            rb->snprintf(buf + m, sizeof(buf) - m, "%ld min", (e.len + 59999) / 60000);
+            snprintf(buf + m, sizeof(buf) - m, "%ld min", (e.len + 59999) / 60000);
         it->sub = arena_str(a, buf);
         if (!it->name || !it->file || !it->sub)
         {
@@ -610,7 +610,7 @@ bool load_episodes(struct column *c)
         c->count++;
     }
     fw_end(&w);
-    rb->qsort(c->items, c->count, sizeof(struct item), cmp_newest);
+    qsort(c->items, c->count, sizeof(struct item), cmp_newest);
     return c->count > 0;
 }
 
@@ -632,23 +632,23 @@ struct arena barena = { bk_mem, sizeof(bk_mem), 0, 0 };
 
 bool is_book_file(const char *path)
 {
-    return !rb->strncasecmp(db_rel(path), "/audiobooks/", 12);
+    return !strncasecmp(db_rel(path), "/audiobooks/", 12);
 }
 
 /* a file straight in /Podcasts or /Audiobooks, in no folder of its own */
 bool loose_file(const char *path)
 {
     path = db_rel(path);
-    const char *sl = rb->strrchr(path, '/');
+    const char *sl = strrchr(path, '/');
     int n = sl - path;
-    return (n == 9 && !rb->strncasecmp(path, "/podcasts", 9))
-        || (n == 11 && !rb->strncasecmp(path, "/audiobooks", 11));
+    return (n == 9 && !strncasecmp(path, "/podcasts", 9))
+        || (n == 11 && !strncasecmp(path, "/audiobooks", 11));
 }
 
 static bool is_m4b(const char *path)
 {
-    const char *dot = rb->strrchr(path, '.');
-    return dot && !rb->strcasecmp(dot, ".m4b");
+    const char *dot = strrchr(path, '.');
+    return dot && !strcasecmp(dot, ".m4b");
 }
 
 /* a file's book: its key, which is its cover's too, and its title in buf;
@@ -657,22 +657,22 @@ uint32_t book_of(const char *path, const char *album, char *buf, size_t n)
 {
     char dir[MAX_PATH];
     path = db_rel(path);
-    rb->strlcpy(dir, path, sizeof(dir));
-    char *sl = rb->strrchr(dir, '/');
+    strlcpy(dir, path, sizeof(dir));
+    char *sl = strrchr(dir, '/');
     *sl = '\0';
     bool tagged = album && album[0];
-    bool own = is_m4b(path) || (!tagged && !rb->strcasecmp(dir, "/audiobooks"));
+    bool own = is_m4b(path) || (!tagged && !strcasecmp(dir, "/audiobooks"));
     if (tagged)
-        rb->strlcpy(buf, album, n);
+        strlcpy(buf, album, n);
     else if (own)
     {
-        rb->strlcpy(buf, sl + 1, n);
-        char *dot = rb->strrchr(buf, '.');
+        strlcpy(buf, sl + 1, n);
+        char *dot = strrchr(buf, '.');
         if (dot && dot != buf)
             *dot = '\0';
     }
     else
-        rb->strlcpy(buf, rb->strrchr(dir, '/') + 1, n);
+        strlcpy(buf, strrchr(dir, '/') + 1, n);
     if (own)
         return pod_key(name_key(path), 4);
     if (tagged)
@@ -710,11 +710,11 @@ void dur_str(char *buf, size_t n, long ms)
 {
     long m = (MAX(0, ms) + 59999) / 60000;
     if (m < 60)
-        rb->snprintf(buf, n, "%ld min", m);
+        snprintf(buf, n, "%ld min", m);
     else if (m % 60)
-        rb->snprintf(buf, n, "%ld h %ld min", m / 60, m % 60);
+        snprintf(buf, n, "%ld h %ld min", m / 60, m % 60);
     else
-        rb->snprintf(buf, n, "%ld h", m / 60);
+        snprintf(buf, n, "%ld h", m / 60);
 }
 
 /* under way first, the one heard last on top, then by title */
@@ -726,7 +726,7 @@ static int cmp_books(const void *a, const void *b)
         return py - px;
     if (px && x->seek != y->seek)
         return y->seek > x->seek ? 1 : -1;
-    return rb->strcasecmp(x->name, y->name);
+    return strcasecmp(x->name, y->name);
 }
 
 /* the books, each with how long is left of how long it is; under way
@@ -757,7 +757,7 @@ bool load_books(struct column *c)
             struct item *it = k < BOOKS_MAX ? arena_items(a, 1) : NULL;
             if (!it)
                 continue;
-            rb->memset(it, 0, sizeof(*it));
+            memset(it, 0, sizeof(*it));
             it->name = arena_str(a, fn_buf);
             it->file = arena_str(a, tcs_buf);
             if (entry_tag(&tcs, tag_albumartist, sub_buf, sizeof(sub_buf))
@@ -784,7 +784,7 @@ bool load_books(struct column *c)
     fw_end(&w);
     for (int k = 0; k < c->count; k++)
         c->items[k].sort = !(heard[k] & 1) ? EP_NEW : !(heard[k] & 2) ? EP_DONE : EP_PROG;
-    rb->qsort(c->items, c->count, sizeof(struct item), cmp_books);
+    qsort(c->items, c->count, sizeof(struct item), cmp_books);
     return c->count > 0;
 }
 
@@ -804,7 +804,7 @@ static int nat_cmp(const char *a, const char *b)
             while (IS_DIGIT(b[lb])) lb++;
             if (la != lb)
                 return la - lb;
-            int r = rb->strncmp(a, b, la);
+            int r = strncmp(a, b, la);
             if (r)
                 return r;
             a += la;
@@ -828,7 +828,7 @@ static int cmp_chapters(const void *a, const void *b)
     const struct item *x = a, *y = b;
     if (x->seek != y->seek)
         return x->seek < y->seek ? -1 : 1;
-    return nat_cmp(rb->strrchr(x->file, '/') + 1, rb->strrchr(y->file, '/') + 1);
+    return nat_cmp(strrchr(x->file, '/') + 1, strrchr(y->file, '/') + 1);
 }
 
 /* a book of one file: the chapters it holds in its row's place, the
@@ -843,15 +843,15 @@ static void file_chapters(struct column *c)
     static bool cue_ok;
     struct cuesheet_file cf;
     struct item one = c->items[0];
-    if (rb->strcmp(cue_of, one.file))
+    if (strcmp(cue_of, one.file))
     {
-        int fd = rb->open(one.file, O_RDONLY);
+        int fd = open(one.file, O_RDONLY);
         if (fd < 0)
             return;
-        bool ok = rb->get_metadata(&id3, fd, one.file);
-        rb->close(fd);
-        cue_ok = ok && rb->look_for_cuesheet_file(&id3, &cf) && rb->parse_cuesheet(&cf, &cue);
-        rb->strlcpy(cue_of, one.file, sizeof(cue_of));
+        bool ok = get_metadata(&id3, fd, one.file);
+        close(fd);
+        cue_ok = ok && look_for_cuesheet_file(&id3, &cf) && parse_cuesheet(&cf, &cue);
+        strlcpy(cue_of, one.file, sizeof(cue_of));
     }
     if (!cue_ok || cue.track_count < 2 || !arena_items(c->ar, cue.track_count - 1))
         return;
@@ -869,7 +869,7 @@ static void file_chapters(struct column *c)
         const char *t = cue_str(&cue, cue.tracks[i].title);
         if (!t[0])
         {
-            rb->snprintf(buf, sizeof(buf), "Chapter %d", i + 1);
+            snprintf(buf, sizeof(buf), "Chapter %d", i + 1);
             t = buf;
         }
         it->name = arena_str(c->ar, t);
@@ -912,12 +912,12 @@ bool load_chapters(struct column *c)
         struct item *it = arena_items(a, 1);
         if (!it)
             break;
-        rb->memset(it, 0, sizeof(*it));
+        memset(it, 0, sizeof(*it));
         it->file = arena_str(a, tcs_buf);
         it->name = entry_tag(&tcs, tag_title, fn_buf, sizeof(fn_buf))
-                   ? arena_str(a, fn_buf) : it->file ? rb->strrchr(it->file, '/') + 1 : NULL;
-        long disc = rb->tagcache_get_numeric(&tcs, tag_discnumber);
-        long trk = rb->tagcache_get_numeric(&tcs, tag_tracknumber);
+                   ? arena_str(a, fn_buf) : it->file ? strrchr(it->file, '/') + 1 : NULL;
+        long disc = tagcache_get_numeric(&tcs, tag_discnumber);
+        long trk = tagcache_get_numeric(&tcs, tag_tracknumber);
         it->seek = (disc > 0 ? disc : 0) * 1000 + (trk > 0 ? trk : 0);
         it->key = c->show;
         it->sort = e.state;
@@ -932,7 +932,7 @@ bool load_chapters(struct column *c)
         c->count++;
     }
     fw_end(&w);
-    rb->qsort(c->items, c->count, sizeof(struct item), cmp_chapters);
+    qsort(c->items, c->count, sizeof(struct item), cmp_chapters);
     for (int i = 0; i < c->count; i++)
         c->items[i].seek = -1;      /* a whole file: no place in it */
     if (c->count == 1)
@@ -940,10 +940,10 @@ bool load_chapters(struct column *c)
     /* files all titled alike, the book's name often: numbered instead */
     bool same = c->count > 1;
     for (int i = 1; same && i < c->count; i++)
-        same = !rb->strcmp(c->items[i].name, c->items[0].name);
+        same = !strcmp(c->items[i].name, c->items[0].name);
     for (int i = 0; same && i < c->count; i++)
     {
-        rb->snprintf(buf, sizeof(buf), "Chapter %d", i + 1);
+        snprintf(buf, sizeof(buf), "Chapter %d", i + 1);
         const char *s = arena_str(a, buf);
         if (s)
             c->items[i].name = s;
@@ -954,7 +954,7 @@ bool load_chapters(struct column *c)
 /* bcol takes book key's chapters */
 void bcol_load(uint32_t key)
 {
-    rb->memset(&bcol, 0, sizeof(bcol));
+    memset(&bcol, 0, sizeof(bcol));
     bcol.kind = K_CHAPTERS;
     bcol.ar = &barena;
     bcol.show = key;
@@ -980,7 +980,7 @@ void bcol_copy(const struct column *s)
         struct item *it = &bcol.items[i];
         *it = s->items[i];
         it->name = arena_str(a, it->name);
-        it->file = i && !rb->strcmp(s->items[i].file, s->items[i - 1].file)
+        it->file = i && !strcmp(s->items[i].file, s->items[i - 1].file)
                    ? bcol.items[i - 1].file : arena_str(a, it->file);
         if (!it->name || !it->file)
             break;
@@ -997,7 +997,7 @@ int chapter_at(const struct column *c, const struct mp3entry *cur, long el)
     const char *path = db_rel(cur->path);
     if (c->items[0].seek >= 0)
     {
-        if (rb->strcasecmp(db_rel(c->items[0].file), path))
+        if (strcasecmp(db_rel(c->items[0].file), path))
             return -1;
         int k = 0;
         while (k + 1 < c->count && c->items[k + 1].seek <= el)
@@ -1005,7 +1005,7 @@ int chapter_at(const struct column *c, const struct mp3entry *cur, long el)
         return k;
     }
     for (int k = 0; k < c->count; k++)
-        if (!rb->strcasecmp(db_rel(c->items[k].file), path))
+        if (!strcasecmp(db_rel(c->items[k].file), path))
             return k;
     return -1;
 }
@@ -1050,12 +1050,12 @@ void left_str(char *buf, size_t n, int state, long ms, bool book)
 {
     if (state == EP_DONE)
     {
-        rb->strlcpy(buf, book ? "Finished" : "Played", n);
+        strlcpy(buf, book ? "Finished" : "Played", n);
         return;
     }
     dur_str(buf, n, ms);
     if (state == EP_PROG)
-        rb->strlcat(buf, " left", n);
+        strlcat(buf, " left", n);
 }
 
 /* the second line of a row; books and chapters say where they stand,
@@ -1071,7 +1071,7 @@ const char *row_sub(const struct column *c, const struct item *it, char *buf, si
         return it->sub;
     int m = 0;
     if (it->sub && it->sub[0])
-        m = MIN(rb->snprintf(buf, n, "%s \xc2\xb7 ", it->sub), (int)n - 1);
+        m = MIN(snprintf(buf, n, "%s \xc2\xb7 ", it->sub), (int)n - 1);
     left_str(buf + m, n - m, it->sort, it->len, true);
     return buf;
 }

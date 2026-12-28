@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds and runs the fork's host tests: the shell's pure logic, compiled
-# natively against the real headers, with a fake rb table under it.
+# natively against the real headers, with the core's functions it calls
+# defined by fake.c under it.
 #
 # Usage: tests/run.sh [name ...]       (default: every t_*.c here)
 # Exit 0 all passed, 1 a failure, 2 the harness could not build.

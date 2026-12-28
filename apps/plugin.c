@@ -97,15 +97,10 @@ static void plugin_tsr(int (*exit_callback)(bool));
 
 extern struct battery_tables_t device_battery_tables; /* powermgmt.c */
 
-#if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
-#include "piezo.h"
-#endif
-
 #ifdef HAVE_PLUGIN_CHECK_OPEN_CLOSE
 /* File handle leak prophylaxis */
 #include "bitarray.h"
 #include "file_internal.h" /* for MAX_OPEN_FILES */
-#include "cuesheet.h"
 
 #define PCOC_WRAPPER(_x_)   WRAPPER(_x_)
 
@@ -443,7 +438,6 @@ static const struct plugin_api rockbox_api = {
     FS_PREFIX(remove),
     FS_PREFIX(rename),
     FS_PREFIX(ftruncate),
-    FS_PREFIX(fsync),
     FS_PREFIX(ffilesize),
     fdprintf,
     read_line,
@@ -724,7 +718,6 @@ static const struct plugin_api rockbox_api = {
     tagcache_search_set_uniqbuf,
     tagcache_search_add_filter,
     tagcache_get_next,
-    tagcache_find_index,
     tagcache_retrieve,
     tagcache_search_finish,
     tagcache_get_numeric,
@@ -909,23 +902,6 @@ static const struct plugin_api rockbox_api = {
 #ifdef HAVE_HW_VIDEO_DISPLAY
     &target_hw_video_display_api,
 #endif
-#if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
-    piezo_button_beep,
-#endif
-    option_get_valuestring,
-    get_setting_info_for_bar,
-#if defined(HAVE_QUICKSCREEN) || defined(HAVE_RECORDING) || defined(HAVE_TOUCHSCREEN)
-    option_select_next_val,
-#endif
-    panel_step_setting,
-#ifdef HAVE_TAGCACHE
-    tagcache_update_numeric,
-    path_matches_autoresume,
-    tagtree_mark_played,
-    tagtree_marked_played,
-#endif
-    look_for_cuesheet_file,
-    parse_cuesheet,
 };
 
 static int plugin_buffer_handle;
@@ -1171,11 +1147,6 @@ size_t plugin_reserve_buffer(size_t buffer_size)
     }
 
     return (PLUGIN_BUFFER_SIZE - locked_size);
-}
-
-const struct plugin_api *plugin_get_api(void)
-{
-    return &rockbox_api;
 }
 
 /* Returns a pointer to the portion of the plugin buffer that is not already

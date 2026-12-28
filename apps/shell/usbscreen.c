@@ -32,6 +32,8 @@
 #include "bitmaps/usb_dock.h"
 #include "shell/toast_art.h"    /* the battery's marks */
 #include "powermgmt.h"
+#include "power.h"
+#include "backlight.h"
 #include "rolo.h"
 
 /* ---------- the USB screen, drawn for the core's (usb_screen.c) ---------- */
@@ -68,9 +70,9 @@ static int usb_min, usb_lvl, usb_font = -1, usb_state = USB_NONE;
 
 static void usb_bar(void)
 {
-    struct tm *tm = rb->get_time();
+    struct tm *tm = get_time();
     usb_min = tm ? tm->tm_min : -1;
-    usb_lvl = rb->battery_level();
+    usb_lvl = battery_level();
     draw_statusbar(LCD_WIDTH);
 }
 
@@ -197,10 +199,10 @@ static void usb_frame(int state, long t)
             {
                 /* the title's size is this screen's only */
                 int tf = usb_font >= 0 ? usb_font : fonts[F_TITLE], w;
-                rb->font_getstringsize((const unsigned char *)pt->s, &w, NULL, tf);
-                rb->lcd_setfont(tf);
-                rb->lcd_set_foreground(mix(C_BG, C_FG, p));
-                rb->lcd_putsxy((LCD_WIDTH - w) / 2, pt->y + dy,
+                font_getstringsize((const unsigned char *)pt->s, &w, NULL, tf);
+                screen_helper_setfont(tf);
+                lcd_set_foreground(mix(C_BG, C_FG, p));
+                lcd_putsxy((LCD_WIDTH - w) / 2, pt->y + dy,
                                (const unsigned char *)pt->s);
                 break;
             }
@@ -234,8 +236,8 @@ static void usb_play(int to)
             usb_frame(usb_state, back - t);
         else
             usb_frame(to, MIN(t - back, T_USB_STATE));
-        rb->lcd_update_rect(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H);
-        rb->yield();
+        lcd_update_rect(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H);
+        yield();
     } while (t < back + T_USB_STATE);
     boost(&usb_up, false);
     usb_state = to;
@@ -245,12 +247,12 @@ bool shell_usb_begin(void)
 {
     if (!shell_up)
         return false;
-    rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
-    rb->lcd_set_viewport(&vp_full);
+    viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
+    lcd_set_viewport(&vp_full);
     use_full();
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
     usb_bar();
-    usb_font = rb->font_load(big_font_files[font_theme]);
+    usb_font = font_load(big_font_files[font_theme]);
     if (!ntick)
         tick_init();
     /* every glyph drawn once, cached while the font files are still
@@ -259,8 +261,8 @@ bool shell_usb_begin(void)
     usb_frame(USB_STOPPED, T_USB_STATE);
     text_w("0123456789:%", F_CAP);
     fill(0, SB_H, LCD_WIDTH, LCD_HEIGHT - SB_H, C_BG);
-    rb->lcd_update();
-    rb->backlight_on();
+    lcd_update();
+    backlight_on();
     return true;
 }
 
@@ -274,35 +276,35 @@ void shell_usb_stopped(bool stopped)
     int to = stopped ? USB_STOPPED : USB_IN;
     if (to == usb_state)
         return;
-    rb->backlight_on();
+    backlight_on();
     usb_play(to);
 }
 
 void shell_usb_end(void)
 {
     if (usb_font >= 0)
-        rb->font_unload(usb_font);
+        font_unload(usb_font);
     usb_font = -1;
     usb_state = USB_NONE;
 }
 
 void shell_usb_tick(void)
 {
-    struct tm *tm = rb->get_time();
-    if ((tm ? tm->tm_min : -1) == usb_min && rb->battery_level() == usb_lvl)
+    struct tm *tm = get_time();
+    if ((tm ? tm->tm_min : -1) == usb_min && battery_level() == usb_lvl)
         return;
     usb_bar();
-    rb->lcd_update_rect(0, 0, LCD_WIDTH, SB_H);
+    lcd_update_rect(0, 0, LCD_WIDTH, SB_H);
 }
 
 /* the big title the USB and battery screens share, centred */
 void big_title(int f, const char *s, int y, unsigned c)
 {
     int tf = f >= 0 ? f : fonts[F_TITLE], w;
-    rb->font_getstringsize((const unsigned char *)s, &w, NULL, tf);
-    rb->lcd_setfont(tf);
-    rb->lcd_set_foreground(c);
-    rb->lcd_putsxy((LCD_WIDTH - w) / 2, y, (const unsigned char *)s);
+    font_getstringsize((const unsigned char *)s, &w, NULL, tf);
+    screen_helper_setfont(tf);
+    lcd_set_foreground(c);
+    lcd_putsxy((LCD_WIDTH - w) / 2, y, (const unsigned char *)s);
 }
 
 /* ---------- restart after an update ---------- */
@@ -333,7 +335,7 @@ static void upd_draw(struct tween *seg, int sel, unsigned long now)
     static const char *const lab[2] = { "Restart", "Later" };
     w_seg(HOME_X, UPD_SEG_Y, LCD_WIDTH - 2 * HOME_X, lab, 2, tw_at(seg, now), sel,
           256, 256);
-    rb->lcd_update();
+    lcd_update();
 }
 
 /* ROLO's steps: 0 loading, 1 loaded, 2 flushed, 3 jumping */
@@ -343,7 +345,7 @@ static void UNUSED_ATTR upd_progress(int step)
         upd_screen("Restarting", "Back in a few seconds", UPD_BAR_Y - 18);
     w_bar(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, 4, met->radius ? 2 : 0, step + 1, 4,
           C_SURFACE, C_ACCENT);
-    rb->lcd_update();
+    lcd_update();
 }
 
 /* General's Rebuild Library: playback stops, for the commit's memory and
@@ -357,12 +359,12 @@ static void UNUSED_ATTR upd_progress(int step)
 void lib_rebuild(void)
 {
     enum { PREPARING, WALKING, SAVING, FINISHING };
-    struct tagcache_stat *st = rb->tagcache_get_stat();
+    struct tagcache_stat *st = tagcache_get_stat();
     int n0 = st->rebuilds, stage = PREPARING;
-    rb->audio_stop();
+    audio_stop();
     tagcache_rebuild();
-    rb->button_clear_queue();
-    while ((st = rb->tagcache_get_stat())->rebuilds == n0)
+    button_clear_queue();
+    while ((st = tagcache_get_stat())->rebuilds == n0)
     {
         /* the walk is the core at work with no database left: a scan
            this waits behind still has one */
@@ -375,11 +377,11 @@ void lib_rebuild(void)
             stage = WALKING;
         char sub[32];
         int bar = stage == FINISHING ? 256 : 0;
-        rb->strlcpy(sub, stage == PREPARING ? "Preparing" : stage == SAVING ? "Saving"
+        strlcpy(sub, stage == PREPARING ? "Preparing" : stage == SAVING ? "Saving"
                          : "Finishing", sizeof(sub));
         if (stage == WALKING)
         {
-            rb->snprintf(sub, sizeof(sub), "%d files", st->processed_entries);
+            snprintf(sub, sizeof(sub), "%d files", st->processed_entries);
             bar = st->progress >= 0 ? st->progress * 128 / 100 : BAR_UNKNOWN;
         }
         else if (stage == SAVING)
@@ -388,16 +390,16 @@ void lib_rebuild(void)
         upd_screen("Rebuilding Library", sub, UPD_BAR_Y - 18);
         w_bar(UPD_BAR_X, UPD_BAR_Y, UPD_BAR_W, 4, met->radius ? 2 : 0,
               bar, 256, C_SURFACE, C_ACCENT);
-        rb->lcd_update();
-        rb->reset_poweroff_timer();
-        long b = rb->button_get_w_tmo(HZ / 10);
+        lcd_update();
+        reset_poweroff_timer();
+        long b = button_get_w_tmo(HZ / 10);
         if (b & SYS_EVENT)
-            rb->default_event_handler(b);
+            default_event_handler(b);
     }
     if (st->ready)
     {
         char n[24];
-        rb->snprintf(n, sizeof(n), "%d tracks", st->total_entries);
+        snprintf(n, sizeof(n), "%d tracks", st->total_entries);
         toast_show(TK_DONE, TI_KIND, "Library rebuilt", n);
     }
 }
@@ -411,19 +413,19 @@ int shell_ask_restart(void)
     struct tween seg;
     int sel = 0;
     tw_set(&seg, 0);
-    rb->backlight_on();
-    rb->button_clear_queue();
+    backlight_on();
+    button_clear_queue();
     for (;;)
     {
         unsigned long now = NOW_US();
         upd_draw(&seg, sel, now);
-        long b = rb->button_get_w_tmo(tw_moving(&seg, now) ? 1 : HZ);
+        long b = button_get_w_tmo(tw_moving(&seg, now) ? 1 : HZ);
         if (b == BUTTON_NONE)
             continue;
         if (b & SYS_EVENT)
         {
             /* plugged in again: asked again once it is out */
-            if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
+            if (default_event_handler(b) == SYS_USB_CONNECTED)
             {
                 sel = 1;
                 break;
@@ -498,7 +500,7 @@ static int charge_font = -1;
 /* full: the charger done, or the gauge at the top */
 static bool charge_full(int pct)
 {
-    return pct >= 100 || (pct >= 90 && !rb->charging_state());
+    return pct >= 100 || (pct >= 90 && !charging_state());
 }
 
 /* the level f 0..256 of the battery at x, y, vis 0..256: the full one cut
@@ -629,13 +631,13 @@ static void charge_frame(const struct charge *c, long t)
 /* the level now; false if it did not change */
 static bool charge_read(struct charge *c)
 {
-    int pct = clampi(rb->battery_level(), 0, 100);
+    int pct = clampi(battery_level(), 0, 100);
     char s[8];
-    rb->snprintf(s, sizeof(s), "%d%%", pct);
+    snprintf(s, sizeof(s), "%d%%", pct);
     int lvl = charge_full(pct) ? 256 : pct * 256 / 100;
-    if (lvl == c->lvl && !rb->strcmp(s, c->pct))
+    if (lvl == c->lvl && !strcmp(s, c->pct))
         return false;
-    rb->strlcpy(c->pct, s, sizeof(c->pct));
+    strlcpy(c->pct, s, sizeof(c->pct));
     c->lvl = lvl;
     return true;
 }
@@ -643,14 +645,14 @@ static bool charge_read(struct charge *c)
 /* until a button goes home; or it turns off */
 void charge_screen(void)
 {
-    if (rb->audio_status() & AUDIO_STATUS_PLAY)
-        rb->audio_pause();
+    if (audio_status() & AUDIO_STATUS_PLAY)
+        audio_pause();
     /* dark as soon as unplugged it would be */
-    rb->backlight_set_timeout_plugged(rb->global_settings->backlight_timeout);
-    rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
-    rb->lcd_set_viewport(&vp_full);
+    backlight_set_timeout_plugged(global_settings.backlight_timeout);
+    viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
+    lcd_set_viewport(&vp_full);
     use_full();
-    charge_font = rb->font_load(big_font_files[font_theme]);
+    charge_font = font_load(big_font_files[font_theme]);
 
     struct charge c = { .lvl = -1 };
     charge_read(&c);
@@ -660,7 +662,7 @@ void charge_screen(void)
     bool armed = false;     /* the press that turned it off let go */
     bool lit_press = false; /* a button went down with the screen lit */
     bool off = false, asked = false;
-    long poll = *rb->current_tick + HZ;
+    long poll = current_tick + HZ;
     for (;;)
     {
         long t = (long)((NOW_US() - t0) / 1000);
@@ -668,21 +670,21 @@ void charge_screen(void)
         if (moving || dirty)
         {
             charge_frame(&c, moving ? t : charge_len(&c));
-            rb->lcd_update();
+            lcd_update();
             dirty = false;
         }
         boost(&up, moving);
-        bool lit = rb->is_backlight_on(true);
-        long b = moving ? rb->button_get(false) : rb->button_get_w_tmo(HZ);
+        bool lit = is_backlight_on(true);
+        long b = moving ? button_get(false) : button_get_w_tmo(HZ);
         if (moving)
-            rb->yield();
-        if (!rb->button_status())
+            yield();
+        if (!button_status())
             armed = true;
-        if (!rb->charger_inserted() && !asked)
+        if (!charger_inserted() && !asked)
         {
             /* power out: off, as it was asked to be */
             asked = true;
-            rb->sys_poweroff();
+            sys_poweroff();
         }
         if (b == SYS_POWEROFF)
         {
@@ -696,7 +698,7 @@ void charge_screen(void)
         }
         if (b & SYS_EVENT)
         {
-            if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
+            if (default_event_handler(b) == SYS_USB_CONNECTED)
                 break;
             dirty = true;
             continue;
@@ -713,12 +715,12 @@ void charge_screen(void)
                 break;
             continue;
         }
-        if (TIME_AFTER(*rb->current_tick, poll))
+        if (TIME_AFTER(current_tick, poll))
         {
-            poll = *rb->current_tick + HZ;
+            poll = current_tick + HZ;
             int was = c.st;
             int from = c.lvl;
-            rb->strlcpy(c.was, c.pct, sizeof(c.was));
+            strlcpy(c.was, c.pct, sizeof(c.was));
             if (charge_read(&c))
             {
                 if (was == CH_CHARGING && c.lvl >= 256)
@@ -727,7 +729,7 @@ void charge_screen(void)
                     c.again = true;
                     c.from = from;
                     t0 = NOW_US();
-                    rb->backlight_on();
+                    backlight_on();
                 }
                 dirty = true;
             }
@@ -735,13 +737,13 @@ void charge_screen(void)
     }
     boost(&up, false);
     if (charge_font >= 0)
-        rb->font_unload(charge_font);
+        font_unload(charge_font);
     charge_font = -1;
-    rb->backlight_set_timeout_plugged(rb->global_settings->backlight_timeout_plugged);
-    rb->viewportmanager_theme_undo(SCREEN_MAIN, false);
+    backlight_set_timeout_plugged(global_settings.backlight_timeout_plugged);
+    viewportmanager_theme_undo(SCREEN_MAIN, false);
     /* off: the core's way, back home if it cannot */
     if (off)
-        rb->default_event_handler(SYS_POWEROFF);
+        default_event_handler(SYS_POWEROFF);
 }
 
 /* the restart prompt was answered Later: the frame under it is drawn

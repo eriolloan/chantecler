@@ -130,7 +130,7 @@ static int word_w(const char *s, int f)
         while (*e && *e != ' ')
             e++;
         int n = MIN((int)(e - s), (int)sizeof(w) - 1);
-        rb->memcpy(w, s, n);
+        memcpy(w, s, n);
         w[n] = '\0';
         best = MAX(best, text_w(w, f));
         s = *e ? e + 1 : e;
@@ -202,8 +202,8 @@ void set_header(int d, const char *ctx, const char *sub, const char *count)
             hw = MAX(hw, text_w(ctx, h->font));
     }
     wrap2(ctx, h->font, hw, h->ctx, &h->lines, NULL);
-    rb->strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hw)), sizeof(h->sub));
-    rb->strlcpy(h->count, count, sizeof(h->count));
+    strlcpy(h->sub, fitted(sub, fit_len(sub, F_SUB, hw)), sizeof(h->sub));
+    strlcpy(h->count, count, sizeof(h->count));
     h->busy = h->hot = h->apart = false;
 }
 
@@ -408,7 +408,7 @@ void art_of_level(int d, uint32_t *key, int32_t *seek, uint32_t *ukey)
             ep_art_last ^= 1;
             struct epart *a = &ep_arts[ep_art_last];
             a->key = *key;
-            rb->strlcpy(a->path, f, sizeof(a->path));
+            strlcpy(a->path, f, sizeof(a->path));
         }
     }
     else if (c->count > 0 && c->kind == K_ALBUMS)

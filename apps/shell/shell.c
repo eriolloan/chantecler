@@ -53,10 +53,7 @@
    with a breakdown of every frame that came late.
 
    Colours, sizes and positions are the "Plat" theme of the Penpot mock-ups;
-   the fonts are Red Hat Display converted with tools/convttf.
-
-   It still calls the core through the plugin API's table (rb), as it did
-   as a plugin. */
+   the fonts are Red Hat Display converted with tools/convttf. */
 
 #include "plugin.h"
 #include "cuesheet.h"
@@ -89,6 +86,10 @@
 #include "shell/stats.h"
 #include "shell/widgets.h"
 #include "powermgmt.h"
+#include "power.h"
+#include "backlight.h"
+#include "option_select.h"
+#include "pcmbuf.h"
 #include "mv.h"
 #include "timefuncs.h"
 #include "fixedpoint.h"
@@ -99,9 +100,8 @@
 #include "codec_thread.h"   /* the codec thread's priority, in the frame log */
 #include "rolo.h"
 #include "language.h"
+#include "lang.h"
 #include "png_load.h"
-
-const struct plugin_api *rb;    /* plugin.h's, for the core here */
 
 /* the CPU idles at a quarter of its speed: a button keeps it up for a
    second, nothing more, so a cover fading in later was drawn at 54 MHz.
@@ -112,7 +112,7 @@ void boost(bool *up, bool on)
     if (*up != on)
     {
         *up = on;
-        rb->cpu_boost(on);
+        cpu_boost(on);
     }
 #else
     (void)up;
@@ -140,7 +140,7 @@ int node_worst_kind;
    in the simulator) */
 const char *leaf_name(const char *path)
 {
-    const char *sl = rb->strrchr(path, '/');
+    const char *sl = strrchr(path, '/');
     return sl ? sl + 1 : path;
 }
 
@@ -182,33 +182,33 @@ static struct snd_start {
 void sound_log(int fd)
 {
     if (snd_n)
-        rb->fdprintf(fd, "sound: %d starts, the press or the silence to the first sample: "
+        fdprintf(fd, "sound: %d starts, the press or the silence to the first sample: "
                      "last %lu ms, max %lu ms from silence, %lu ms over a track\n",
                      snd_n, snd_last_ms, snd_max_ms[SND_SILENCE], snd_max_ms[SND_OVER]);
     for (int i = MAX(0, snd_n - SND_KEPT); i < snd_n; i++)
     {
         const struct snd_start *s = &snd_log[i % SND_KEPT];
-        rb->fdprintf(fd, "  up=%us %s %s, drive %s: %u ms", s->up_s,
+        fdprintf(fd, "  up=%us %s %s, drive %s: %u ms", s->up_s,
                      s->how == 'l' ? "launch" : s->how == 'r' ? "resume" : "queue",
                      s->over ? "over a track" : "from silence",
                      s->disk ? "up" : "down", s->ms);
         if (s->pass_ms)
-            rb->fdprintf(fd, ", its pass %u ms", s->pass_ms);
-        rb->fdprintf(fd, "\n");
+            fdprintf(fd, ", its pass %u ms", s->pass_ms);
+        fdprintf(fd, "\n");
     }
     if (launch_max_ms[SND_SILENCE] || launch_max_ms[SND_OVER])
-        rb->fdprintf(fd, "launch: the queue made and its track started under the opening: "
+        fdprintf(fd, "launch: the queue made and its track started under the opening: "
                      "last %lu ms, max %lu ms from silence, %lu ms over a track\n",
                      launch_last_ms, launch_max_ms[SND_SILENCE], launch_max_ms[SND_OVER]);
 }
 
 static void snd_arm(char how)
 {
-    snd_req = *rb->current_tick;
+    snd_req = current_tick;
     ui.art_hold = true;         /* the first buffering has the drive */
     snd_now.how = how;
     snd_now.up_s = snd_req / HZ;
-    snd_now.over = rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING;
+    snd_now.over = mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING;
     snd_now.disk = storage_disk_is_active();
     launch_last_ms = 0;
 }
@@ -362,7 +362,7 @@ void pcat_names(void)
 {
     for (int i = 0; i < NPCATS; i++)
     {
-        pcat_items[i].name = (const char *)rb->str(pcats[i].lang);
+        pcat_items[i].name = (const char *)str(pcats[i].lang);
         pcat_items[i].fit_w = -1;
     }
 }
@@ -382,19 +382,19 @@ void *arena_items(struct arena *a, size_t n)
 
 const char *arena_str(struct arena *a, const char *s)
 {
-    size_t n = rb->strlen(s) + 1;
+    size_t n = strlen(s) + 1;
     if (a->items_used + a->str_used + n > a->size)
         return NULL;
     a->str_used += n;
     char *d = a->base + a->size - a->str_used;
-    rb->memcpy(d, s, n);
+    memcpy(d, s, n);
     return d;
 }
 
 int cmp_name(const void *a, const void *b)
 {
     const struct item *x = a, *y = b;
-    return rb->strcasecmp(x->name, y->name);
+    return strcasecmp(x->name, y->name);
 }
 
 int cmp_track(const void *a, const void *b)
@@ -402,21 +402,21 @@ int cmp_track(const void *a, const void *b)
     const struct item *x = a, *y = b;
     if (x->sort != y->sort)
         return x->sort - y->sort;
-    return rb->strcasecmp(x->name, y->name);
+    return strcasecmp(x->name, y->name);
 }
 
 /* a genre's tracks: by artist and album, then in album order */
 int cmp_genre_track(const void *a, const void *b)
 {
     const struct item *x = a, *y = b;
-    int r = rb->strcasecmp(x->sub ? x->sub : "", y->sub ? y->sub : "");
+    int r = strcasecmp(x->sub ? x->sub : "", y->sub ? y->sub : "");
     return r ? r : cmp_track(a, b);
 }
 
 /* one tag of the entry the search stands on; "<Untagged>" counts as none */
 bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n)
 {
-    return tcs->idx_id >= 0 && rb->tagcache_retrieve(tcs, tcs->idx_id, tag, buf, n)
+    return tcs->idx_id >= 0 && tagcache_retrieve(tcs, tcs->idx_id, tag, buf, n)
            && buf[0] && buf[0] != '<';
 }
 
@@ -436,7 +436,7 @@ int at_find(const char *file)
     for (unsigned s = h & (AT_SLOTS - 1); addt.slot[s] >= 0; s = (s + 1) & (AT_SLOTS - 1))
     {
         const struct asel *e = &addt.e[addt.slot[s]];
-        if (e->h == h && e->file && !rb->strcasecmp(db_rel(e->file), db_rel(file)))
+        if (e->h == h && e->file && !strcasecmp(db_rel(e->file), db_rel(file)))
             return addt.slot[s];
     }
     return -1;
@@ -452,7 +452,7 @@ static void at_slot(int i)
 
 void at_index(void)
 {
-    rb->memset(addt.slot, 0xff, sizeof(addt.slot));
+    memset(addt.slot, 0xff, sizeof(addt.slot));
     for (int i = 0; i < addt.n; i++)
         at_slot(i);
 }
@@ -470,7 +470,7 @@ struct acnt *at_cnt(uint32_t id)
             if (addt.cnt[s].id == id)
                 return &addt.cnt[s];
         }
-        rb->memset(addt.cnt, 0, sizeof(addt.cnt));
+        memset(addt.cnt, 0, sizeof(addt.cnt));
     }
     return NULL;
 }
@@ -489,13 +489,13 @@ bool at_add(const char *file)
 {
     if (at_find(file) >= 0)
         return true;
-    size_t len = rb->strlen(file) + 1;
+    size_t len = strlen(file) + 1;
     if (addt.n >= PL_TRACKS
         || (addt.n + 1) * sizeof(struct asel) + addt.str_used + len > PLTRACKS_MEM)
         return false;
     addt.str_used += len;
     char *s = (char *)addt.e + PLTRACKS_MEM - addt.str_used;
-    rb->memcpy(s, file, len);
+    memcpy(s, file, len);
     addt.e[addt.n] = (struct asel){ path_hash(db_rel(file)), s };
     at_slot(addt.n++);
     addt.gen++;
@@ -572,7 +572,7 @@ bool load_review(struct column *c)
             continue;
         if (!it)
             break;
-        rb->memset(it, 0, sizeof(*it));
+        memset(it, 0, sizeof(*it));
         it->file = file;
         c->count++;
     }
@@ -595,13 +595,13 @@ bool rc_prev(const struct column *c, int k)
    first other track; true once found in another folder */
 static bool pq_second(char *path2, const char *path, const char *t)
 {
-    if (!rb->strcmp(t, path))
+    if (!strcmp(t, path))
         return false;
-    const char *sa = rb->strrchr(path, '/'), *sb = rb->strrchr(t, '/');
+    const char *sa = strrchr(path, '/'), *sb = strrchr(t, '/');
     bool other = !sa || !sb || sa - path != sb - t
-                 || rb->strncmp(path, t, sa - path);
+                 || strncmp(path, t, sa - path);
     if (other || !path2[0])
-        rb->strlcpy(path2, t, MAX_PATH);
+        strlcpy(path2, t, MAX_PATH);
     return other;
 }
 
@@ -610,7 +610,7 @@ static void pq_second_from_file(struct pqinfo *q)
 {
     struct plreader r;
     char line[MAX_PATH + 16];
-    int fd = rb->open(PQ_FILE, O_RDONLY);
+    int fd = open(PQ_FILE, O_RDONLY);
     if (fd < 0)
         return;
     pl_open(&r, fd);
@@ -626,7 +626,7 @@ static void pq_second_from_file(struct pqinfo *q)
         if (*p && pq_second(q->path2, q->path, p))
             break;
     }
-    rb->close(fd);
+    close(fd);
 }
 
 void col_place(struct column *c, int s);
@@ -652,11 +652,11 @@ void recent_sync(void)
         int sort = c->items[s].sort;
         static char file[MAX_PATH];     /* the arena is rewritten */
         if (sort != RC_PREV)
-            rb->strlcpy(file, c->items[s].file, sizeof(file));
+            strlcpy(file, c->items[s].file, sizeof(file));
         load_column(c);
         for (int i = 0; i < c->count; i++)
             if (c->items[i].sort == sort
-                && (sort == RC_PREV || !rb->strcmp(c->items[i].file, file)))
+                && (sort == RC_PREV || !strcmp(c->items[i].file, file)))
             {
                 s = i;
                 break;
@@ -675,20 +675,20 @@ bool pq_capture(struct pqinfo *q)
     if (id3)
     {
         int index;
-        rb->playlist_get_resume_info(&index);
+        playlist_get_resume_info(&index);
         q->index = index;
         q->elapsed = id3->elapsed;
         q->offset = id3->offset;
         path = id3->path;
         const char *rel = db_rel(path);
-        q->crc = rb->crc_32(rel, rb->strlen(rel), -1);
+        q->crc = crc_32(rel, strlen(rel), -1);
     }
     else
     {
         resume_find();
         if (!resume_ok)
             return false;
-        struct system_status *gs = rb->global_status;
+        struct system_status *gs = &global_status;
         id3 = &resume_id3;
         path = resume_path;
         q->index = gs->resume_index;
@@ -698,44 +698,44 @@ bool pq_capture(struct pqinfo *q)
     }
     if (is_episode(path) || is_book_file(path))
         return false;
-    q->amount = rb->playlist_amount();
+    q->amount = playlist_amount();
     q->key = track_key(id3);
     struct playlist_track_info ti;
     q->path2[0] = '\0';
     for (int i = 1; i < MIN(q->amount, PQ_LOOK + 1); i++)
     {
-        if (rb->playlist_get_track_info(NULL, (q->index + i) % q->amount, &ti) != 0)
+        if (playlist_get_track_info(NULL, (q->index + i) % q->amount, &ti) != 0)
             break;
         if (pq_second(q->path2, path, ti.filename))
             break;
     }
-    rb->strlcpy(q->path, path, sizeof(q->path));
-    rb->strlcpy(q->title, id3->title ? id3->title : leaf_name(path),
+    strlcpy(q->path, path, sizeof(q->path));
+    strlcpy(q->title, id3->title ? id3->title : leaf_name(path),
                 sizeof(q->title));
     return true;
 }
 
 bool pq_write(const struct pqinfo *q)
 {
-    int fd = rb->open(PQ_INFO, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int fd = open(PQ_INFO, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         return false;
-    bool ok = rb->write(fd, q, sizeof(*q)) == (ssize_t)sizeof(*q);
-    rb->close(fd);
+    bool ok = write(fd, q, sizeof(*q)) == (ssize_t)sizeof(*q);
+    close(fd);
     return ok;
 }
 
 bool pq_read(struct pqinfo *q)
 {
-    int fd = rb->open(PQ_INFO, O_RDONLY);
+    int fd = open(PQ_INFO, O_RDONLY);
     if (fd < 0)
         return false;
-    ssize_t n = rb->read(fd, q, sizeof(*q));
+    ssize_t n = read(fd, q, sizeof(*q));
     bool ok = n == (ssize_t)sizeof(*q) || n == (ssize_t)PQ_V1;
     if (n == (ssize_t)PQ_V1)
         q->path2[0] = '\0';
-    rb->close(fd);
-    return ok && rb->file_exists(PQ_FILE);
+    close(fd);
+    return ok && file_exists(PQ_FILE);
 }
 
 /* a new queue, as playlist_create makes it; the one it replaces kept
@@ -749,16 +749,16 @@ static int queue_new(const char *dir, const char *file)
 {
     struct pqinfo q;
     bool keep = pq_capture(&q);
-    if (rb->audio_status() & AUDIO_STATUS_PLAY)
-        rb->audio_stop();
+    if (audio_status() & AUDIO_STATUS_PLAY)
+        audio_stop();
     if (!snd_req
-        && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
+        && mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
         snd_arm('q');
-    int r = rb->playlist_create(dir, file);
-    if (r != -1 && keep && rb->file_exists(PLAYLIST_CONTROL_FILE ".old"))
+    int r = playlist_create(dir, file);
+    if (r != -1 && keep && file_exists(PLAYLIST_CONTROL_FILE ".old"))
     {
-        rb->remove(PQ_FILE);
-        if (rb->rename(PLAYLIST_CONTROL_FILE ".old", PQ_FILE) == 0)
+        remove(PQ_FILE);
+        if (rename(PLAYLIST_CONTROL_FILE ".old", PQ_FILE) == 0)
             pq_write(&q);
         recent_stale = true;
     }
@@ -767,7 +767,7 @@ static int queue_new(const char *dir, const char *file)
 
 static bool idx_tag(struct tagcache_search *tcs, int idx, int tag, char *buf, long n)
 {
-    return rb->tagcache_retrieve(tcs, idx, tag, buf, n) && buf[0] && buf[0] != '<';
+    return tagcache_retrieve(tcs, idx, tag, buf, n) && buf[0] && buf[0] != '<';
 }
 
 /* an episode's saved spot, read fresh at launch: handed to the core
@@ -778,12 +778,12 @@ void ep_spot(int idx, long *el, long *off)
 {
     *el = *off = 0;
     struct tagcache_search tcs;
-    if (idx < 0 || !rb->tagcache_search(&tcs, tag_filename))
+    if (idx < 0 || !tagcache_search(&tcs, tag_filename))
         return;
     tcs.idx_id = idx;
-    *el = MAX(0, rb->tagcache_get_numeric(&tcs, tag_lastelapsed));
-    *off = MAX(0, rb->tagcache_get_numeric(&tcs, tag_lastoffset));
-    rb->tagcache_search_finish(&tcs);
+    *el = MAX(0, tagcache_get_numeric(&tcs, tag_lastelapsed));
+    *off = MAX(0, tagcache_get_numeric(&tcs, tag_lastoffset));
+    tagcache_search_finish(&tcs);
 }
 
 /* a track heard, unless it is listed already (the one playing is, ahead
@@ -795,23 +795,23 @@ static void recent_add(struct column *c, int first, const char *title, const cha
 {
     struct arena *a = c->ar;
     for (int i = first; i < c->count; i++)
-        if (!rb->strcasecmp(db_rel(c->items[i].file), db_rel(file)))
+        if (!strcasecmp(db_rel(c->items[i].file), db_rel(file)))
             return;
     struct item *it = arena_items(a, 1);
     if (!it)
         return;
-    rb->memset(it, 0, sizeof(*it));
+    memset(it, 0, sizeof(*it));
     it->key = album_key(album, aartist);
     if (!it->key)
         it->key = dir_key(file);
     int n = 0;
     if (artist[0])
-        n = MIN((int)rb->strlcpy(sub_buf, artist, TAG_MAXLEN), TAG_MAXLEN - 1);
+        n = MIN((int)strlcpy(sub_buf, artist, TAG_MAXLEN), TAG_MAXLEN - 1);
     if (album[0])
     {
         if (n)
-            n += rb->strlcpy(sub_buf + n, " \xc2\xb7 ", sizeof(sub_buf) - n);
-        rb->strlcpy(sub_buf + n, album, sizeof(sub_buf) - n);
+            n += strlcpy(sub_buf + n, " \xc2\xb7 ", sizeof(sub_buf) - n);
+        strlcpy(sub_buf + n, album, sizeof(sub_buf) - n);
     }
     else
         sub_buf[n] = '\0';
@@ -819,7 +819,7 @@ static void recent_add(struct column *c, int first, const char *title, const cha
     it->file = arena_str(a, file);
     /* no title tag: the file's name, as Now Playing shows it */
     it->name = title[0] ? arena_str(a, title)
-               : it->file ? rb->strrchr(it->file, '/') + 1 : NULL;
+               : it->file ? strrchr(it->file, '/') + 1 : NULL;
     if (!it->name || !it->sub || !it->file)
     {
         a->items_used -= sizeof(struct item);
@@ -844,9 +844,9 @@ static bool load_recent(struct column *c)
     {
         if (!q.path2[0])
             pq_second_from_file(&q);
-        rb->memset(it, 0, sizeof(*it));
+        memset(it, 0, sizeof(*it));
         it->name = "Previous Queue";
-        rb->snprintf(sub_buf, sizeof(sub_buf), "%ld track%s \xc2\xb7 %s", (long)q.amount,
+        snprintf(sub_buf, sizeof(sub_buf), "%ld track%s \xc2\xb7 %s", (long)q.amount,
                      q.amount == 1 ? "" : "s", q.title);
         it->sub = arena_str(a, sub_buf);
         it->file = arena_str(a, q.path);
@@ -859,14 +859,14 @@ static bool load_recent(struct column *c)
     }
     int first = c->count;
     struct tagcache_search tcs;
-    if (!rb->tagcache_search(&tcs, tag_filename))
+    if (!tagcache_search(&tcs, tag_filename))
         return c->count > 0;
     static struct { long lp; int idx; } top[RECENT_TRACKS];
     static char alb_buf[TAG_MAXLEN], art_buf[TAG_MAXLEN];
     int nt = 0;
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
     {
-        long lp = rb->tagcache_get_numeric(&tcs, tag_lastplayed);
+        long lp = tagcache_get_numeric(&tcs, tag_lastplayed);
         if (lp <= 0 || (nt == RECENT_TRACKS && lp <= top[nt - 1].lp)
             || is_episode(tcs_buf) || is_book_file(tcs_buf))
             continue;
@@ -880,7 +880,7 @@ static bool load_recent(struct column *c)
     if (cur && cur->path[0] && !is_episode(cur->path) && !is_book_file(cur->path))
     {
         const char *ar = cur->albumartist ? cur->albumartist : cur->artist;
-        rb->strlcpy(sub_buf, ar ? ar : "", TAG_MAXLEN);
+        strlcpy(sub_buf, ar ? ar : "", TAG_MAXLEN);
         recent_add(c, first, cur->title ? cur->title : "", cur->artist ? cur->artist : "",
                    cur->album ? cur->album : "", sub_buf, cur->path);
     }
@@ -896,10 +896,10 @@ static bool load_recent(struct column *c)
         if (!idx_tag(&tcs, x, tag_artist, art_buf, sizeof(art_buf)))
             art_buf[0] = '\0';
         if (!idx_tag(&tcs, x, tag_albumartist, sub_buf, TAG_MAXLEN))
-            rb->strlcpy(sub_buf, art_buf, TAG_MAXLEN);
+            strlcpy(sub_buf, art_buf, TAG_MAXLEN);
         recent_add(c, first, tcs_buf, art_buf, alb_buf, sub_buf, fn_buf);
     }
-    rb->tagcache_search_finish(&tcs);
+    tagcache_search_finish(&tcs);
     return c->count > 0;
 }
 
@@ -917,12 +917,12 @@ static const char *const load_names[K_LANGS + 1] = {
 /* the journal's list-loads paragraph, likewise */
 void loads_log(int fd)
 {
-    rb->fdprintf(fd, "list loads, slowest ms with the drive up / down as they began (loads):");
+    fdprintf(fd, "list loads, slowest ms with the drive up / down as they began (loads):");
     for (int k = 0; k <= K_LANGS; k++)
         if (loadstats[k].n && load_names[k])
-            rb->fdprintf(fd, " %s %lu.%lu / %lu.%lu (%d);", load_names[k],
+            fdprintf(fd, " %s %lu.%lu / %lu.%lu (%d);", load_names[k],
                          MS(loadstats[k].up_us), MS(loadstats[k].down_us), loadstats[k].n);
-    rb->fdprintf(fd, "\n");
+    fdprintf(fd, "\n");
 }
 
 /* the art loader prefetches from the list on screen: not while it is
@@ -939,7 +939,7 @@ int db_defers;              /* for the journal */
 
 bool db_blocked(void)
 {
-    struct tagcache_stat *st = rb->tagcache_get_stat();
+    struct tagcache_stat *st = tagcache_get_stat();
     return st && !st->ramcache && (st->updating || st->commit_step > 0);
 }
 
@@ -993,7 +993,7 @@ bool load_column(struct column *c)
 /* ---------- settings ---------- */
 const char *prow_label(const struct prow *p)
 {
-    return p->text ? p->text : (const char *)rb->str(p->lang);
+    return p->text ? p->text : (const char *)str(p->lang);
 }
 
 bool set_is(const struct settings_list *s, uint32_t f) { return (s->flags & f) == f; }
@@ -1148,19 +1148,19 @@ void header_for(int d)
     char buf[48];
     if (c->kind == K_MENU && d && cols[d - 1].kind == K_PLTRACKS && psel.on)
     {
-        rb->snprintf(buf, sizeof(buf), "%d selected", psel.n);
+        snprintf(buf, sizeof(buf), "%d selected", psel.n);
         set_header(d, buf, cols[d - 2].items[cols[d - 2].sel].name, "");
     }
     else if (c->kind == K_PLTRACKS && c->count && c->items[0].sort == PT_ADD)
-        rb->strlcpy(h->count, "No tracks", sizeof(h->count));
+        strlcpy(h->count, "No tracks", sizeof(h->count));
     else if (c->kind == K_PLTRACKS && psel.on)
     {
         if (psel.moving)
-            rb->snprintf(h->count, sizeof(h->count), "Moving %d tracks", psel.moving);
+            snprintf(h->count, sizeof(h->count), "Moving %d tracks", psel.moving);
         else if (psel.n)
-            rb->snprintf(h->count, sizeof(h->count), "%d selected", psel.n);
+            snprintf(h->count, sizeof(h->count), "%d selected", psel.n);
         else
-            rb->strlcpy(h->count, "Nothing selected", sizeof(h->count));
+            strlcpy(h->count, "Nothing selected", sizeof(h->count));
         h->hot = true;
     }
     else if (addt.on && c->kind != K_MENU)
@@ -1169,21 +1169,21 @@ void header_for(int d)
         if (wide_at(d) && art_at(d))       /* beside the cover: no room for the playlist */
         {
             if (addt.n)
-                rb->snprintf(cnt, sizeof(cnt), "%d selected", addt.n);
+                snprintf(cnt, sizeof(cnt), "%d selected", addt.n);
             else
-                rb->strlcpy(cnt, "Nothing selected", sizeof(cnt));
+                strlcpy(cnt, "Nothing selected", sizeof(cnt));
         }
         else if (addt.n)
-            rb->snprintf(cnt, sizeof(cnt), "%d selected for %s", addt.n, addt.name);
+            snprintf(cnt, sizeof(cnt), "%d selected for %s", addt.n, addt.name);
         else
-            rb->snprintf(cnt, sizeof(cnt), "Nothing selected for %s", addt.name);
+            snprintf(cnt, sizeof(cnt), "Nothing selected for %s", addt.name);
         if (at_pane(d) || c->kind == K_ROOT)
         {
             /* the count alone, on its full-width line */
             h->lines = 0;
             h->sub[0] = '\0';
         }
-        rb->strlcpy(h->count, fitted(cnt, fit_len(cnt, F_SUB, hdr_w(d))),
+        strlcpy(h->count, fitted(cnt, fit_len(cnt, F_SUB, hdr_w(d))),
                     sizeof(h->count));
         h->hot = addt.n > 0;
         h->busy = false;
@@ -1206,11 +1206,11 @@ static void header_base(int d)
                      : c->kind == K_GENRES ? "genre" : "track";
     if (c->kind == K_ROOT)
     {
-        struct tagcache_stat *st = rb->tagcache_get_stat();
+        struct tagcache_stat *st = tagcache_get_stat();
         if (st && st->ready)
-            rb->snprintf(count, sizeof(count), "%d tracks", st->total_entries);
+            snprintf(count, sizeof(count), "%d tracks", st->total_entries);
         else
-            rb->strlcpy(count, "Database not ready", sizeof(count));
+            strlcpy(count, "Database not ready", sizeof(count));
         set_header(d, fonts_missing ? "Fonts missing: UI font" : "All music", "", count);
         hdr_db(d);
         return;
@@ -1223,7 +1223,7 @@ static void header_base(int d)
     /* the selection reviewed: what it holds, the count its own line */
     if (c->review)
     {
-        rb->snprintf(count, sizeof(count), "%d track%s", c->count, c->count == 1 ? "" : "s");
+        snprintf(count, sizeof(count), "%d track%s", c->count, c->count == 1 ? "" : "s");
         set_header(d, "Selection", "", count);
         return;
     }
@@ -1242,14 +1242,14 @@ static void header_base(int d)
         if (!sub || !sub[0])
             sub = up->kind == K_TRACKS || up->kind == K_EPISODES || up->kind == K_PLTRACKS
                   ? hdrs[d - 1].ctx[0] : "";
-        rb->strlcpy(count, sub, sizeof(count));
+        strlcpy(count, sub, sizeof(count));
         set_header(d, it->name, count, "");
         return;
     }
     /* the languages: the row that opened them, and how many */
     if (c->kind == K_LANGS)
     {
-        rb->snprintf(count, sizeof(count), "%d languages", c->count);
+        snprintf(count, sizeof(count), "%d languages", c->count);
         set_header(d, cols[d - 1].items[cols[d - 1].sel].name, "", count);
         return;
     }
@@ -1277,11 +1277,11 @@ static void header_base(int d)
         for (int i = 0; i < c->count; i++)
             unread += c->kind == K_EPISODES && c->items[i].sort == EP_NEW;
         if (c->kind == K_SHOWS)
-            rb->snprintf(count, sizeof(count), "%d unplayed", shows_unread);
+            snprintf(count, sizeof(count), "%d unplayed", shows_unread);
         else if (unread)
-            rb->snprintf(count, sizeof(count), "%d episodes, %d unplayed", c->count, unread);
+            snprintf(count, sizeof(count), "%d episodes, %d unplayed", c->count, unread);
         else
-            rb->snprintf(count, sizeof(count), "%d episode%s", c->count, c->count == 1 ? "" : "s");
+            snprintf(count, sizeof(count), "%d episode%s", c->count, c->count == 1 ? "" : "s");
         set_header(d, c->kind == K_SHOWS ? "All shows"
                       : titled(d) ? "" : cols[d - 1].items[cols[d - 1].sel].name,
                    "", count);
@@ -1295,16 +1295,16 @@ static void header_base(int d)
         for (int i = 0; i < c->count; i++)
             prog += c->items[i].sort == EP_PROG;
         if (prog)
-            rb->snprintf(count, sizeof(count), "%d books, %d under way", c->count, prog);
+            snprintf(count, sizeof(count), "%d books, %d under way", c->count, prog);
         else
-            rb->snprintf(count, sizeof(count), "%d book%s", c->count, c->count == 1 ? "" : "s");
+            snprintf(count, sizeof(count), "%d book%s", c->count, c->count == 1 ? "" : "s");
         set_header(d, "All books", "", count);
         hdr_db(d);
         return;
     }
     if (c->kind == K_CHAPTERS)
     {
-        int m = MIN(rb->snprintf(count, sizeof(count), "%d chapter%s \xc2\xb7 ", c->count,
+        int m = MIN(snprintf(count, sizeof(count), "%d chapter%s \xc2\xb7 ", c->count,
                                  c->count == 1 ? "" : "s"), (int)sizeof(count) - 1);
         bool any = false, all = true;
         for (int i = 0; i < c->count; i++)
@@ -1321,7 +1321,7 @@ static void header_base(int d)
     {
         /* what is added, and to what */
         if (cols[d - 1].kind == K_PLTRACKS && psel.on)
-            rb->snprintf(count, sizeof(count), "%d track%s", psel.n, psel.n == 1 ? "" : "s");
+            snprintf(count, sizeof(count), "%d track%s", psel.n, psel.n == 1 ? "" : "s");
         set_header(d, cols[d - 1].kind == K_PLTRACKS && psel.on
                       ? count : cols[d - 1].items[cols[d - 1].sel].name,
                    "Add to Playlist", "");
@@ -1332,7 +1332,7 @@ static void header_base(int d)
         const char *what = c->kind == K_PLAYLISTS ? "playlist" : "track";
         /* New Playlist is not one */
         int n = c->count - (c->kind == K_PLAYLISTS && c->count && c->items[0].sort == PL_NEW);
-        rb->snprintf(count, sizeof(count), "%d %s%s", n, what, n == 1 ? "" : "s");
+        snprintf(count, sizeof(count), "%d %s%s", n, what, n == 1 ? "" : "s");
         set_header(d, c->kind == K_PLAYLISTS ? "All playlists"
                       : cols[d - 1].items[cols[d - 1].sel].name, "", count);
         return;
@@ -1350,7 +1350,7 @@ static void header_base(int d)
             if (n)
                 count[0] = '\0';
             else
-                rb->strlcpy(count, "No tracks yet", sizeof(count));
+                strlcpy(count, "No tracks yet", sizeof(count));
         }
         set_header(d, root_ctx[up->sel], "", count);
         return;
@@ -1380,7 +1380,7 @@ void reset_column(struct column *n, int level)
 {
     if (plf.c == n)
         plf_stop();
-    rb->memset(n, 0, sizeof(*n));
+    memset(n, 0, sizeof(*n));
     n->ar = &arenas[level];
     n->open_row = 0;
     tw_set(&n->open_tw, 256);
@@ -1404,9 +1404,9 @@ long charge_toast_at;    /* tick: power came in, the toast if no host takes it *
 static const char *vlim_format(char *buf, size_t size, int v, const char *unit)
 {
     (void)unit;
-    if (v >= rb->sound_max(SOUND_VOLUME))
-        return rb->str(LANG_OFF);
-    rb->snprintf(buf, size, "%d%%", vol_pct(v));
+    if (v >= sound_max(SOUND_VOLUME))
+        return str(LANG_OFF);
+    snprintf(buf, size, "%d%%", vol_pct(v));
     return buf;
 }
 
@@ -1414,7 +1414,7 @@ static const char *vlim_format(char *buf, size_t size, int v, const char *unit)
 static void vlim_apply(int v)
 {
     (void)v;
-    rb->sound_set(SOUND_VOLUME, rb->global_status->volume);
+    sound_set(SOUND_VOLUME, global_status.volume);
 }
 
 static const struct settings_list *vlim_setting(void)
@@ -1428,9 +1428,9 @@ static const struct settings_list *vlim_setting(void)
         .int_setting = &info,
     };
     info.step = 1;          /* the wheel's step on the volume too */
-    info.min = rb->sound_min(SOUND_VOLUME);
-    info.max = rb->sound_max(SOUND_VOLUME);
-    s.setting = &rb->global_settings->volume_limit;
+    info.min = sound_min(SOUND_VOLUME);
+    info.max = sound_max(SOUND_VOLUME);
+    s.setting = &global_settings.volume_limit;
     return &s;
 }
 
@@ -1476,7 +1476,7 @@ static void low_latency(bool on)
     if (on != was)
     {
         was = on;
-        rb->pcmbuf_set_low_latency(on);
+        pcmbuf_set_low_latency(on);
     }
 }
 
@@ -1504,18 +1504,18 @@ static const char *sw_format(char *buf, size_t size, int v, const char *unit)
     (void)unit;
     if (v == 100)
         return "Normal";
-    rb->snprintf(buf, size, "%d%%", v);
+    snprintf(buf, size, "%d%%", v);
     return buf;
 }
-static void sw_apply(int v) { rb->sound_set(SOUND_STEREO_WIDTH, v); }
+static void sw_apply(int v) { sound_set(SOUND_STEREO_WIDTH, v); }
 
 /* Bass Depth, the core's bass enhancement, in its four steps */
 static const char *pct_off_format(char *buf, size_t size, int v, const char *unit)
 {
     (void)unit;
     if (!v)
-        return rb->str(LANG_OFF);
-    rb->snprintf(buf, size, "%d%%", v);
+        return str(LANG_OFF);
+    snprintf(buf, size, "%d%%", v);
     return buf;
 }
 static void pbe_set(int v)
@@ -1535,7 +1535,7 @@ static int lv;
 
 static int lv_current(void)
 {
-    const struct compressor_settings *c = &rb->global_settings->compressor_settings;
+    const struct compressor_settings *c = &global_settings.compressor_settings;
     if (!c->threshold)
         return LV_OFF;
     for (int l = LV_LIGHT; l <= LV_STRONG; l++)
@@ -1555,7 +1555,7 @@ static void lv_set(int v)
 {
     if (v > LV_STRONG)
         return;
-    struct compressor_settings *c = &rb->global_settings->compressor_settings;
+    struct compressor_settings *c = &global_settings.compressor_settings;
     c->threshold = lv_threshold[v];
     if (v)
     {
@@ -1574,7 +1574,7 @@ static bool sc;
 
 static void sc_set(bool on)
 {
-    struct replaygain_settings *r = &rb->global_settings->replaygain_settings;
+    struct replaygain_settings *r = &global_settings.replaygain_settings;
     r->type = on ? REPLAYGAIN_SHUFFLE : REPLAYGAIN_OFF;
     r->noclip = true;
     replaygain_update();
@@ -1587,8 +1587,8 @@ static void big_batt_set(bool on)
 {
     if (on)
         return;
-    struct user_settings *gs = rb->global_settings;
-    const struct settings_list *s = rb->find_setting(&gs->battery_capacity);
+    struct user_settings *gs = &global_settings;
+    const struct settings_list *s = find_setting(&gs->battery_capacity);
     gs->battery_capacity = BATTERY_CAPACITY_DEFAULT;
     if (s && s->int_setting->option_callback)
         s->int_setting->option_callback(gs->battery_capacity);
@@ -1600,7 +1600,7 @@ const struct settings_list *prow_setting(const struct prow *p)
 {
     static struct settings_list ss[3];
     static struct int_setting si[3];
-    struct user_settings *gs = rb->global_settings;
+    struct user_settings *gs = &global_settings;
     if (p->off == offsetof(struct user_settings, volume_limit))
         return vlim_setting();
     if (p->off == offsetof(struct user_settings, stereo_width))
@@ -1633,7 +1633,7 @@ const struct settings_list *prow_setting(const struct prow *p)
         s.setting = &sc;
         return &s;
     }
-    return rb->find_setting((char *)gs + p->off);
+    return find_setting((char *)gs + p->off);
 }
 
 /* the wheel steps a value either way and stops at its ends (SELECT steps
@@ -1645,9 +1645,9 @@ void setting_step(const struct settings_list *s, int dir, int notches)
     if (set_is(s, F_INT_SETTING))
     {
         int count = 1, val = 0;
-        rb->get_setting_info_for_bar(s, 0, &count, &val);
+        get_setting_info_for_bar(s, 0, &count, &val);
         for (int i = MIN(notches, MAX(1, count / 30)); i > 0; i--)
-            rb->panel_step_setting(s, dir);
+            panel_step_setting(s, dir);
     }
     else if (set_is(s, F_CHOICE_SETTING))
     {
@@ -1664,7 +1664,7 @@ void setting_step(const struct settings_list *s, int dir, int notches)
 /* auto's hours only with auto, a theme's colours only with that theme */
 static bool prow_wanted(const struct prow *p)
 {
-    const struct user_settings *gs = rb->global_settings;
+    const struct user_settings *gs = &global_settings;
     if (p->kind != P_SETTING)
         return true;
     if (p->off == offsetof(struct user_settings, shell_dark_from)
@@ -1705,7 +1705,7 @@ void panel_open(struct column *n, const struct prow *src, int nsrc, struct pstat
     n->items = ps->items;
     for (int i = 0; i < n->count; i++)
     {
-        rb->memset(&ps->items[i], 0, sizeof(ps->items[i]));
+        memset(&ps->items[i], 0, sizeof(ps->items[i]));
         ps->items[i].name = prow_label(&ps->rows[i]);
         ps->set[i] = ps->rows[i].kind != P_SETTING ? NULL : prow_setting(&ps->rows[i]);
     }
@@ -1736,11 +1736,11 @@ void load_keep(struct column *c)
     bool ip = it && it->sort < 0;
     bool by_file = c->kind == K_EPISODES || c->kind == K_CHAPTERS;
     if (it && by_file)
-        rb->strlcpy(file, it->file, sizeof(file));  /* the arena is rewritten */
+        strlcpy(file, it->file, sizeof(file));  /* the arena is rewritten */
     int s = c->sel;
     load_column(c);
     for (int i = 0; it && i < c->count; i++)
-        if (by_file ? !rb->strcmp(c->items[i].file, file)
+        if (by_file ? !strcmp(c->items[i].file, file)
                       && (c->kind != K_CHAPTERS || c->items[i].seek == seek)
                     : c->items[i].key == key && (c->items[i].sort < 0) == ip)
         {
@@ -1798,8 +1798,8 @@ static bool queue_build(int kind, const struct column *c, bool one)
     if (kind == LA_PLFILE)
     {
         static char dir[MAX_PATH];
-        rb->strlcpy(dir, pl_file, sizeof(dir));
-        char *sl = rb->strrchr(dir, '/');
+        strlcpy(dir, pl_file, sizeof(dir));
+        char *sl = strrchr(dir, '/');
         *sl = '\0';
         return queue_new(dir[0] ? dir : "/", sl + 1) != -1;
     }
@@ -1807,9 +1807,9 @@ static bool queue_build(int kind, const struct column *c, bool one)
         return false;
     for (int i = 0; i < (one ? 1 : c->count); i++)
         if (!rc_prev(c, i))     /* Recent's queue row holds no track of its own */
-            rb->playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST,
+            playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST,
                                       false, false);
-    rb->playlist_sync(NULL);
+    playlist_sync(NULL);
     return true;
 }
 
@@ -1832,12 +1832,12 @@ static void launch_do(void)
 {
     if (queue_build(launch.kind, launch.c, launch.one))
     {
-        rb->playlist_start(launch.idx, launch.el, launch.off);
+        playlist_start(launch.idx, launch.el, launch.off);
         launch.phase = LP_RAN;
     }
     else
         launch.phase = LP_FAILED;
-    launch.ran = *rb->current_tick | 1;
+    launch.ran = current_tick | 1;
 }
 
 /* the covers' thread runs it, at the interface's priority: at its own
@@ -1871,7 +1871,7 @@ bool launch_job(void)
    list's rows or the queue under it. Run here if that thread is gone. */
 static void launch_settle(void)
 {
-    if (launch.phase == LP_BUSY && rb->thread_self() == art_tid)
+    if (launch.phase == LP_BUSY && thread_self() == art_tid)
         return;
     while (launch_waiting())
     {
@@ -1881,7 +1881,7 @@ static void launch_settle(void)
             break;
         }
         art_poke();
-        rb->sleep(1);
+        sleep(1);
     }
 }
 
@@ -1921,8 +1921,8 @@ static bool pend_watch(void)
     if (!pend_on || !launch.ran)
         return false;
     struct mp3entry *id3 = playing_id3();
-    if (!(id3 && id3->path[0] && !rb->strcasecmp(db_rel(id3->path), db_rel(pend_id3.path)))
-        && !TIME_AFTER(*rb->current_tick, launch.ran + 3 * HZ))
+    if (!(id3 && id3->path[0] && !strcasecmp(db_rel(id3->path), db_rel(pend_id3.path)))
+        && !TIME_AFTER(current_tick, launch.ran + 3 * HZ))
         return false;
     launch_cancel();
     return true;
@@ -1932,7 +1932,7 @@ static void pend_str(char **dst, const char *s, char **buf, size_t *left)
 {
     if (!s || !*left)
         return;
-    size_t n = rb->strlcpy(*buf, s, *left) + 1;
+    size_t n = strlcpy(*buf, s, *left) + 1;
     *dst = *buf;
     n = MIN(n, *left);
     *buf += n;
@@ -1951,17 +1951,17 @@ static void pend_set(const struct item *it, bool pltrack, long el)
         { tag_albumartist, offsetof(struct mp3entry, albumartist) },
     };
     struct tagcache_search tcs;
-    rb->memset(&pend_id3, 0, sizeof(pend_id3));
+    memset(&pend_id3, 0, sizeof(pend_id3));
     char *buf = pend_id3.id3v2buf;
     size_t left = sizeof(pend_id3.id3v2buf);
-    bool ok = rb->tagcache_is_in_ram() && tagcache_find_index(&tcs, it->file);
+    bool ok = tagcache_is_in_ram() && tagcache_find_index(&tcs, it->file);
     if (ok)
     {
         for (unsigned i = 0; i < ARRAYLEN(tags); i++)
             if (entry_tag(&tcs, tags[i].tag, sub_buf, sizeof(sub_buf)))
                 pend_str((char **)((char *)&pend_id3 + tags[i].field), sub_buf, &buf, &left);
-        pend_id3.length = MAX(0, rb->tagcache_get_numeric(&tcs, tag_length));
-        rb->tagcache_search_finish(&tcs);
+        pend_id3.length = MAX(0, tagcache_get_numeric(&tcs, tag_length));
+        tagcache_search_finish(&tcs);
     }
     else
     {
@@ -1969,7 +1969,7 @@ static void pend_set(const struct item *it, bool pltrack, long el)
         if (pltrack)
             pend_str(&pend_id3.artist, it->sub, &buf, &left);
     }
-    rb->strlcpy(pend_id3.path, it->file, sizeof(pend_id3.path));
+    strlcpy(pend_id3.path, it->file, sizeof(pend_id3.path));
     pend_id3.elapsed = el;
     track_cover(&pend_id3, &pend_key, &pend_show);
     /* a playlist's row has its cover's key, by album or by folder */
@@ -2018,10 +2018,10 @@ void book_start(int k, bool anim)
     struct mp3entry *cur = playing_id3();
     bool in_file = it->seek >= 0;
     long el = (it->sort == EP_PROG ? it->at : 0) + (in_file ? it->seek : 0);
-    if (in_file && cur && !rb->strcasecmp(db_rel(cur->path), db_rel(it->file)))
+    if (in_file && cur && !strcasecmp(db_rel(cur->path), db_rel(it->file)))
     {
-        rb->audio_pre_ff_rewind();
-        rb->audio_ff_rewind(el);
+        audio_pre_ff_rewind();
+        audio_ff_rewind(el);
         if (anim)
             np_toggle(true);
         return;
@@ -2039,7 +2039,7 @@ void book_start(int k, bool anim)
         play_failed(false);
         return;
     }
-    rb->playlist_start(in_file ? 0 : k, el, 0);
+    playlist_start(in_file ? 0 : k, el, 0);
 }
 
 /* SELECT on a book: on with it. The chapter heard last when it is
@@ -2098,8 +2098,8 @@ void cat_filters(const struct column *c, int k, struct column *n)
 void pl_path(const struct item *it, char *buf, size_t n)
 {
     const char *pd = pl_dir();
-    rb->snprintf(buf, n, "%s%s%s.%s", pd, pd[rb->strlen(pd) - 1] == '/' ? "" : "/",
-                 it->name, it->name + rb->strlen(it->name) + 1);
+    snprintf(buf, n, "%s%s%s.%s", pd, pd[strlen(pd) - 1] == '/' ? "" : "/",
+                 it->name, it->name + strlen(it->name) + 1);
 }
 
 
@@ -2185,12 +2185,12 @@ static int count_unique(int tag)
 {
     struct tagcache_search tcs;
     int n = 0;
-    if (!rb->tagcache_search(&tcs, tag))
+    if (!tagcache_search(&tcs, tag))
         return 0;
-    while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
         if (tcs_buf[0] && tcs_buf[0] != '<')    /* not "<Untagged>" */
             n++;
-    rb->tagcache_search_finish(&tcs);
+    tagcache_search_finish(&tcs);
     return n;
 }
 
@@ -2220,7 +2220,7 @@ static struct {
 static void sw_stop(void)
 {
     if (sw.searching)
-        rb->tagcache_search_finish(&sw.tcs);
+        tagcache_search_finish(&sw.tcs);
     sw.searching = false;
     scans_owed |= sw.run;           /* still owed, walked again later */
     sw.run = 0;
@@ -2235,9 +2235,9 @@ static bool sw_begin(int phase)
     sw.best = phase == SW_POD ? -1 : 0;
     sw.best_mt = -1;
     if (phase == SW_POD)
-        rb->memset(&sw.p, 0, sizeof(sw.p));
+        memset(&sw.p, 0, sizeof(sw.p));
     else if (phase == SW_BOOK)
-        rb->memset(&sw.b, 0, sizeof(sw.b));
+        memset(&sw.b, 0, sizeof(sw.b));
     sw.searching = fw_begin(&sw.w, phase == SW_POD ? FW_EP : FW_BOOK, &sw.tcs, &sw.l);
     if (!sw.searching)
         sw_stop();
@@ -2258,9 +2258,9 @@ static void sw_pod_one(const char *path)
     sw.best_mt = e.mtime;
     sw.p.in_prog = e.state == EP_PROG;
     sw.p.left_min = (int)((MAX(0, e.len - e.at) + 59999) / 60000);
-    rb->strlcpy(sw.p.path, path, sizeof(sw.p.path));
+    strlcpy(sw.p.path, path, sizeof(sw.p.path));
     if (!entry_tag(&sw.tcs, tag_title, sw.p.ep, sizeof(sw.p.ep)))
-        rb->strlcpy(sw.p.ep, rb->strrchr(sw.p.path, '/') + 1, sizeof(sw.p.ep));
+        strlcpy(sw.p.ep, strrchr(sw.p.path, '/') + 1, sizeof(sw.p.ep));
     sw.p.key = ep_show(&sw.tcs, sw.p.path, sw.p.show, sizeof(sw.p.show));
 }
 
@@ -2288,8 +2288,8 @@ static void sw_book_one(const char *path)
         sw.b.heard = true;
     }
     sw.b.key = key;
-    rb->strlcpy(sw.b.title, fn_buf, sizeof(sw.b.title));
-    rb->strlcpy(sw.b.path, path, sizeof(sw.b.path));
+    strlcpy(sw.b.title, fn_buf, sizeof(sw.b.title));
+    strlcpy(sw.b.path, path, sizeof(sw.b.path));
 }
 
 static void sw_left_one(const char *path)
@@ -2301,7 +2301,7 @@ static void sw_left_one(const char *path)
     struct epinfo e;
     ep_read(&sw.tcs, path, playing_id3(), &e);
     long left = e.state == EP_DONE ? 0 : e.state == EP_PROG ? MAX(0, e.len - e.at) : e.len;
-    if (!rb->strcmp(path, sw.b.path))
+    if (!strcmp(path, sw.b.path))
         sw.b.left_file = left;
     else
         sw.b.left_other += left;
@@ -2312,7 +2312,7 @@ static bool home_db_ready;      /* the scan found the database up */
 static void home_scan(void)
 {
     unsigned long t0 = NOW_US();
-    struct tagcache_stat *st = rb->tagcache_get_stat();
+    struct tagcache_stat *st = tagcache_get_stat();
     home_db_ready = st && st->ready;
     if (st && st->ready)
     {
@@ -2333,10 +2333,10 @@ static void home_scan(void)
 static bool home_watch(void)
 {
     static long due;
-    if (home_db_ready || !ui.home_on || !TIME_AFTER(*rb->current_tick, due))
+    if (home_db_ready || !ui.home_on || !TIME_AFTER(current_tick, due))
         return false;
-    due = *rb->current_tick + HZ / 2;
-    struct tagcache_stat *st = rb->tagcache_get_stat();
+    due = current_tick + HZ / 2;
+    struct tagcache_stat *st = tagcache_get_stat();
     if (!st || !st->ready)
         return false;
     /* counting on the disk database contends with the boot work, and
@@ -2354,10 +2354,10 @@ static bool home_watch(void)
 static bool db_gen_watch(void)
 {
     static long due;
-    if (!TIME_AFTER(*rb->current_tick, due))
+    if (!TIME_AFTER(current_tick, due))
         return false;
-    due = *rb->current_tick + HZ / 2;
-    struct tagcache_stat *st = rb->tagcache_get_stat();
+    due = current_tick + HZ / 2;
+    struct tagcache_stat *st = tagcache_get_stat();
     /* the empty panels follow the scan */
     bool was = db_updating;
     int checked = db_checked;
@@ -2370,10 +2370,10 @@ static bool db_gen_watch(void)
     {
         char d[40] = "Nothing new";
         if (st->scan_new && st->scan_changed)
-            rb->snprintf(d, sizeof(d), "%d added, %d changed", st->scan_new,
+            snprintf(d, sizeof(d), "%d added, %d changed", st->scan_new,
                          st->scan_changed);
         else if (st->scan_new || st->scan_changed)
-            rb->snprintf(d, sizeof(d), "%d %s", st->scan_new + st->scan_changed,
+            snprintf(d, sizeof(d), "%d %s", st->scan_new + st->scan_changed,
                          st->scan_new ? "added" : "changed");
         toast_show(TK_DONE, TI_KIND, "Library updated", d);
         lib_asked = false;
@@ -2523,7 +2523,6 @@ static char shell_mem[SHELL_MEM + PLTRACKS_MEM] __attribute__((aligned(16)));
 /* once: the memory shared out, the fonts loaded */
 static void setup(void)
 {
-    rb = plugin_get_api();
     char *buf = shell_mem;
     size_t size = SHELL_MEM;
     art_carve(&buf, &size);
@@ -2547,8 +2546,8 @@ static void setup(void)
     panels_restore();
     np_setup();
     /* Normalize Volume keeps from clipping, settings saved before it too */
-    if (rb->global_settings->replaygain_settings.type != REPLAYGAIN_OFF
-        && !rb->global_settings->replaygain_settings.noclip)
+    if (global_settings.replaygain_settings.type != REPLAYGAIN_OFF
+        && !global_settings.replaygain_settings.noclip)
         sc_set(true);
 }
 
@@ -2574,13 +2573,13 @@ static void open_home(void)
 /* the whole screen, drawn straight into */
 static void screen_take(void)
 {
-    rb->viewport_set_defaults(&vp_full, SCREEN_MAIN);
+    viewport_set_defaults(&vp_full, SCREEN_MAIN);
     vp_full.x = vp_full.y = 0;
     vp_full.width = LCD_WIDTH;
     vp_full.height = LCD_HEIGHT;
     vp_full.font = FONT_UI;
     vp_clip = vp_full;
-    rb->lcd_set_viewport(&vp_full);
+    lcd_set_viewport(&vp_full);
     fb = vp_full.buffer->fb_ptr;
     fb_stride = vp_full.buffer->stride;
 }
@@ -2589,7 +2588,7 @@ static void screen_take(void)
 static void show(void)
 {
     pal_apply();
-    rb->viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
+    viewportmanager_theme_enable(SCREEN_MAIN, false, NULL);
     screen_take();
     art_start();
 }
@@ -2600,7 +2599,6 @@ static bool boot_up;
 
 void shell_boot(void)
 {
-    rb = plugin_get_api();
     boot_up = true;
     pal_apply();
     screen_take();
@@ -2608,7 +2606,7 @@ void shell_boot(void)
     fill(0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG);
     paint_mask(BOOT_LOGO_X, BOOT_LOGO_Y, BOOT_LOGO_W, BOOT_LOGO_H, boot_logo,
                C_ACCENT, 256);
-    rb->lcd_update();
+    lcd_update();
     /* the interface's fonts, while there is room for them: a commit left
        for this boot borrows all of the free memory until it ends, and
        they are what its status is written in. setup() finds them loaded */
@@ -2619,8 +2617,8 @@ static void hide(void)
 {
     toast_clear();
     art_exit();
-    rb->lcd_set_viewport(NULL);
-    rb->viewportmanager_theme_undo(SCREEN_MAIN, true);
+    lcd_set_viewport(NULL);
+    viewportmanager_theme_undo(SCREEN_MAIN, true);
 }
 
 /* the battery: a warning at 10 %, again at 5 %; charging, or a level
@@ -2628,10 +2626,10 @@ static void hide(void)
 static int batt_warned = 100;
 static bool batt_watch(void)
 {
-    int lvl = rb->battery_level();
+    int lvl = battery_level();
     if (lvl < 0)
         return false;
-    if (rb->charger_inserted() || lvl > 15)
+    if (charger_inserted() || lvl > 15)
     {
         batt_warned = 100;
         return false;
@@ -2641,7 +2639,7 @@ static bool batt_watch(void)
         return false;
     batt_warned = step;
     char d[48];
-    rb->snprintf(d, sizeof(d), step == 5 ? "%d%% left · Connect to charge" : "%d%% left", lvl);
+    snprintf(d, sizeof(d), step == 5 ? "%d%% left · Connect to charge" : "%d%% left", lvl);
     toast_show(TK_WARN, TI_BATTERY, "Battery low", d);
     return true;
 }
@@ -2660,10 +2658,10 @@ static bool batt_hdr_watch(void)
         return false;
     }
     info_value(INFO_BATTERY, now, sizeof(now));
-    if (!rb->strcmp(now, seen))
+    if (!strcmp(now, seen))
         return false;
     bool first = !seen[0];
-    rb->strlcpy(seen, now, sizeof(seen));
+    strlcpy(seen, now, sizeof(seen));
     if (first)
         return false;       /* header_for wrote it on the way in */
     header_for(depth);
@@ -2730,14 +2728,14 @@ static bool db_watch(unsigned long now)
 /* power in with no host to take the iPod over: a toast once it settles */
 static bool charge_watch(void)
 {
-    if (!charge_toast_at || TIME_BEFORE(*rb->current_tick, charge_toast_at))
+    if (!charge_toast_at || TIME_BEFORE(current_tick, charge_toast_at))
         return false;
     charge_toast_at = 0;
-    int lvl = rb->battery_level();
-    if (!rb->charger_inserted() || lvl < 0)
+    int lvl = battery_level();
+    if (!charger_inserted() || lvl < 0)
         return false;
     char d[8];
-    rb->snprintf(d, sizeof(d), "%d%%", lvl);
+    snprintf(d, sizeof(d), "%d%%", lvl);
     toast_show(TK_INFO, TI_CHARGING, "Charging", d);
     return true;
 }
@@ -2749,12 +2747,12 @@ static void run(void)
     unsigned long np_drawn = 0;     /* Now Playing's last frame */
     unsigned long art_seen = 0;
     long last_min = -1;
-    long live_due = *rb->current_tick + 10 * HZ;   /* the podcast rows' minutes */
+    long live_due = current_tick + 10 * HZ;   /* the podcast rows' minutes */
     bool q_more = false;                /* Up next has rows still to read */
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     bool ui_up = false;
 #ifdef HAS_BUTTON_HOLD
-    bool hold_was = rb->button_hold();
+    bool hold_was = button_hold();
 #endif
     live = true;
     while (!quit)
@@ -2771,7 +2769,7 @@ static void run(void)
             anim |= col_moving(&hcol);
         anim |= hg_step(ui.home_on && !ui.tk_on && hcol.count
                         && home_ent[hcol.sel] == H_MUSIC
-                        && rb->is_backlight_on(true), &dirty);
+                        && is_backlight_on(true), &dirty);
         boost(&ui_up, anim);
         if (!anim)
             session_end();      /* idle: the next movement is a new animation */
@@ -2795,14 +2793,14 @@ static void run(void)
         /* the fonts found no room (a database commit at boot borrows all
            free memory): tried again every few seconds */
         static long fonts_retry;
-        if (fonts_missing && TIME_AFTER(*rb->current_tick, fonts_retry))
+        if (fonts_missing && TIME_AFTER(current_tick, fonts_retry))
         {
-            fonts_retry = *rb->current_tick + 5 * HZ;
+            fonts_retry = current_tick + 5 * HZ;
             load_fonts();
             if (!fonts_missing)
                 dirty = true;
         }
-        long b = anim ? rb->button_get(false) : rb->button_get_w_tmo(tmo);
+        long b = anim ? button_get(false) : button_get_w_tmo(tmo);
         unsigned long t_in = NOW_US();
         if (b != BUTTON_NONE)
         {
@@ -2812,7 +2810,7 @@ static void run(void)
         }
 #ifdef HAS_BUTTON_HOLD
         /* the switch let go comes before the first press */
-        bool hold = rb->button_hold();
+        bool hold = button_hold();
         if (hold_was && !hold)
             disk_for_user();
         hold_was = hold;
@@ -2833,7 +2831,7 @@ static void run(void)
             }
             handle(b);
             dirty = true;
-            b = rb->button_get(false);
+            b = button_get(false);
         }
         unsigned long t_hd = NOW_US();
         if (quit)
@@ -2865,9 +2863,9 @@ static void run(void)
             if (book_watch())
                 dirty = true;
             wd_watch("books", &ww);
-            if (TIME_AFTER(*rb->current_tick, live_due))
+            if (TIME_AFTER(current_tick, live_due))
             {
-                live_due = *rb->current_tick + 10 * HZ;
+                live_due = current_tick + 10 * HZ;
                 dirty |= pod_live();
                 dirty |= book_live();
                 wd_watch("live rows", &ww);
@@ -2882,7 +2880,7 @@ static void run(void)
             dirty |= sw_step();
             wd_watch("scans", &ww);
         }
-        if (snd_req && TIME_AFTER(*rb->current_tick, snd_req + 30 * HZ))
+        if (snd_req && TIME_AFTER(current_tick, snd_req + 30 * HZ))
         {
             snd_req = 0;        /* a build no play followed */
             ui.art_hold = false;
@@ -2902,9 +2900,9 @@ static void run(void)
         }
         dirty |= pend_watch();
         if (snd_req && !launch_waiting()    /* what it replaces still plays */
-            && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING)
+            && mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING)
         {
-            snd_last_ms = (*rb->current_tick - snd_req) * (1000 / HZ);
+            snd_last_ms = (current_tick - snd_req) * (1000 / HZ);
             unsigned long *sm = &snd_max_ms[snd_now.over ? SND_OVER : SND_SILENCE];
             if (snd_last_ms > *sm)
                 *sm = snd_last_ms;
@@ -2935,7 +2933,7 @@ static void run(void)
         {
             art_seen = art_arrival;
             /* a fade of its own, not the tail of what the user started */
-            if (!session_on() && !rb->strcmp(pending_what, "idle"))
+            if (!session_on() && !strcmp(pending_what, "idle"))
                 session_mark("cover in");
             anim = true;
         }
@@ -2944,7 +2942,7 @@ static void run(void)
         if (anim)
             boost(&ui_up, true);
         unsigned long t_clk = NOW_US();
-        struct tm *tm = rb->get_time();
+        struct tm *tm = get_time();
         if (tm && tm->tm_min != last_min)
         {
             last_min = tm->tm_min;
@@ -2980,7 +2978,7 @@ static void run(void)
             lcd_cpu_begin();
 #endif
             unsigned long t1 = NOW_US();
-            rb->lcd_update();
+            lcd_update();
             t2 = NOW_US();
 #ifdef HAVE_THREAD_CPU_TIME
             lcd_cpu_end(t2 - t1);
@@ -3003,7 +3001,7 @@ static void run(void)
                wait's timeout, so a wheel notch or a key wakes the loop at
                once — the old sleep gated every input on NP at 4 Hz, and
                notches gathered into one late, bunched event */
-            rb->yield();        /* threads are cooperative: let playback run */
+            yield();        /* threads are cooperative: let playback run */
         }
         else
         {
@@ -3021,7 +3019,7 @@ static void run(void)
         }
         if (!ui.tk_on && resume_pending)
         {
-            struct system_status *gs = rb->global_status;
+            struct system_status *gs = &global_status;
             resume_pending = false;
             resume_find();          /* the disk, kept out of the press */
             if (!resume_ok)
@@ -3029,9 +3027,9 @@ static void run(void)
             else
             {
                 if (!snd_req
-                    && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
+                    && mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
                     snd_arm('r');
-                rb->playlist_resume_track(gs->resume_index, gs->resume_crc32,
+                playlist_resume_track(gs->resume_index, gs->resume_crc32,
                                           gs->resume_elapsed, gs->resume_offset);
             }
             if (ui.home_on && !ui.np_open)
@@ -3114,7 +3112,7 @@ static int toast_kind(long id, const char *s, int ticks)
     if (id < 0)
         for (unsigned i = 0; i < ARRAYLEN(toast_kinds); i++)
         {
-            const char *p = (const char *)rb->str(toast_kinds[i].id);
+            const char *p = (const char *)str(toast_kinds[i].id);
             size_t n = strcspn(p, "%");
             if (n >= 4 && !strncmp(s, p, n))
                 return toast_kinds[i].kind;
@@ -3125,7 +3123,7 @@ static int toast_kind(long id, const char *s, int ticks)
 /* the screen as the core had it, its viewport back after */
 static struct viewport *toast_vp(void)
 {
-    struct viewport *last = rb->lcd_set_viewport(&vp_full);
+    struct viewport *last = lcd_set_viewport(&vp_full);
     use_full();
     return last;
 }
@@ -3134,11 +3132,11 @@ static struct viewport *toast_vp(void)
 static void toast_still(const struct toast *t)
 {
     struct viewport *last = toast_vp();
-    rb->lcd_scroll_stop();
+    lcd_scroll_stop();
     toast_draw(t, 0, 256);
     int h = toast_h(t) + TOAST_M;
-    rb->lcd_update_rect(0, LCD_HEIGHT - h, LCD_WIDTH, h);
-    rb->lcd_set_viewport(last);
+    lcd_update_rect(0, LCD_HEIGHT - h, LCD_WIDTH, h);
+    lcd_set_viewport(last);
     wait_shown = true;
 }
 
@@ -3147,10 +3145,10 @@ static void toast_block(const struct toast *t)
 {
     static fb_data under[TOAST_SPAN * LCD_WIDTH];
     struct viewport *last = toast_vp();
-    rb->lcd_scroll_stop();
+    lcd_scroll_stop();
     int y0 = LCD_HEIGHT - TOAST_SPAN;
     for (int j = 0; j < TOAST_SPAN; j++)
-        rb->memcpy(&under[j * LCD_WIDTH], fb + (y0 + j) * fb_stride,
+        memcpy(&under[j * LCD_WIDTH], fb + (y0 + j) * fb_stride,
                    LCD_WIDTH * sizeof(fb_data));
     bool up = false;
     struct envelope e = toast_env(t->kind, NOW_US());
@@ -3160,22 +3158,22 @@ static void toast_block(const struct toast *t)
         int dy, vis;
         bool on = toast_at(&e, now, &dy, &vis);
         for (int j = 0; j < TOAST_SPAN; j++)
-            rb->memcpy(fb + (y0 + j) * fb_stride, &under[j * LCD_WIDTH],
+            memcpy(fb + (y0 + j) * fb_stride, &under[j * LCD_WIDTH],
                        LCD_WIDTH * sizeof(fb_data));
         if (on)
             toast_draw(t, dy, vis);
-        rb->lcd_update_rect(0, y0, LCD_WIDTH, TOAST_SPAN);
+        lcd_update_rect(0, y0, LCD_WIDTH, TOAST_SPAN);
         if (!on)
             break;
         bool moving = env_moving(&e, now);
         boost(&up, moving);
         if (moving)
-            rb->yield();
+            yield();
         else
-            rb->sleep(MAX(1, env_due(&e, now) * HZ / 1000));
+            sleep(MAX(1, env_due(&e, now) * HZ / 1000));
     }
     boost(&up, false);
-    rb->lcd_set_viewport(last);
+    lcd_set_viewport(last);
 }
 
 /* the battery empty, the core shutting down: the charging screen's layout */
@@ -3187,22 +3185,22 @@ static void empty_screen(void)
     paint_mask(BATT_X, BATT_Y, ART_BATT_SLIVER_W, ART_BATT_SLIVER_H, art_batt_sliver,
                C_EMPTY, 256);
     static const char sub[] = "Connect your iPod to charge it";
-    int f = rb->font_load(big_font_files[font_theme]);
+    int f = font_load(big_font_files[font_theme]);
     big_title(f, "Battery empty", 140, C_FG);
     text((LCD_WIDTH - text_w(sub, F_SUB)) / 2, 173, sub, F_SUB, C_MUTED);
-    rb->lcd_update();
+    lcd_update();
     if (f >= 0)
-        rb->font_unload(f);
-    rb->backlight_on();
-    rb->lcd_set_viewport(last);
+        font_unload(f);
+    backlight_on();
+    lcd_set_viewport(last);
 }
 
 bool shell_shutdown(void)
 {
     if (!shell_up)
         return false;
-    rb->lcd_scroll_stop();
-    rb->backlight_off();
+    lcd_scroll_stop();
+    backlight_off();
     return true;
 }
 
@@ -3214,17 +3212,17 @@ bool shell_shutdown(void)
 static void boot_status(const char *s, int bar)
 {
     char t[64];
-    const char *commit = (const char *)rb->str(LANG_TAGCACHE_INIT);
-    if (!rb->strncmp(s, commit, rb->strlen(commit)))
+    const char *commit = (const char *)str(LANG_TAGCACHE_INIT);
+    if (!strncmp(s, commit, strlen(commit)))
         s = "Updating library";
-    rb->strlcpy(t, s, sizeof(t));
+    strlcpy(t, s, sizeof(t));
     for (char *p = t; *p; p++)
-        if (*p == '[' || *p == '\n' || !rb->strncmp(p, "...", 3))
+        if (*p == '[' || *p == '\n' || !strncmp(p, "...", 3))
         {
             *p = '\0';
             break;
         }
-    for (int n = rb->strlen(t); n > 0 && t[n - 1] == ' '; )
+    for (int n = strlen(t); n > 0 && t[n - 1] == ' '; )
         t[--n] = '\0';
     use_full();
     int h = font_h[F_SUB] + 10 + BAR_H;
@@ -3233,7 +3231,7 @@ static void boot_status(const char *s, int bar)
     if (bar != -1)
         w_bar((LCD_WIDTH - BOOT_BAR_W) / 2, BOOT_STATUS_Y + font_h[F_SUB] + 10,
               BOOT_BAR_W, BAR_H, 0, bar, 256, C_TRACK, C_ACCENT);
-    rb->lcd_update_rect(0, BOOT_STATUS_Y, LCD_WIDTH, h);
+    lcd_update_rect(0, BOOT_STATUS_Y, LCD_WIDTH, h);
 }
 
 bool shell_splash(int ticks, long id, const char *fmt, va_list ap)
@@ -3241,16 +3239,16 @@ bool shell_splash(int ticks, long id, const char *fmt, va_list ap)
     if (!shell_up && boot_up)
     {
         char b[160];
-        rb->vsnprintf(b, sizeof(b), fmt, ap);
+        vsnprintf(b, sizeof(b), fmt, ap);
         boot_status(b, -1);
         if (ticks)
-            rb->sleep(ticks);
+            sleep(ticks);
         return true;
     }
     if (!shell_up)
         return false;
     char buf[160];
-    rb->vsnprintf(buf, sizeof(buf), fmt, ap);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
     int kind = toast_kind(id, buf, ticks);
     if (kind == TK_CANCEL)
         return true;    /* the screen it goes back to says it */
@@ -3275,7 +3273,7 @@ bool shell_splash_progress(int current, int total, const char *fmt, va_list ap)
     if (!shell_up && !boot_up)
         return false;
     char buf[160];
-    rb->vsnprintf(buf, sizeof(buf), fmt, ap);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
     if (!shell_up)
     {
         boot_status(buf, total > 0 ? current * 256 / total : BAR_UNKNOWN);
@@ -3299,7 +3297,7 @@ int shell_screen(bool now_playing)
     }
     else
         show();
-    if (now_playing && rb->audio_status())
+    if (now_playing && audio_status())
         np_toggle(true);
     for (;;)
     {

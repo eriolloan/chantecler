@@ -181,7 +181,7 @@ int plugin_open(const char *plugin, const char *parameter);
  * when this happens please take the opportunity to sort in
  * any new functions "waiting" at the end of the list.
  */
-#define PLUGIN_API_VERSION 295
+#define PLUGIN_API_VERSION 287
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 
@@ -211,9 +211,6 @@ enum plugin_tsr_status {
          existing APIs then also update PLUGIN_MIN_API_VERSION to current
          version
  */
-struct cuesheet;
-struct cuesheet_file;
-
 struct plugin_api {
     const char *rbversion;
     struct user_settings* global_settings;
@@ -508,7 +505,6 @@ struct plugin_api {
     int (*remove)(const char *path);
     int (*rename)(const char *old, const char *new);
     int (*ftruncate)(int fildes, off_t length);
-    int (*fsync)(int fildes);
     off_t (*ffilesize)(int fildes);
     int (*fdprintf)(int fildes, const char *fmt, ...) ATTRIBUTE_PRINTF(2, 3);
     int (*read_line)(int fd, char* buffer, int buffer_size);
@@ -848,7 +844,6 @@ struct plugin_api {
     bool (*tagcache_search_add_filter)(struct tagcache_search *tcs,
                                     int tag, int seek);
     bool (*tagcache_get_next)(struct tagcache_search *tcs, char *buf, long size);
-    bool (*tagcache_find_index)(struct tagcache_search *tcs, const char *filename);
     bool (*tagcache_retrieve)(struct tagcache_search *tcs, int idxid,
                            int tag, char *buf, long size);
     void (*tagcache_search_finish)(struct tagcache_search *tcs);
@@ -1072,28 +1067,6 @@ struct plugin_api {
 #ifdef HAVE_HW_VIDEO_DISPLAY
     const struct hw_video_display_api *hw_video_display;
 #endif
-#if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
-    void (*piezo_button_beep)(bool beep, bool force);
-#endif
-    const char *(*option_get_valuestring)(const struct settings_list *setting,
-                                          char *buffer, int buf_len,
-                                          intptr_t temp_var);
-    int (*get_setting_info_for_bar)(const struct settings_list *setting,
-                                    int offset, int *count, int *val);
-#if defined(HAVE_QUICKSCREEN) || defined(HAVE_RECORDING) || defined(HAVE_TOUCHSCREEN)
-    void (*option_select_next_val)(const struct settings_list *setting,
-                                   bool previous, bool apply);
-#endif
-    void (*panel_step_setting)(const struct settings_list *setting, int dir);
-#ifdef HAVE_TAGCACHE
-    void (*tagcache_update_numeric)(int idx_id, int tag, long data);
-    bool (*path_matches_autoresume)(const char *filepath);
-    void (*tagtree_mark_played)(int idx_id);
-    int (*tagtree_marked_played)(void);
-#endif
-    bool (*look_for_cuesheet_file)(struct mp3entry *track_id3,
-                                   struct cuesheet_file *cue_file);
-    bool (*parse_cuesheet)(struct cuesheet_file *cue_file, struct cuesheet *cue);
 };
 
 /* plugin header */
@@ -1133,8 +1106,6 @@ extern unsigned char plugin_end_addr[];
 #define str(x) language_strings[x]
 
 int plugin_load(const char* plugin, const void* parameter);
-/* the table plugins get, for the core's code written against it */
-const struct plugin_api *plugin_get_api(void);
 
 /* defined by the plugin */
 extern const struct plugin_api *rb;

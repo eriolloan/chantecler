@@ -93,8 +93,8 @@ function (`reach.py build` makes `build-reach`), then removes
 references and reports what nothing reaches any more.
 
 - `reach.py`: the firmware as linked, then after each cut it knows
-  (the plugin table's entries the interface does not use; the arms of
-  the root menu's loop, dead since `shell_screen()` never returns).
+  (the plugin table, which nothing reads any more; the arms of the
+  root menu's loop, dead since `shell_screen()` never returns).
 - `reach.py without SYM...`: what would leave, by source file, once
   nothing named these symbols. Run it before taking core code out of
   the build (DECISIONS.md, 3) and quote its figures in the commit.
@@ -165,9 +165,11 @@ and nothing ever shows on the desktop.
 runs it on the computer, in seconds, with no simulator window and no
 device. A file under test is compiled from its real source, against the
 real headers, with the simulator's own flags (read from `build-sim`, so
-they are never written down twice); `fake.c` puts a `rb` table of host
-calls under it and stands in for the shell symbols the test does not
-exercise.
+they are never written down twice); `fake.c` defines under it the core
+functions it calls, answered by the host or by what the test says, and
+stands in for the shell symbols the test does not exercise. A core
+function a file calls and `fake.c` does not define fails the link:
+add it there, even when no case runs that path.
 
 - Files are real files in a folder the test owns, because the code
   seeks, rewrites and renames them — that is where a bug loses a
@@ -262,10 +264,13 @@ The hard rules; ARCHITECTURE.md explains each one.
   nothing else, and it never touches interface state. Nothing on the
   loop waits on the disk while `db_blocked()`; long walks run in
   budgeted slices (`stor_step`, `plf_step`), never to completion.
-- **Core calls**: two conventions coexist (`rb->` and direct); match
-  the surrounding code until AUDIT.md §10 settles it.
+- **Core calls** are direct, by the function's name. `plugin.h`
+  gathers most core headers; a file includes the one it lacks. Never
+  through the plugin table: `apps/plugin.h` and `plugin.c` are
+  upstream's, untouched. Fonts are set with `screen_helper_setfont()`,
+  which resolves `FONT_UI`; the LCD driver's own setter does not.
 - **Shared trunk files** (`keymap-ipod.c`, `settings_list.c`,
-  `plugin.h`, `tagcache.c`…) serve other targets: keep diffs narrow,
+  `tagcache.c`…) serve other targets: keep diffs narrow,
   and list genuine core fixes under « Correctifs à proposer en
   amont » in BACKLOG.md rather than burying them.
 - **Measurement**: counters are written from the logic they time;

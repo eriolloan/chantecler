@@ -150,25 +150,25 @@ bool fonts_missing;
 /* the theme's fonts, those of another one let go */
 void load_fonts(void)
 {
-    int t = clampi(rb->global_settings->shell_theme, 0, 2);
+    int t = clampi(global_settings.shell_theme, 0, 2);
     if (t == font_theme && !fonts_missing)
         return;
     for (int i = 0; font_theme >= 0 && i < F_COUNT; i++)
         if (fonts[i] != FONT_UI)
-            rb->font_unload(fonts[i]);
+            font_unload(fonts[i]);
     font_theme = t;
     font_gen++;
     met = &theme_metrics[t];
     fonts_missing = false;
     for (int i = 0; i < F_COUNT; i++)
     {
-        fonts[i] = rb->font_load(font_files[t][i]);
+        fonts[i] = font_load(font_files[t][i]);
         if (fonts[i] < 0)
         {
             fonts[i] = FONT_UI;
             fonts_missing = true;
         }
-        font_h[i] = rb->font_get(fonts[i])->height;
+        font_h[i] = font_get(fonts[i])->height;
     }
 }
 
@@ -183,18 +183,18 @@ unsigned long text_max_us, text_sum_us;
    colours changed */
 bool pal_apply(void)
 {
-    const struct user_settings *gs = rb->global_settings;
+    const struct user_settings *gs = &global_settings;
     bool dark = gs->shell_appearance == 1;
     if (gs->shell_appearance == 2)
     {
-        struct tm *tm = rb->get_time();
+        struct tm *tm = get_time();
         int now = tm ? tm->tm_hour * 60 + tm->tm_min : 12 * 60;
         int d = gs->shell_dark_from, l = gs->shell_light_from;
         dark = d < l ? now >= d && now < l : d > l && (now >= d || now < l);
     }
     int a = clampi(gs->shell_accent, 0, (int)ARRAYLEN(accents) - 1);
     struct pal p;
-    rb->memset(&p, 0, sizeof(p));    /* the padding too: memcmp below */
+    memset(&p, 0, sizeof(p));    /* the padding too: memcmp below */
     p.dark = dark;
     p.onsel = LCD_RGBPACK(0xff, 0xff, 0xff);
     const struct colorway *cw =
@@ -271,7 +271,7 @@ bool pal_apply(void)
     }
     if (!cw)
         p.line = p.accent;
-    if (!rb->memcmp(&p, &pal, sizeof(p)))
+    if (!memcmp(&p, &pal, sizeof(p)))
         return false;
     pal = p;
     return true;
@@ -281,8 +281,8 @@ void fill(int x, int y, int w, int h, unsigned c)
 {
     if (w <= 0 || h <= 0)
         return;
-    rb->lcd_set_foreground(c);
-    rb->lcd_fillrect(x, y, w, h);
+    lcd_set_foreground(c);
+    lcd_fillrect(x, y, w, h);
 }
 
 /* captions in capitals where the theme wants them: ASCII and Latin-1's
@@ -311,7 +311,7 @@ int text_w(const char *s, int f)
     char buf[128];
     int w, h;
     s = capped(s, f, buf, sizeof(buf));
-    rb->font_getstringsize((const unsigned char *)s, &w, &h, fonts[f]);
+    font_getstringsize((const unsigned char *)s, &w, &h, fonts[f]);
     return w;
 }
 
@@ -320,9 +320,9 @@ void text(int x, int y, const char *s, int f, unsigned c)
     char buf[128];
     unsigned long t0 = NOW_US();
     s = capped(s, f, buf, sizeof(buf));
-    rb->lcd_setfont(fonts[f]);
-    rb->lcd_set_foreground(c);
-    rb->lcd_putsxy(x, y, (const unsigned char *)s);
+    screen_helper_setfont(fonts[f]);
+    lcd_set_foreground(c);
+    lcd_putsxy(x, y, (const unsigned char *)s);
     unsigned long dt = NOW_US() - t0;
     text_sum_us += dt;
     if (dt > text_max_us)
@@ -344,12 +344,12 @@ int fit_len(const char *s, int f, int maxw)
     static char tmp[256];
     if (text_w(s, f) <= maxw)
         return -1;
-    int lo = 0, hi = MIN((int)rb->strlen(s), (int)sizeof(tmp) - 4);
+    int lo = 0, hi = MIN((int)strlen(s), (int)sizeof(tmp) - 4);
     while (lo < hi)     /* largest n with width(s[0..n] + "...") <= maxw */
     {
         int n = (lo + hi + 1) / 2;
-        rb->memcpy(tmp, s, n);
-        rb->strlcpy(tmp + n, "...", 4);
+        memcpy(tmp, s, n);
+        strlcpy(tmp + n, "...", 4);
         if (text_w(tmp, f) <= maxw)
             lo = n;
         else
@@ -366,8 +366,8 @@ const char *fitted(const char *s, int len)
     if (len < 0)
         return s;
     len = MIN(len, (int)sizeof(out) - 4);
-    rb->memcpy(out, s, len);
-    rb->strlcpy(out + len, "...", 4);
+    memcpy(out, s, len);
+    strlcpy(out + len, "...", 4);
     return out;
 }
 
@@ -378,8 +378,8 @@ int clip_x, clip_y;      /* the viewport's origin on the screen */
 
 void use_full(void)
 {
-    rb->lcd_set_viewport(&vp_full);
-    rb->lcd_set_drawmode(DRMODE_FG);
+    lcd_set_viewport(&vp_full);
+    lcd_set_drawmode(DRMODE_FG);
     clip_x = clip_y = 0;
     bl_x0 = bl_y0 = 0;
     bl_x1 = LCD_WIDTH;
@@ -399,8 +399,8 @@ void use_clip(int x, int y, int w, int h)
     bl_y0 = y;
     bl_x1 = x + vp_clip.width;
     bl_y1 = y + vp_clip.height;
-    rb->lcd_set_viewport(&vp_clip);
-    rb->lcd_set_drawmode(DRMODE_FG);
+    lcd_set_viewport(&vp_clip);
+    lcd_set_drawmode(DRMODE_FG);
 }
 
 /* darken rows [y0, y1) towards black, k 0..32 = kept fraction / 32 */
@@ -463,7 +463,7 @@ void blit(const fb_data *src, int sstride, int x, int y, int w, int h, int alpha
         fb_data *d = fb + (y + r) * fb_stride + x;
         const fb_data *s = src + (sy + r) * sstride + sx;
         if (a >= 32)
-            rb->memcpy(d, s, w * sizeof(fb_data));
+            memcpy(d, s, w * sizeof(fb_data));
         else
             for (int i = 0; i < w; i++)
                 put_px(d + i, spread(s[i]), a);
@@ -525,19 +525,19 @@ static inline int glyph_cov(const struct font *pf, const unsigned char *bits,
 
 static void text_mask(const char *s, int f)
 {
-    if (f == tmask_f && !rb->strcmp(s, tmask_s))
+    if (f == tmask_f && !strcmp(s, tmask_s))
         return;
-    struct font *pf = rb->font_get(fonts[f]);
+    struct font *pf = font_get(fonts[f]);
     int h = MIN(pf->height, MASK_H), x = 0;
-    rb->memset(tmask, 0, sizeof(tmask));
+    memset(tmask, 0, sizeof(tmask));
     for (const unsigned char *p = (const unsigned char *)s; *p; )
     {
         ucschar_t ch;
-        p = rb->utf8decode(p, &ch);
-        int w = rb->font_get_width(pf, ch);
+        p = utf8decode(p, &ch);
+        int w = font_get_width(pf, ch);
         if (x + w > MASK_W)
             break;
-        const unsigned char *bits = rb->font_get_bits(pf, ch);
+        const unsigned char *bits = font_get_bits(pf, ch);
         unsigned char *d = tmask + MASK_S + 1 + x;
         for (int r = 0; r < h; r++, d += MASK_S)
             for (int c = 0; c < w; c++)
@@ -547,7 +547,7 @@ static void text_mask(const char *s, int f)
     tmask_w = x;
     tmask_h = h;
     tmask_f = f;
-    rb->strlcpy(tmask_s, s, sizeof(tmask_s));
+    strlcpy(tmask_s, s, sizeof(tmask_s));
 }
 
 /* s in font f, its top left at (x8, y8) in 1/256 px, kx / 256 and ky / 256
@@ -599,7 +599,7 @@ void text_a(int x, int y, const char *s, int f, unsigned c, int alpha)
     char buf[128];
     unsigned long t0 = NOW_US();
     s = capped(s, f, buf, sizeof(buf));
-    struct font *pf = rb->font_get(fonts[f]);
+    struct font *pf = font_get(fonts[f]);
     uint32_t sp = spread(c);
     x += clip_x;
     y += clip_y;
@@ -607,12 +607,12 @@ void text_a(int x, int y, const char *s, int f, unsigned c, int alpha)
     for (const unsigned char *p = (const unsigned char *)s; *p && x < bl_x1; )
     {
         ucschar_t ch;
-        p = rb->utf8decode(p, &ch);
-        int w = rb->font_get_width(pf, ch);
+        p = utf8decode(p, &ch);
+        int w = font_get_width(pf, ch);
         int i0 = MAX(x, bl_x0), i1 = MIN(x + w, bl_x1);
         if (i0 < i1 && y0 < y1)
         {
-            const unsigned char *bits = rb->font_get_bits(pf, ch);
+            const unsigned char *bits = font_get_bits(pf, ch);
             for (int r = y0; r < y1; r++)
             {
                 fb_data *d = fb + r * fb_stride;
@@ -883,12 +883,12 @@ void wrap2(const char *s, int f, int w, char l[2][64], int *lines, int *rest)
     if (!rest)
         rest = &dummy;
     *rest = -1;
-    rb->strlcpy(tmp, s, sizeof(tmp));
+    strlcpy(tmp, s, sizeof(tmp));
     *lines = tmp[0] ? 1 : 0;
     l[1][0] = '\0';
     if (text_w(tmp, f) <= w)
     {
-        rb->strlcpy(l[0], tmp, 64);
+        strlcpy(l[0], tmp, 64);
         return;
     }
     int cut = -1;
@@ -905,15 +905,15 @@ void wrap2(const char *s, int f, int w, char l[2][64], int *lines, int *rest)
     }
     if (cut < 0)    /* one long word: cut it on line 1 */
     {
-        rb->strlcpy(l[0], fitted(tmp, fit_len(tmp, f, w)), 64);
+        strlcpy(l[0], fitted(tmp, fit_len(tmp, f, w)), 64);
         *rest = 0;
         return;
     }
     tmp[cut] = '\0';
-    rb->strlcpy(l[0], tmp, 64);
+    strlcpy(l[0], tmp, 64);
     const char *r = tmp + cut + 1;
     int n = fit_len(r, f, w);
-    rb->strlcpy(l[1], fitted(r, n), 64);
+    strlcpy(l[1], fitted(r, n), 64);
     if (n >= 0)
         *rest = cut + 1;
     *lines = 2;
@@ -1028,7 +1028,7 @@ void toast_text(struct toast *t, const char *s)
         *d++ = (*s == '\t' || *s == '\r' || *s == '\v' || *s == '\b' || *s == '\f')
                ? ' ' : *s;
     *d = '\0';
-    char *nl = rb->strchr(tmp, '\n');
+    char *nl = strchr(tmp, '\n');
     t->detail[0] = '\0';
     if (nl)
     {
@@ -1036,7 +1036,7 @@ void toast_text(struct toast *t, const char *s)
         for (char *p = nl + 1; *p; p++)
             if (*p == '\n')
                 *p = ' ';
-        rb->strlcpy(t->detail, fitted(nl + 1, fit_len(nl + 1, F_SUB, TOAST_TEXT_W)),
+        strlcpy(t->detail, fitted(nl + 1, fit_len(nl + 1, F_SUB, TOAST_TEXT_W)),
                     sizeof(t->detail));
     }
     else if (text_w(tmp, F_LIST) > TOAST_TEXT_W)
@@ -1044,11 +1044,11 @@ void toast_text(struct toast *t, const char *s)
         char l[2][64];
         int n;
         wrap2(tmp, F_LIST, TOAST_TEXT_W, l, &n, NULL);
-        rb->strlcpy(t->title, l[0], sizeof(t->title));
-        rb->strlcpy(t->detail, l[1], sizeof(t->detail));
+        strlcpy(t->title, l[0], sizeof(t->title));
+        strlcpy(t->detail, l[1], sizeof(t->detail));
         return;
     }
-    rb->strlcpy(t->title, fitted(tmp, fit_len(tmp, F_LIST, TOAST_TEXT_W)),
+    strlcpy(t->title, fitted(tmp, fit_len(tmp, F_LIST, TOAST_TEXT_W)),
                 sizeof(t->title));
 }
 
@@ -1129,9 +1129,9 @@ static void draw_speaker(int cx, int cy, int level, unsigned bg, int vis)
     unsigned ink = mix(bg, C_FG, vis);
     int x = cx - 13;
     fill(x, cy - 4, 5, 9, ink);                 /* magnet */
-    rb->lcd_set_foreground(ink);
+    lcd_set_foreground(ink);
     for (int i = 0; i < 7; i++)                 /* cone */
-        rb->lcd_vline(x + 5 + i, cy - 4 - i, cy + 4 + i);
+        lcd_vline(x + 5 + i, cy - 4 - i, cy + 4 + i);
     int wx = x + 9;                             /* the waves' centre */
     if (level == 0)
     {
@@ -1157,7 +1157,7 @@ void w_volume(int cx, int cy, int pct, int cap, unsigned bg, int alpha)
     int va = group_begin(cy - RING_RO - 1, 2 * RING_RO + 2 + font_h[F_SUB], alpha);
     draw_gauge(cx, cy, pct, cap, va);
     draw_speaker(cx, cy, pct == 0 ? 0 : pct <= 33 ? 1 : pct <= 66 ? 2 : 3, bg, va);
-    rb->snprintf(buf, sizeof(buf), "%d%%", pct);
+    snprintf(buf, sizeof(buf), "%d%%", pct);
     text(cx - text_w(buf, F_SUB) / 2, cy + RING_RO + 1, buf, F_SUB, mix(bg, C_FG, va));
     group_end();
 }
@@ -1221,7 +1221,7 @@ bool scr_text(int i, uintptr_t key, int x, int y, int w, const char *str, int f,
     s->x = x; s->y = y; s->w = w; s->h = h;
     s->f = f;
     s->fg = fg;
-    rb->strlcpy(s->s, str, sizeof(s->s));
+    strlcpy(s->s, str, sizeof(s->s));
     s->tw = text_w(s->s, f);
     return true;
 }
@@ -1231,7 +1231,7 @@ bool scr_text(int i, uintptr_t key, int x, int y, int w, const char *str, int f,
 static void scr_paint(const struct scroller *s)
 {
     for (int r = 0; r < s->h; r++)
-        rb->memcpy(fb + (s->y + r) * fb_stride + s->x, s->bg + r * s->w,
+        memcpy(fb + (s->y + r) * fb_stride + s->x, s->bg + r * s->w,
                    s->w * sizeof(fb_data));
     use_clip(s->x, s->y, s->w, s->h);
     text(-s->off, 0, s->s, s->f, s->fg);
@@ -1266,7 +1266,7 @@ void scr_frame_end(void)
         if (s->frame != scr_frame)
             continue;
         for (int r = 0; r < s->h; r++)
-            rb->memcpy(s->bg + r * s->w, fb + (s->y + r) * fb_stride + s->x,
+            memcpy(s->bg + r * s->w, fb + (s->y + r) * fb_stride + s->x,
                        s->w * sizeof(fb_data));
         s->off = scr_off(s, now_us);
         scr_paint(s);
@@ -1302,7 +1302,7 @@ void scr_step(unsigned long now)
             continue;
         s->off = off;
         scr_paint(s);
-        rb->lcd_update_rect(s->x, s->y, s->w, s->h);
+        lcd_update_rect(s->x, s->y, s->w, s->h);
     }
 }
 
@@ -1326,7 +1326,7 @@ int group_begin(int y, int h, int alpha)
     group_h = y1 - y;
     group_a = alpha;
     for (int j = 0; j < group_h; j++)
-        rb->memcpy(&group_under[j * LCD_WIDTH], fb + (y + j) * fb_stride,
+        memcpy(&group_under[j * LCD_WIDTH], fb + (y + j) * fb_stride,
                    LCD_WIDTH * sizeof(fb_data));
     return 256;
 }

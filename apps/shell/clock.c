@@ -79,15 +79,15 @@ bool clk_moving(void)
 void clk_enter(void)
 {
     scene_capture();        /* the transition leaves what is on screen */
-    struct tm *tm = rb->get_time();
+    struct tm *tm = get_time();
     clk_tm0 = *tm;
-    clk_v[CI_FMT] = rb->global_settings->timeformat ? 1 : 0;
+    clk_v[CI_FMT] = global_settings.timeformat ? 1 : 0;
     clk_v[CI_HOUR] = clk_hacc = tm->tm_hour;
     clk_v[CI_MIN] = clk_macc = tm->tm_min;
     clk_v[CI_MON] = clampi(tm->tm_mon, 0, 11);
     clk_v[CI_YEAR] = clampi(tm->tm_year + 1900, 2000, 2099);
     clk_v[CI_DAY] = clampi(tm->tm_mday, 1, clk_days(clk_v[CI_MON], clk_v[CI_YEAR]));
-    rb->memcpy(clk_ok, clk_v, sizeof(clk_ok));
+    memcpy(clk_ok, clk_v, sizeof(clk_ok));
     clk_in = CI_FMT;
     clk_fade = -1;
     tw_set(&tw_row, 0);
@@ -117,10 +117,10 @@ static void clk_close(void)
         set_day_of_week(&tm);
         set_time(&tm);
     }
-    if (rb->global_settings->timeformat != clk_v[CI_FMT])
+    if (global_settings.timeformat != clk_v[CI_FMT])
     {
-        rb->global_settings->timeformat = clk_v[CI_FMT];
-        rb->settings_save();
+        global_settings.timeformat = clk_v[CI_FMT];
+        settings_save();
     }
     ui.view = V_NONE;
     go(TK_VIEW_CLOSE, "clock close");
@@ -193,7 +193,7 @@ bool clk_handle(long b)
                 return true;
             clk_ok[clk_in] = clk_v[clk_in];
             if (clk_in >= CI_MON)       /* a day can follow its month */
-                rb->memcpy(&clk_ok[CI_MON], &clk_v[CI_MON], 3 * sizeof(int));
+                memcpy(&clk_ok[CI_MON], &clk_v[CI_MON], 3 * sizeof(int));
             if (clk_in == CI_HOUR || clk_in == CI_MIN)
             {
                 clk_fade = clk_in;
@@ -293,11 +293,11 @@ void draw_clock(int dx, int alpha)
     unsigned long now = NOW_US();
     int h = clk_ok[CI_HOUR];
     if (clk_ok[CI_FMT])
-        rb->snprintf(t, sizeof(t), "%d:%02d %s", (h + 11) % 12 + 1, clk_ok[CI_MIN],
+        snprintf(t, sizeof(t), "%d:%02d %s", (h + 11) % 12 + 1, clk_ok[CI_MIN],
                      h < 12 ? "AM" : "PM");
     else
-        rb->snprintf(t, sizeof(t), "%02d:%02d", h, clk_ok[CI_MIN]);
-    rb->snprintf(d, sizeof(d), "%s %d, %d", clk_mon[clk_ok[CI_MON]], clk_ok[CI_DAY],
+        snprintf(t, sizeof(t), "%02d:%02d", h, clk_ok[CI_MIN]);
+    snprintf(d, sizeof(d), "%s %d, %d", clk_mon[clk_ok[CI_MON]], clk_ok[CI_DAY],
                  clk_ok[CI_YEAR]);
     text_a(HOME_X + dx, TITLE_Y, t, F_TITLE, C_FG, alpha);
     text_a(HOME_X + dx, HDR_Y, d, F_SUB, C_MUTED, alpha);
@@ -332,12 +332,12 @@ void draw_clock(int dx, int alpha)
             char s[4];
             if (hours && clk_v[CI_FMT])
             {
-                rb->snprintf(s, sizeof(s), "%d", (clk_v[CI_HOUR] + 11) % 12 + 1);
+                snprintf(s, sizeof(s), "%d", (clk_v[CI_HOUR] + 11) % 12 + 1);
                 dial_num(CLK_CX + dx, cy, CI_HOUR, s, clk_v[CI_HOUR] < 12 ? "AM" : "PM", na);
             }
             else
             {
-                rb->snprintf(s, sizeof(s), "%02d", hours ? clk_v[CI_HOUR] : clk_v[CI_MIN]);
+                snprintf(s, sizeof(s), "%02d", hours ? clk_v[CI_HOUR] : clk_v[CI_MIN]);
                 dial_num(CLK_CX + dx, cy, i, s, NULL, na);
             }
         }
@@ -348,9 +348,9 @@ void draw_clock(int dx, int alpha)
             int y = clk_y(r, 125, 218, &a);
             a = a * alpha / 256;
             char f[3][8];
-            rb->strlcpy(f[0], clk_mon[clk_v[CI_MON]], sizeof(f[0]));
-            rb->snprintf(f[1], sizeof(f[1]), "%d", clk_v[CI_DAY]);
-            rb->snprintf(f[2], sizeof(f[2]), "%d", clk_v[CI_YEAR]);
+            strlcpy(f[0], clk_mon[clk_v[CI_MON]], sizeof(f[0]));
+            snprintf(f[1], sizeof(f[1]), "%d", clk_v[CI_DAY]);
+            snprintf(f[2], sizeof(f[2]), "%d", clk_v[CI_YEAR]);
             static const char *const gap[3] = { "  ", ",  ", "" };
             int fw[3], cx[3], tw = 0;
             for (int k = 0; k < 3; k++)

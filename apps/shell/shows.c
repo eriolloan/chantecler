@@ -35,9 +35,9 @@
 
 void ep_write(int idx, bool played)
 {
-    rb->tagcache_update_numeric(idx, tag_playcount, played);
-    rb->tagcache_update_numeric(idx, tag_lastelapsed, 0);
-    rb->tagcache_update_numeric(idx, tag_lastoffset, 0);
+    tagcache_update_numeric(idx, tag_playcount, played);
+    tagcache_update_numeric(idx, tag_lastelapsed, 0);
+    tagcache_update_numeric(idx, tag_lastoffset, 0);
 }
 
 void pod_reload(void)
@@ -69,8 +69,8 @@ void ep_set(int idx, const char *file, bool played)
     ep_write(idx, played);
     toast_show(TK_DONE, TI_KIND, played ? "Marked as played" : "Marked as unplayed", NULL);
     struct mp3entry *cur = playing_id3();
-    if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(file)))
-        rb->tagtree_mark_played(played ? idx : -1);
+    if (cur && !strcasecmp(db_rel(cur->path), db_rel(file)))
+        tagtree_mark_played(played ? idx : -1);
     tick();
     scans_owed |= OWE_POD;      /* home's panel */
 }
@@ -98,7 +98,7 @@ int ep_lookup(const char *file, bool *done)
         return -1;
     const char *rel = db_rel(file);
     while (fw_next(&w))
-        if (!rb->strcasecmp(db_rel(tcs_buf), rel))
+        if (!strcasecmp(db_rel(tcs_buf), rel))
         {
             struct epinfo e;
             ep_read(&tcs, tcs_buf, playing_id3(), &e);
@@ -116,12 +116,12 @@ static void pod_from_id3(const struct mp3entry *id3)
 {
     pod.any = pod.in_prog = true;
     pod.left_min = (int)((MAX(0, (long)id3->length - (long)id3->elapsed) + 59999) / 60000);
-    rb->strlcpy(pod.path, id3->path, sizeof(pod.path));
-    rb->strlcpy(pod.ep, id3->title && id3->title[0] ? id3->title : leaf_name(id3->path),
+    strlcpy(pod.path, id3->path, sizeof(pod.path));
+    strlcpy(pod.ep, id3->title && id3->title[0] ? id3->title : leaf_name(id3->path),
                 sizeof(pod.ep));
     if (id3->album && id3->album[0] && id3->album[0] != '<')
     {
-        rb->strlcpy(pod.show, id3->album, sizeof(pod.show));
+        strlcpy(pod.show, id3->album, sizeof(pod.show));
         pod.key = pod_key(name_key(pod.show), 1);
     }
     else
@@ -144,8 +144,8 @@ bool pod_watch(void)
     struct mp3entry *cur = playing_id3();
     const char *now = cur ? cur->path : "";
     bool is_ep = cur && is_episode(now);
-    bool paused = rb->audio_status() & AUDIO_STATUS_PAUSE;
-    if (primed && !rb->strcmp(now, last))
+    bool paused = audio_status() & AUDIO_STATUS_PAUSE;
+    if (primed && !strcmp(now, last))
     {
         if (!is_ep)
             return false;
@@ -153,7 +153,7 @@ bool pod_watch(void)
         if (paused != was_paused)
         {
             was_paused = paused;
-            if (paused && !rb->strcasecmp(db_rel(now), db_rel(pod.path)))
+            if (paused && !strcasecmp(db_rel(now), db_rel(pod.path)))
             {
                 pod.left_min = (int)((left_ms + 59999) / 60000);
                 pp_mark();
@@ -163,7 +163,7 @@ bool pod_watch(void)
     }
     was_paused = paused;
     bool changed = false;
-    if (was_ep && !rb->strcasecmp(db_rel(last), db_rel(pod.path)))
+    if (was_ep && !strcasecmp(db_rel(last), db_rel(pod.path)))
     {
         pod.in_prog = left_ms > 2000;   /* run out: played */
         pod.left_min = (int)((left_ms + 59999) / 60000);
@@ -180,7 +180,7 @@ bool pod_watch(void)
     bool hit = primed && (was_ep || is_ep);
     primed = true;
     was_ep = is_ep;
-    rb->strlcpy(last, now, sizeof(last));
+    strlcpy(last, now, sizeof(last));
     if (hit)
         scans_owed |= OWE_POD;
     return changed && ui.home_on;
@@ -210,7 +210,7 @@ static void bk_from_id3(const struct mp3entry *id3)
     bk.key = key;
     bk.heard = true;
     bk.count = MAX(bk.count, 1);
-    rb->strlcpy(bk.path, id3->path, sizeof(bk.path));
+    strlcpy(bk.path, id3->path, sizeof(bk.path));
 }
 
 /* a book's file starting, ending or stopping: bcol follows the book
@@ -227,8 +227,8 @@ bool book_watch(void)
     struct mp3entry *cur = playing_id3();
     const char *now = cur ? cur->path : "";
     bool is = cur && is_book_file(now);
-    bool paused = rb->audio_status() & AUDIO_STATUS_PAUSE;
-    if (primed && !rb->strcmp(now, last))
+    bool paused = audio_status() & AUDIO_STATUS_PAUSE;
+    if (primed && !strcmp(now, last))
     {
         if (!is)
             return false;
@@ -236,7 +236,7 @@ bool book_watch(void)
         if (paused != was_paused)
         {
             was_paused = paused;
-            if (paused && !rb->strcasecmp(db_rel(now), db_rel(bk.path)))
+            if (paused && !strcasecmp(db_rel(now), db_rel(bk.path)))
             {
                 bk.left_file = left_ms;
                 pp_mark();
@@ -246,7 +246,7 @@ bool book_watch(void)
     }
     was_paused = paused;
     bool changed = false;
-    if (was && !rb->strcasecmp(db_rel(last), db_rel(bk.path)))
+    if (was && !strcasecmp(db_rel(last), db_rel(bk.path)))
     {
         bk.left_file = left_ms;
         changed = true;
@@ -262,7 +262,7 @@ bool book_watch(void)
     bool hit = primed && (was || is);
     primed = true;
     was = is;
-    rb->strlcpy(last, now, sizeof(last));
+    strlcpy(last, now, sizeof(last));
     if (hit || is)
         scans_owed |= OWE_BOOK;
     return changed && ui.home_on;
@@ -306,20 +306,20 @@ bool pod_live(void)
     for (int i = 0; i < c->count; i++)
     {
         struct item *it = &c->items[i];
-        if (it->sort != EP_PROG || rb->strcasecmp(db_rel(it->file), path))
+        if (it->sort != EP_PROG || strcasecmp(db_rel(it->file), path))
             continue;
         it->at = clamp32(cur->elapsed);
         int m = 0;
-        const char *dot = rb->strstr(it->sub, "\xc2\xb7 ");     /* In Progress: whose */
+        const char *dot = strstr(it->sub, "\xc2\xb7 ");     /* In Progress: whose */
         if (dot)
             m = MIN((int)(dot + 3 - it->sub), (int)sizeof(sub) - 1);
         char buf[96];
-        rb->strlcpy(buf, it->sub, m + 1);
-        rb->snprintf(buf + m, sizeof(buf) - m, "%ld min left",
+        strlcpy(buf, it->sub, m + 1);
+        snprintf(buf + m, sizeof(buf) - m, "%ld min left",
                      (MAX(0, (long)cur->length - (long)cur->elapsed) + 59999) / 60000);
-        if (!rb->strcmp(buf, it->sub))
+        if (!strcmp(buf, it->sub))
             return true;        /* the bar moved */
-        rb->strlcpy(sub, buf, sizeof(sub));
+        strlcpy(sub, buf, sizeof(sub));
         it->sub = sub;
         it->sfit_w = -1;
         return true;

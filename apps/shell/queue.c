@@ -90,7 +90,7 @@ static bool queue_file(struct column *c, int k)
     struct playlist_track_info info;
     it->name = "?";
     it->sort = QD_DONE;
-    if (rb->playlist_get_track_info(NULL, idx, &info) >= 0
+    if (playlist_get_track_info(NULL, idx, &info) >= 0
         && (it->file = arena_str(c->ar, info.filename)))
     {
         it->name = pl_pretty(c->ar, it->file);
@@ -112,11 +112,11 @@ static void queue_title(struct column *c, int k)
     struct item *it = &c->items[k];
     struct tagcache_search tcs;
     it->sort = QD_MISS;
-    if (!rb->tagcache_find_index(&tcs, it->file))
+    if (!tagcache_find_index(&tcs, it->file))
         return;
     db_col = c;
     pltrack_hit(&tcs, k);
-    rb->tagcache_search_finish(&tcs);
+    tagcache_search_finish(&tcs);
     it->fit_w = it->sfit_w = 0;     /* drawn under its file's name, maybe */
     it->sort = QD_DONE;
 }
@@ -127,7 +127,7 @@ enum { DB_NOT,      /* a commit holds it, or its copy is on its way */
        DB_PASS };   /* by a pass off the drive: there is no copy to wait for */
 static int db_how(void)
 {
-    const struct tagcache_stat *st = rb->tagcache_get_stat();
+    const struct tagcache_stat *st = tagcache_get_stat();
     if (!st || !st->ready || st->commit_step)
         return DB_NOT;
     if (st->ramcache)
@@ -227,10 +227,10 @@ bool queue_load(int sel)
     struct column *c = &qcol;
     int ch = book_live_at(&bcol, playing_id3());
     q_book = ch >= 0 && bcol.count > 1;
-    q_amount = rb->playlist_amount();
+    q_amount = playlist_amount();
     if (q_amount <= 0 && !q_book)
         return false;
-    rb->memset(c, 0, sizeof(*c));
+    memset(c, 0, sizeof(*c));
     c->two = true;
     if (q_book)
     {
@@ -247,10 +247,10 @@ bool queue_load(int sel)
         qarena.items_used = qarena.str_used = 0;
         int n = MIN(q_amount, (int)(qarena.size / (sizeof(struct item) + 48)));
         c->items = arena_items(&qarena, n);
-        rb->memset(c->items, 0, n * sizeof(struct item));
+        memset(c->items, 0, n * sizeof(struct item));
         c->count = n;
-        q_first = rb->playlist_get_first_index(NULL);
-        c->sel = clampi(sel >= 0 ? sel : rb->playlist_get_display_index() - 1, 0, n - 1);
+        q_first = playlist_get_first_index(NULL);
+        c->sel = clampi(sel >= 0 ? sel : playlist_get_display_index() - 1, 0, n - 1);
     }
     c->pos = c->sel * 256;
     c->open_row = c->sel;
@@ -276,6 +276,6 @@ void queue_play(void)
     if (q_book)
         book_start(qcol.sel, false);
     else
-        rb->playlist_start((q_first + qcol.sel) % q_amount, 0, 0);
+        playlist_start((q_first + qcol.sel) % q_amount, 0, 0);
     queue_show(false);
 }

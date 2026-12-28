@@ -716,10 +716,8 @@ Décidé le 28/12 :
 - **Le code du cœur devenu inatteignable sort du build (`SOURCES`),
   il n'est pas effacé** : un fichier supprimé est un conflit à chaque
   reprise de l'amont.
-- **`rb->` ou appels directs** : à trancher dans l'audit ciblé
-  (étape 4). La table est aujourd'hui le point d'appui des tests hôte
-  (`fake.c` la remplace) ; passer en direct impose des substituts à
-  l'édition de liens.
+- **`rb->` ou appels directs** : appels directs, fait le 28/12
+  (CHANGES.md « L'interface appelle le cœur par son nom »).
 
 Ordre de travail :
 1. ~~Une porte unique~~ Fait le 28/12 : `check.sh` (CHANGES.md « Une
@@ -742,8 +740,9 @@ Ordre de travail :
       bras morts de `root_menu()`, les deux ancres de la table des
       réglages, la barre d'état à skin, `-ffunction-sections`
       (au moins 102 Ko de code sur 853) ;
-   2. `rb->` → appels directs, en une vague mécanique — *si tu
-      valides le conseil d'AUDIT2 §3* ;
+   2. ~~`rb->` → appels directs~~ (fait le 28/12 : 1 286 appels,
+      −12,7 Ko de code, `widgets.c` et `grid.c` ne dépendent plus de
+      `shell.c`) ;
    3. les sept ensembles restés dans `shell.c` chez leur
       propriétaire : compteurs, menu d'Up next, disque, Add Tracks,
       lancement, panneaux, accueil ;
@@ -760,8 +759,14 @@ construits (DECISIONS.md, 3). Reste de ce côté :
   (363 Ko) que `tools/buildzip.pl` copie depuis l'arbre même sans
   plugin ; `install.sh` l'écarte. Le retirer du zip demande de
   toucher ce script, resté celui de l'amont.
-- **`plugin.c` et sa table restent dans le firmware** tant que
-  l'interface appelle le cœur par `rb->` (vague 2).
+- **`plugin.c` et sa table restent dans le firmware** : plus rien ne
+  lit la table, mais les bras morts de `root_menu()` nomment encore
+  `plugin_load`. Ils partent ensemble (vague 1 ; `reach.py` : 12,1 Ko
+  pour la table, 19,6 Ko pour les bras).
+- **Les modules incluent encore `plugin.h`** pour les en-têtes du
+  cœur qu'il rassemble. Le remplacer par les en-têtes dont chaque
+  module se sert demande de régler trois homonymes (`queue.h`, `eq.h`,
+  `keyboard.h` existent dans l'interface et dans le cœur).
 
 ## Ultra-optimisation
 Tolérable en l'état ; à ne reprendre que s'il ne reste rien de plus

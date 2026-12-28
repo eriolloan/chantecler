@@ -31,6 +31,11 @@
    Tracks' checking. */
 
 #include "plugin.h"
+#include "power.h"
+#include "option_select.h"
+#if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
+#include "piezo.h"
+#endif
 #include "shell/shell_internal.h"
 #include "shell/art.h"
 #include "shell/chrome.h"
@@ -69,30 +74,30 @@ static void pq_play(void)
     if (!pq_read(&prev))
         return;
     bool keep = pq_capture(&cur);
-    if (rb->audio_status())
-        rb->audio_stop();
+    if (audio_status())
+        audio_stop();
     bool ok;
     if (keep)
     {
-        rb->remove(PQ_TMP);
-        ok = rb->rename(PLAYLIST_CONTROL_FILE, PQ_TMP) == 0
-             && rb->rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0
-             && rb->rename(PQ_TMP, PQ_FILE) == 0
+        remove(PQ_TMP);
+        ok = rename(PLAYLIST_CONTROL_FILE, PQ_TMP) == 0
+             && rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0
+             && rename(PQ_TMP, PQ_FILE) == 0
              && pq_write(&cur);
     }
     else
     {
-        rb->remove(PLAYLIST_CONTROL_FILE);
-        ok = rb->rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0;
-        rb->remove(PQ_INFO);
+        remove(PLAYLIST_CONTROL_FILE);
+        ok = rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0;
+        remove(PQ_INFO);
     }
     /* the core resumes the playlist at the status' index */
-    struct system_status *gs = rb->global_status;
+    struct system_status *gs = &global_status;
     gs->resume_index = prev.index;
     gs->resume_crc32 = prev.crc;
     gs->resume_elapsed = prev.elapsed;
     gs->resume_offset = prev.offset;
-    if (!ok || rb->playlist_resume() == -1)
+    if (!ok || playlist_resume() == -1)
     {
         play_failed(true);
         return;
@@ -161,12 +166,12 @@ static void addt_open(void)
     if (c->kind == K_PLAYLISTS)
     {
         pl_path(&c->items[c->sel], addt.pl, sizeof(addt.pl));
-        rb->strlcpy(addt.name, c->items[c->sel].name, sizeof(addt.name));
+        strlcpy(addt.name, c->items[c->sel].name, sizeof(addt.name));
     }
     else
     {
-        rb->strlcpy(addt.pl, pl_file, sizeof(addt.pl));
-        rb->strlcpy(addt.name, cols[0].items[cols[0].sel].name, sizeof(addt.name));
+        strlcpy(addt.pl, pl_file, sizeof(addt.pl));
+        strlcpy(addt.name, cols[0].items[cols[0].sel].name, sizeof(addt.name));
     }
     scene_capture();
     plf_stop();
@@ -176,7 +181,7 @@ static void addt_open(void)
     addt.n = 0;
     addt.str_used = 0;
     addt.last = -1;
-    rb->memset(addt.cnt, 0, sizeof(addt.cnt));
+    memset(addt.cnt, 0, sizeof(addt.cnt));
     at_index();
     addt.on = true;
     reset_column(&cols[0], 0);
@@ -239,7 +244,7 @@ static void enter(void)
         /* the track playing: Now Playing, the queue left alone */
         struct mp3entry *cur = playing_id3();
         const char *file = c->items[c->sel].file;
-        if (cur && file && !rb->strcasecmp(db_rel(cur->path), db_rel(file)))
+        if (cur && file && !strcasecmp(db_rel(cur->path), db_rel(file)))
         {
             np_toggle(true);
             return;
@@ -295,14 +300,14 @@ static void enter(void)
     {
         n->kind = K_CHAPTERS;
         n->show = it->key;
-        rb->strlcpy(pod_art_path, it->file, sizeof(pod_art_path));
+        strlcpy(pod_art_path, it->file, sizeof(pod_art_path));
     }
     else if (c->kind == K_SHOWS)
     {
         n->kind = K_EPISODES;
         n->show = it->sort < 0 ? 0 : it->key;
         if (it->file)
-            rb->strlcpy(pod_art_path, it->file, sizeof(pod_art_path));
+            strlcpy(pod_art_path, it->file, sizeof(pod_art_path));
     }
     else if (c->kind == K_ARTISTS || c->kind == K_GENRES || c->kind == K_ALBUMS)
     {
@@ -327,7 +332,7 @@ static void enter(void)
     header_for(depth + 1);
     start_level(depth + 1, "enter");
     static char what[16];
-    rb->snprintf(what, sizeof(what), "enter %lums", load_ms);
+    snprintf(what, sizeof(what), "enter %lums", load_ms);
     session_mark(what);
 }
 
@@ -336,8 +341,8 @@ static void enter(void)
 void tick(void)
 {
 #if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
-    if (rb->global_settings->keyclick_hardware)
-        rb->piezo_button_beep(false, false);
+    if (global_settings.keyclick_hardware)
+        piezo_button_beep(false, false);
 #endif
 }
 
@@ -361,7 +366,7 @@ static void move_sel(struct column *c, int dir)
 /* ---------- context menus: building, acting ---------- */
 static void menu_reset(struct column *m, struct item *buf)
 {
-    rb->memset(m, 0, sizeof(*m));
+    memset(m, 0, sizeof(*m));
     m->kind = K_MENU;
     m->items = buf;
     m->close_row = -1;
@@ -371,7 +376,7 @@ static void menu_reset(struct column *m, struct item *buf)
 static void menu_add(struct column *m, int act, const char *name)
 {
     struct item *it = &m->items[m->count++];
-    rb->memset(it, 0, sizeof(*it));
+    memset(it, 0, sizeof(*it));
     it->name = name;
     it->sort = act;
 }
@@ -392,7 +397,7 @@ static void menu_confirm(struct column *m, struct arena *ar, int act, const char
 static const char *at_label(void)
 {
     static char buf[24];
-    rb->snprintf(buf, sizeof(buf), "Add %d Track%s", addt.n, addt.n == 1 ? "" : "s");
+    snprintf(buf, sizeof(buf), "Add %d Track%s", addt.n, addt.n == 1 ? "" : "s");
     return buf;
 }
 
@@ -401,7 +406,7 @@ static const char *at_label(void)
 static void at_group(const struct column *c, int k, int d, bool on)
 {
     struct column t;
-    rb->memset(&t, 0, sizeof(t));
+    memset(&t, 0, sizeof(t));
     t.kind = K_TRACKS;
     t.ar = &arenas[d + 1];
     cat_filters(c, k, &t);
@@ -471,11 +476,11 @@ static void addt_close(bool add)
     c->kind = K_PLAYLISTS;
     load_column(c);
     for (int i = 0; i < c->count; i++)
-        if (c->items[i].sort != PL_NEW && !rb->strcmp(c->items[i].name, addt.name))
+        if (c->items[i].sort != PL_NEW && !strcmp(c->items[i].name, addt.name))
             col_place(c, i);
     reset_column(t, 1);
     t->kind = K_PLTRACKS;
-    rb->strlcpy(pl_file, addt.pl, sizeof(pl_file));
+    strlcpy(pl_file, addt.pl, sizeof(pl_file));
     depth = load_column(t) ? 1 : 0;
     hdr_all();
     n_playlists = pl_count();
@@ -536,7 +541,7 @@ static bool menu_on(enum colkind k)
 /* Play Next and Queue add to what plays: there has to be something */
 static bool can_queue(void)
 {
-    return rb->audio_status() & AUDIO_STATUS_PLAY;
+    return audio_status() & AUDIO_STATUS_PLAY;
 }
 
 static void menu_open(void)
@@ -673,23 +678,23 @@ static int menu_enqueue(const struct column *c, int k, bool next)
         int n = 0;
         for (int i = 0; i < c->count; i++)
             if (psel_has(i) && c->items[i].file)
-                n += rb->playlist_insert_track(NULL, c->items[i].file,
+                n += playlist_insert_track(NULL, c->items[i].file,
                                                n ? PLAYLIST_INSERT : pos, false, false) >= 0;
-        rb->playlist_sync(NULL);
+        playlist_sync(NULL);
         return n;
     }
     if (c->kind == K_PLAYLISTS)
     {
         static char path[MAX_PATH];
         pl_path(it, path, sizeof(path));
-        return rb->playlist_insert_playlist(NULL, path, pos, false) >= 0;
+        return playlist_insert_playlist(NULL, path, pos, false) >= 0;
     }
     if (c->kind == K_TRACKS || c->kind == K_PLTRACKS || c->kind == K_EPISODES)
-        return it->file && rb->playlist_insert_track(NULL, it->file, pos, false, true) >= 0;
+        return it->file && playlist_insert_track(NULL, it->file, pos, false, true) >= 0;
     /* an artist, an album, a genre: its tracks as its list orders them, in
        the arena of the level the menu holds */
     struct column t;
-    rb->memset(&t, 0, sizeof(t));
+    memset(&t, 0, sizeof(t));
     t.kind = K_TRACKS;
     t.ar = &arenas[depth];
     cat_filters(c, k, &t);
@@ -697,9 +702,9 @@ static int menu_enqueue(const struct column *c, int k, bool next)
         return 0;
     int n = 0;
     for (int i = 0; i < t.count; i++)
-        n += rb->playlist_insert_track(NULL, t.items[i].file, n ? PLAYLIST_INSERT : pos,
+        n += playlist_insert_track(NULL, t.items[i].file, n ? PLAYLIST_INSERT : pos,
                                        false, false) >= 0;
-    rb->playlist_sync(NULL);
+    playlist_sync(NULL);
     return n;
 }
 
@@ -744,8 +749,8 @@ static void show_mark(uint32_t key, bool played)
         ep_marks[m].idx = tcs.idx_id;
         ep_marks[m].played = played;
         ep_write(tcs.idx_id, played);
-        if (cur && !rb->strcasecmp(db_rel(cur->path), db_rel(tcs_buf)))
-            rb->tagtree_mark_played(played ? tcs.idx_id : -1);
+        if (cur && !strcasecmp(db_rel(cur->path), db_rel(tcs_buf)))
+            tagtree_mark_played(played ? tcs.idx_id : -1);
     }
     fw_end(&w);
     toast_show(TK_DONE, TI_KIND, played ? "Marked as played" : "Marked as unplayed", NULL);
@@ -766,7 +771,7 @@ static void menu_act(void)
             bool sel = c->kind == K_PLTRACKS && psel.on;
             char what[24];
             int n = menu_enqueue(c, k, next);
-            rb->snprintf(what, sizeof(what), "%d track%s", n, n == 1 ? "" : "s");
+            snprintf(what, sizeof(what), "%d track%s", n, n == 1 ? "" : "s");
             if (n > 0)
                 toast_show(TK_DONE, TI_KIND, next ? "Playing next" : "Queued",
                            sel ? what : c->items[k].name);
@@ -880,7 +885,7 @@ static void menu_act(void)
         case MA_PLREMOVE:
         {
             static char what[24];
-            rb->snprintf(what, sizeof(what), "Remove %d Track%s", psel.n, psel.n == 1 ? "" : "s");
+            snprintf(what, sizeof(what), "Remove %d Track%s", psel.n, psel.n == 1 ? "" : "s");
             menu_confirm(m, &arenas[depth], MA_PLREMOVE_OK,
                          psel.on ? what : "Remove from Playlist");
             break;
@@ -947,7 +952,7 @@ static void menu_act(void)
 static bool rating_ok(void)
 {
     struct mp3entry *id3 = playing_id3();
-    return id3 && id3->tagcache_idx && rb->global_settings->runtimedb && tagcache_is_usable();
+    return id3 && id3->tagcache_idx && global_settings.runtimedb && tagcache_is_usable();
 }
 
 static void qm_show(bool open)
@@ -971,7 +976,7 @@ static void qm_open_for(int k)
         if (rating_ok() && k == book_live_at(&bcol, playing_id3()))
             menu_add(&qmcol, MA_RATING, "Rating");
     }
-    else if (k == rb->playlist_get_display_index() - 1)
+    else if (k == playlist_get_display_index() - 1)
     {
         if (rating_ok())
             menu_add(&qmcol, MA_RATING, "Rating");
@@ -1024,7 +1029,7 @@ static void qm_act(void)
         {
             /* the menu turns into the playlists */
             struct column pc;
-            rb->memset(&pc, 0, sizeof(pc));
+            memset(&pc, 0, sizeof(pc));
             pc.ar = &arenas[MAX_LEVELS - 1];
             if (!pl_rows(&pc))
                 break;
@@ -1062,7 +1067,7 @@ static void qm_act(void)
         case MA_REMOVE_OK:
             playlist_delete(NULL, idx);
             tick();
-            qm_after(MIN(qm_k, rb->playlist_amount() - 1));
+            qm_after(MIN(qm_k, playlist_amount() - 1));
             break;
         case MA_MOVE:
             qm_show(false);
@@ -1083,7 +1088,7 @@ static void qm_act(void)
             kb_open("Save as Playlist", pl_new_name(NULL), true, q_save_done);
             break;
         case MA_RESHUFFLE:
-            playlist_randomise(NULL, *rb->current_tick, true);
+            playlist_randomise(NULL, current_tick, true);
             toast_show(TK_DONE, TI_KIND, "Up next reshuffled", NULL);
             tick();
             qm_after(-1);
@@ -1100,7 +1105,7 @@ static void qm_act(void)
             else if (id3 && id3->tagcache_idx)
             {
                 id3->rating = rate_v;
-                rb->tagcache_update_numeric(id3->tagcache_idx - 1, tag_rating, rate_v);
+                tagcache_update_numeric(id3->tagcache_idx - 1, tag_rating, rate_v);
             }
             ui.rate_edit = !ui.rate_edit;
             tick();
@@ -1138,7 +1143,7 @@ static void panel_select(void)
 #if BATTERY_CAPACITY_INC > 0
         if (p->off == PANEL_BATTERY)
         {
-            big_batt = rb->global_settings->battery_capacity != BATTERY_CAPACITY_DEFAULT;
+            big_batt = global_settings.battery_capacity != BATTERY_CAPACITY_DEFAULT;
             panel_open(n, battery_rows, ARRAYLEN(battery_rows), &pst[1]);
         }
         else
@@ -1152,7 +1157,7 @@ static void panel_select(void)
     {
         /* one at a time; nothing to scan against without a database,
            which builds itself when there is none */
-        struct tagcache_stat *st = rb->tagcache_get_stat();
+        struct tagcache_stat *st = tagcache_get_stat();
         if (!st->ready || st->updating)
             return;
         lib_asked = true;
@@ -1207,7 +1212,7 @@ static void panel_select(void)
         ui.editing = !ui.editing;
         tw_go(&tw_edit, ui.editing ? 256 : 0, NOW_US(), T_EDIT);
         if (!ui.editing)
-            rb->settings_save();
+            settings_save();
         session_end();
         session_mark(ui.editing ? "edit open" : "edit close");
         return;
@@ -1220,12 +1225,12 @@ static void panel_select(void)
             s->bool_setting->option_callback(*b);
     }
     else
-        rb->option_select_next_val(s, false, true);
-    rb->settings_save();
+        option_select_next_val(s, false, true);
+    settings_save();
     pal_apply();
     load_fonts();
-    if (s->setting == &rb->global_settings->shell_appearance
-        || s->setting == &rb->global_settings->shell_theme
+    if (s->setting == &global_settings.shell_appearance
+        || s->setting == &global_settings.shell_theme
 #if BATTERY_CAPACITY_INC > 0
         || s->setting == &big_batt
 #endif
@@ -1265,7 +1270,7 @@ void np_toggle(bool open)
         int s = scene_find(sc_a, n_a, NID(ND_SHEET, 0));
         if (s >= 0)
         {
-            rb->memmove(&sc_a[s], &sc_a[s + 1], (n_a - s - 1) * sizeof(sc_a[0]));
+            memmove(&sc_a[s], &sc_a[s + 1], (n_a - s - 1) * sizeof(sc_a[0]));
             n_a--;
         }
         go(TK_UNPLAY, "np fly back");
@@ -1344,7 +1349,7 @@ bool effects_shown(void)
 static uint32_t resume_crc = ~0u;
 void resume_find(void)
 {
-    struct system_status *gs = rb->global_status;
+    struct system_status *gs = &global_status;
     if (gs->resume_index < 0)
     {
         resume_ok = false;
@@ -1355,22 +1360,22 @@ void resume_find(void)
     unsigned long t0 = NOW_US();
     resume_ok = false;
     struct playlist_track_info info;
-    bool have = (rb->playlist_amount() > 0 || rb->playlist_resume() != -1)
-                && rb->playlist_get_track_info(NULL, gs->resume_index, &info) >= 0;
+    bool have = (playlist_amount() > 0 || playlist_resume() != -1)
+                && playlist_get_track_info(NULL, gs->resume_index, &info) >= 0;
     unsigned long t1 = NOW_US();
     if (t1 - t0 > resume_us[0])
         resume_us[0] = t1 - t0;
     if (have)
     {
-        rb->strlcpy(resume_path, info.filename, sizeof(resume_path));
+        strlcpy(resume_path, info.filename, sizeof(resume_path));
         resume_key = resume_show = 0;
-        rb->memset(&resume_id3, 0, sizeof(resume_id3));
-        int fd = rb->open(resume_path, O_RDONLY);
+        memset(&resume_id3, 0, sizeof(resume_id3));
+        int fd = open(resume_path, O_RDONLY);
         if (fd >= 0)
         {
-            if (rb->get_metadata(&resume_id3, fd, resume_path))
+            if (get_metadata(&resume_id3, fd, resume_path))
                 track_cover(&resume_id3, &resume_key, &resume_show);
-            rb->close(fd);
+            close(fd);
         }
         resume_crc = gs->resume_crc32;
         resume_ok = true;
@@ -1389,7 +1394,7 @@ static void np_resume_open(void)
     {
         /* resume_find reads the card and would freeze the press: the
            start after the transition runs it and reports a failure */
-        if (!resume_ok && rb->global_status->resume_index < 0)
+        if (!resume_ok && global_status.resume_index < 0)
             return;
         resume_pending = true;
     }
@@ -1453,17 +1458,17 @@ void section_list(struct column *c, int e)
     {
         /* files there that the database has not taken in */
         bool files = false;
-        DIR *dir = rb->opendir("/Audiobooks");
+        DIR *dir = opendir("/Audiobooks");
         if (dir)
         {
             struct dirent *de;
-            while (!files && (de = rb->readdir(dir)))
+            while (!files && (de = readdir(dir)))
                 files = de->d_name[0] != '.';
-            rb->closedir(dir);
+            closedir(dir);
         }
         soon_ctx = files ? "Not in the library yet" : "No audiobooks";
         soon_count = !files ? "Books go in /Audiobooks"
-                   : rb->global_settings->tagcache_autoupdate ? "Added at the next restart"
+                   : global_settings.tagcache_autoupdate ? "Added at the next restart"
                    : "Turn on Auto Update in Settings";
     }
 }
@@ -1515,7 +1520,7 @@ static void home_select(void)
         else if (!c->count)
         {
             static char where[MAX_PATH + 16];
-            rb->snprintf(where, sizeof(where), "Playlists go in %s", pl_dir());
+            snprintf(where, sizeof(where), "Playlists go in %s", pl_dir());
             reset_column(c, 0);
             c->kind = K_SOON;
             soon_ctx = "No playlists";
@@ -1540,11 +1545,11 @@ static void home_back(void)
 
 static void np_volume(int dir)
 {
-    int v = rb->global_status->volume + dir;
-    v = clampi(v, rb->sound_min(SOUND_VOLUME),
-               MIN(rb->sound_max(SOUND_VOLUME), rb->global_settings->volume_limit));
-    rb->global_status->volume = v;
-    rb->sound_set(SOUND_VOLUME, v);
+    int v = global_status.volume + dir;
+    v = clampi(v, sound_min(SOUND_VOLUME),
+               MIN(sound_max(SOUND_VOLUME), global_settings.volume_limit));
+    global_status.volume = v;
+    sound_set(SOUND_VOLUME, v);
     if (!vol_shown || vol_vis() == 0)
         session_mark("volume");
     vol_shown = true;
@@ -1589,7 +1594,7 @@ static int seek_v;              /* clicks a second, smoothed */
 void seek_wheel(void)
 {
     unsigned long now = NOW_US();
-    int w = ui.seek_on ? rb->wheel_status() : -1;
+    int w = ui.seek_on ? wheel_status() : -1;
     if (w < 0 || seek_wpos < 0)
         seek_v = 0;             /* touched again: from slow */
     else
@@ -1646,8 +1651,8 @@ void seek_apply(void)
 {
     if (ui.seek_on && playing_id3())
     {
-        rb->audio_pre_ff_rewind();
-        rb->audio_ff_rewind(ui.seek_ms);
+        audio_pre_ff_rewind();
+        audio_ff_rewind(ui.seek_ms);
     }
     ui.seek_on = false;
     ui.seek_hold = 0;
@@ -1674,8 +1679,8 @@ static bool chapter_skip(int dir)
             return false;
         k--;
     }
-    rb->audio_pre_ff_rewind();
-    rb->audio_ff_rewind(bcol.items[k].seek);
+    audio_pre_ff_rewind();
+    audio_ff_rewind(bcol.items[k].seek);
     return true;
 }
 
@@ -1711,10 +1716,10 @@ static void handle_event(long b)
         launch_cancel();        /* its list will not be there after */
     }
     if (b == SYS_CHARGER_CONNECTED)
-        charge_toast_at = *rb->current_tick + HZ;
+        charge_toast_at = current_tick + HZ;
     /* turned off while it charges: it stays up, on the charging screen;
        the core's power-off timer stopped */
-    if (b == SYS_POWEROFF && rb->charger_inserted())
+    if (b == SYS_POWEROFF && charger_inserted())
     {
         cancel_shutdown();
         charge_go = quit = true;
@@ -1722,13 +1727,13 @@ static void handle_event(long b)
     }
 #ifdef HAVE_HEADPHONE_DETECTION
     /* the core pauses what plays when they go */
-    if (b == SYS_PHONE_UNPLUGGED && rb->audio_status() == AUDIO_STATUS_PLAY)
+    if (b == SYS_PHONE_UNPLUGGED && audio_status() == AUDIO_STATUS_PLAY)
         toast_show(TK_INFO, TI_PHONES, "Headphones unplugged", "Playback paused");
 #endif
     /* the frame log, while the disk is still ours: read once plugged in */
     if (b == SYS_USB_CONNECTED)
         write_log();
-    if (rb->default_event_handler(b) == SYS_USB_CONNECTED)
+    if (default_event_handler(b) == SYS_USB_CONNECTED)
         usb_back = quit = true;
 }
 
@@ -1797,7 +1802,7 @@ void handle(long b)
         else if (np && ui.seek_on)
         {
 #ifdef HAVE_WHEEL_POSITION
-            if (rb->wheel_status() >= 0)
+            if (wheel_status() >= 0)
                 return;     /* seek_wheel follows the turn itself */
 #endif
             /* a hundredth of the track, or of the chapter of a file, a
@@ -1967,14 +1972,14 @@ void handle(long b)
             }
             else if (rel)
             {
-                if (!play_long && (rb->audio_status() & AUDIO_STATUS_PLAY))
+                if (!play_long && (audio_status() & AUDIO_STATUS_PLAY))
                 {
-                    if (rb->audio_status() & AUDIO_STATUS_PAUSE) rb->audio_resume();
-                    else rb->audio_pause();
+                    if (audio_status() & AUDIO_STATUS_PAUSE) audio_resume();
+                    else audio_pause();
                 }
                 else if (!play_long && !resume_pending)
                     resume_pending = resume_ok
-                                     || rb->global_status->resume_index >= 0;
+                                     || global_status.resume_index >= 0;
                 play_long = false;
             }
             break;
@@ -2020,8 +2025,8 @@ void handle(long b)
                     ui.seek_on = false;
                     if (!chapter_skip(dir))
                     {
-                        if (dir > 0) rb->audio_next();
-                        else rb->audio_prev();
+                        if (dir > 0) audio_next();
+                        else audio_prev();
                     }
                 }
             }

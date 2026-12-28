@@ -105,7 +105,7 @@ static void want_set(struct artwant *w, uint32_t key, int32_t seek,
     w->key = key;
     w->seek = seek;
     w->how = how;
-    rb->strlcpy(w->path, path ? path : "", sizeof(w->path));
+    strlcpy(w->path, path ? path : "", sizeof(w->path));
 }
 
 static struct idxent *aidx;             /* sorted by key */
@@ -159,7 +159,7 @@ void art_urgent(bool on)
 {
 #ifdef HAVE_PRIORITY_SCHEDULING
     if (art_tid)
-        rb->thread_set_priority(art_tid, on ? PRIORITY_USER_INTERFACE : PRIORITY_BACKGROUND);
+        thread_set_priority(art_tid, on ? PRIORITY_USER_INTERFACE : PRIORITY_BACKGROUND);
 #else
     (void)on;
 #endif
@@ -179,7 +179,7 @@ static struct {
 
 uint32_t name_key(const char *s)
 {
-    if (!s || !s[0] || !rb->strcmp(s, UNTAGGED))
+    if (!s || !s[0] || !strcmp(s, UNTAGGED))
         return 0;
     uint32_t h = 2166136261u;           /* FNV-1a */
     while (*s)
@@ -210,8 +210,8 @@ uint32_t track_key(const struct mp3entry *id3)
     if (k || !id3->path[0])
         return k;
     char dir[MAX_PATH];
-    rb->strlcpy(dir, id3->path, sizeof(dir));
-    char *sl = rb->strrchr(dir, '/');
+    strlcpy(dir, id3->path, sizeof(dir));
+    char *sl = strrchr(dir, '/');
     if (sl)
         *sl = '\0';
     return name_key(dir) ^ 0x80000000u;
@@ -244,7 +244,7 @@ static void idx_set(uint32_t key, uint32_t v, uint32_t sig)
             int m = (lo + hi) / 2;
             if (aidx[m].key < key) lo = m + 1; else hi = m;
         }
-        rb->memmove(&aidx[lo + 1], &aidx[lo], (aidx_n - lo) * sizeof(aidx[0]));
+        memmove(&aidx[lo + 1], &aidx[lo], (aidx_n - lo) * sizeof(aidx[0]));
         aidx_n++;
         i = lo;
     }
@@ -257,7 +257,7 @@ static void idx_drop(uint32_t key)
     if (i < 0)
         return;
     aidx_n--;
-    rb->memmove(&aidx[i], &aidx[i + 1], (aidx_n - i) * sizeof(aidx[0]));
+    memmove(&aidx[i], &aidx[i + 1], (aidx_n - i) * sizeof(aidx[0]));
 }
 
 bool art_known_none(uint32_t key)
@@ -268,9 +268,9 @@ bool art_known_none(uint32_t key)
 
 static void art_close(void)
 {
-    if (art_fd_idx >= 0) rb->close(art_fd_idx);
-    if (art_fd_big >= 0) rb->close(art_fd_big);
-    if (art_fd_th >= 0) rb->close(art_fd_th);
+    if (art_fd_idx >= 0) close(art_fd_idx);
+    if (art_fd_big >= 0) close(art_fd_big);
+    if (art_fd_th >= 0) close(art_fd_th);
     art_fd_idx = art_fd_big = art_fd_th = -1;
 }
 
@@ -279,31 +279,31 @@ static void art_close(void)
 static void art_open(void)
 {
     struct idxhdr h;
-    rb->mkdir(ART_DIR);
-    art_fd_idx = rb->open(ART_IDX, O_RDWR);
-    art_fd_big = rb->open(ART_BIG, O_RDWR);
-    art_fd_th = rb->open(ART_THUMB, O_RDWR);
+    mkdir(ART_DIR);
+    art_fd_idx = open(ART_IDX, O_RDWR);
+    art_fd_big = open(ART_BIG, O_RDWR);
+    art_fd_th = open(ART_THUMB, O_RDWR);
     if (art_fd_idx < 0 || art_fd_big < 0 || art_fd_th < 0
-        || rb->read(art_fd_idx, &h, sizeof(h)) != sizeof(h)
+        || read(art_fd_idx, &h, sizeof(h)) != sizeof(h)
         || h.magic != ART_MAGIC || h.version != ART_VERSION
         || h.big != ART_S || h.thumb != THUMB_S)
     {
         art_close();
-        rb->remove(ART_HIDX);   /* the full-size covers go with the cache */
-        art_fd_idx = rb->open(ART_IDX, O_RDWR | O_CREAT | O_TRUNC, 0666);
-        art_fd_big = rb->open(ART_BIG, O_RDWR | O_CREAT | O_TRUNC, 0666);
-        art_fd_th = rb->open(ART_THUMB, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        remove(ART_HIDX);   /* the full-size covers go with the cache */
+        art_fd_idx = open(ART_IDX, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        art_fd_big = open(ART_BIG, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        art_fd_th = open(ART_THUMB, O_RDWR | O_CREAT | O_TRUNC, 0666);
         h.magic = ART_MAGIC;
         h.version = ART_VERSION;
         h.big = ART_S;
         h.thumb = THUMB_S;
         if (art_fd_idx < 0 || art_fd_big < 0 || art_fd_th < 0
-            || rb->write(art_fd_idx, &h, sizeof(h)) != sizeof(h))
+            || write(art_fd_idx, &h, sizeof(h)) != sizeof(h))
             art_close();    /* no cache: covers are decoded on every visit */
         return;
     }
-    int nb = rb->lseek(art_fd_big, 0, SEEK_END) / (int)(ART_PX * sizeof(fb_data));
-    int nt = rb->lseek(art_fd_th, 0, SEEK_END) / (int)(THUMB_PX * sizeof(fb_data));
+    int nb = lseek(art_fd_big, 0, SEEK_END) / (int)(ART_PX * sizeof(fb_data));
+    int nt = lseek(art_fd_th, 0, SEEK_END) / (int)(THUMB_PX * sizeof(fb_data));
     int done = MIN(nb, nt), nread = 0;
     bool stale = false;
     /* who wrote a slot last owns its pixels; an unclean stop once let
@@ -313,9 +313,9 @@ static void art_open(void)
        up yet: its scratch holds slot -> last key. */
     uint32_t *owner = (uint32_t *)(void *)art_scratch;
     int nown = MIN(done, (int)(ART_SCRATCH / sizeof(*owner)));
-    rb->memset(owner, 0, nown * sizeof(*owner));
+    memset(owner, 0, nown * sizeof(*owner));
     struct idxent e;
-    while (rb->read(art_fd_idx, &e, sizeof(e)) == sizeof(e))
+    while (read(art_fd_idx, &e, sizeof(e)) == sizeof(e))
     {
         nread++;
         int slot = IDX_SLOT(e.v);
@@ -347,23 +347,23 @@ static void art_open(void)
         if ((aidx[i].v & 1) && owner[IDX_SLOT(aidx[i].v)] != aidx[i].key)
         {
             aidx_n--;
-            rb->memmove(&aidx[i], &aidx[i + 1], (aidx_n - i) * sizeof(aidx[0]));
+            memmove(&aidx[i], &aidx[i + 1], (aidx_n - i) * sizeof(aidx[0]));
             stale = true;
         }
     if (stale)
     {
         /* the file as RAM has it: what was dropped cannot come back */
-        rb->lseek(art_fd_idx, sizeof(h), SEEK_SET);
+        lseek(art_fd_idx, sizeof(h), SEEK_SET);
         for (int i = 0; i < aidx_n; i++)
         {
             e = (struct idxent){ aidx[i].key, aidx[i].v & ~IDX_CHECKED, aidx[i].sig };
-            rb->write(art_fd_idx, &e, sizeof(e));
+            write(art_fd_idx, &e, sizeof(e));
         }
-        rb->ftruncate(art_fd_idx, sizeof(h) + aidx_n * sizeof(e));
-        rb->fsync(art_fd_idx);
+        ftruncate(art_fd_idx, sizeof(h) + aidx_n * sizeof(e));
+        fsync(art_fd_idx);
     }
     else    /* appends go after the last whole entry */
-        rb->lseek(art_fd_idx, sizeof(h) + nread * sizeof(e), SEEK_SET);
+        lseek(art_fd_idx, sizeof(h) + nread * sizeof(e), SEEK_SET);
 }
 
 /* key's entry set, and written to the cache when save; synced so the
@@ -374,8 +374,8 @@ static void idx_put(uint32_t key, uint32_t v, uint32_t sig, bool save)
     if (save && art_fd_idx >= 0)
     {
         struct idxent e = { key, v & ~IDX_CHECKED, sig };
-        rb->write(art_fd_idx, &e, sizeof(e));
-        rb->fsync(art_fd_idx);
+        write(art_fd_idx, &e, sizeof(e));
+        fsync(art_fd_idx);
     }
 }
 
@@ -383,11 +383,11 @@ static void idx_put(uint32_t key, uint32_t v, uint32_t sig, bool save)
 static bool art_track(int32_t seek)
 {
     struct tagcache_search tcs;
-    if (!rb->tagcache_search(&tcs, tag_filename))
+    if (!tagcache_search(&tcs, tag_filename))
         return false;
-    rb->tagcache_search_add_filter(&tcs, tag_album, seek);
-    bool ok = rb->tagcache_get_next(&tcs, art_path, sizeof(art_path));
-    rb->tagcache_search_finish(&tcs);
+    tagcache_search_add_filter(&tcs, tag_album, seek);
+    bool ok = tagcache_get_next(&tcs, art_path, sizeof(art_path));
+    tagcache_search_finish(&tcs);
     return ok;
 }
 
@@ -402,14 +402,14 @@ static bool art_embeds(void)
 static bool art_png_file(void)
 {
     static const char *const names[] = { "cover.png", "folder.png" };
-    const char *sl = rb->strrchr(art_path, '/');
+    const char *sl = strrchr(art_path, '/');
     if (!sl)
         return false;
     for (int i = 0; i < (int)ARRAYLEN(names); i++)
     {
-        rb->snprintf(art_img, sizeof(art_img), "%.*s/%s", (int)(sl - art_path),
+        snprintf(art_img, sizeof(art_img), "%.*s/%s", (int)(sl - art_path),
                      art_path, names[i]);
-        if (rb->file_exists(art_img))
+        if (file_exists(art_img))
             return true;
     }
     return false;
@@ -419,11 +419,11 @@ static bool art_png_file(void)
 static bool art_is_png(const char *path)
 {
     unsigned char head[8];
-    int fd = rb->open(path, O_RDONLY);
+    int fd = open(path, O_RDONLY);
     if (fd < 0)
         return false;
-    bool png = rb->read(fd, head, sizeof(head)) == sizeof(head) && png_signature(head);
-    rb->close(fd);
+    bool png = read(fd, head, sizeof(head)) == sizeof(head) && png_signature(head);
+    close(fd);
     return png;
 }
 
@@ -435,11 +435,11 @@ static bool art_is_png(const char *path)
 #define EMB_OTHER 3
 static bool art_first_embedded(void)
 {
-    char *sl = rb->strrchr(art_path, '/');
+    char *sl = strrchr(art_path, '/');
     if (!sl)
         return false;
     *sl = '\0';
-    DIR *dir = rb->opendir(art_path[0] ? art_path : "/");
+    DIR *dir = opendir(art_path[0] ? art_path : "/");
     *sl = '/';
     if (!dir)
         return false;
@@ -447,17 +447,17 @@ static bool art_first_embedded(void)
     bool ok = false;
     int other = 0;
     struct dirent *de;
-    for (int n = 0; !ok && other < EMB_OTHER && n < EMB_SCAN && (de = rb->readdir(dir)); n++)
+    for (int n = 0; !ok && other < EMB_OTHER && n < EMB_SCAN && (de = readdir(dir)); n++)
     {
-        if (de->d_name[0] == '.' || (rb->dir_get_info(dir, de).attribute & ATTR_DIRECTORY))
+        if (de->d_name[0] == '.' || (dir_get_info(dir, de).attribute & ATTR_DIRECTORY))
             continue;
-        rb->strlcpy(art_path + dl, (const char *)de->d_name, sizeof(art_path) - dl);
-        bool read = rb->get_metadata(&art_id3, -1, art_path);
+        strlcpy(art_path + dl, (const char *)de->d_name, sizeof(art_path) - dl);
+        bool read = get_metadata(&art_id3, -1, art_path);
         ast.probed++;
         ok = read && art_embeds();
         other += read && !ok && art_id3.has_embedded_albumart;
     }
-    rb->closedir(dir);
+    closedir(dir);
     return ok;
 }
 
@@ -494,33 +494,33 @@ static uint32_t none_sig(const char *path, int how)
 {
     if (how == AH_EPISODE)
     {
-        int fd = rb->open(path, O_RDONLY);
+        int fd = open(path, O_RDONLY);
         if (fd < 0)
             return 0;
-        uint32_t size = (uint32_t)rb->ffilesize(fd);
-        rb->close(fd);
+        uint32_t size = (uint32_t)ffilesize(fd);
+        close(fd);
         return src_sig(path, size, 1) ^ NONE_SALT;
     }
     if (how != AH_SHOW)
         return 0;
     static char dir[MAX_PATH];
-    rb->strlcpy(dir, path, sizeof(dir));
-    char *sl = rb->strrchr(dir, '/');
+    strlcpy(dir, path, sizeof(dir));
+    char *sl = strrchr(dir, '/');
     if (!sl)
         return 0;
     *sl = '\0';
-    DIR *d = rb->opendir(dir[0] ? dir : "/");
+    DIR *d = opendir(dir[0] ? dir : "/");
     if (!d)
         return 0;
     uint32_t h = 2166136261u;
     struct dirent *de;
-    while ((de = rb->readdir(d)))
+    while ((de = readdir(d)))
     {
         for (const char *s = (const char *)de->d_name; *s; s++)
             h = (h ^ (unsigned char)*s) * 16777619u;
-        h = (h ^ (uint32_t)rb->dir_get_info(d, de).size) * 16777619u;
+        h = (h ^ (uint32_t)dir_get_info(d, de).size) * 16777619u;
     }
-    rb->closedir(d);
+    closedir(d);
     h ^= NONE_SALT;
     return h ? h : 1;
 }
@@ -534,10 +534,10 @@ static bool art_decode(int s, fb_data *dst, int how)
 {
     art_sig = art_sig_was = 0;
     art_none = false;
-    if (!rb->get_metadata(&art_id3, -1, art_path))
+    if (!get_metadata(&art_id3, -1, art_path))
         return false;
     int pref = how == AH_SHOW ? AA_PREFER_IMAGE_FILE
-             : how == AH_EPISODE ? AA_PREFER_EMBEDDED : rb->global_settings->album_art;
+             : how == AH_EPISODE ? AA_PREFER_EMBEDDED : global_settings.album_art;
     bool emb = art_embeds();
     const int fmt = FORMAT_NATIVE | FORMAT_RESIZE | FORMAT_KEEP_ASPECT;
     struct bitmap bm;
@@ -557,14 +557,14 @@ static bool art_decode(int s, fb_data *dst, int how)
         if (pass == 2 && how == AH_SHOW && !loose_file(art_path))
         {
             static char asked[MAX_PATH];
-            rb->strlcpy(asked, art_path, sizeof(asked));
+            strlcpy(asked, art_path, sizeof(asked));
             if (art_first_embedded())
                 emb = true;
             else
             {
                 /* none within reach: the asking file's, if it has one */
-                rb->strlcpy(art_path, asked, sizeof(art_path));
-                emb = emb && rb->get_metadata(&art_id3, -1, art_path) && art_embeds();
+                strlcpy(art_path, asked, sizeof(art_path));
+                emb = emb && get_metadata(&art_id3, -1, art_path) && art_embeds();
             }
         }
         if (pass != 1)
@@ -580,38 +580,38 @@ static bool art_decode(int s, fb_data *dst, int how)
             }
             if (!dst)
                 return true;
-            int fd = rb->open(art_path, O_RDONLY);
+            int fd = open(art_path, O_RDONLY);
             if (fd < 0)
                 continue;
-            rb->lseek(fd, art_id3.albumart.pos, SEEK_SET);
+            lseek(fd, art_id3.albumart.pos, SEEK_SET);
             if ((art_id3.albumart.type & AA_CLEAR_FLAGS_MASK) == AA_TYPE_PNG)
                 ret = clip_png_fd(fd, art_id3.albumart.type, art_id3.albumart.size,
                                   &bm, ART_SCRATCH, C_SURFACE);
             else
-                ret = rb->clip_jpeg_fd(fd, art_id3.albumart.type, art_id3.albumart.size,
+                ret = clip_jpeg_fd(fd, art_id3.albumart.type, art_id3.albumart.size,
                                        &bm, ART_SCRATCH, fmt, NULL);
-            rb->close(fd);
+            close(fd);
         }
         else if (how != AH_EPISODE
-                 && (rb->search_albumart_files(&art_id3, ":", art_img, sizeof(art_img))
+                 && (search_albumart_files(&art_id3, ":", art_img, sizeof(art_img))
                      || art_png_file()))
         {
             if (!art_sig)
             {
-                int fd = rb->open(art_img, O_RDONLY);
-                art_sig = src_sig(art_img, fd >= 0 ? (uint32_t)rb->ffilesize(fd) : 0, 0);
+                int fd = open(art_img, O_RDONLY);
+                art_sig = src_sig(art_img, fd >= 0 ? (uint32_t)ffilesize(fd) : 0, 0);
                 if (fd >= 0)
-                    rb->close(fd);
+                    close(fd);
             }
             if (!dst)
                 return true;
-            const char *ext = rb->strrchr(art_img, '.');
-            if (ext && !rb->strcasecmp(ext, ".bmp"))
-                ret = rb->read_bmp_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
+            const char *ext = strrchr(art_img, '.');
+            if (ext && !strcasecmp(ext, ".bmp"))
+                ret = read_bmp_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
             else if (art_is_png(art_img))
                 ret = read_png_file(art_img, &bm, ART_SCRATCH, C_SURFACE);
             else
-                ret = rb->read_jpeg_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
+                ret = read_jpeg_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
         }
     }
     if (!dst || ret <= 0 || bm.width <= 0 || bm.height <= 0)
@@ -625,7 +625,7 @@ static bool art_decode(int s, fb_data *dst, int how)
     for (int i = 0; i < s * s; i++)
         dst[i] = C_SURFACE;
     for (int y = 0; y < h; y++)
-        rb->memcpy(dst + (oy + y) * s + ox, src + y * bm.width, w * sizeof(fb_data));
+        memcpy(dst + (oy + y) * s + ox, src + y * bm.width, w * sizeof(fb_data));
     return true;
 }
 
@@ -735,7 +735,7 @@ static void aw_got(uint32_t key)
         {
             unsigned long dt = NOW_US() - aw[i].t0;
             if (aw[i].cached && dt > aw_max[1])
-                aw_max_up = *rb->current_tick / HZ;
+                aw_max_up = current_tick / HZ;
             aw_max[aw[i].cached] = MAX(aw_max[aw[i].cached], dt);
             aw_late += aw[i].cached && dt >= 500000ul;
         }
@@ -781,12 +781,12 @@ static void art_publish(struct artslot *s, uint32_t key)
 static bool art_store(int slot)
 {
     int bb = ART_PX * sizeof(fb_data), tb = THUMB_PX * sizeof(fb_data);
-    return rb->lseek(art_fd_big, (off_t)slot * bb, SEEK_SET) >= 0
-           && rb->write(art_fd_big, art_tmp, bb) == bb
-           && rb->lseek(art_fd_th, (off_t)slot * tb, SEEK_SET) >= 0
-           && rb->write(art_fd_th, thumb_tmp, tb) == tb
-           && rb->fsync(art_fd_big) >= 0
-           && rb->fsync(art_fd_th) >= 0;
+    return lseek(art_fd_big, (off_t)slot * bb, SEEK_SET) >= 0
+           && write(art_fd_big, art_tmp, bb) == bb
+           && lseek(art_fd_th, (off_t)slot * tb, SEEK_SET) >= 0
+           && write(art_fd_th, thumb_tmp, tb) == tb
+           && fsync(art_fd_big) >= 0
+           && fsync(art_fd_th) >= 0;
 }
 
 /* one cover into RAM: read back from the disk cache, or decoded (and then
@@ -811,8 +811,8 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
         unsigned long t0 = NOW_US();
         int bytes = px * sizeof(fb_data);
         art_urgent(true);
-        bool ok = fd >= 0 && rb->lseek(fd, (off_t)IDX_SLOT(aidx[i].v) * bytes, SEEK_SET) >= 0
-                  && rb->read(fd, dst, bytes) == bytes;
+        bool ok = fd >= 0 && lseek(fd, (off_t)IDX_SLOT(aidx[i].v) * bytes, SEEK_SET) >= 0
+                  && read(fd, dst, bytes) == bytes;
         art_urgent(false);
         unsigned long dt = NOW_US() - t0;
         ast.rd++;
@@ -826,7 +826,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     }
 
     if (path && path[0])
-        rb->strlcpy(art_path, path, sizeof(art_path));
+        strlcpy(art_path, path, sizeof(art_path));
     unsigned long t0 = NOW_US();
     static bool dec_up;
     boost(&dec_up, true);       /* a cover comes in four times sooner */
@@ -853,7 +853,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     int v = slot_victim(thumbs, THUMB_SLOTS, want_th, n_want_th);
     if (v >= 0)
     {
-        rb->memcpy(thumb_px + v * THUMB_PX, thumb_tmp, THUMB_PX * sizeof(fb_data));
+        memcpy(thumb_px + v * THUMB_PX, thumb_tmp, THUMB_PX * sizeof(fb_data));
         art_publish(&thumbs[v], key);
     }
     bool wanted = big;
@@ -862,7 +862,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     v = wanted ? slot_victim(bigs, BIG_SLOTS, want_big, n_want_big) : -1;
     if (v >= 0)
     {
-        rb->memcpy(big_px + v * ART_PX, art_tmp, ART_PX * sizeof(fb_data));
+        memcpy(big_px + v * ART_PX, art_tmp, ART_PX * sizeof(fb_data));
         art_publish(&bigs[v], key);
     }
 
@@ -890,30 +890,30 @@ static void hx_open(void)
     int bytes = HERO_PX * sizeof(fb_data);
     hx_n = 0;
     hx_done = 0;
-    int fd = rb->open(ART_HIDX, O_RDONLY);
+    int fd = open(ART_HIDX, O_RDONLY);
     if (fd >= 0)
     {
-        if (rb->read(fd, &h, sizeof(h)) == sizeof(h)
+        if (read(fd, &h, sizeof(h)) == sizeof(h)
             && h.magic == HX_MAGIC && h.size == HERO_S)
         {
-            int n = rb->read(fd, hx, HERO_SLOTS * sizeof(hx[0]));
+            int n = read(fd, hx, HERO_SLOTS * sizeof(hx[0]));
             hx_n = MAX(n, 0) / (int)sizeof(hx[0]);
             hx_done = h.done;
         }
-        rb->close(fd);
+        close(fd);
     }
     /* an entry is written after its pixels: one past the data's end
        names nothing */
-    fd = rb->open(ART_HBIG, O_RDONLY);
+    fd = open(ART_HBIG, O_RDONLY);
     if (fd >= 0)
     {
-        hx_n = MIN(hx_n, (int)(rb->lseek(fd, 0, SEEK_END) / bytes));
-        rb->close(fd);
+        hx_n = MIN(hx_n, (int)(lseek(fd, 0, SEEK_END) / bytes));
+        close(fd);
     }
     else
         hx_n = 0;
     if (!hx_n)      /* the one-cover file this cache replaces */
-        rb->remove(ART_DIR "/hero.dat");
+        remove(ART_DIR "/hero.dat");
 }
 
 static int hx_find(uint32_t key)
@@ -928,11 +928,11 @@ static bool hx_read(int slot, fb_data *dst)
 {
     int bytes = HERO_PX * sizeof(fb_data);
     unsigned long t0 = NOW_US();
-    int fd = rb->open(ART_HBIG, O_RDONLY);
-    bool ok = fd >= 0 && rb->lseek(fd, (off_t)slot * bytes, SEEK_SET) >= 0
-              && rb->read(fd, dst, bytes) == bytes;
+    int fd = open(ART_HBIG, O_RDONLY);
+    bool ok = fd >= 0 && lseek(fd, (off_t)slot * bytes, SEEK_SET) >= 0
+              && read(fd, dst, bytes) == bytes;
     if (fd >= 0)
-        rb->close(fd);
+        close(fd);
     hst.rd++;
     hst.rd_max = MAX(hst.rd_max, NOW_US() - t0);
     return ok;
@@ -942,15 +942,15 @@ static bool hx_read(int slot, fb_data *dst)
 static bool hx_head(int fi)
 {
     struct hxhdr h = { HX_MAGIC, HERO_S, hx_done };
-    return rb->lseek(fi, 0, SEEK_SET) >= 0 && rb->write(fi, &h, sizeof(h)) == sizeof(h);
+    return lseek(fi, 0, SEEK_SET) >= 0 && write(fi, &h, sizeof(h)) == sizeof(h);
 }
 
 /* slot's key, in RAM and in the open index */
 static bool hx_name(int fi, int slot, uint32_t key)
 {
     hx[slot] = key;
-    return rb->lseek(fi, sizeof(struct hxhdr) + (off_t)slot * sizeof(key), SEEK_SET) >= 0
-           && rb->write(fi, &key, sizeof(key)) == sizeof(key) && rb->fsync(fi) >= 0;
+    return lseek(fi, sizeof(struct hxhdr) + (off_t)slot * sizeof(key), SEEK_SET) >= 0
+           && write(fi, &key, sizeof(key)) == sizeof(key) && fsync(fi) >= 0;
 }
 
 /* key's cover is another now: its slot is free */
@@ -959,11 +959,11 @@ static void hx_drop(uint32_t key)
     int slot = hx_find(key);
     if (slot < 0)
         return;
-    int fi = rb->open(ART_HIDX, O_RDWR);
+    int fi = open(ART_HIDX, O_RDWR);
     if (fi >= 0)
     {
         hx_name(fi, slot, 0);
-        rb->close(fi);
+        close(fi);
     }
     hx[slot] = 0;
 }
@@ -980,20 +980,20 @@ static bool hx_store(uint32_t key, const fb_data *px)
     if (slot < 0)
         slot = hx_find(0);
     if (slot < 0)
-        slot = hx_n < HERO_SLOTS ? hx_n : rb->rand() % HERO_SLOTS;
+        slot = hx_n < HERO_SLOTS ? hx_n : rand() % HERO_SLOTS;
     /* empty: whatever the files held is another layout's */
     int fl = O_RDWR | O_CREAT | (hx_n ? 0 : O_TRUNC);
-    int fi = rb->open(ART_HIDX, fl, 0666);
-    int fd = rb->open(ART_HBIG, fl, 0666);
+    int fi = open(ART_HIDX, fl, 0666);
+    int fd = open(ART_HBIG, fl, 0666);
     bool ok = fi >= 0 && fd >= 0 && (hx_n || hx_head(fi))
               && (slot == hx_n || hx_name(fi, slot, 0))
-              && rb->lseek(fd, (off_t)slot * bytes, SEEK_SET) >= 0
-              && rb->write(fd, px, bytes) == bytes && rb->fsync(fd) >= 0
+              && lseek(fd, (off_t)slot * bytes, SEEK_SET) >= 0
+              && write(fd, px, bytes) == bytes && fsync(fd) >= 0
               && hx_name(fi, slot, key);
     if (fi >= 0)
-        rb->close(fi);
+        close(fi);
     if (fd >= 0)
-        rb->close(fd);
+        close(fd);
     if (ok)
     {
         hx_n = MAX(hx_n, slot + 1);
@@ -1043,7 +1043,7 @@ static bool hero_load(const struct artwant *asked, bool decode, bool moving)
     }
     hero.key = 0;
     if (w->path[0])
-        rb->strlcpy(art_path, w->path, sizeof(art_path));
+        strlcpy(art_path, w->path, sizeof(art_path));
     static bool dec_up;
     unsigned long t0 = NOW_US();
     boost(&dec_up, true);
@@ -1135,8 +1135,8 @@ static int pp_saves;
 void pp_mark(void)
 {
     if (pp_snap.magic
-        && !rb->memcmp(&pp_snap.p, &pod, sizeof(pod))
-        && !rb->memcmp(&pp_snap.b, &bk, sizeof(bk)))
+        && !memcmp(&pp_snap.p, &pod, sizeof(pod))
+        && !memcmp(&pp_snap.b, &bk, sizeof(bk)))
         return;
     pp_snap.magic = ART_MAGIC;
     pp_snap.size = sizeof(pp_snap);
@@ -1149,10 +1149,10 @@ void pp_mark(void)
 /* at start, once, on the UI thread: one short read */
 void panels_restore(void)
 {
-    int fd = rb->open(ART_PANELS, O_RDONLY);
+    int fd = open(ART_PANELS, O_RDONLY);
     if (fd < 0)
         return;
-    if (rb->read(fd, &pp_snap, sizeof(pp_snap)) == (ssize_t)sizeof(pp_snap)
+    if (read(fd, &pp_snap, sizeof(pp_snap)) == (ssize_t)sizeof(pp_snap)
         && pp_snap.magic == ART_MAGIC && pp_snap.size == sizeof(pp_snap))
     {
         pod = pp_snap.p;
@@ -1161,8 +1161,8 @@ void panels_restore(void)
         pod_known = bk_known = true;
     }
     else
-        rb->memset(&pp_snap, 0, sizeof(pp_snap));
-    rb->close(fd);
+        memset(&pp_snap, 0, sizeof(pp_snap));
+    close(fd);
 }
 
 /* the loader's turn: write the snapshot whole, never a torn one */
@@ -1172,18 +1172,18 @@ static bool pp_job(void)
         return false;
     unsigned g = pp_gen;
     struct panelsnap *s = (struct panelsnap *)(void *)art_scratch;
-    rb->memcpy(s, &pp_snap, sizeof(*s));
+    memcpy(s, &pp_snap, sizeof(*s));
     if (g != pp_gen)
         return true;        /* changed under the copy: next pass */
     pp_save_want = false;
-    int fd = rb->open(ART_PANELS, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int fd = open(ART_PANELS, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd >= 0)
     {
-        if (rb->write(fd, s, sizeof(*s)) != (ssize_t)sizeof(*s))
-            rb->remove(ART_PANELS);
+        if (write(fd, s, sizeof(*s)) != (ssize_t)sizeof(*s))
+            remove(ART_PANELS);
         else
             pp_saves++;
-        rb->close(fd);
+        close(fd);
     }
     return true;
 }
@@ -1264,11 +1264,11 @@ static bool art_check(const struct artwant *asked)
     aidx[i].v |= IDX_CHECKED;
     uint32_t v = aidx[i].v, was = aidx[i].sig;
     if (w->path[0])
-        rb->strlcpy(art_path, w->path, sizeof(art_path));
+        strlcpy(art_path, w->path, sizeof(art_path));
     else if (!art_track(w->seek))
         return true;        /* the album is gone from the database */
     static char from[MAX_PATH];
-    rb->strlcpy(from, art_path, sizeof(from));
+    strlcpy(from, art_path, sizeof(from));
     static bool dec_up;
     boost(&dec_up, true);
     art_decoding = true;
@@ -1282,7 +1282,7 @@ static bool art_check(const struct artwant *asked)
         return true;
     }
     ast.again++;
-    rb->strlcpy(art_path, from, sizeof(art_path));
+    strlcpy(art_path, from, sizeof(art_path));
     ok = ok && art_decode(ART_S, art_tmp, w->how);
     art_decoding = false;
     boost(&dec_up, false);
@@ -1325,17 +1325,17 @@ static bool hg_boot_job(void)
     {
         hg_boot_tried = true;
         struct gridhdr h;
-        int fd = rb->open(ART_GRID, O_RDONLY);
+        int fd = open(ART_GRID, O_RDONLY);
         if (fd < 0)
             return false;
         int bytes = HGP_PX * sizeof(fb_data);
-        if (rb->read(fd, &h, sizeof(h)) == sizeof(h)
+        if (read(fd, &h, sizeof(h)) == sizeof(h)
             && h.magic == ART_MAGIC && h.size == HGP_S)
         {
             int n = MIN((int)h.n, HG_N);
             for (int s = 0; s < n; s++)
             {
-                if (rb->read(fd, hgp_px + s * HGP_PX, bytes) != bytes)
+                if (read(fd, hgp_px + s * HGP_PX, bytes) != bytes)
                     break;
                 hgp_key[s] = 0;
                 hgp_state[s] = HGP_OK;
@@ -1343,7 +1343,7 @@ static bool hg_boot_job(void)
             }
             hgp_gen++;
         }
-        rb->close(fd);
+        close(fd);
         return true;
     }
     if (hg_save_want)
@@ -1355,22 +1355,22 @@ static bool hg_boot_job(void)
         {
             int s = hg_slot[k];
             if (s >= 0 && hgp_state[s] == HGP_OK)
-                rb->memcpy(buf + n++ * HGP_PX, hgp_px + s * HGP_PX,
+                memcpy(buf + n++ * HGP_PX, hgp_px + s * HGP_PX,
                            HGP_PX * sizeof(fb_data));
         }
         if (!n)
             return true;    /* nothing yet: last session's file stays */
         struct gridhdr h = { ART_MAGIC, HGP_S, (uint32_t)n };
-        int fd = rb->open(ART_GRID, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        int fd = open(ART_GRID, O_WRONLY | O_CREAT | O_TRUNC, 0666);
         if (fd >= 0)
         {
-            if (rb->write(fd, &h, sizeof(h)) != sizeof(h)
-                || rb->write(fd, buf, n * HGP_PX * (int)sizeof(fb_data))
+            if (write(fd, &h, sizeof(h)) != sizeof(h)
+                || write(fd, buf, n * HGP_PX * (int)sizeof(fb_data))
                    != n * HGP_PX * (int)sizeof(fb_data))
                 h.n = 0;
-            rb->close(fd);
+            close(fd);
             if (!h.n)
-                rb->remove(ART_GRID);
+                remove(ART_GRID);
             else
             {
                 hg_saved_n = n;
@@ -1389,21 +1389,21 @@ static void hg_fill_bag(void)
 {
     struct tagcache_search tcs;
     int b = hg_bag_a ^ 1, n = 0, seen = 0;
-    if (rb->tagcache_search(&tcs, tag_album))
+    if (tagcache_search(&tcs, tag_album))
     {
-        while (rb->tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs)))
+        while (tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs)))
         {
             seen++;
             if (n < HG_BAG)
                 hg_bag[b][n++] = tcs.result_seek;
             else
             {
-                int j = rb->rand() % seen;
+                int j = rand() % seen;
                 if (j < HG_BAG)
                     hg_bag[b][j] = tcs.result_seek;
             }
         }
-        rb->tagcache_search_finish(&tcs);
+        tagcache_search_finish(&tcs);
     }
     if (n)
     {
@@ -1421,12 +1421,12 @@ static uint32_t hg_resolve(int32_t seek)
 {
     static char alb[TAG_MAXLEN], art[TAG_MAXLEN];
     struct tagcache_search tcs;
-    if (!rb->tagcache_search(&tcs, tag_title))
+    if (!tagcache_search(&tcs, tag_title))
         return 0;
-    rb->tagcache_search_add_filter(&tcs, tag_album, seek);
+    tagcache_search_add_filter(&tcs, tag_album, seek);
     uint32_t key = 0;
-    if (rb->tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs))
-        && rb->tagcache_retrieve(&tcs, tcs.idx_id, tag_filename,
+    if (tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs))
+        && tagcache_retrieve(&tcs, tcs.idx_id, tag_filename,
                                  art_path, sizeof(art_path)))
     {
         if (!entry_tag(&tcs, tag_album, alb, sizeof(alb)))
@@ -1437,7 +1437,7 @@ static uint32_t hg_resolve(int32_t seek)
         key = album_key(alb, art);
         if (!key)       /* untagged: its folder's, as track_key does */
         {
-            char *sl = rb->strrchr(art_path, '/');
+            char *sl = strrchr(art_path, '/');
             if (sl)
             {
                 *sl = '\0';
@@ -1446,7 +1446,7 @@ static uint32_t hg_resolve(int32_t seek)
             }
         }
     }
-    rb->tagcache_search_finish(&tcs);
+    tagcache_search_finish(&tcs);
     return key;
 }
 
@@ -1487,9 +1487,9 @@ static bool hgp_job(void)
         if (i >= 0 && (aidx[i].v & 1) && art_fd_big >= 0)
         {
             int bytes = ART_PX * sizeof(fb_data);
-            ok = rb->lseek(art_fd_big, (off_t)IDX_SLOT(aidx[i].v) * bytes,
+            ok = lseek(art_fd_big, (off_t)IDX_SLOT(aidx[i].v) * bytes,
                            SEEK_SET) >= 0
-                 && rb->read(art_fd_big, art_tmp, bytes) == bytes;
+                 && read(art_fd_big, art_tmp, bytes) == bytes;
             if (ok)
                 box_scale(art_tmp, ART_S, hgp_px + s * HGP_PX, HGP_S);
         }
@@ -1554,7 +1554,7 @@ static bool hx_fill(uint32_t key, int32_t seek, const char *path, int how)
         return true;
     if (hx_find(key) >= 0)
         return false;
-    rb->strlcpy(art_path, w.path, sizeof(art_path));
+    strlcpy(art_path, w.path, sizeof(art_path));
     static bool dec_up;
     unsigned long t0 = NOW_US();
     boost(&dec_up, true);
@@ -1588,7 +1588,7 @@ static bool hx_fill_job(void)
     if (pod.path[0])
     {
         uint32_t show = pod.key, ep = ep_key(pod.path);
-        rb->strlcpy(path, pod.path, sizeof(path));
+        strlcpy(path, pod.path, sizeof(path));
         if (hx_fill(ep, -1, path, AH_EPISODE)
             || (art_known_none(ep) && hx_fill(show, -1, path, AH_SHOW)))
             return true;
@@ -1596,31 +1596,31 @@ static bool hx_fill_job(void)
     if (bk.path[0])
     {
         uint32_t key = bk.key;
-        rb->strlcpy(path, bk.path, sizeof(path));
+        strlcpy(path, bk.path, sizeof(path));
         if (hx_fill(key, -1, path, AH_SHOW))
             return true;
     }
     /* the albums only into free slots: full, the filling would turn the
        cache over for ever */
-    struct tagcache_stat *st = rb->tagcache_get_stat();
+    struct tagcache_stat *st = tagcache_get_stat();
     if (!st || !st->ready || hx_n >= HERO_SLOTS)
         return false;
     if (!hf_walked || hf_gen != st->generation)
     {
-        if (TIME_BEFORE(*rb->current_tick, hf_retry))
+        if (TIME_BEFORE(current_tick, hf_retry))
             return false;
-        hf_retry = *rb->current_tick + 30 * HZ;
+        hf_retry = current_tick + 30 * HZ;
         struct tagcache_search tcs;
         int n = 0;
         uint32_t h = 2166136261u;
-        if (rb->tagcache_search(&tcs, tag_album))
+        if (tagcache_search(&tcs, tag_album))
         {
-            while (n < HERO_SLOTS && rb->tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs)))
+            while (n < HERO_SLOTS && tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs)))
             {
                 hf_seek[n++] = tcs.result_seek;
                 h = (h ^ (uint32_t)tcs.result_seek) * 16777619u;
             }
-            rb->tagcache_search_finish(&tcs);
+            tagcache_search_finish(&tcs);
         }
         if (!n)
             return false;       /* the database busy: later */
@@ -1639,11 +1639,11 @@ static bool hx_fill_job(void)
         if (++hf_i == hf_n && !hf_off && hx_done != hf_hash)
         {
             hx_done = hf_hash;
-            int fi = hx_n ? rb->open(ART_HIDX, O_RDWR) : -1;
+            int fi = hx_n ? open(ART_HIDX, O_RDWR) : -1;
             if (fi >= 0)
             {
                 hx_head(fi);
-                rb->close(fi);
+                close(fi);
             }
         }
     }
@@ -1825,14 +1825,14 @@ static void art_thread(void)
                 aw_job_max = dt;
                 aw_job = art_what;
             }
-            rb->yield();
+            yield();
             continue;
         }
         art_idle = true;
         /* poked during the pass (a launch, a cover asked as it ran):
            the wake would be lost in the wait, so pass again instead */
         if (!art_poked)
-            rb->queue_wait_w_tmo(&art_q, &ev, art_deferred ? HZ / 10 : HZ / 4);
+            queue_wait_w_tmo(&art_q, &ev, art_deferred ? HZ / 10 : HZ / 4);
         art_poked = false;
         art_idle = false;
     }
@@ -1843,7 +1843,7 @@ void art_poke(void)
     if (art_quit)
         return;
     if (art_idle && !art_poked)
-        rb->queue_post(&art_q, 1, 0);
+        queue_post(&art_q, 1, 0);
     art_poked = true;       /* remembered over a pass under way */
 }
 
@@ -1893,23 +1893,23 @@ void disk_for_user(void)
 bool ram_coming(void)
 {
     static long since;          /* out since then; 0: in, or not wanted */
-    if (!rb->global_settings->tagcache_ram || rb->tagcache_is_in_ram())
+    if (!global_settings.tagcache_ram || tagcache_is_in_ram())
     {
         since = 0;
         return false;
     }
     if (!since)
-        since = *rb->current_tick | 1;
-    return TIME_BEFORE(*rb->current_tick, since + 60 * HZ);
+        since = current_tick | 1;
+    return TIME_BEFORE(current_tick, since + 60 * HZ);
 }
 
 void hero_prefetch(void)
 {
     static char last[MAX_PATH];
     struct mp3entry *id3 = playing_id3();
-    if (!id3 || !id3->path[0] || !rb->strcmp(last, id3->path))
+    if (!id3 || !id3->path[0] || !strcmp(last, id3->path))
         return;
-    rb->strlcpy(last, id3->path, sizeof(last));
+    strlcpy(last, id3->path, sizeof(last));
     uint32_t key, show;
     track_cover(id3, &key, &show);
     if (!key)
@@ -2063,8 +2063,8 @@ void art_start(void)
     art_open();
     hx_open();
     ui_input_us = NOW_US();
-    rb->queue_init(&art_q, false);
-    art_tid = rb->create_thread(art_thread, art_stack, sizeof(art_stack), 0,
+    queue_init(&art_q, false);
+    art_tid = create_thread(art_thread, art_stack, sizeof(art_stack), 0,
                                 "covers" IF_PRIO(, PRIORITY_BACKGROUND)
                                 IF_COP(, CPU));
     art_idle = !art_tid;    /* no thread: nothing will come, nothing to wait for */
@@ -2079,40 +2079,40 @@ void art_exit(void)
     art_quit = true;
     if (art_tid)
     {
-        rb->queue_post(&art_q, 1, 0);
-        rb->thread_wait(art_tid);
+        queue_post(&art_q, 1, 0);
+        thread_wait(art_tid);
     }
-    rb->queue_delete(&art_q);
+    queue_delete(&art_q);
     art_close();
 }
 
 void art_log(int fd)
 {
-    rb->fdprintf(fd, "grid: %d tiles from the boot file, %d in the last save"
+    fdprintf(fd, "grid: %d tiles from the boot file, %d in the last save"
                      " (%d saves), %d bag walks (%d albums), %d slots swept\n",
                  hg_boot_n, hg_saved_n, hg_saves, hg_walks, hg_albums,
                  hg_swept);
-    rb->fdprintf(fd, "panels: %srestored at boot, %d saves\n",
+    fdprintf(fd, "panels: %srestored at boot, %d saves\n",
                  pp_boot ? "" : "not ", pp_saves);
-    rb->fdprintf(fd, "covers on screen: longest wait %lu.%lu ms for one in the cache (at up=%lds;"
+    fdprintf(fd, "covers on screen: longest wait %lu.%lu ms for one in the cache (at up=%lds;"
                      " %d of half a second and more), %lu.%lu ms for one to decode; the"
                      " loader's longest job in the way: %s, %lu.%lu ms\n",
                  MS(aw_max[1]), aw_max_up, aw_late, MS(aw_max[0]), aw_job, MS(aw_job_max));
-    rb->fdprintf(fd, "full-size covers: %d in the cache, %d added by the filling"
+    fdprintf(fd, "full-size covers: %d in the cache, %d added by the filling"
                      " (album %d of %d%s), %d read (max %lu.%lu ms), %d decoded"
                      " (max %lu.%lu ms), %d written (max %lu.%lu ms), %d not\n",
                  hx_n, hf_filled, hf_i, hf_n, hf_off ? ", stopped" : "",
                  hst.rd, MS(hst.rd_max), hst.dec, MS(hst.dec_max),
                  hst.st, MS(hst.st_max), hst.st_bad);
-    struct tagcache_stat *ts = rb->tagcache_get_stat();
+    struct tagcache_stat *ts = tagcache_get_stat();
     static const char *const commits[] = {
         "none yet", "written", "nothing new", "no buffer, next boot",
         "buffer too small, next boot", "cancelled", "failed" };
-    rb->fdprintf(fd, "database: auto update %s, %d scans changed it, %d redone, "
+    fdprintf(fd, "database: auto update %s, %d scans changed it, %d redone, "
                  "%d rebuilds\n",
-                 rb->global_settings->tagcache_autoupdate ? "on" : "off",
+                 global_settings.tagcache_autoupdate ? "on" : "off",
                  ts->generation, db_regens, ts->rebuilds);
-    rb->fdprintf(fd, "database: %d scans, last %ld ms; commit %s, "
+    fdprintf(fd, "database: %d scans, last %ld ms; commit %s, "
                  "buffer %ld KB%s%s (%ld KB wanted)\n",
                  ts->scans, ts->scan_ticks * (1000 / HZ),
                  commits[ts->commit_result], ts->commit_buffer / 1024,
@@ -2125,11 +2125,11 @@ void art_log(int fd)
     static const char *const phases[] = {
         "idle", "boot commit", "deleted check", "scan", "commit",
         "searches wait", "dircache wait", "RAM load", "audio hold" };
-    rb->fdprintf(fd, "database: now %s for %ld s (commit step %d/%d); "
+    fdprintf(fd, "database: now %s for %ld s (commit step %d/%d); "
                  "last full scan ms: boot commit %ld, deleted check %ld, scan %ld, commit %ld, "
                  "searches wait %ld, dircache wait %ld, RAM load %ld, "
                  "audio hold %ld (%d holds)\n",
-                 phases[ts->phase], (*rb->current_tick - ts->phase_tick) / HZ,
+                 phases[ts->phase], (current_tick - ts->phase_tick) / HZ,
                  ts->commit_step, tagcache_get_max_commit_step(),
                  ts->last_ticks[1] * (1000 / HZ), ts->last_ticks[2] * (1000 / HZ),
                  ts->last_ticks[3] * (1000 / HZ), ts->last_ticks[4] * (1000 / HZ),
@@ -2139,43 +2139,43 @@ void art_log(int fd)
     static const char *const unready[] = {
         "never", "tag file open", "tag header", "master open", "RAM load",
         "removed" };
-    rb->fdprintf(fd, "database: last scan %d same, %d changed, %d new, %d not "
+    fdprintf(fd, "database: last scan %d same, %d changed, %d new, %d not "
                  "looked up (not ready), %d checked for removal; ready dropped "
                  "%d times, last: %s (tag %d, rc %d), ready now %s\n",
                  ts->scan_same, ts->scan_changed, ts->scan_new, ts->scan_unready,
                  ts->deleted_lookups,
                  ts->unready_count, unready[ts->unready_why], ts->unready_tag,
                  ts->unready_rc, ts->ready ? "yes" : "no");
-    rb->fdprintf(fd, "database: %d column loads deferred while it worked\n",
+    fdprintf(fd, "database: %d column loads deferred while it worked\n",
                  db_defers);
     static const char *const rams[] = {
         "none tried", "loaded", "no memory", "read failed" };
     /* the block is the last one given, kept or not since: what it left
        the database to grow by is the difference */
-    rb->fdprintf(fd, "database: RAM copy %s, %d loads, last %s; it takes %ld KB",
-                 rb->global_settings->tagcache_ram ? "on" : "off",
+    fdprintf(fd, "database: RAM copy %s, %d loads, last %s; it takes %ld KB",
+                 global_settings.tagcache_ram ? "on" : "off",
                  ts->ram_loads, rams[ts->ram_result], ts->ram_wanted / 1024);
     if (ts->ram_block)
-        rb->fdprintf(fd, ", in a %ld KB block (%ld KB to grow)\n",
+        fdprintf(fd, ", in a %ld KB block (%ld KB to grow)\n",
                      ts->ram_block / 1024,
                      (ts->ram_block - ts->ram_wanted) / 1024);
     else if (ts->ram_result == TC_RAM_NOMEM)
-        rb->fdprintf(fd, ", got no block (%ld KB free then)\n",
+        fdprintf(fd, ", got no block (%ld KB free then)\n",
                      ts->ram_free / 1024);
     else
-        rb->fdprintf(fd, "\n");
-    rb->fdprintf(fd, "database: files looked up by path: %d on the RAM copy, %d not in it, %d by"
+        fdprintf(fd, "\n");
+    fdprintf(fd, "database: files looked up by path: %d on the RAM copy, %d not in it, %d by"
                      " reading the filename tag on disk\n",
                  ts->find_ram, ts->find_none, ts->find_disk);
     loads_log(fd);
     plload_log(fd);
-    rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
+    fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index, "
                      "%d found changed at their source\n",
                  ast.dec, MS(ast.dec_max), MS(ast.dec_sum), ast.none,
                  ast.rd, MS(ast.rd_max), MS(ast.rd ? ast.rd_sum / ast.rd : 0), aidx_n,
                  ast.again);
-    rb->fdprintf(fd, "covers without art: %d known from earlier sessions, %d found still so, "
+    fdprintf(fd, "covers without art: %d known from earlier sessions, %d found still so, "
                      "%d looked for again; longest lookup that found none %lu.%lu ms; "
                      "%d files read looking for an embedded picture\n",
                  ast.kept, ast.same, ast.redo, MS(ast.none_max), ast.probed);

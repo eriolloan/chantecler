@@ -24,7 +24,6 @@ edge eq stats
 edge eq widgets
 edge genres shell
 edge grid art
-edge grid shell
 edge grid widgets
 edge home art
 edge home chrome
@@ -170,7 +169,6 @@ edge usbscreen chrome
 edge usbscreen input
 edge usbscreen shell
 edge usbscreen widgets
-edge widgets shell
 export art album_key
 export art art_arrival
 export art art_carve
@@ -555,7 +553,6 @@ export shell qm_t0
 export shell qmcol
 export shell quit
 export shell rate_v
-export shell rb
 export shell rc_prev
 export shell recent_sync
 export shell reset_column

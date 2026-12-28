@@ -599,6 +599,46 @@ Le champ **Portée** dit à qui la modification profite :
 - **Non mesuré** : le démarrage d'une installation neuve sur
   l'appareil, copie en cours de chargement.
 
+### L'interface appelle le cœur par son nom
+- **Portée** : interface. Les 25 modules d'`apps/shell/`,
+  `apps/plugin.h` et `apps/plugin.c` rendus à l'amont,
+  `tools/ipod6g/tests/fake.c`, `reach.py`.
+- **Constat** (AUDIT2 §3) : née plugin, l'interface appelait le cœur
+  par la table des plugins (`rb->`, 1 286 appels, 157 membres), et en
+  direct les 28 fonctions que la table n'avait pas. Deux conventions,
+  une table que le fork avait dû allonger de 13 membres dans un
+  fichier de l'amont, et un éditeur de liens qui ne voyait pas ce dont
+  l'interface se sert.
+- **Correction** : chaque `rb->nom` devient `nom`, par script.
+  `rb` et `plugin_get_api()` disparaissent ; `plugin.h` et `plugin.c`
+  sont ceux de la base (`4e9eabb14e`), sans une ligne du fork. Les
+  modules incluent les en-têtes que `plugin.h` n'apporte pas
+  (`power.h`, `backlight.h`, `option_select.h`, `lang.h`…).
+  - Trois écarts, les seuls où le membre n'était pas la fonction du
+    même nom : `rb->lcd_setfont` était `screen_helper_setfont` (4
+    appels, réécrits ainsi) ; `rb->open` et `rb->close` passaient par
+    le suivi de fuites des plugins, que l'appel direct saute ;
+    `rb->global_settings->x` devient `global_settings.x`.
+  - `fake.c` : la table de 42 membres devient des fonctions définies
+    sous leur nom. Une fonction du cœur appelée et non définie échoue
+    à l'édition de liens (vu : `playlist_start`, que `queue.c` nomme
+    sans qu'un cas y passe), au lieu d'un saut à l'adresse nulle.
+- **Preuve** : pour chacun des 25 objets, sur l'iPod et au
+  simulateur, les symboles du cœur référencés après sont exactement
+  ceux d'avant (`nm -u`) plus les membres utilisés (lus dans la source
+  préprocessée), traduits par l'initialiseur de la table : 50 objets,
+  3 141 références, aucun écart.
+- **Résultat** :
+  - code du firmware −12 716 octets (`size` : 1 427 160 → 1 414 444) ;
+  - `widgets.c` et `grid.c` ne dépendent plus de `shell.c` (42 paires
+    mutuelles, 44 avant) ;
+  - la table n'a plus de lecteur : `reach.py` la compte entière
+    (12 124 octets de code retenus par elle seule) ;
+  - builds iPod et simulateur sans avertissement, 96 cas hôte, onze
+    scénarios sans nouvelle référence.
+- **Limite** : les modules incluent encore `plugin.h`, pour les
+  en-têtes du cœur qu'il rassemble.
+
 ### La doc suit le code : carte des modules générée, noms tenus par la porte
 - **Portée** : `tools/ipod6g/docsync.py` (remplace `doccheck.py`),
   `MODULES.md` (nouveau, généré), `deps.py` (colonne Rôle),

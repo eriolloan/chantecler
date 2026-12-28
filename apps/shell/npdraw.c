@@ -26,6 +26,9 @@
    button is the one that sets it. */
 
 #include "plugin.h"
+#include "backlight.h"
+#include "powermgmt.h"
+#include "option_select.h"
 #include "shell/shell_internal.h"
 #include "shell/art.h"
 #include "shell/chrome.h"
@@ -49,7 +52,7 @@ static const short sleep_min[] = { 0, 15, 30, 45, 60, 90, 120 };
 /* a volume as the overlay words it, 0..100 */
 int vol_pct(int v)
 {
-    int vmin = rb->sound_min(SOUND_VOLUME), vmax = rb->sound_max(SOUND_VOLUME);
+    int vmin = sound_min(SOUND_VOLUME), vmax = sound_max(SOUND_VOLUME);
     return (v - vmin) * 100 / (vmax - vmin);
 }
 
@@ -63,10 +66,10 @@ static struct mp3entry *live_id3;
 
 struct mp3entry *playing_id3(void)
 {
-    if (!(rb->audio_status() & AUDIO_STATUS_PLAY))
+    if (!(audio_status() & AUDIO_STATUS_PLAY))
         return NULL;
     if (!live_id3)
-        live_id3 = rb->audio_current_track();
+        live_id3 = audio_current_track();
     return live_id3;
 }
 
@@ -74,10 +77,10 @@ struct mp3entry *playing_id3(void)
 void np_setup(void)
 {
     /* the entry's fixed address, taken while nothing contends for it */
-    if (!(rb->audio_status() & AUDIO_STATUS_PLAY))
-        live_id3 = rb->audio_current_track();
-    chip_set[0] = rb->find_setting(&rb->global_settings->playlist_shuffle);
-    chip_set[1] = rb->find_setting(&rb->global_settings->repeat_mode);
+    if (!(audio_status() & AUDIO_STATUS_PLAY))
+        live_id3 = audio_current_track();
+    chip_set[0] = find_setting(&global_settings.playlist_shuffle);
+    chip_set[1] = find_setting(&global_settings.repeat_mode);
 }
 
 /* brightness glides: the wheel moves the target (the saved setting), the
@@ -91,7 +94,7 @@ static unsigned long light_t;   /* the sweep's clock, loop time */
 static bool light_sync;         /* easing just began: set the clock first */
 bool light_easing(void)
 {
-    return light_cur >= 0 && light_cur != rb->global_settings->brightness;
+    return light_cur >= 0 && light_cur != global_settings.brightness;
 }
 bool light_step(unsigned long t)
 {
@@ -108,7 +111,7 @@ bool light_step(unsigned long t)
     if (units)
     {
         light_t += (unsigned long)units * LIGHT_UNIT_US;
-        int tgt = rb->global_settings->brightness;
+        int tgt = global_settings.brightness;
         while (units-- && light_cur != tgt)
         {
             int d = tgt - light_cur;
@@ -117,7 +120,7 @@ bool light_step(unsigned long t)
                 mag = 1;
             light_cur += d < 0 ? -mag : mag;
         }
-        rb->backlight_set_brightness(light_cur);
+        backlight_set_brightness(light_cur);
     }
     return true;    /* a frame shows the gauge's position, easing goes on */
 #else
@@ -131,12 +134,12 @@ static void light_by(int dir)
 {
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
     if (light_cur < 0)
-        light_cur = rb->global_settings->brightness;
+        light_cur = global_settings.brightness;
     if (!light_easing())
         light_sync = true;      /* starting: sync the clock to the loop's */
-    int v = clampi(rb->global_settings->brightness + 2 * dir,
+    int v = clampi(global_settings.brightness + 2 * dir,
                    MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING);
-    rb->global_settings->brightness = v;    /* light_step walks to it */
+    global_settings.brightness = v;    /* light_step walks to it */
 #else
     (void)dir;
 #endif
@@ -146,7 +149,7 @@ static void light_by(int dir)
 static int light_pct(void)
 {
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
-    int v = light_easing() ? light_cur : rb->global_settings->brightness;
+    int v = light_easing() ? light_cur : global_settings.brightness;
     return (v - MIN_BRIGHTNESS_SETTING) * 100
            / (MAX_BRIGHTNESS_SETTING - MIN_BRIGHTNESS_SETTING);
 #else
@@ -192,7 +195,7 @@ void draw_np_meta(int x0, int y, int a)
     y += font_h[F_SUB] + 8;
     if (ch >= 0)
     {
-        int m = bcol.count > 1 ? rb->snprintf(buf, sizeof(buf), "Chapter %d of %d \xc2\xb7 ",
+        int m = bcol.count > 1 ? snprintf(buf, sizeof(buf), "Chapter %d of %d \xc2\xb7 ",
                                               ch + 1, bcol.count) : 0;
         long left = book_left(&bcol);
         left_str(buf + m, sizeof(buf) - m, left ? EP_PROG : EP_DONE, left, true);
@@ -201,8 +204,8 @@ void draw_np_meta(int x0, int y, int a)
     }
     if (waiting || pend_on)     /* the queue is not this track's yet */
         return;
-    rb->snprintf(buf, sizeof(buf), "%d of %d",
-                 rb->playlist_get_display_index(), rb->playlist_amount());
+    snprintf(buf, sizeof(buf), "%d of %d",
+                 playlist_get_display_index(), playlist_amount());
     text(x0 + 140, y, buf, F_CAP, mix(C_BG, C_MUTED, a));
 }
 
@@ -223,7 +226,7 @@ void draw_np_prog(int x0, int y, int a)
     {
         /* a resume shown before PLAY starts it: the bar stands where
            playback will pick up */
-        el = rb->global_status->resume_elapsed;
+        el = global_status.resume_elapsed;
         len = resume_id3.length;
     }
     if (ui.seek_on)
@@ -244,11 +247,11 @@ void draw_np_prog(int x0, int y, int a)
         int fw = len ? (int)(288ull * el / len) : 0;
         fill_r(x0 + 16 + MIN(fw, 284), y - 5, 4, 14, r ? 2 : 0, mix(C_BG, C_FG, a), 256);
     }
-    rb->snprintf(buf, sizeof(buf), "%lu:%02lu", el / 60000, el / 1000 % 60);
+    snprintf(buf, sizeof(buf), "%lu:%02lu", el / 60000, el / 1000 % 60);
     text(x0 + 16, y + 10, buf, ui.seek_on ? F_LISTB : F_CAP,
          mix(C_BG, ui.seek_on ? C_FG : C_MUTED, a));
     unsigned long rem = len > el ? len - el : 0;
-    rb->snprintf(buf, sizeof(buf), "-%lu:%02lu", rem / 60000, rem / 1000 % 60);
+    snprintf(buf, sizeof(buf), "-%lu:%02lu", rem / 60000, rem / 1000 % 60);
     text_right(x0 + 304, y + 10, buf, F_CAP, mix(C_BG, C_MUTED, a));
 }
 
@@ -260,50 +263,50 @@ static void qs_cell(int x, int y, int w, const char *cap, const char *val, int f
 int np_nchips(void)
 {
     struct mp3entry *id3 = shown_id3();
-    return id3 && rb->dsp_timestretch_available()
-           && rb->path_matches_autoresume(id3->path) ? NCHIPS : NCHIPS - 1;
+    return id3 && dsp_timestretch_available()
+           && path_matches_autoresume(id3->path) ? NCHIPS : NCHIPS - 1;
 }
 
 static const char *npb_shuffle_val(int arg, char *buf, size_t n)
 {
     (void)arg; (void)buf; (void)n;      /* the setting says Yes / No */
-    return rb->global_settings->playlist_shuffle ? "On" : "Off";
+    return global_settings.playlist_shuffle ? "On" : "Off";
 }
 static void npb_shuffle_act(int arg)
 {
     (void)arg;
-    rb->option_select_next_val(chip_set[0], false, true);
-    rb->settings_save();
+    option_select_next_val(chip_set[0], false, true);
+    settings_save();
 }
 /* the wheel stops at the ends: right of On, left of Off, nothing moves */
 static void npb_shuffle_step(int arg, int d)
 {
-    if (rb->global_settings->playlist_shuffle != (d > 0))
+    if (global_settings.playlist_shuffle != (d > 0))
         npb_shuffle_act(arg);
 }
 
 static const char *npb_repeat_val(int arg, char *buf, size_t n)
 {
     (void)arg;
-    return rb->option_get_valuestring(chip_set[1], buf, n,
-                                      rb->global_settings->repeat_mode);
+    return option_get_valuestring(chip_set[1], buf, n,
+                                      global_settings.repeat_mode);
 }
 /* off, one, all: the wheel widens the repeat as it goes right */
 static const signed char repeat_ring[] = { REPEAT_OFF, REPEAT_ONE, REPEAT_ALL };
 static int npb_repeat_at(void)
 {
-    return rb->global_settings->repeat_mode == REPEAT_OFF ? 0
-         : rb->global_settings->repeat_mode == REPEAT_ONE ? 1 : 2;
+    return global_settings.repeat_mode == REPEAT_OFF ? 0
+         : global_settings.repeat_mode == REPEAT_ONE ? 1 : 2;
 }
 static void npb_repeat_go(int at)
 {
     int m = repeat_ring[at];
-    if (m == rb->global_settings->repeat_mode)
+    if (m == global_settings.repeat_mode)
         return;
-    rb->global_settings->repeat_mode = m;
+    global_settings.repeat_mode = m;
     if (chip_set[1]->choice_setting->option_callback)
         chip_set[1]->choice_setting->option_callback(m);
-    rb->settings_save();
+    settings_save();
 }
 /* the wheel stops at the ends; the click goes round */
 static void npb_repeat_step(int arg, int d)
@@ -315,21 +318,21 @@ static const char *npb_speed_val(int arg, char *buf, size_t n)
 {
     (void)arg; (void)buf; (void)n;
     static const char *const speeds[] = { "1x", "1.25x", "1.5x", "1.75x", "2x" };
-    return speeds[clampi((rb->global_settings->podcast_speed - 100) / 25, 0, 4)];
+    return speeds[clampi((global_settings.podcast_speed - 100) / 25, 0, 4)];
 }
 static void npb_speed_set(int v)
 {
-    rb->global_settings->podcast_speed = v;
-    rb->dsp_set_timestretch(PITCH_SPEED_100 * v / 100);
-    rb->settings_save();
+    global_settings.podcast_speed = v;
+    dsp_set_timestretch(PITCH_SPEED_100 * v / 100);
+    settings_save();
 }
 /* the wheel stops at the ends; the click goes round */
 static void npb_speed_step(int arg, int d)
-{ (void)arg; npb_speed_set(clampi(rb->global_settings->podcast_speed + 25 * d, 100, 200)); }
+{ (void)arg; npb_speed_set(clampi(global_settings.podcast_speed + 25 * d, 100, 200)); }
 static void npb_speed_act(int arg)
 {
     (void)arg;
-    int v = rb->global_settings->podcast_speed + 25;
+    int v = global_settings.podcast_speed + 25;
     npb_speed_set(v > 200 ? 100 : v);
 }
 
@@ -345,8 +348,8 @@ void draw_np_chips(int x0, int y, int a)
 {
     char buf[16];
     int n = np_nchips(), cw = 288 / n;
-    rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
-    rb->lcd_hline(x0 + 16, x0 + 303, y);
+    lcd_set_foreground(mix(C_BG, C_SEP, a));
+    lcd_hline(x0 + 16, x0 + 303, y);
     for (int i = 0; i < n; i++)
     {
         const struct qs_btn *b = &np_chip_btns[i];
@@ -368,11 +371,11 @@ void draw_queue(int x0, int py)
         int a = 256 - m;
         text(x0 + HOME_X, y, q_book ? "Chapters" : "Up next", F_HEAD, mix(C_BG, C_FG, a));
         if (q_book)
-            rb->snprintf(buf, sizeof(buf), "%d of %d",
+            snprintf(buf, sizeof(buf), "%d of %d",
                          book_live_at(&bcol, playing_id3()) + 1, bcol.count);
         else
-            rb->snprintf(buf, sizeof(buf), "%d of %d",
-                         rb->playlist_get_display_index(), q_amount);
+            snprintf(buf, sizeof(buf), "%d of %d",
+                         playlist_get_display_index(), q_amount);
         text(x0 + HOME_X, y + lead(F_HEAD), buf, F_SUB, mix(C_BG, C_MUTED, a));
     }
     if (m > 0 && qm_k < qcol.count)
@@ -401,7 +404,7 @@ void draw_queue(int x0, int py)
 }
 
 /* Audio Effects is on the quick screen while there is playback */
-static bool qs_fx_ok(void) { return rb->audio_status() & AUDIO_STATUS_PLAY; }
+static bool qs_fx_ok(void) { return audio_status() & AUDIO_STATUS_PLAY; }
 int qs_cells(void) { return ui.qs_page ? 4 : qs_fx_ok() ? 3 : 2; }
 
 /* the settings of the quick screen's Audio Effects, cells 1 to 3 */
@@ -418,16 +421,16 @@ static void qsb_light_step(int arg, int d) { (void)arg; light_by(d); }
 static const char *qsb_sleep_val(int arg, char *buf, size_t n)
 {
     (void)arg;
-    int left = rb->get_sleep_timer();
+    int left = get_sleep_timer();
     if (left <= 0)
         return "Off";
-    rb->snprintf(buf, n, "%d min", (left + 59) / 60);
+    snprintf(buf, n, "%d min", (left + 59) / 60);
     return buf;
 }
 static void qsb_sleep_set(int idx)
 {
     sleep_idx = idx;
-    rb->set_sleeptimer_duration(sleep_min[sleep_idx]);
+    set_sleeptimer_duration(sleep_min[sleep_idx]);
 }
 static void qsb_sleep_step(int arg, int d)
 { (void)arg; qsb_sleep_set(clampi(sleep_idx + d, 0, (int)ARRAYLEN(sleep_min) - 1)); }
@@ -445,17 +448,17 @@ static void qsb_eq_act(int arg) { (void)arg; qs_eq(); }
 static const char *qsb_set_val(int arg, char *buf, size_t n)
 {
     const struct settings_list *s = qs_fx_set(arg);
-    return rb->option_get_valuestring(s, buf, n, *(int *)s->setting);
+    return option_get_valuestring(s, buf, n, *(int *)s->setting);
 }
 static void qsb_set_step(int arg, int d)
 {
     setting_step(qs_fx_set(arg), d < 0 ? -1 : 1, d < 0 ? -d : d);
-    rb->settings_save();
+    settings_save();
 }
 static void qsb_set_act(int arg)
 {
-    rb->option_select_next_val(qs_fx_set(arg), false, true);
-    rb->settings_save();
+    option_select_next_val(qs_fx_set(arg), false, true);
+    settings_save();
 }
 
 static const struct qs_btn qs_main_btns[] = {
@@ -498,8 +501,8 @@ void draw_qs(int y, int a)
 {
     char buf[24];
     fill(0, y, LCD_WIDTH, LCD_HEIGHT - y, C_BG);
-    rb->lcd_set_foreground(mix(C_BG, C_SEP, a));
-    rb->lcd_hline(0, LCD_WIDTH - 1, y);
+    lcd_set_foreground(mix(C_BG, C_SEP, a));
+    lcd_hline(0, LCD_WIDTH - 1, y);
     int n = qs_cells(), cols = ui.qs_page ? 2 : n, w = (LCD_WIDTH - 32) / cols;
     for (int i = 0; i < n; i++)
     {

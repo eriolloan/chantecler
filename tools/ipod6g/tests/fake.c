@@ -19,8 +19,10 @@
  ****************************************************************************/
 
 /* What a shell file needs under it to run on the computer: the core's
-   table, filled with the host's own calls, and the shell symbols the
-   file names but the test does not exercise.
+   functions it calls, defined here under their own names and answered
+   by the host or by what a test says, and the shell symbols the file
+   names but the test does not exercise. A function the file calls and
+   nothing here defines fails the link, not the test.
 
    Files are real files, in a folder the test owns, because the code
    under test seeks, rewrites and renames them -- that is the part a
@@ -59,11 +61,10 @@ int host_closedir(void *d);
 const char *host_readdir(void *d);
 int host_wipe(const char *path);
 
-static size_t f_strlcpy(char *dst, const char *src, size_t n);
-
-/* These are written under their plain names on purpose: a simulator
-   build renames them to sim_*, which is the name the shell's files were
-   compiled against. Defining them here answers that name. */
+/* The file calls are written under their plain names on purpose: a
+   simulator build renames them to sim_*, which is the name the shell's
+   files were compiled against. Defining them here answers that name.
+   The string and memory calls, snprintf and qsort are the host's. */
 
 int open(const char *path, int flag, ...)
 {
@@ -100,11 +101,11 @@ struct dirent *readdir(DIR *d)
     const char *name = host_readdir(d);
     if (!name)
         return NULL;
-    f_strlcpy(e.d_name, name, sizeof(e.d_name));
+    strlcpy(e.d_name, name, sizeof(e.d_name));
     return &e;
 }
 
-static size_t f_strlcpy(char *dst, const char *src, size_t n)
+size_t strlcpy(char *dst, const char *src, size_t n)
 {
     size_t l = strlen(src);
     if (n)
@@ -116,15 +117,15 @@ static size_t f_strlcpy(char *dst, const char *src, size_t n)
     return l;
 }
 
-static size_t f_strlcat(char *dst, const char *src, size_t n)
+size_t strlcat(char *dst, const char *src, size_t n)
 {
     size_t d = strnlen(dst, n);
     if (d == n)
         return n + strlen(src);
-    return d + f_strlcpy(dst + d, src, n - d);
+    return d + strlcpy(dst + d, src, n - d);
 }
 
-static int f_fdprintf(int fd, const char *fmt, ...)
+int fdprintf(int fd, const char *fmt, ...)
 {
     char buf[1024];
     va_list ap;
@@ -138,20 +139,6 @@ static int f_fdprintf(int fd, const char *fmt, ...)
     return (int)write(fd, buf, n);
 }
 
-static int f_vsnprintf(char *buf, size_t n, const char *fmt, va_list ap)
-{
-    return vsnprintf(buf, n, fmt, ap);
-}
-
-static int f_snprintf(char *buf, size_t n, const char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    int r = vsnprintf(buf, n, fmt, ap);
-    va_end(ap);
-    return r;
-}
-
 /* ---------- the database: the files a test says it knows ---------- */
 /* None unless said: a search finds nothing, which is what a playlist
    whose tracks are not tagged looks like. */
@@ -161,7 +148,7 @@ bool fake_db_ram, fake_db_commit;
 int fake_db_passes, fake_db_disk_finds;
 
 /* a search over every path: position is the entry it stands before */
-static bool f_tagcache_search(struct tagcache_search *tcs, int tag)
+bool tagcache_search(struct tagcache_search *tcs, int tag)
 {
     memset(tcs, 0, sizeof(*tcs));
     tcs->valid = true;
@@ -171,24 +158,24 @@ static bool f_tagcache_search(struct tagcache_search *tcs, int tag)
     return true;
 }
 
-static bool f_tagcache_get_next(struct tagcache_search *tcs, char *buf, long n)
+bool tagcache_get_next(struct tagcache_search *tcs, char *buf, long n)
 {
     if (tcs->position >= fake_db_n)
         return false;
-    f_strlcpy(buf, fake_db[tcs->position].path, n);
+    strlcpy(buf, fake_db[tcs->position].path, n);
     tcs->idx_id = tcs->position++;
     return true;
 }
 
-static void f_tagcache_search_finish(struct tagcache_search *tcs)
+void tagcache_search_finish(struct tagcache_search *tcs)
 {
     tcs->valid = false;
 }
 
-static bool f_tagcache_is_in_ram(void) { return fake_db_ram; }
+bool tagcache_is_in_ram(void) { return fake_db_ram; }
 
 /* a path as the database wrote it, and no other way */
-static bool f_tagcache_find_index(struct tagcache_search *tcs, const char *file)
+bool tagcache_find_index(struct tagcache_search *tcs, const char *file)
 {
     if (!fake_db_ram)
         fake_db_disk_finds++;
@@ -203,7 +190,7 @@ static bool f_tagcache_find_index(struct tagcache_search *tcs, const char *file)
     return false;
 }
 
-static struct tagcache_stat *f_tagcache_get_stat(void)
+struct tagcache_stat *tagcache_get_stat(void)
 {
     static struct tagcache_stat st;
     st.initialized = st.ready = true;
@@ -216,24 +203,24 @@ static struct tagcache_stat *f_tagcache_get_stat(void)
 const struct fake_track *fake_queue;
 int fake_queue_n;
 bool fake_drive_up;
-volatile long fake_tick;
+volatile long current_tick;     /* the core's clock, the test's to set */
 int fake_read_ticks;
 int fake_file_reads, fake_drive_asks;
 
-static int f_playlist_amount(void) { return fake_queue_n; }
+int playlist_amount(void) { return fake_queue_n; }
 
-static int f_playlist_get_first_index(const struct playlist_info *p)
+int playlist_get_first_index(const struct playlist_info *p)
 {
     (void)p;
     return 0;
 }
 
-static int f_playlist_get_display_index(void) { return 1; }
+int playlist_get_display_index(void) { return 1; }
 
 /* a name the core does not hold in RAM is a read of the playlist's file:
    counted, and it takes the time the test says */
-static int f_playlist_get_track_info(struct playlist_info *p, int i,
-                                     struct playlist_track_info *info)
+int playlist_get_track_info(struct playlist_info *p, int i,
+                            struct playlist_track_info *info)
 {
     (void)p;
     if (i < 0 || i >= fake_queue_n)
@@ -241,16 +228,15 @@ static int f_playlist_get_track_info(struct playlist_info *p, int i,
     if (!fake_queue[i].cached)
     {
         fake_file_reads++;
-        fake_tick += fake_read_ticks;
+        current_tick += fake_read_ticks;
     }
-    f_strlcpy(info->filename, fake_queue[i].path, sizeof(info->filename));
+    strlcpy(info->filename, fake_queue[i].path, sizeof(info->filename));
     info->index = i;
     info->display_index = i + 1;
     info->attr = 0;
     return 0;
 }
 
-/* the core's own, called by its name */
 bool playlist_track_cached(struct playlist_info *p, int i)
 {
     (void)p;
@@ -272,59 +258,18 @@ void fake_world_reset(void)
     fake_queue_n = fake_db_n = 0;
     fake_db_ram = fake_db_commit = false;
     fake_drive_up = true;
-    fake_tick = 1000;
+    current_tick = 1000;
     fake_read_ticks = 0;
     fake_file_reads = fake_drive_asks = fake_db_passes = fake_db_disk_finds = 0;
 }
 
-static struct user_settings fake_settings;
+struct user_settings global_settings;
 
-static const struct plugin_api fake_api = {
-    .open = open,
-    .close = close,
-    .read = read,
-    .write = write,
-    .lseek = lseek,
-    .remove = remove,
-    .rename = rename,
-    .mkdir = mkdir,
-    .file_exists = file_exists,
-    .fdprintf = f_fdprintf,
-    .opendir = opendir,
-    .closedir = closedir,
-    .readdir = readdir,
-    .snprintf = f_snprintf,
-    .vsnprintf = f_vsnprintf,
-    .strlcpy = f_strlcpy,
-    .strlcat = f_strlcat,
-    .strlen = strlen,
-    .strcmp = strcmp,
-    .strncmp = strncmp,
-    .strcasecmp = strcasecmp,
-    .strncasecmp = strncasecmp,
-    .strchr = strchr,
-    .strrchr = strrchr,
-    .memcmp = memcmp,
-    .memcpy = memcpy,
-    .memchr = memchr,
-    .memmove = memmove,
-    .memset = memset,
-    .qsort = qsort,
-    .global_settings = &fake_settings,
-    .current_tick = &fake_tick,
-    .tagcache_search = f_tagcache_search,
-    .tagcache_get_next = f_tagcache_get_next,
-    .tagcache_search_finish = f_tagcache_search_finish,
-    .tagcache_is_in_ram = f_tagcache_is_in_ram,
-    .tagcache_find_index = f_tagcache_find_index,
-    .tagcache_get_stat = f_tagcache_get_stat,
-    .playlist_amount = f_playlist_amount,
-    .playlist_get_first_index = f_playlist_get_first_index,
-    .playlist_get_display_index = f_playlist_get_display_index,
-    .playlist_get_track_info = f_playlist_get_track_info,
-};
-
-const struct plugin_api *rb = &fake_api;
+/* the core's, named by the file under test and not exercised by it */
+void playlist_start(int start_index, unsigned long elapsed, unsigned long offset)
+{
+    (void)start_index; (void)elapsed; (void)offset;
+}
 
 /* ---------- the shell around the file under test ---------- */
 
@@ -391,8 +336,8 @@ void toast_show(int kind, int icon, const char *title, const char *sub)
     fake_toast.n++;
     fake_toast.kind = kind;
     fake_toast.icon = icon;
-    f_strlcpy(fake_toast.title, title ? title : "", sizeof(fake_toast.title));
-    f_strlcpy(fake_toast.sub, sub ? sub : "", sizeof(fake_toast.sub));
+    strlcpy(fake_toast.title, title ? title : "", sizeof(fake_toast.title));
+    strlcpy(fake_toast.sub, sub ? sub : "", sizeof(fake_toast.sub));
 }
 
 void fake_toast_reset(void) { memset(&fake_toast, 0, sizeof(fake_toast)); }
@@ -439,7 +384,7 @@ bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n)
     const char *s = tag == tag_title ? e->title : tag == tag_artist ? e->artist : NULL;
     if (!s)
         return false;
-    f_strlcpy(buf, s, n);
+    strlcpy(buf, s, n);
     return true;
 }
 void cat_filters(const struct column *c, int k, struct column *n)

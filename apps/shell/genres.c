@@ -96,7 +96,7 @@ void genres_merge(struct column *c)
             if (!ab[0])
                 continue;
             int j = first;
-            while (j < count && rb->strcmp(c->items[j].name, ab))
+            while (j < count && strcmp(c->items[j].name, ab))
                 j++;
             if (j < count)
             {
@@ -106,8 +106,8 @@ void genres_merge(struct column *c)
             struct item *it = arena_items(a, 1);
             if (!it)
                 break;
-            rb->memset(it, 0, sizeof(*it));
-            it->name = rb->strcmp(c->items[r].name, ab) ? arena_str(a, ab)
+            memset(it, 0, sizeof(*it));
+            it->name = strcmp(c->items[r].name, ab) ? arena_str(a, ab)
                                                         : c->items[r].name;
             it->sort = 1;
             if (!it->name)
@@ -127,7 +127,7 @@ void genres_merge(struct column *c)
             if (c->items[j].sort > c->items[i].sort)
                 c->items[i].name = c->items[j].name;
             c->items[i].sort += c->items[j].sort;
-            rb->memmove(&c->items[j], &c->items[j + 1],
+            memmove(&c->items[j], &c->items[j + 1],
                         (count - j - 1) * sizeof(struct item));
             count--, j--;
         }
@@ -144,12 +144,12 @@ void genres_merge(struct column *c)
                 in = ab[0] && genre_same(ab, it->name);
             if (!in)
                 continue;
-            int l = rb->strlen(c->items[r].name);
+            int l = strlen(c->items[r].name);
             if (n + l + 2 > (int)sizeof(pat))
                 continue;
             if (n)
                 pat[n++] = '|';
-            rb->memcpy(pat + n, c->items[r].name, l + 1);
+            memcpy(pat + n, c->items[r].name, l + 1);
             n += l;
             if (!m)
                 it->seek = c->items[r].seek;
@@ -158,7 +158,7 @@ void genres_merge(struct column *c)
         it->file = m > 1 ? arena_str(a, pat) : NULL;
         it->sort = 0;
     }
-    rb->memmove(c->items, &c->items[first], (count - first) * sizeof(struct item));
+    memmove(c->items, &c->items[first], (count - first) * sizeof(struct item));
     c->count = count - first;
     a->items_used = (size_t)c->count * sizeof(struct item);
 }
@@ -171,10 +171,10 @@ void add_filters(struct tagcache_search *tcs, const struct column *c)
     static struct tagcache_search_clause cl;
     for (int i = 0; i < c->nfilt; i++)
         if (!c->gpat || c->filt_tag[i] != tag_genre)
-            rb->tagcache_search_add_filter(tcs, c->filt_tag[i], c->filt_seek[i]);
+            tagcache_search_add_filter(tcs, c->filt_tag[i], c->filt_seek[i]);
     if (c->gpat)
     {
-        rb->memset(&cl, 0, sizeof(cl));
+        memset(&cl, 0, sizeof(cl));
         cl.tag = tag_genre;
         cl.type = clause_oneof;
         cl.str = (char *)c->gpat;

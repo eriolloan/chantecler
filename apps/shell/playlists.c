@@ -36,10 +36,6 @@
 #include "shell/playlists.h"
 #include "shell/keyboard.h"
 
-/* the host's string.h makes memchr a _Generic macro, which rb->memchr
-   then runs into: the table's member is wanted here, not the macro */
-#undef memchr
-
 /* ---------- playlists ---------- */
 /* the .m3u/.m3u8 files of the core's playlist catalog. A playlist's rows
    are its lines as the core counts them, so that row n plays track n of
@@ -51,7 +47,7 @@ char pl_file[MAX_PATH];      /* the playlist whose tracks are listed */
 
 const char *pl_dir(void)
 {
-    const char *d = rb->global_settings->playlist_catalog_dir;
+    const char *d = global_settings.playlist_catalog_dir;
     return d[0] ? d : "/Playlists";
 }
 
@@ -62,8 +58,8 @@ const char *pl_dir(void)
 
 static bool is_playlist(const char *name)
 {
-    const char *ext = rb->strrchr(name, '.');
-    return ext && (!rb->strcasecmp(ext, ".m3u") || !rb->strcasecmp(ext, ".m3u8"));
+    const char *ext = strrchr(name, '.');
+    return ext && (!strcasecmp(ext, ".m3u") || !strcasecmp(ext, ".m3u8"));
 }
 
 /* Every read of a playlist goes through this one buffer, and its size is
@@ -96,7 +92,7 @@ bool pl_line(struct plreader *r, char *line, int size)
     {
         if (r->at >= r->n)
         {
-            r->n = rb->read(r->fd, pl_buf, PL_BUF);
+            r->n = read(r->fd, pl_buf, PL_BUF);
             r->at = 0;
             r->no_nl = false;
             if (r->n <= 0)
@@ -118,16 +114,16 @@ bool pl_line(struct plreader *r, char *line, int size)
            bytes. A block without a '\n' is searched for one once, not
            once a line, or a file written with '\r' alone would be read
            in squares. */
-        const char *nl = r->no_nl ? NULL : rb->memchr(from, '\n', left);
+        const char *nl = r->no_nl ? NULL : memchr(from, '\n', left);
         if (!nl)
             r->no_nl = true;
         int seg = nl ? (int)(nl - from) : left;
-        const char *cr = rb->memchr(from, '\r', seg);
+        const char *cr = memchr(from, '\r', seg);
         i = cr ? (int)(cr - from) : seg;
         int take = MIN(i, size - 1 - len);      /* a long line is cut, not kept */
         if (take > 0)
         {
-            rb->memcpy(line + len, from, take);
+            memcpy(line + len, from, take);
             len += take;
         }
         r->at += i;
@@ -138,11 +134,11 @@ bool pl_line(struct plreader *r, char *line, int size)
         }
     }
     line[len] = '\0';
-    bool bom = r->first && !rb->strncmp(line, "\xef\xbb\xbf", 3);
+    bool bom = r->first && !strncmp(line, "\xef\xbb\xbf", 3);
     r->first = false;
     if (bom)
     {
-        rb->memmove(line, line + 3, len - 2);
+        memmove(line, line + 3, len - 2);
         len -= 3;
         if (!len)
             return pl_line(r, line, size);     /* nothing but the BOM */
@@ -188,7 +184,7 @@ static const char *pl_keep(struct arena *a, const char *dir, char *line, char *s
 void pl_resolve(const char *dir, char *line, char *out, int size)
 {
     char tmp[MAX_PATH];
-    int n = rb->strlen(line);
+    int n = strlen(line);
     while (n && (line[n - 1] == ' ' || line[n - 1] == '\t'))
         line[--n] = '\0';
     /* One pass asks the two questions the loops below ask between them:
@@ -211,16 +207,16 @@ void pl_resolve(const char *dir, char *line, char *out, int size)
     }
     if (plain && n < size)
     {
-        rb->memcpy(out, line, n + 1);
+        memcpy(out, line, n + 1);
         return;
     }
     const char *s = line;
     if (((s[0] | 0x20) >= 'a' && (s[0] | 0x20) <= 'z') && s[1] == ':')
         s += 2;
     if (s[0] == '/')
-        rb->strlcpy(tmp, s, sizeof(tmp));
+        strlcpy(tmp, s, sizeof(tmp));
     else
-        rb->snprintf(tmp, sizeof(tmp), "%s/%s", dir, s);
+        snprintf(tmp, sizeof(tmp), "%s/%s", dir, s);
     int o = 0;
     for (const char *p = tmp; *p; )
     {
@@ -236,7 +232,7 @@ void pl_resolve(const char *dir, char *line, char *out, int size)
         else if (l && !(l == 1 && p[0] == '.') && o + 1 + l < size)
         {
             out[o++] = '/';
-            rb->memcpy(out + o, p, l);
+            memcpy(out + o, p, l);
             o += l;
         }
         p = e;
@@ -251,8 +247,8 @@ void pl_resolve(const char *dir, char *line, char *out, int size)
 uint32_t dir_key(const char *path)
 {
     char dir[MAX_PATH];
-    rb->strlcpy(dir, path, sizeof(dir));
-    char *sl = rb->strrchr(dir, '/');
+    strlcpy(dir, path, sizeof(dir));
+    char *sl = strrchr(dir, '/');
     if (sl)
         *sl = '\0';
     return name_key(dir) ^ 0x80000000u;
@@ -290,7 +286,7 @@ void plload_log(int fd)
 {
     if (!plload.us)
         return;
-    rb->fdprintf(fd, "playlist opened, slowest %lu.%lu ms: file %lu.%lu (%d tracks, %d KB); "
+    fdprintf(fd, "playlist opened, slowest %lu.%lu ms: file %lu.%lu (%d tracks, %d KB); "
                  "the rows on screen named %lu.%lu, the rest a slice a frame\n",
                  MS(plload.us), MS(plload.file_us), plload.tracks, plload.bytes >> 10,
                  MS(plload.name_us));
@@ -315,7 +311,7 @@ static int db_match(struct tagcache_search *tcs, struct plhash *hs, int n,
     for (int j = lo; j < n && hs[j].h == h; j++)
     {
         int i = hs[j].i;
-        if (i < 0 || rb->strcasecmp(db_rel(path(i)), p))
+        if (i < 0 || strcasecmp(db_rel(path(i)), p))
             continue;
         hs[j].i = -1;
         got++;
@@ -329,14 +325,14 @@ static int db_match(struct tagcache_search *tcs, struct plhash *hs, int n,
 struct column *db_col;
 void db_pass(int n, const char *(*path)(int), void (*hit)(struct tagcache_search *, int))
 {
-    rb->qsort(pl_hs, n, sizeof(pl_hs[0]), cmp_plhash);
+    qsort(pl_hs, n, sizeof(pl_hs[0]), cmp_plhash);
     struct tagcache_search tcs;
     int left = n;
-    if (!left || !rb->tagcache_search(&tcs, tag_filename))
+    if (!left || !tagcache_search(&tcs, tag_filename))
         return;
-    while (left && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    while (left && tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
         left -= db_match(&tcs, pl_hs, n, path, hit);
-    rb->tagcache_search_finish(&tcs);
+    tagcache_search_finish(&tcs);
 }
 
 /* ---------- a playlist's tracks, checked by the row ---------- */
@@ -359,7 +355,7 @@ void psel_set(int k, bool on)
 
 void psel_start(int k)
 {
-    rb->memset(&psel, 0, sizeof(psel));
+    memset(&psel, 0, sizeof(psel));
     psel.on = true;
     psel_set(k, true);
 }
@@ -387,9 +383,9 @@ static void pl_head_hit(struct tagcache_search *tcs, int i)
 /* the playlist of row it is the file named file */
 static bool pl_named(const struct item *it, const char *file)
 {
-    int n = rb->strlen(it->name);
-    return !rb->strncasecmp(file, it->name, n) && file[n] == '.'
-           && !rb->strcasecmp(file + n + 1, it->name + n + 1);
+    int n = strlen(it->name);
+    return !strncasecmp(file, it->name, n) && file[n] == '.'
+           && !strcasecmp(file + n + 1, it->name + n + 1);
 }
 
 static int cmp_plorder(const void *a, const void *b)
@@ -397,7 +393,7 @@ static int cmp_plorder(const void *a, const void *b)
     const struct item *x = a, *y = b;
     if (x->sort != y->sort)
         return x->sort < y->sort ? -1 : 1;
-    return rb->strcasecmp(x->name, y->name);
+    return strcasecmp(x->name, y->name);
 }
 
 /* the rows in the order kept, by name without one */
@@ -406,7 +402,7 @@ static void pl_order(struct column *c)
     struct plreader r;
     for (int i = 0; i < c->count; i++)
         c->items[i].sort = PL_UNLISTED;
-    int fd = rb->open(PL_ORDER, O_RDONLY);
+    int fd = open(PL_ORDER, O_RDONLY);
     if (fd >= 0)
     {
         pl_open(&r, fd);
@@ -417,9 +413,9 @@ static void pl_order(struct column *c)
                     c->items[i].sort = rank;
                     break;
                 }
-        rb->close(fd);
+        close(fd);
     }
-    rb->qsort(c->items, c->count, sizeof(struct item), cmp_plorder);
+    qsort(c->items, c->count, sizeof(struct item), cmp_plorder);
     for (int i = 0; i < c->count; i++)
         c->items[i].sort = 0;
 }
@@ -427,7 +423,7 @@ static void pl_order(struct column *c)
 /* the order kept: list c's, its row k named file instead, or left out */
 static void pl_order_write(const struct column *c, int k, const char *file)
 {
-    int fd = rb->open(PL_ORDER, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int fd = open(PL_ORDER, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         return;
     for (int i = 0; i < c->count; i++)
@@ -436,21 +432,21 @@ static void pl_order_write(const struct column *c, int k, const char *file)
         if (it->sort == PL_NEW)
             continue;
         if (i != k)
-            rb->fdprintf(fd, "%s.%s\n", it->name, it->name + rb->strlen(it->name) + 1);
+            fdprintf(fd, "%s.%s\n", it->name, it->name + strlen(it->name) + 1);
         else if (file)
-            rb->fdprintf(fd, "%s\n", file);
+            fdprintf(fd, "%s\n", file);
     }
-    rb->close(fd);
+    close(fd);
 }
 
 /* a playlist made: last in the order, when there is one */
 static void pl_order_add(const char *name, const char *ext)
 {
-    int fd = rb->open(PL_ORDER, O_WRONLY | O_APPEND);
+    int fd = open(PL_ORDER, O_WRONLY | O_APPEND);
     if (fd < 0)
         return;
-    rb->fdprintf(fd, "%s.%s\n", name, ext);
-    rb->close(fd);
+    fdprintf(fd, "%s.%s\n", name, ext);
+    close(fd);
 }
 
 bool pl_rows(struct column *c);
@@ -462,8 +458,8 @@ bool load_playlists(struct column *c)
     struct item *it = arena_items(c->ar, 1);
     if (it)
     {
-        rb->memmove(c->items + 1, c->items, c->count * sizeof(struct item));
-        rb->memset(c->items, 0, sizeof(struct item));
+        memmove(c->items + 1, c->items, c->count * sizeof(struct item));
+        memset(c->items, 0, sizeof(struct item));
         c->items[0].name = "New Playlist";
         c->items[0].sort = PL_NEW;
         c->count++;
@@ -483,43 +479,43 @@ bool pl_rows(struct column *c)
     c->count = 0;
     c->two = true;
     const char *pd = pl_dir();
-    DIR *dir = rb->opendir(pd);
+    DIR *dir = opendir(pd);
     if (!dir)
         return false;
     struct dirent *de;
-    while ((de = rb->readdir(dir)))
+    while ((de = readdir(dir)))
     {
         if (!is_playlist((char *)de->d_name))
             continue;
         struct item *it = arena_items(a, 1);
         if (!it)
             break;
-        rb->memset(it, 0, sizeof(*it));
+        memset(it, 0, sizeof(*it));
         char *name = (char *)arena_str(a, (char *)de->d_name);
         if (!name)
         {
             a->items_used -= sizeof(struct item);
             break;
         }
-        *rb->strrchr(name, '.') = '\0';
+        *strrchr(name, '.') = '\0';
         it->name = name;
         c->count++;
     }
-    rb->closedir(dir);
+    closedir(dir);
     pl_order(c);
     char buf[32];
     for (int i = 0; i < c->count; i++)
     {
         struct item *it = &c->items[i];
-        const char *ext = it->name + rb->strlen(it->name) + 1;
-        rb->snprintf(fn_buf, sizeof(fn_buf), "%s%s%s.%s", pd,
-                     pd[rb->strlen(pd) - 1] == '/' ? "" : "/", it->name, ext);
+        const char *ext = it->name + strlen(it->name) + 1;
+        snprintf(fn_buf, sizeof(fn_buf), "%s%s%s.%s", pd,
+                     pd[strlen(pd) - 1] == '/' ? "" : "/", it->name, ext);
         int n = 0;
-        int fd = rb->open(fn_buf, O_RDONLY);
+        int fd = open(fn_buf, O_RDONLY);
         if (fd >= 0)
         {
-            rb->strlcpy(sub_buf, fn_buf, sizeof(sub_buf));
-            *rb->strrchr(sub_buf, '/') = '\0';
+            strlcpy(sub_buf, fn_buf, sizeof(sub_buf));
+            *strrchr(sub_buf, '/') = '\0';
             pl_open(&r, fd);
             while (pl_line(&r, tcs_buf, sizeof(tcs_buf)))
             {
@@ -533,9 +529,9 @@ bool pl_rows(struct column *c)
                     *(n == 1 ? &it->key : &it->key2) = f ? dir_key(f) : 0;
                 }
             }
-            rb->close(fd);
+            close(fd);
         }
-        rb->snprintf(buf, sizeof(buf), "%d track%s", n, n == 1 ? "" : "s");
+        snprintf(buf, sizeof(buf), "%d track%s", n, n == 1 ? "" : "s");
         it->sub = arena_str(a, buf);
     }
     int nh = 0;
@@ -584,7 +580,7 @@ static struct plhash plf_hs[PL_TRACKS];
 void plf_stop(void)
 {
     if (plf.searching)
-        rb->tagcache_search_finish(&plf.tcs);
+        tagcache_search_finish(&plf.tcs);
     plf.on = plf.searching = false;
 }
 
@@ -632,7 +628,7 @@ bool plf_step(unsigned long budget_us)
             if (!(plf.hashed & 63) && NOW_US() - t0 >= budget_us)
                 return false;
         }
-        rb->qsort(plf_hs, plf.n, sizeof(plf_hs[0]), cmp_plhash);
+        qsort(plf_hs, plf.n, sizeof(plf_hs[0]), cmp_plhash);
         plf.left = plf.n;
         plf.hashing = false;
         if (!plf.n)
@@ -642,7 +638,7 @@ bool plf_step(unsigned long budget_us)
         }
         return false;       /* the scan starts on the next slice */
     }
-    if (!plf.searching && !(plf.searching = rb->tagcache_search(&plf.tcs, tag_filename)))
+    if (!plf.searching && !(plf.searching = tagcache_search(&plf.tcs, tag_filename)))
     {
         plf_stop();
         return false;
@@ -652,7 +648,7 @@ bool plf_step(unsigned long budget_us)
     db_col = plf.c;
     while (plf.left && !end && NOW_US() - t0 < budget_us)
     {
-        if (!(end = !rb->tagcache_get_next(&plf.tcs, tcs_buf, sizeof(tcs_buf))))
+        if (!(end = !tagcache_get_next(&plf.tcs, tcs_buf, sizeof(tcs_buf))))
             plf.left -= db_match(&plf.tcs, plf_hs, plf.n, plf_path, plf_hit);
     }
     bool named = plf.left != left;
@@ -666,11 +662,11 @@ bool plf_step(unsigned long budget_us)
    extension, a track number ("03 ", "1-01 ") or underscores */
 const char *pl_pretty(struct arena *a, const char *file)
 {
-    const char *b = rb->strrchr(file, '/');
+    const char *b = strrchr(file, '/');
     b = b ? b + 1 : file;
     char tmp[256];
-    rb->strlcpy(tmp, b, sizeof(tmp));
-    char *dot = rb->strrchr(tmp, '.');
+    strlcpy(tmp, b, sizeof(tmp));
+    char *dot = strrchr(tmp, '.');
     if (dot && dot != tmp)
         *dot = '\0';
     char *s = tmp;
@@ -690,7 +686,7 @@ const char *pl_pretty(struct arena *a, const char *file)
     for (char *p = s; *p; p++)
         if (*p == '_')
             *p = ' ';
-    const char *r = rb->strcmp(s, b) ? arena_str(a, s) : NULL;
+    const char *r = strcmp(s, b) ? arena_str(a, s) : NULL;
     return r ? r : b;
 }
 
@@ -739,15 +735,15 @@ static void pl_name_now(struct column *c, int from)
     for (int i = MAX(from, 0); i < to; i++)
         if (c->items[i].file)
             pl_dress(c->ar, &c->items[i]);
-    if (!rb->tagcache_is_in_ram())
+    if (!tagcache_is_in_ram())
         return;
     for (int i = MAX(from, 0); i < to; i++)
     {
         struct tagcache_search tcs;
-        if (!c->items[i].file || !rb->tagcache_find_index(&tcs, c->items[i].file))
+        if (!c->items[i].file || !tagcache_find_index(&tcs, c->items[i].file))
             continue;
         pltrack_hit(&tcs, i);
-        rb->tagcache_search_finish(&tcs);
+        tagcache_search_finish(&tcs);
     }
 }
 
@@ -762,12 +758,12 @@ bool load_pltracks(struct column *c)
     c->items = (struct item *)(void *)a->base;
     c->count = 0;
     c->two = true;
-    int fd = rb->open(pl_file, O_RDONLY);
+    int fd = open(pl_file, O_RDONLY);
     if (fd < 0)
         return false;
     char dir[MAX_PATH];
-    rb->strlcpy(dir, pl_file, sizeof(dir));
-    *rb->strrchr(dir, '/') = '\0';
+    strlcpy(dir, pl_file, sizeof(dir));
+    *strrchr(dir, '/') = '\0';
     pl_open(&r, fd);
     while (c->count < PL_TRACKS && pl_line(&r, tcs_buf, sizeof(tcs_buf)))
     {
@@ -783,27 +779,27 @@ bool load_pltracks(struct column *c)
                 a->items_used -= sizeof(struct item);
             break;
         }
-        rb->memset(it, 0, sizeof(*it));
+        memset(it, 0, sizeof(*it));
         it->file = file;
         /* Its file's own name, a pointer into the path just stored: no
            copy, no tidying up, nothing per track that the press pays
            for. The slice pass tidies it and takes its folder's key, the
            rows on screen first. */
-        const char *b = rb->strrchr(it->file, '/');
+        const char *b = strrchr(it->file, '/');
         it->name = b ? b + 1 : it->file;
         it->idx = c->count;     /* its place in the file, kept when moved */
         c->count++;
     }
-    int bytes = (int)rb->lseek(fd, 0, SEEK_CUR);
+    int bytes = (int)lseek(fd, 0, SEEK_CUR);
     unsigned long file_us = NOW_US() - t0;
-    rb->close(fd);
+    close(fd);
     if (!c->count)
     {
         /* none yet: the way to some */
         struct item *it = arena_items(a, 1);
         if (!it)
             return false;
-        rb->memset(it, 0, sizeof(*it));
+        memset(it, 0, sizeof(*it));
         it->name = "Add Tracks";
         it->sort = PT_ADD;
         c->count = 1;
@@ -836,7 +832,7 @@ bool load_pltracks(struct column *c)
 static void pl_name_path(const char *name, const char *ext, char *buf, size_t n)
 {
     const char *pd = pl_dir();
-    rb->snprintf(buf, n, "%s%s%s.%s", pd, pd[rb->strlen(pd) - 1] == '/' ? "" : "/",
+    snprintf(buf, n, "%s%s%s.%s", pd, pd[strlen(pd) - 1] == '/' ? "" : "/",
                  name, ext);
 }
 
@@ -845,22 +841,22 @@ static bool pl_exists(const char *name)
 {
     char path[MAX_PATH];
     pl_name_path(name, "m3u8", path, sizeof(path));
-    if (rb->file_exists(path))
+    if (file_exists(path))
         return true;
     pl_name_path(name, "m3u", path, sizeof(path));
-    return rb->file_exists(path);
+    return file_exists(path);
 }
 
 int pl_count(void)
 {
     int n = 0;
-    DIR *dir = rb->opendir(pl_dir());
+    DIR *dir = opendir(pl_dir());
     if (dir)
     {
         struct dirent *de;
-        while ((de = rb->readdir(dir)))
+        while ((de = readdir(dir)))
             n += is_playlist((char *)de->d_name);
-        rb->closedir(dir);
+        closedir(dir);
     }
     return n;
 }
@@ -873,12 +869,12 @@ static void pl_reload(struct column *c, int d, const char *sel)
     int s = c->sel;
     if (!sel && s < c->count && c->items[s].sort != PL_NEW)
     {
-        rb->strlcpy(keep, c->items[s].name, sizeof(keep));
+        strlcpy(keep, c->items[s].name, sizeof(keep));
         sel = keep;
     }
     load_column(c);
     for (int i = 0; sel && i < c->count; i++)
-        if (c->items[i].sort != PL_NEW && !rb->strcmp(c->items[i].name, sel))
+        if (c->items[i].sort != PL_NEW && !strcmp(c->items[i].name, sel))
         {
             s = i;
             break;
@@ -897,7 +893,7 @@ void pl_sync(const char *written, const char *sel)
         struct column *c = &cols[d];
         if (c->kind == K_PLAYLISTS && !c->pick)
             pl_reload(c, d, d == depth ? sel : NULL);
-        else if (c->kind == K_PLTRACKS && written && !rb->strcmp(pl_file, written))
+        else if (c->kind == K_PLTRACKS && written && !strcmp(pl_file, written))
         {
             int s = c->sel;
             psel.on = false;    /* its rows are others now */
@@ -914,8 +910,8 @@ bool pl_trim(const char *s, char *name)
 {
     while (*s == ' ')
         s++;
-    rb->strlcpy(name, s, KB_MAX + 1);
-    for (int n = rb->strlen(name); n > 0 && name[n - 1] == ' '; n--)
+    strlcpy(name, s, KB_MAX + 1);
+    for (int n = strlen(name); n > 0 && name[n - 1] == ' '; n--)
         name[n - 1] = '\0';
     if (name[0] == '.')
     {
@@ -936,9 +932,9 @@ static int pl_create(const char *s, char *name, char *path)
         toast_show(TK_ERROR, TI_KIND, "Already exists", name);
         return -1;
     }
-    rb->mkdir(pl_dir());
+    mkdir(pl_dir());
     pl_name_path(name, "m3u8", path, MAX_PATH);
-    int fd = rb->open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         toast_show(TK_ERROR, TI_KIND, "Couldn't create it", NULL);
     else
@@ -948,10 +944,10 @@ static int pl_create(const char *s, char *name, char *path)
 
 bool pl_name_ok(const char *s)
 {
-    if (!s || !s[0] || s[0] == '.' || rb->strlen(s) > KB_MAX)
+    if (!s || !s[0] || s[0] == '.' || strlen(s) > KB_MAX)
         return false;
     for (; *s; s++)
-        if (rb->strchr("/\\:*?\"<>|", *s))
+        if (strchr("/\\:*?\"<>|", *s))
             return false;
     return true;
 }
@@ -965,7 +961,7 @@ const char *pl_new_name(const char *hint)
         return hint;
     int n = 1;
     do
-        rb->snprintf(name, sizeof(name), "Playlist %d", n++);
+        snprintf(name, sizeof(name), "Playlist %d", n++);
     while (pl_exists(name) && n < 1000);
     return name;
 }
@@ -992,11 +988,11 @@ int pl_append(const char *path, int n, const char *(*get)(int), int *dup)
     char dir[MAX_PATH], ch = '\n';
     int have = 0, added = 0;
     *dup = 0;
-    int fd = rb->open(path, O_RDWR);
+    int fd = open(path, O_RDWR);
     if (fd < 0)
         return -1;
-    rb->strlcpy(dir, path, sizeof(dir));
-    *rb->strrchr(dir, '/') = '\0';
+    strlcpy(dir, path, sizeof(dir));
+    *strrchr(dir, '/') = '\0';
     pl_open(&r, fd);
     while (have < PL_TRACKS && pl_line(&r, tcs_buf, sizeof(tcs_buf)))
     {
@@ -1005,15 +1001,15 @@ int pl_append(const char *path, int n, const char *(*get)(int), int *dup)
         pl_resolve(dir, tcs_buf, fn_buf, sizeof(fn_buf));
         pl_hs[have++].h = path_hash(db_rel(fn_buf));
     }
-    rb->qsort(pl_hs, have, sizeof(pl_hs[0]), cmp_plhash);
-    if (rb->lseek(fd, 0, SEEK_END) > 0)
+    qsort(pl_hs, have, sizeof(pl_hs[0]), cmp_plhash);
+    if (lseek(fd, 0, SEEK_END) > 0)
     {
-        rb->lseek(fd, -1, SEEK_END);
-        rb->read(fd, &ch, 1);
-        rb->lseek(fd, 0, SEEK_END);
+        lseek(fd, -1, SEEK_END);
+        read(fd, &ch, 1);
+        lseek(fd, 0, SEEK_END);
     }
     if (ch != '\n' && ch != '\r')
-        rb->write(fd, "\n", 1);
+        write(fd, "\n", 1);
     for (int i = 0; i < n; i++)
     {
         const char *f = get(i);
@@ -1031,11 +1027,11 @@ int pl_append(const char *path, int n, const char *(*get)(int), int *dup)
             (*dup)++;
         else
         {
-            rb->fdprintf(fd, "%s\n", f);
+            fdprintf(fd, "%s\n", f);
             added++;
         }
     }
-    return rb->close(fd) >= 0 ? added : -1;
+    return close(fd) >= 0 ? added : -1;
 }
 
 /* what pl_append() did, said */
@@ -1048,8 +1044,8 @@ void added_toast(int added, int dup, const char *name)
                    added < 0 ? "Couldn't add to it" : "Already in playlist", name);
         return;
     }
-    rb->snprintf(t, sizeof(t), "Added %d track%s", added, added == 1 ? "" : "s");
-    rb->snprintf(d, sizeof(d), dup == 1 ? "%d was already there" : "%d were already there", dup);
+    snprintf(t, sizeof(t), "Added %d track%s", added, added == 1 ? "" : "s");
+    snprintf(d, sizeof(d), dup == 1 ? "%d was already there" : "%d were already there", dup);
     toast_show(TK_DONE, TI_KIND, t, dup ? d : name);
 }
 
@@ -1072,11 +1068,11 @@ static bool pl_paths(const char *path, struct column *t)
     a->items_used = a->str_used = 0;
     t->items = (struct item *)(void *)a->base;
     t->count = 0;
-    int fd = rb->open(path, O_RDONLY);
+    int fd = open(path, O_RDONLY);
     if (fd < 0)
         return false;
-    rb->strlcpy(dir, path, sizeof(dir));
-    *rb->strrchr(dir, '/') = '\0';
+    strlcpy(dir, path, sizeof(dir));
+    *strrchr(dir, '/') = '\0';
     pl_open(&r, fd);
     while (pl_line(&r, tcs_buf, sizeof(tcs_buf)))
     {
@@ -1086,7 +1082,7 @@ static bool pl_paths(const char *path, struct column *t)
         struct item *it = arena_items(a, 1);
         if (!it)
             break;
-        rb->memset(it, 0, sizeof(*it));
+        memset(it, 0, sizeof(*it));
         it->file = arena_str(a, fn_buf);
         if (!it->file)
         {
@@ -1095,7 +1091,7 @@ static bool pl_paths(const char *path, struct column *t)
         }
         t->count++;
     }
-    rb->close(fd);
+    close(fd);
     return t->count > 0;
 }
 
@@ -1108,7 +1104,7 @@ void pick_open(void)
     size_t r = (track ? a->size : MIN(a->size / 4, (size_t)32 << 10)) & ~(size_t)15;
     pick.pa = (struct arena){ a->base + a->size - r, r, 0, 0 };
     pick.ta = (struct arena){ a->base, a->size - r, 0, 0 };
-    rb->memset(&pick.t, 0, sizeof(pick.t));
+    memset(&pick.t, 0, sizeof(pick.t));
     pick.t.kind = K_TRACKS;
     pick.t.ar = &pick.ta;
     pick.file = track ? c->items[c->sel].file : NULL;
@@ -1151,9 +1147,9 @@ void pick_open(void)
     for (int i = 1; own[0] && i < n->count; i++)
     {
         pl_path(&n->items[i], fn_buf, sizeof(fn_buf));
-        if (!rb->strcasecmp(fn_buf, own))
+        if (!strcasecmp(fn_buf, own))
         {
-            rb->memmove(&n->items[i], &n->items[i + 1], (n->count - i - 1) * sizeof(struct item));
+            memmove(&n->items[i], &n->items[i + 1], (n->count - i - 1) * sizeof(struct item));
             n->count--;
             break;
         }
@@ -1190,7 +1186,7 @@ static bool pl_new_done(const char *s)
     if (cols[depth].pick)
     {
         int dup;
-        rb->close(fd);
+        close(fd);
         int n = pl_append(path, pick_n(), pick_at, &dup);
         added_toast(n, dup, name);
         depth--;        /* the keyboard closes on the tracks' list */
@@ -1198,7 +1194,7 @@ static bool pl_new_done(const char *s)
         psel_end();
         return true;
     }
-    rb->close(fd);
+    close(fd);
     pl_sync(NULL, name);
     return true;
 }
@@ -1221,28 +1217,28 @@ static bool pl_rename_done(const char *s)
 {
     struct column *c = &cols[depth - 1];
     const struct item *it = &c->items[c->sel];
-    const char *ext = it->name + rb->strlen(it->name) + 1;
+    const char *ext = it->name + strlen(it->name) + 1;
     char name[KB_MAX + 1], from[MAX_PATH], to[MAX_PATH];
     if (!pl_trim(s, name))
         return false;
-    if (rb->strcmp(name, it->name))
+    if (strcmp(name, it->name))
     {
         /* FAT names are one in either case: a change of case is free */
-        if (rb->strcasecmp(name, it->name) && pl_exists(name))
+        if (strcasecmp(name, it->name) && pl_exists(name))
         {
             toast_show(TK_ERROR, TI_KIND, "Already exists", name);
             return false;
         }
         pl_path(it, from, sizeof(from));
         pl_name_path(name, ext, to, sizeof(to));
-        if (rb->rename(from, to) < 0)
+        if (rename(from, to) < 0)
         {
             toast_show(TK_ERROR, TI_KIND, "Couldn't rename it", NULL);
             return false;
         }
-        if (rb->file_exists(PL_ORDER))
+        if (file_exists(PL_ORDER))
         {
-            rb->snprintf(to, sizeof(to), "%s.%s", name, ext);
+            snprintf(to, sizeof(to), "%s.%s", name, ext);
             pl_order_write(c, c->sel, to);
         }
     }
@@ -1264,10 +1260,10 @@ void pl_delete(void)
     const struct item *it = &c->items[c->sel];
     char path[MAX_PATH];
     pl_path(it, path, sizeof(path));
-    bool ok = rb->remove(path) >= 0;
+    bool ok = remove(path) >= 0;
     toast_show(ok ? TK_DONE : TK_ERROR, TI_KIND, ok ? "Deleted" : "Couldn't delete it",
                it->name);
-    if (ok && rb->file_exists(PL_ORDER))
+    if (ok && file_exists(PL_ORDER))
         pl_order_write(c, c->sel, NULL);
     start_level(depth - 1, "back");
     if (ok)
@@ -1295,7 +1291,7 @@ static void pl_scan_end(struct plscan *s, int32_t at)
         s->n++;
         s->run = -1;
     }
-    else if (s->len == 7 && !rb->strncasecmp(s->pfx, "#EXTINF", 7))
+    else if (s->len == 7 && !strncasecmp(s->pfx, "#EXTINF", 7))
     {
         if (s->run < 0)
             s->run = s->ls;
@@ -1309,11 +1305,11 @@ int pl_scan(int fd, int32_t *size)
     struct plscan s = { .run = -1 };
     int32_t pos = 0;
     int got;
-    if (rb->read(fd, pl_buf, 3) == 3 && !rb->memcmp(pl_buf, "\xef\xbb\xbf", 3))
+    if (read(fd, pl_buf, 3) == 3 && !memcmp(pl_buf, "\xef\xbb\xbf", 3))
         pos = 3;
-    if (rb->lseek(fd, pos, SEEK_SET) != pos)
+    if (lseek(fd, pos, SEEK_SET) != pos)
         return -1;
-    while ((got = rb->read(fd, pl_buf, PL_BUF)) > 0)
+    while ((got = read(fd, pl_buf, PL_BUF)) > 0)
         for (int i = 0; i < got; i++, pos++)
         {
             char ch = pl_buf[i];
@@ -1345,17 +1341,17 @@ int pl_scan(int fd, int32_t *size)
 bool pl_copy(int in, int out, int32_t from, int32_t to, bool nl)
 {
     char last = '\n';
-    if (rb->lseek(in, from, SEEK_SET) != from)
+    if (lseek(in, from, SEEK_SET) != from)
         return false;
     while (from < to)
     {
-        int n = rb->read(in, pl_buf, MIN((int32_t)PL_BUF, to - from));
-        if (n <= 0 || rb->write(out, pl_buf, n) != n)
+        int n = read(in, pl_buf, MIN((int32_t)PL_BUF, to - from));
+        if (n <= 0 || write(out, pl_buf, n) != n)
             return false;
         last = pl_buf[n - 1];
         from += n;
     }
-    return !nl || last == '\n' || last == '\r' || rb->write(out, "\n", 1) == 1;
+    return !nl || last == '\n' || last == '\r' || write(out, "\n", 1) == 1;
 }
 
 /* the open playlist written again, its tracks in list c's order but row
@@ -1366,15 +1362,15 @@ bool pl_rewrite(const struct column *c, int drop)
 {
     char tmp[MAX_PATH];
     int32_t size = 0;
-    int in = rb->open(pl_file, O_RDONLY);
+    int in = open(pl_file, O_RDONLY);
     if (in < 0)
         return false;
     int n = pl_scan(in, &size), out = -1;
     bool ok = n > 0 && n >= c->count;    /* else changed since it was read */
     if (ok)
     {
-        rb->snprintf(tmp, sizeof(tmp), "%s.tmp", pl_file);
-        out = rb->open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        snprintf(tmp, sizeof(tmp), "%s.tmp", pl_file);
+        out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
         ok = out >= 0 && pl_copy(in, out, 0, pl_hs[0].h, false);
     }
     for (int j = 0; ok && j < n; j++)
@@ -1385,12 +1381,12 @@ bool pl_rewrite(const struct column *c, int drop)
     }
     ok = ok && pl_copy(in, out, pl_hs[n - 1].i, size, true);
     if (out >= 0)
-        ok = rb->close(out) >= 0 && ok;
-    rb->close(in);
+        ok = close(out) >= 0 && ok;
+    close(in);
     if (ok)
-        ok = rb->remove(pl_file) >= 0 && rb->rename(tmp, pl_file) >= 0;
+        ok = remove(pl_file) >= 0 && rename(tmp, pl_file) >= 0;
     else if (out >= 0)
-        rb->remove(tmp);
+        remove(tmp);
     return ok;
 }
 
@@ -1440,9 +1436,9 @@ void lift_drop(bool keep)
         return;
     struct item t = c->items[k];
     if (k > f)
-        rb->memmove(&c->items[f + 1], &c->items[f], (k - f) * sizeof(t));
+        memmove(&c->items[f + 1], &c->items[f], (k - f) * sizeof(t));
     else
-        rb->memmove(&c->items[k], &c->items[k + 1], (f - k) * sizeof(t));
+        memmove(&c->items[k], &c->items[k + 1], (f - k) * sizeof(t));
     c->items[f] = t;
     select_row(c, f);
 }
@@ -1473,17 +1469,17 @@ void grp_lift(void)
         }
         else
             c->items[u++] = c->items[i];
-    rb->memmove(&c->items[p + 1], &c->items[p], (m - p) * sizeof(struct item));
-    rb->memcpy(&c->items[m + 1], park, n * sizeof(struct item));
+    memmove(&c->items[p + 1], &c->items[p], (m - p) * sizeof(struct item));
+    memcpy(&c->items[m + 1], park, n * sizeof(struct item));
     struct item *b = &c->items[p];
-    rb->memset(b, 0, sizeof(*b));
-    rb->snprintf(grp_name, sizeof(grp_name), "%d tracks", n);
+    memset(b, 0, sizeof(*b));
+    snprintf(grp_name, sizeof(grp_name), "%d tracks", n);
     grp_sub[0] = '\0';
-    for (int i = 0; i < n && rb->strlen(grp_sub) < sizeof(grp_sub) - 3; i++)
+    for (int i = 0; i < n && strlen(grp_sub) < sizeof(grp_sub) - 3; i++)
     {
         if (i)
-            rb->strlcat(grp_sub, ", ", sizeof(grp_sub));
-        rb->strlcat(grp_sub, park[i].name, sizeof(grp_sub));
+            strlcat(grp_sub, ", ", sizeof(grp_sub));
+        strlcat(grp_sub, park[i].name, sizeof(grp_sub));
     }
     b->name = grp_name;
     b->sub = grp_sub;
@@ -1511,9 +1507,9 @@ static void grp_drop(bool keep)
     if (keep)
     {
         struct item *park = (struct item *)(void *)arenas[depth + 1].base;
-        rb->memcpy(park, &c->items[m + 1], n * sizeof(struct item));
-        rb->memmove(&c->items[q + n], &c->items[q + 1], (m - q) * sizeof(struct item));
-        rb->memcpy(&c->items[q], park, n * sizeof(struct item));
+        memcpy(park, &c->items[m + 1], n * sizeof(struct item));
+        memmove(&c->items[q + n], &c->items[q + 1], (m - q) * sizeof(struct item));
+        memcpy(&c->items[q], park, n * sizeof(struct item));
         c->count = m + n;
         if (!pl_rewrite(c, -1))
             toast_show(TK_ERROR, TI_KIND, "Couldn't move them", NULL);
@@ -1569,11 +1565,11 @@ bool q_save_done(const char *s)
     if (fd < 0)
         return false;
     struct playlist_track_info info;
-    int amount = rb->playlist_amount(), first = rb->playlist_get_first_index(NULL);
+    int amount = playlist_amount(), first = playlist_get_first_index(NULL);
     for (int i = 0; i < amount; i++)
-        if (rb->playlist_get_track_info(NULL, (first + i) % amount, &info) >= 0)
-            rb->fdprintf(fd, "%s\n", info.filename);
-    rb->close(fd);
+        if (playlist_get_track_info(NULL, (first + i) % amount, &info) >= 0)
+            fdprintf(fd, "%s\n", info.filename);
+    close(fd);
     toast_show(TK_DONE, TI_KIND, "Playlist saved", name);
     qm_reset();
     pl_sync(NULL, NULL);

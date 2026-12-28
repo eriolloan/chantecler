@@ -26,6 +26,7 @@
    showing, so they read the live state and never write it. */
 
 #include "plugin.h"
+#include "powermgmt.h"
 #include "shell/shell_internal.h"
 #include "shell/art.h"
 #include "shell/layout.h"
@@ -47,10 +48,10 @@ void draw_note(int x, int y, int w, int h, unsigned col, int a)
 void draw_statusbar(int w)
 {
     char buf[12];
-    struct tm *tm = rb->get_time();
+    struct tm *tm = get_time();
     use_full();
     fill(0, 0, w, SB_H, C_BG);
-    int st = rb->audio_status();
+    int st = audio_status();
     if (st & AUDIO_STATUS_PLAY)
     {
         if (st & AUDIO_STATUS_PAUSE)
@@ -60,24 +61,24 @@ void draw_statusbar(int w)
         }
         else
         {
-            rb->lcd_set_foreground(C_FG);
+            lcd_set_foreground(C_FG);
             for (int i = 0; i < 4; i++)
             {
-                rb->lcd_vline(8 + i * 2, 4 + i, 11 - i);
-                rb->lcd_vline(9 + i * 2, 4 + i, 11 - i);
+                lcd_vline(8 + i * 2, 4 + i, 11 - i);
+                lcd_vline(9 + i * 2, 4 + i, 11 - i);
             }
         }
     }
     /* battery, percentage, time: right-aligned to the bar's own width */
-    int lvl = clampi(rb->battery_level(), 0, 100);
+    int lvl = clampi(battery_level(), 0, 100);
     int bx = w - 28;
-    rb->lcd_set_foreground(C_FG);
-    rb->lcd_drawrect(bx, 3, 18, 10);
+    lcd_set_foreground(C_FG);
+    lcd_drawrect(bx, 3, 18, 10);
     fill(bx + 18, 6, 2, 4, C_FG);
     fill(bx + 2, 5, 14 * lvl / 100, 6, C_FG);
-    rb->snprintf(buf, sizeof(buf), "%d%%", lvl);
+    snprintf(buf, sizeof(buf), "%d%%", lvl);
     text_right(bx - 4, 1, buf, F_CAP, C_FG);
-    rb->snprintf(buf, sizeof(buf), "%02d:%02d", tm ? tm->tm_hour : 0, tm ? tm->tm_min : 0);
+    snprintf(buf, sizeof(buf), "%02d:%02d", tm ? tm->tm_hour : 0, tm ? tm->tm_min : 0);
     text_right(bx - 4 - text_w("100%", F_CAP) - 6, 1, buf, F_CAP, C_FG);
 }
 
@@ -140,8 +141,8 @@ void toast_show(int kind, int icon, const char *title, const char *detail)
     toast.kind = kind;
     toast.icon = icon;
     toast.bar = -1;
-    rb->strlcpy(toast.title, title, sizeof(toast.title));
-    rb->strlcpy(toast.detail, detail ? detail : "", sizeof(toast.detail));
+    strlcpy(toast.title, title, sizeof(toast.title));
+    strlcpy(toast.detail, detail ? detail : "", sizeof(toast.detail));
     toast.env = toast_env(kind, NOW_US());
     toast_on = true;
 }
@@ -177,7 +178,7 @@ void play_failed(bool reading)
 /* -1: not at work; else how far, 0..256, or BAR_UNKNOWN */
 static int db_progress(void)
 {
-    struct tagcache_stat *st = rb->tagcache_get_stat();
+    struct tagcache_stat *st = tagcache_get_stat();
     if (!st)
         return -1;
     if (st->commit_step > 0)
@@ -191,7 +192,7 @@ static int db_progress(void)
 int db_wait(void)
 {
     int w = db_progress();
-    struct tagcache_stat *st = rb->tagcache_get_stat();
+    struct tagcache_stat *st = tagcache_get_stat();
     return w == -1 && st && st->updating ? BAR_UNKNOWN : w;
 }
 
@@ -199,7 +200,7 @@ int db_wait(void)
    read now could miss them */
 bool db_pending(void)
 {
-    struct tagcache_stat *st = rb->tagcache_get_stat();
+    struct tagcache_stat *st = tagcache_get_stat();
     return db_wait() != -1 || (st && st->generation != db_gen_seen);
 }
 
@@ -210,7 +211,7 @@ void hdr_db(int d)
     int w = db_wait();
     if (w == -1)
         return;
-    rb->strlcpy(hdrs[d].count, "Updating library", sizeof(hdrs[d].count));
+    strlcpy(hdrs[d].count, "Updating library", sizeof(hdrs[d].count));
     hdrs[d].busy = true;
     hdrs[d].wait = w;
 }

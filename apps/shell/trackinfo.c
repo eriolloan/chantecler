@@ -46,7 +46,7 @@ static void info_row(const char *lab, const char *val)
     if (!val || !val[0] || info.n >= INFO_MAX)
         return;
     info.r[info.n].lab = lab;
-    rb->strlcpy(info.r[info.n].val, val, sizeof(info.r[0].val));
+    strlcpy(info.r[info.n].val, val, sizeof(info.r[0].val));
     info.n++;
 }
 
@@ -54,9 +54,9 @@ static void fmt_length(char *buf, size_t n, unsigned long ms)
 {
     unsigned long s = ms / 1000;
     if (s >= 3600)
-        rb->snprintf(buf, n, "%lu:%02lu:%02lu", s / 3600, s / 60 % 60, s % 60);
+        snprintf(buf, n, "%lu:%02lu:%02lu", s / 3600, s / 60 % 60, s % 60);
     else
-        rb->snprintf(buf, n, "%lu:%02lu", s / 60, s % 60);
+        snprintf(buf, n, "%lu:%02lu", s / 60, s % 60);
 }
 
 /* a file's tags, the one playing's as playback has it, any other's read
@@ -64,15 +64,15 @@ static void fmt_length(char *buf, size_t n, unsigned long ms)
 static struct mp3entry *info_id3_of(const char *file)
 {
     struct mp3entry *id3 = playing_id3();
-    if (id3 && !rb->strcmp(db_rel(id3->path), db_rel(file)))
+    if (id3 && !strcmp(db_rel(id3->path), db_rel(file)))
         return id3;
     id3 = &info_id3;
-    rb->memset(id3, 0, sizeof(*id3));
-    int fd = rb->open(file, O_RDONLY);
+    memset(id3, 0, sizeof(*id3));
+    int fd = open(file, O_RDONLY);
     if (fd >= 0)
     {
-        rb->get_metadata(id3, fd, file);
-        rb->close(fd);
+        get_metadata(id3, fd, file);
+        close(fd);
     }
     return id3;
 }
@@ -82,15 +82,15 @@ static void info_tech(const struct mp3entry *id3)
 {
     char buf[48];
     if (id3->codectype)
-        info_row("Format", rb->get_codec_string(id3->codectype));
+        info_row("Format", get_codec_string(id3->codectype));
     if (id3->bitrate)
     {
-        rb->snprintf(buf, sizeof(buf), "%s%u kbps", id3->vbr ? "~" : "", id3->bitrate);
+        snprintf(buf, sizeof(buf), "%s%u kbps", id3->vbr ? "~" : "", id3->bitrate);
         info_row("Bitrate", buf);
     }
     if (id3->frequency)
     {
-        rb->snprintf(buf, sizeof(buf), "%lu.%lu kHz", id3->frequency / 1000,
+        snprintf(buf, sizeof(buf), "%lu.%lu kHz", id3->frequency / 1000,
                      id3->frequency % 1000 / 100);
         info_row("Sample Rate", buf);
     }
@@ -105,28 +105,28 @@ static void info_track(const char *file)
 {
     char buf[48];
     struct mp3entry *id3 = info_id3_of(file);
-    const char *slash = rb->strrchr(file, '/');
+    const char *slash = strrchr(file, '/');
     info.title = "Track Info";
-    rb->strlcpy(info.name, id3->title ? id3->title : slash ? slash + 1 : file,
+    strlcpy(info.name, id3->title ? id3->title : slash ? slash + 1 : file,
                 sizeof(info.name));
     info_row("Artist", id3->artist);
     info_row("Album", id3->album);
-    if (id3->albumartist && (!id3->artist || rb->strcmp(id3->albumartist, id3->artist)))
+    if (id3->albumartist && (!id3->artist || strcmp(id3->albumartist, id3->artist)))
         info_row("Album Artist", id3->albumartist);
     info_row("Genre", id3->genre_string);
     if (id3->year > 0)
     {
-        rb->snprintf(buf, sizeof(buf), "%d", id3->year);
+        snprintf(buf, sizeof(buf), "%d", id3->year);
         info_row("Year", buf);
     }
     if (id3->tracknum > 0)
     {
-        rb->snprintf(buf, sizeof(buf), "%d", id3->tracknum);
+        snprintf(buf, sizeof(buf), "%d", id3->tracknum);
         info_row("Track", buf);
     }
     if (id3->discnum > 0)
     {
-        rb->snprintf(buf, sizeof(buf), "%d", id3->discnum);
+        snprintf(buf, sizeof(buf), "%d", id3->discnum);
         info_row("Disc", buf);
     }
     if (id3->length)
@@ -144,11 +144,11 @@ static void info_chapter(const struct column *c, int k)
     char buf[48];
     const struct item *it = &c->items[k];
     info.title = "Chapter Info";
-    rb->strlcpy(info.name, it->name, sizeof(info.name));
+    strlcpy(info.name, it->name, sizeof(info.name));
     /* Up next's chapters are bcol's rows, the book named there */
     info_row("Book", c->title ? c->title : bcol.title);
     info_row("Author", c->title ? c->author : bcol.author);
-    rb->snprintf(buf, sizeof(buf), "%d of %d", k + 1, c->count);
+    snprintf(buf, sizeof(buf), "%d of %d", k + 1, c->count);
     info_row("Chapter", buf);
     if (it->seek >= 0)      /* a part of its file */
     {
@@ -161,11 +161,11 @@ static void info_chapter(const struct column *c, int k)
         info_row("Length", buf);
     }
     if (it->sort == EP_NEW)
-        rb->strlcpy(buf, "Not started", sizeof(buf));
+        strlcpy(buf, "Not started", sizeof(buf));
     else
         left_str(buf, sizeof(buf), it->sort, it->len - it->at, false);
     info_row("Status", buf);
-    const char *slash = rb->strrchr(it->file, '/');
+    const char *slash = strrchr(it->file, '/');
     info_row("File", slash ? slash + 1 : it->file);
     info_tech(info_id3_of(it->file));
 }
@@ -175,22 +175,22 @@ static void info_album(const struct column *c, int k)
 {
     char buf[48];
     struct column t;
-    rb->memset(&t, 0, sizeof(t));
+    memset(&t, 0, sizeof(t));
     cat_filters(c, k, &t);
     info.title = "Album Info";
-    rb->strlcpy(info.name, c->items[k].name, sizeof(info.name));
+    strlcpy(info.name, c->items[k].name, sizeof(info.name));
     struct tagcache_search tcs;
     int count = 0, year = 0;
     unsigned long len = 0;
     bool tagged = false;
-    if (rb->tagcache_search(&tcs, tag_title))
+    if (tagcache_search(&tcs, tag_title))
     {
         add_filters(&tcs, &t);
-        while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+        while (tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
         {
             count++;
-            len += MAX(0, rb->tagcache_get_numeric(&tcs, tag_length));
-            year = MAX(year, (int)rb->tagcache_get_numeric(&tcs, tag_year));
+            len += MAX(0, tagcache_get_numeric(&tcs, tag_length));
+            year = MAX(year, (int)tagcache_get_numeric(&tcs, tag_year));
             if (tagged)
                 continue;
             tagged = true;
@@ -200,14 +200,14 @@ static void info_album(const struct column *c, int k)
             if (entry_tag(&tcs, tag_genre, sub_buf, sizeof(sub_buf)))
                 info_row("Genre", sub_buf);
         }
-        rb->tagcache_search_finish(&tcs);
+        tagcache_search_finish(&tcs);
     }
     if (year > 0)
     {
-        rb->snprintf(buf, sizeof(buf), "%d", year);
+        snprintf(buf, sizeof(buf), "%d", year);
         info_row("Year", buf);
     }
-    rb->snprintf(buf, sizeof(buf), "%d", count);
+    snprintf(buf, sizeof(buf), "%d", count);
     info_row("Tracks", buf);
     if (len)
     {

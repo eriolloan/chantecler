@@ -114,7 +114,7 @@ void go(int kind, const char *what)
 static struct node *nd(struct node *out, int *n, int id, bool rel)
 {
     struct node *p = &out[(*n)++];
-    rb->memset(p, 0, sizeof(*p));
+    memset(p, 0, sizeof(*p));
     p->id = id;
     p->rel = rel;
     return p;
@@ -841,7 +841,7 @@ void scene_capture(void)
             node_blend(&from, &tmp[i], p);
         }
     }
-    rb->memcpy(sc_a, tmp, nt * sizeof(tmp[0]));
+    memcpy(sc_a, tmp, nt * sizeof(tmp[0]));
     n_a = nt;
 }
 
@@ -1004,8 +1004,8 @@ static void draw_art(const struct node *na, const struct node *nb, int mixp,
                   pan ? C_MUTED : mix(bg, C_MUTED, ia), pan ? ia : 256);
     if (!vv)
         return;
-    w_volume(x + w / 2, y + 50, vol_pct(rb->global_status->volume),
-             vol_pct(rb->global_settings->volume_limit), bg, vv * a / 256);
+    w_volume(x + w / 2, y + 50, vol_pct(global_status.volume),
+             vol_pct(global_settings.volume_limit), bg, vv * a / 256);
 }
 
 /* ---------- full frame ---------- */
@@ -1057,7 +1057,7 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
             /* the title slides 48 px per level, cross-fading when its
                text changes */
             int tx = lerp(a->title.x, b->title.x, p);
-            if (!rb->strcmp(pa, pb) && !rb->strcmp(na, nb))
+            if (!strcmp(pa, pb) && !strcmp(na, nb))
                 draw_title(tx, b->title.d, alpha);
             else
             {

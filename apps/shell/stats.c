@@ -191,14 +191,14 @@ static void cpu_take(unsigned long *out)
 void cpu_frame_start(void)
 {
     cpu_take(now_cpu);
-    rb->memcpy(now_irq_us, irq_us, sizeof now_irq_us);
-    rb->memcpy(now_irq_n, irq_count, sizeof now_irq_n);
+    memcpy(now_irq_us, irq_us, sizeof now_irq_us);
+    memcpy(now_irq_n, irq_count, sizeof now_irq_n);
 }
 
 void lcd_cpu_begin(void)
 {
     cpu_take(lcd_cpu0);
-    rb->memcpy(lcd_irq0, irq_us, sizeof lcd_irq0);
+    memcpy(lcd_irq0, irq_us, sizeof lcd_irq0);
 }
 
 /* lcd_update is over, after us microseconds. Our own thread's time is
@@ -211,7 +211,7 @@ void lcd_cpu_end(unsigned long us)
     for (int i = -1; i < MAXTHREADS; i++)
     {
         d[i + 1] = thread_cpu_us(i, &names[i + 1]) - lcd_cpu0[i + 1];
-        if (names[i + 1] && !rb->strcmp(names[i + 1], "main"))
+        if (names[i + 1] && !strcmp(names[i + 1], "main"))
             self = i + 1;
         else
             others += d[i + 1];
@@ -246,7 +246,7 @@ static void cpu_thief(struct hitch *h)
         const char *name;
         thread_cpu_us(i, &name);
         unsigned long us = now_cpu[i + 1] - frame_cpu[i + 1];
-        if (name && us > h->thief_us && rb->strcmp(name, "main"))
+        if (name && us > h->thief_us && strcmp(name, "main"))
         {
             h->thief = name;
             h->thief_us = us;
@@ -299,12 +299,12 @@ void session_frame(unsigned long start_us, unsigned long draw_us)
     {
         if (nsessions >= MAX_SESSIONS)
         {
-            rb->memmove(sessions, sessions + 1, sizeof(sessions[0]) * (MAX_SESSIONS - 1));
+            memmove(sessions, sessions + 1, sizeof(sessions[0]) * (MAX_SESSIONS - 1));
             nsessions--;
         }
         cur_sess = &sessions[nsessions++];
-        rb->memset(cur_sess, 0, sizeof(*cur_sess));
-        rb->strlcpy(cur_sess->what, pending_what, sizeof(cur_sess->what));
+        memset(cur_sess, 0, sizeof(*cur_sess));
+        strlcpy(cur_sess->what, pending_what, sizeof(cur_sess->what));
 #ifdef HAVE_THREAD_CPU_TIME
         cpu_take(cpu_snap);
 #endif
@@ -325,8 +325,8 @@ void session_frame(unsigned long start_us, unsigned long draw_us)
             h->s.draw = seg_prev.draw;
             h->s.lcd = seg_prev.lcd;
             h->s.after = seg_prev.after;
-            h->audio = rb->audio_status();
-            h->pl_index = rb->playlist_get_display_index();
+            h->audio = audio_status();
+            h->pl_index = playlist_get_display_index();
             h->art = art_prev;
             h->dec = dec_prev;
             struct mp3entry *id3 = playing_id3();
@@ -340,9 +340,9 @@ void session_frame(unsigned long start_us, unsigned long draw_us)
         }
     }
 #ifdef HAVE_THREAD_CPU_TIME
-    rb->memcpy(frame_cpu, now_cpu, sizeof frame_cpu);
-    rb->memcpy(frame_irq_us, now_irq_us, sizeof frame_irq_us);
-    rb->memcpy(frame_irq_n, now_irq_n, sizeof frame_irq_n);
+    memcpy(frame_cpu, now_cpu, sizeof frame_cpu);
+    memcpy(frame_irq_us, now_irq_us, sizeof frame_irq_us);
+    memcpy(frame_irq_n, now_irq_n, sizeof frame_irq_n);
 #endif
     cur_sess->frames++;
     cur_sess->draw_us += draw_us;
@@ -373,10 +373,10 @@ void wd_note(unsigned long work_us, unsigned long handle_us,
         return;
     struct wd *w = &wds[low];
     w->work_us = work_us;
-    w->up_s = *rb->current_tick / HZ;
-    rb->strlcpy(w->what, pending_what, sizeof(w->what));
+    w->up_s = current_tick / HZ;
+    strlcpy(w->what, pending_what, sizeof(w->what));
     w->view = view;
-    w->audio = rb->audio_status();
+    w->audio = audio_status();
     w->np = np;
     w->tk = tk;
     w->disk = storage_disk_is_active();
@@ -431,8 +431,8 @@ static void budget_log(int fd, int resets)
     for (int i = 0; i < nsessions; i++)
         if (sessions[i].max_gap_us > gap_worst)
             gap_worst = sessions[i].max_gap_us;
-    struct tagcache_stat *ts = rb->tagcache_get_stat();
-    rb->fdprintf(fd, "budget v2: freezes=%d freeze_worst_ms=%lu gap_max_ms=%lu"
+    struct tagcache_stat *ts = tagcache_get_stat();
+    fdprintf(fd, "budget v2: freezes=%d freeze_worst_ms=%lu gap_max_ms=%lu"
                  " sound_starts=%d sound_silence_max_ms=%lu sound_over_max_ms=%lu"
                  " launch_silence_max_ms=%lu launch_over_max_ms=%lu"
                  " cover_wait_max_ms=%lu cover_late=%d ready_drops=%d"
@@ -446,35 +446,35 @@ static void budget_log(int fd, int resets)
 
 void write_log(void)
 {
-    int fd = rb->open(ROCKBOX_DIR "/frames.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int fd = open(ROCKBOX_DIR "/frames.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         return;
-    rb->fdprintf(fd, "frame log v1 (%s)\n", fonts_missing ?
+    fdprintf(fd, "frame log v1 (%s)\n", fonts_missing ?
                  "FONTS MISSING, UI font used" : "Red Hat Display");
-    rb->fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame  cpu\n");
+    fdprintf(fd, "#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame  cpu\n");
     for (int i = 0; i < nsessions; i++)
     {
         struct session *s = &sessions[i];
         int gaps = s->frames - 1;
         unsigned long fps10 = s->span_us ? (unsigned long)(10000000ull * gaps / s->span_us) : 0;
         unsigned long avg = s->draw_us / s->frames;
-        rb->fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %8lu.%lu %9d  %s %lu.%lu  %lu.%lu %lu.%lu",
+        fdprintf(fd, "%-2d %-14s %6d %8lu %3lu.%lu %8lu.%lu %9lu.%lu %10lu.%lu %8lu.%lu %9d  %s %lu.%lu  %lu.%lu %lu.%lu",
                      i, s->what, s->frames, s->span_us / 1000, fps10 / 10, fps10 % 10,
                      MS(s->max_gap_us), MS(avg), MS(s->max_draw_us), MS(s->art_max),
                      s->dec_frames, kind_name(s->node_kind), MS(s->node_max),
                      MS(s->text_max), MS(s->text_sum));
 #ifdef HAVE_THREAD_CPU_TIME
         for (int k = 0; k < 3 && s->cpu_name[k]; k++)
-            rb->fdprintf(fd, "  %s %d%%", s->cpu_name[k], s->cpu_pct[k]);
+            fdprintf(fd, "  %s %d%%", s->cpu_name[k], s->cpu_pct[k]);
 #endif
-        rb->fdprintf(fd, "\n");
+        fdprintf(fd, "\n");
     }
-    rb->fdprintf(fd, "\nlate frames (gap > %d ms), ms: gap = draw + lcd_update + after + outside + input + update + get_time\n",
+    fdprintf(fd, "\nlate frames (gap > %d ms), ms: gap = draw + lcd_update + after + outside + input + update + get_time\n",
                  HITCH_US / 1000);
     for (int i = 0; i < nhitches; i++)
     {
         struct hitch *h = &hitches[i];
-        rb->fdprintf(fd, "#%d frame %d: %lu.%lu = %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu"
+        fdprintf(fd, "#%d frame %d: %lu.%lu = %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu + %lu.%lu"
                          "  audio %x, track %d at %lu.%lus, covers %lu.%lu%s, buffer %lu/%lu MB%s",
                      h->session, h->frame, MS(h->gap), MS(h->s.draw), MS(h->s.lcd), MS(h->s.after),
                      MS(h->s.outside), MS(h->s.input), MS(h->s.update), MS(h->s.clock),
@@ -484,72 +484,72 @@ void write_log(void)
                      h->disk ? ", drive on" : "");
 #ifdef HAVE_THREAD_CPU_TIME
         if (h->thief)
-            rb->fdprintf(fd, ", %s ran %lu.%lu, codec priority %d",
+            fdprintf(fd, ", %s ran %lu.%lu, codec priority %d",
                          h->thief, MS(h->thief_us), h->codec_prio);
         const struct lcd_timing *lt = &h->lc.lt;
-        rb->fdprintf(fd, "\n    lcd: lock %lu.%lu, copy %lu.%lu, wait %lu.%lu (transfer %lu.%lu old",
+        fdprintf(fd, "\n    lcd: lock %lu.%lu, copy %lu.%lu, wait %lu.%lu (transfer %lu.%lu old",
                      MS(lt->lock_us), MS(lt->copy_us), MS(lt->wait_us), MS(lt->age_us));
         if (lt->hw_us)
-            rb->fdprintf(fd, ", ended %lu.%lu after queuing, irq %lu.%lu later)",
+            fdprintf(fd, ", ended %lu.%lu after queuing, irq %lu.%lu later)",
                          MS(lt->hw_us), MS(lt->lag_us));
         else
-            rb->fdprintf(fd, ", not seen ending, irq lag %lu.%lu)", MS(lt->lag_us));
-        rb->fdprintf(fd, ", setup %lu.%lu, mode %lu.%lu, queue %lu.%lu, unlock %lu.%lu",
+            fdprintf(fd, ", not seen ending, irq lag %lu.%lu)", MS(lt->lag_us));
+        fdprintf(fd, ", setup %lu.%lu, mode %lu.%lu, queue %lu.%lu, unlock %lu.%lu",
                      MS(lt->setup_us), MS(lt->mode_us), MS(lt->queue_us),
                      MS(lt->unlock_us));
-        rb->fdprintf(fd, "\n    during lcd_update:");
+        fdprintf(fd, "\n    during lcd_update:");
         for (int k = 0; k < 3 && h->lc.name[k]; k++)
-            rb->fdprintf(fd, "%s %s %lu.%lu", k ? "," : "", h->lc.name[k], MS(h->lc.us[k]));
-        rb->fdprintf(fd, "; interrupts %lu.%lu", MS(h->lc.irq_us));
-        rb->fdprintf(fd, "\n    gap interrupts %lu.%lu", MS(h->irq_total_us));
+            fdprintf(fd, "%s %s %lu.%lu", k ? "," : "", h->lc.name[k], MS(h->lc.us[k]));
+        fdprintf(fd, "; interrupts %lu.%lu", MS(h->lc.irq_us));
+        fdprintf(fd, "\n    gap interrupts %lu.%lu", MS(h->irq_total_us));
         if (h->irq_top >= 0)
-            rb->fdprintf(fd, " (%s %d: %lu.%lu in %lu)", irq_name(h->irq_top), h->irq_top,
+            fdprintf(fd, " (%s %d: %lu.%lu in %lu)", irq_name(h->irq_top), h->irq_top,
                          MS(h->irq_top_us), h->irq_top_n);
-        rb->fdprintf(fd, ", cpu %ld MHz", h->cpu_hz / 1000000);
+        fdprintf(fd, ", cpu %ld MHz", h->cpu_hz / 1000000);
 #endif
-        rb->fdprintf(fd, "\n");
+        fdprintf(fd, "\n");
     }
     if (!nhitches)
-        rb->fdprintf(fd, "none\n");
-    rb->fdprintf(fd, "\nfreezes (one loop pass > %lu ms, input included): %d since boot\n",
+        fdprintf(fd, "none\n");
+    fdprintf(fd, "\nfreezes (one loop pass > %lu ms, input included): %d since boot\n",
                  WD_US / 1000, wd_count);
     for (int i = 0; i < WD_N; i++)
     {
         struct wd *w = &wds[i];
         if (!w->work_us)
             continue;
-        rb->fdprintf(fd, "up=%lus %lu.%lu ms after \"%s\", view %d%s%s, audio %x, buffer %lu MB%s%s\n",
+        fdprintf(fd, "up=%lus %lu.%lu ms after \"%s\", view %d%s%s, audio %x, buffer %lu MB%s%s\n",
                      w->up_s, MS(w->work_us), w->what, w->view,
                      w->np ? ", NP" : "", w->tk ? ", transition" : "",
                      w->audio, w->buf_kb / 1024,
                      w->woke == 2 ? ", drive woken by the loader during the pass"
                      : w->woke ? ", drive woken by the pass" : w->disk ? ", drive on" : "",
                      w->dec ? ", decoding" : "");
-        rb->fdprintf(fd, "    handle %lu.%lu, steps %lu.%lu, update %lu.%lu, clock %lu.%lu, draw %lu.%lu, lcd %lu.%lu, after %lu.%lu",
+        fdprintf(fd, "    handle %lu.%lu, steps %lu.%lu, update %lu.%lu, clock %lu.%lu, draw %lu.%lu, lcd %lu.%lu, after %lu.%lu",
                      MS(w->handle_us), MS(w->s.input - w->handle_us),
                      MS(w->s.update), MS(w->s.clock),
                      MS(w->s.draw), MS(w->s.lcd), MS(w->s.after));
         if (w->node_kind >= 0)
-            rb->fdprintf(fd, "; slowest node %s %lu.%lu", kind_name(w->node_kind),
+            fdprintf(fd, "; slowest node %s %lu.%lu", kind_name(w->node_kind),
                          MS(w->node_us));
         if (w->watch)
-            rb->fdprintf(fd, "; slowest watcher %s %lu.%lu", w->watch, MS(w->watch_us));
+            fdprintf(fd, "; slowest watcher %s %lu.%lu", w->watch, MS(w->watch_us));
         if (w->btn)
-            rb->fdprintf(fd, "; btn %lx", (unsigned long)w->btn);
-        rb->fdprintf(fd, "\n");
+            fdprintf(fd, "; btn %lx", (unsigned long)w->btn);
+        fdprintf(fd, "\n");
     }
     art_log(fd);
-    rb->fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms (playlist %lu.%lu, tags %lu.%lu worst)\n",
+    fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms (playlist %lu.%lu, tags %lu.%lu worst)\n",
                  MS(home_us[0]), MS(home_us[1]), MS(home_us[2]),
                  MS(resume_us[0]), MS(resume_us[1]));
-    rb->fdprintf(fd, "queue: %d rows read, %d of them from the playlist's file (slowest read "
+    fdprintf(fd, "queue: %d rows read, %d of them from the playlist's file (slowest read "
                  "%lu.%lu ms), slowest step %lu.%lu ms; %d passes over the database (a path "
                  "it does not hold as written, or no copy of it in RAM)\n",
                  queue_stat.rows, queue_stat.from_file, MS(queue_stat.read_us),
                  MS(queue_stat.step_us), queue_stat.passes);
-    rb->fdprintf(fd, "walks (podcasts, books): %u over every file, %u over those found\n",
+    fdprintf(fd, "walks (podcasts, books): %u over every file, %u over those found\n",
                  fw_full, fw_cached);
-    rb->fdprintf(fd, "walk slowest: entry %lu.%lu ms, end %lu.%lu ms, begin %lu.%lu ms\n",
+    fdprintf(fd, "walk slowest: entry %lu.%lu ms, end %lu.%lu ms, begin %lu.%lu ms\n",
                  MS(sw_entry_max), MS(sw_done_max), MS(sw_begin_max));
     unsigned long cmds = 0, cmd_avg = 0, cmd_max = 0, cmd_yields = 0;
 #ifdef SIMULATOR
@@ -558,12 +558,12 @@ void write_log(void)
     int wakes = ata_wake_count(), resets = ata_reset_count();
     ata_command_stats(&cmds, &cmd_avg, &cmd_max, &cmd_yields);
 #endif
-    rb->fdprintf(fd, "walk slowest read past other files: %lu.%lu ms\n", MS(sw_skip_max));
-    rb->fdprintf(fd, "drive: %d wakes since boot (by the loader: %d for the loop, %d as the "
+    fdprintf(fd, "walk slowest read past other files: %lu.%lu ms\n", MS(sw_skip_max));
+    fdprintf(fd, "drive: %d wakes since boot (by the loader: %d for the loop, %d as the "
                  "user came back), last %d ms; %d error resets\n",
                  wakes, disk_wakes[DW_LOOP - 1], disk_wakes[DW_USER - 1],
                  (int)(storage_spinup_time() * (1000 / HZ)), resets);
-    rb->fdprintf(fd, "drive commands: %lu, %lu.%lu ms each on average, %lu.%lu ms at most; "
+    fdprintf(fd, "drive commands: %lu, %lu.%lu ms each on average, %lu.%lu ms at most; "
                  "%lu yields waiting for the drive past the 2 ms polled on the spot\n",
                  cmds, MS(cmd_avg), MS(cmd_max), cmd_yields);
     budget_log(fd, resets);
@@ -571,5 +571,5 @@ void write_log(void)
     /* who answered the plugs so far, this one's still under way */
     usb_handover_log(fd);
 #endif
-    rb->close(fd);
+    close(fd);
 }

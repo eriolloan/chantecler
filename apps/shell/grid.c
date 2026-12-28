@@ -113,26 +113,26 @@ static void hg_seed(void)
     if (hg_seeded)
         return;
     hg_seeded = true;
-    struct tm *tm = rb->get_time();
-    rb->srand(*rb->current_tick
+    struct tm *tm = get_time();
+    srand(current_tick
               ^ (tm ? (tm->tm_hour * 60 + tm->tm_min) * 60 + tm->tm_sec : 0));
     for (int i = 0; i < HG_N; i++)
     {
-        int c = rb->rand() % HG_NCOL;
+        int c = rand() % HG_NCOL;
         /* not the tile to the left nor the one above */
         while ((i % HG_COLS && c == hg_tilec[i - 1])
                || (i >= HG_COLS && c == hg_tilec[i - HG_COLS]))
-            c = rb->rand() % HG_NCOL;
+            c = rand() % HG_NCOL;
         hg_tilec[i] = c;
     }
-    rb->memset(hg_slot, -1, sizeof(hg_slot));
+    memset(hg_slot, -1, sizeof(hg_slot));
     /* the pool's states stay as they are: the loader may already have
        read the boot file's tiles into it while the UI was coming up */
     hg_bag_want = true;
     art_poke();
-    hg_bag_retry = *rb->current_tick + HZ / 2;
-    hg_due = *rb->current_tick + 2 * HZ;
-    hg_born = *rb->current_tick;
+    hg_bag_retry = current_tick + HZ / 2;
+    hg_due = current_tick + 2 * HZ;
+    hg_born = current_tick;
     hg_save_due = hg_born + 45 * HZ;
     hg_t = NOW_US();
 }
@@ -158,10 +158,10 @@ bool hg_step(bool visible, bool *dirty)
        rest still serves — and briskly while it never filled, which is
        the database still coming up at boot */
     if (!hg_bag_want && hg_bag_n - hg_bag_used <= HG_BAG / 8
-        && TIME_AFTER(*rb->current_tick, hg_bag_retry))
+        && TIME_AFTER(current_tick, hg_bag_retry))
     {
         hg_bag_want = true;
-        hg_bag_retry = *rb->current_tick + (hg_bag_n ? 5 * HZ : HZ / 2);
+        hg_bag_retry = current_tick + (hg_bag_n ? 5 * HZ : HZ / 2);
         art_poke();
     }
     /* cells without a cover ask for one: last session's tiles first,
@@ -183,9 +183,9 @@ bool hg_step(bool visible, bool *dirty)
        not shrink the pool for good. The boot file's tiles still waiting
        for adoption are the one legitimate unheld kind. */
     static long hg_sweep_due;
-    if (TIME_AFTER(*rb->current_tick, hg_sweep_due))
+    if (TIME_AFTER(current_tick, hg_sweep_due))
     {
-        hg_sweep_due = *rb->current_tick + HZ;
+        hg_sweep_due = current_tick + HZ;
         bool held[HGP_SLOTS] = {false};
         for (int k = 0; k < HG_N; k++)
             if (hg_slot[k] >= 0)
@@ -210,7 +210,7 @@ bool hg_step(bool visible, bool *dirty)
        the file holds already: off screen it stands still, and saving
        it every 90 s all the same woke the drive each time (396 saves
        in one session on device). */
-    if (!hg_save_want && TIME_AFTER(*rb->current_tick, hg_save_due))
+    if (!hg_save_want && TIME_AFTER(current_tick, hg_save_due))
     {
         static uint32_t saved_sig;
         int n = 0;
@@ -227,7 +227,7 @@ bool hg_step(bool visible, bool *dirty)
             hg_save_want = true;
             art_poke();
         }
-        hg_save_due = *rb->current_tick + 90 * HZ;
+        hg_save_due = current_tick + 90 * HZ;
     }
     /* the grid drifts left; past a full pitch the columns shift, the one
        off the left edge comes back on the right with fresh colors */
@@ -253,9 +253,9 @@ bool hg_step(bool visible, bool *dirty)
             for (int r = 0; r < HG_ROWS; r++)
             {
                 int i = r * HG_COLS + HG_COLS - 1;
-                int c = rb->rand() % HG_NCOL;
+                int c = rand() % HG_NCOL;
                 while (c == hg_tilec[i - 1] || (r && c == hg_tilec[i - HG_COLS]))
-                    c = rb->rand() % HG_NCOL;
+                    c = rand() % HG_NCOL;
                 hg_tilec[i] = c;
                 hg_slot[i] = -1;        /* a fresh album, asked for above */
             }
@@ -270,7 +270,7 @@ bool hg_step(bool visible, bool *dirty)
                 else
                     hg_fl[i++].cell--;
             if (!hg_nfl)
-                hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
+                hg_due = current_tick + (2 + rand() % 4) * HZ;
         }
         if (hg_sx != last)
             *dirty = true;
@@ -286,23 +286,23 @@ bool hg_step(bool visible, bool *dirty)
             hg_slot[c] = hg_fl[i].to_slot >= 0 ? hg_fl[i].to_slot : -1;
             hg_fl[i] = hg_fl[--hg_nfl];
             if (!hg_nfl)        /* the series is over: a pause */
-                hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
+                hg_due = current_tick + (2 + rand() % 4) * HZ;
         }
         else
             i++;
     }
     if (!visible)
         return false;
-    if (!hg_nfl && TIME_AFTER(*rb->current_tick, hg_due))
+    if (!hg_nfl && TIME_AFTER(current_tick, hg_due))
     {
         if (!hg_nin)
         {
             /* the pause begins the next series' loads; the flips start
                once every incoming face is a cover in hand */
-            int n = 1 + rb->rand() % 3;
+            int n = 1 + rand() % 3;
             for (int i = 0; i < n; i++)
                 hg_in[hg_nin++] = hg_request();
-            hg_due = *rb->current_tick + HZ / 4;
+            hg_due = current_tick + HZ / 4;
             return hg_nfl > 0;
         }
         for (int i = 0; i < hg_nin; i++)
@@ -318,7 +318,7 @@ bool hg_step(bool visible, bool *dirty)
                 hg_in[i] = in = hg_request();
             if (in >= 0 && hgp_state[in] == HGP_WANT)
             {
-                hg_due = *rb->current_tick + HZ / 4;
+                hg_due = current_tick + HZ / 4;
                 return hg_nfl > 0;
             }
         }
@@ -332,7 +332,7 @@ bool hg_step(bool visible, bool *dirty)
             int cell = -1;
             for (int tries = 0; tries < 2 * HG_N && cell < 0; tries++)
             {
-                int c = rb->rand() % HG_N;
+                int c = rand() % HG_N;
                 bool dup = false;
                 for (int j = 0; j < n; j++)
                     dup |= hg_fl[j].cell == c;
@@ -346,16 +346,16 @@ bool hg_step(bool visible, bool *dirty)
             }
             hg_fl[n].cell = cell;
             hg_fl[n].to_slot = in;
-            hg_fl[n].to = (hg_tilec[cell] + 1 + rb->rand() % (HG_NCOL - 1))
+            hg_fl[n].to = (hg_tilec[cell] + 1 + rand() % (HG_NCOL - 1))
                           % HG_NCOL;
             hg_fl[n].t0 = t0;
-            t0 += (HG_LAG_MS + rb->rand() % 120) * 1000ul;
+            t0 += (HG_LAG_MS + rand() % 120) * 1000ul;
             n++;
         }
         hg_nfl = n;
         hg_nin = 0;
         if (!n)
-            hg_due = *rb->current_tick + (2 + rb->rand() % 4) * HZ;
+            hg_due = current_tick + (2 + rand() % 4) * HZ;
     }
     return hg_nfl > 0;
 }

@@ -65,7 +65,7 @@ static struct {
 /* Custom's gains, five bits a band */
 static void eq_custom_get(int g[EQ_N])
 {
-    unsigned v = rb->global_settings->shell_eq_custom;
+    unsigned v = global_settings.shell_eq_custom;
     for (int i = 0; i < EQ_N; i++)
     {
         int f = (v >> (5 * i)) & 31;
@@ -78,7 +78,7 @@ static void eq_custom_put(const int g[EQ_N])
     unsigned v = 0;
     for (int i = 0; i < EQ_N; i++)
         v |= (unsigned)(g[i] & 31) << (5 * i);
-    rb->global_settings->shell_eq_custom = v;
+    global_settings.shell_eq_custom = v;
 }
 
 static void eq_gains(int p, int g[EQ_N])
@@ -93,7 +93,7 @@ static void eq_gains(int p, int g[EQ_N])
 /* the preset the core's settings are; Custom when they are none */
 static int eq_current(void)
 {
-    const struct user_settings *gs = rb->global_settings;
+    const struct user_settings *gs = &global_settings;
     if (!gs->eq_enabled)
         return EP_OFF;
     for (int p = EP_BASS; p < EP_CUSTOM; p++)
@@ -120,7 +120,7 @@ const char *eq_name(void)
 /* the gains to the core, heard at once; the bands past five go quiet */
 static void eq_set(const int g[EQ_N])
 {
-    struct user_settings *gs = rb->global_settings;
+    struct user_settings *gs = &global_settings;
     int top = 0;
     for (int i = 0; i < EQ_NUM_BANDS; i++)
     {
@@ -149,7 +149,7 @@ static void eq_set(const int g[EQ_N])
 /* the curve's place, by theme; the list under it */
 static const short eq_cy[3] = { 74, 84, 72 };
 #define EQ_CH           48
-#define EQ_LIST_Y       (eq_cy[clampi(rb->global_settings->shell_theme, 0, 2)] + EQ_CH + 10)
+#define EQ_LIST_Y       (eq_cy[clampi(global_settings.shell_theme, 0, 2)] + EQ_CH + 10)
 
 /* the list's offset that keeps a row above the one in focus; the last row
    stops 8 px over the bottom */
@@ -165,7 +165,7 @@ static void eq_aim(unsigned long now)
 {
     int g[EQ_N];
     if (eq.sel == EP_CUSTOM)
-        rb->memcpy(g, eq.g, sizeof(g));
+        memcpy(g, eq.g, sizeof(g));
     else
         eq_gains(eq.sel, g);
     for (int i = 0; i < EQ_N; i++)
@@ -239,7 +239,7 @@ static void eq_custom_open(bool open)
     else
     {
         eq_custom_put(eq.g);
-        rb->settings_save();
+        settings_save();
     }
     eq.custom = open;
     tw_go(&eq.sub, open ? 256 : 0, now, T_EQ_SUB);
@@ -295,7 +295,7 @@ bool eq_handle(long b)
             {
                 if (eq.sel == EP_OFF)
                 {
-                    rb->global_settings->eq_enabled = false;
+                    global_settings.eq_enabled = false;
                     dsp_eq_enable(false);
                     makeup_to(dsp_makeup());
                 }
@@ -305,7 +305,7 @@ bool eq_handle(long b)
                     eq_gains(eq.sel, g);
                     eq_set(g);
                 }
-                rb->settings_save();
+                settings_save();
                 session_mark("eq preset");
             }
             return true;
@@ -345,7 +345,7 @@ static void eq_mark(int x, int y, unsigned c, int alpha)
 static void draw_eq_list(int dx, int alpha)
 {
     unsigned long now = NOW_US();
-    int cy = eq_cy[clampi(rb->global_settings->shell_theme, 0, 2)], mid = cy + EQ_CH / 2;
+    int cy = eq_cy[clampi(global_settings.shell_theme, 0, 2)], mid = cy + EQ_CH / 2;
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
     unsigned acc = C_ACCENT;
 
@@ -424,7 +424,7 @@ static void draw_eq_custom(int dx, int alpha)
 
     text_a(x0, TITLE_Y, "Custom", F_TITLE, C_FG, alpha);
     int g = eq.g[eq.band];
-    rb->snprintf(s, sizeof(s), "%s · %s%d dB", eq_hzs[eq.band], g > 0 ? "+" : "", g);
+    snprintf(s, sizeof(s), "%s · %s%d dB", eq_hzs[eq.band], g > 0 ? "+" : "", g);
     text_a(x0, HDR_Y, s, F_SUB, C_MUTED, alpha);
 
     /* the centre line, the text's colour at 1/8, over what is under it */

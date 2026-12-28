@@ -22,8 +22,8 @@
    and metrics, its fonts, the framebuffer it draws straight into, and the
    primitives on top of them. Alphas run 0..256 unless said otherwise.
 
-   It knows nothing of the interface's state: of the other files it uses
-   rb and nothing else, and it stays so. */
+   It knows nothing of the interface's state and uses none of the other
+   files, and it stays so. */
 
 #ifndef _SHELL_WIDGETS_H_
 #define _SHELL_WIDGETS_H_
@@ -34,7 +34,7 @@
 #if CONFIG_CPU == S5L8702 || CONFIG_CPU == S5L8720
 #define NOW_US()    (*(volatile unsigned long *)0x3C7000B4)   /* TECNT, 1 us */
 #else
-#define NOW_US()    ((unsigned long)*rb->current_tick * (1000000ul / HZ))
+#define NOW_US()    ((unsigned long)current_tick * (1000000ul / HZ))
 #endif
 
 /* ---------- themes: Plat in an accent, Affiche and Ludique in a

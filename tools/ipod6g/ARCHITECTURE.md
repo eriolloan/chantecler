@@ -36,13 +36,13 @@ The fork leaves Rockbox where the interface is, and nowhere else
 the codecs stay mergeable with upstream, and core code the interface
 made unreachable leaves the build, not the tree.
 
-A legacy of its life as a plugin: most core calls go through the
-plugin table (`rb`, which `setup()` takes from `plugin_get_api()`),
-but some are direct (`dsp_*`, `playlist_delete/move/randomise`,
-`tagcache_update`, `lang_core_load`…). Two conventions coexist, and
-the host tests stand on the first: `fake.c` is that table. Picking one
-is an open decision (BACKLOG.md « Après le découpage »). Until then,
-match the surrounding code.
+The interface calls the core by name, as any core file does. It was
+born a plugin and called through the plugin table (`rb`) until 28/12;
+the table is no longer read, and `apps/plugin.h` and `plugin.c` are
+upstream's again. A legacy remains: the modules still include
+`plugin.h` for the core headers it gathers, and add the ones it does
+not. The host tests define the core functions a module calls
+(`fake.c`), so the linker says which ones a test must answer.
 
 ## 2. The core contract
 
@@ -350,9 +350,9 @@ proposer en amont »).
 Costs to keep in mind:
 
 - **Shared files**: `apps/keymaps/keymap-ipod.c` serves 12 iPods;
-  `settings_list.c` defaults changed for every target; the plugin API
-  table was reordered. The fork openly targets only the 6G, but keep
-  diffs in shared files as narrow as possible.
+  `settings_list.c` defaults changed for every target. The fork openly
+  targets only the 6G, but keep diffs in shared files as narrow as
+  possible.
 - **Upstream merges** will conflict in `tagcache.c`, `root_menu.c`,
   `quickscreen.c`, `onplay.c`, `menu.c`, `settings_list.c`,
   `english.lang`.

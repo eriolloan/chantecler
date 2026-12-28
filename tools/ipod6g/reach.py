@@ -16,9 +16,8 @@ the code that decision makes dead, measured before it is taken.
                           file, once nothing names these symbols
 
 The cuts, each on top of those before it:
-  table      the plugin table's entries the interface does not use
-             (rb->name): what a direct call would let the linker drop,
-             the plugins gone with their loader's table
+  table      the plugin table: no plugin is built and the interface
+             calls the core by name, so nothing reads it
   dispatch   the root menu's screens: shell_screen() never returns, so
              no arm of root_menu()'s loop but the interface's is taken
 
@@ -30,7 +29,6 @@ Exit 0, or 2 when build-reach is not there (reach.py build).
 """
 import os
 import re
-import shlex
 import struct
 import subprocess
 import sys
@@ -42,7 +40,6 @@ ROOT = HERE.parent.parent
 DEVICE = ROOT / "build-ipod6g"
 BUILD = ROOT / "build-reach"
 CROSS = os.environ.get("CROSS", str(Path.home() / "rbdev/bin/arm-elf-eabi-"))
-SHELL = ROOT / "apps" / "shell"
 
 SHF_WRITE, SHF_ALLOC, SHF_EXEC = 1, 2, 4
 SHT_SYMTAB, SHT_NOBITS, SHT_REL = 2, 8, 9
@@ -200,41 +197,10 @@ class Graph:
 
 # ---------- the cuts ----------
 
-def cc_line():
-    """the device's compile line for a file of apps/, less its -c and -o"""
-    out = subprocess.run(["make", "-n", "V=1", "-W", str(ROOT / "apps/plugin.c"),
-                          str(BUILD / "apps/plugin.o")], cwd=BUILD, capture_output=True,
-                         text=True, env=dict(os.environ, PATH=f"{Path(CROSS).parent}:{os.environ['PATH']}")).stdout
-    line = next(l for l in out.splitlines() if re.search(r"-c \S*plugin\.c", l))
-    # less what names this file, its object and its dependency file
-    line = re.sub(r" -(?:o|c|MF|MT|MQ) \S+| -M[A-Z]*\b", "", line)
-    return shlex.split(line)
-
-
-def used_slots():
-    """offsets, in the plugin table, of the members the interface uses"""
-    names = set()
-    for f in [*SHELL.glob("*.c"), *SHELL.glob("*.h")]:
-        names.update(re.findall(r"\brb->([A-Za-z_]\w*)", f.read_text()))
-    # rb->str(x) is plugin.h's macro for rb->language_strings[x]
-    names = {"language_strings" if n == "str" else n for n in names}
-    src = BUILD / "reach-offsets.c"
-    src.write_text('#include "plugin.h"\n' + "".join(
-        f"char o_{m}[offsetof(struct plugin_api, {m}) + 1];\n" for m in sorted(names)))
-    obj = src.with_suffix(".o")
-    subprocess.run([*cc_line(), "-c", str(src), "-o", str(obj)], check=True, cwd=BUILD)
-    o = Obj("offsets", obj.read_bytes())
-    slots = {size - 1 for name, _, _, _, size, _ in o.sym if name.startswith("o_")}
-    src.unlink()
-    obj.unlink()
-    return slots, len(names)
-
-
 def cuts(g):
     """name -> cut(n, off, t), each including those before it"""
     table = g.node("rockbox_api") or next(
         (n for n, l in g.label.items() if l.endswith(".rockbox_api")), None)
-    slots, _ = used_slots()
     root = next(n for n, l in g.label.items() if l == ".text.root_menu")
     items = next(n for n, l in g.label.items()
                  if l.endswith(".items") and g.objs[n[0]].name.endswith("root_menu.o"))
@@ -243,7 +209,7 @@ def cuts(g):
     live |= {n for n, l in g.label.items() if l in (".text.load_screen", ".text.shellnp")}
 
     def c_table(n, off, t):
-        return n == table and off not in slots
+        return n == table
 
     def c_dispatch(n, off, t):
         return c_table(n, off, t) or (n in (root, items) and t not in live and t != items)

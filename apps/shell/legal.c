@@ -24,6 +24,7 @@
    (draw_legal). */
 
 #include "plugin.h"
+#include "lang.h"
 #include "shell/shell_internal.h"
 #include "shell/legal.h"
 #include "shell/widgets.h"
@@ -80,11 +81,11 @@ static bool legal_rule(const char *s, const char *e)
    the end. */
 static int legal_read(const char *path, int at)
 {
-    int fd = rb->open(path, O_RDONLY);
+    int fd = open(path, O_RDONLY);
     if (fd < 0)
         return at;
-    int got = rb->read(fd, legal.buf + at, LEGAL_BUF - 1 - at);
-    rb->close(fd);
+    int got = read(fd, legal.buf + at, LEGAL_BUF - 1 - at);
+    close(fd);
     if (got <= 0)
         return at;
     char *r = legal.buf + at, *end = r + got, *w = r;
@@ -152,7 +153,7 @@ static void legal_line(int off, int len)
    when the word is wider than the line */
 static void legal_wrap(const char *p, int W)
 {
-    struct font *pf = rb->font_get(fonts[F_SUB]);
+    struct font *pf = font_get(fonts[F_SUB]);
     while (*p)
     {
         while (*p == ' ')
@@ -162,10 +163,10 @@ static void legal_wrap(const char *p, int W)
         while (*p)
         {
             ucschar_t ch;
-            const char *nx = (const char *)rb->utf8decode((const unsigned char *)p, &ch);
+            const char *nx = (const char *)utf8decode((const unsigned char *)p, &ch);
             if (*p == ' ')
                 brk = p;
-            w += rb->font_get_width(pf, ch);
+            w += font_get_width(pf, ch);
             if (p > s && (w > W || nx - s > 127))
             {
                 if (brk > s)
@@ -200,7 +201,7 @@ static void legal_load(void)
             legal_line(0, 0);
         }
         legal.first[d] = legal.n;
-        for (const char *p = legal.buf + from; p < legal.buf + at; p += rb->strlen(p) + 1)
+        for (const char *p = legal.buf + from; p < legal.buf + at; p += strlen(p) + 1)
         {
             if (!*p)
                 legal_line(p - legal.buf, 0);
@@ -270,7 +271,7 @@ bool legal_handle(long b)
 void draw_legal(int dx, int alpha)
 {
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
-    text_a(x0, TITLE_Y, rb->str(LANG_LEGAL_NOTICES), F_TITLE, C_FG, alpha);
+    text_a(x0, TITLE_Y, str(LANG_LEGAL_NOTICES), F_TITLE, C_FG, alpha);
     char buf[128];
     int d = -1;
     for (int i = 0; i < NLEGAL; i++)
@@ -278,9 +279,9 @@ void draw_legal(int dx, int alpha)
             d = i;
     int span = legal_span();
     if (d < 0)
-        rb->strlcpy(buf, "Not installed", sizeof(buf));
+        strlcpy(buf, "Not installed", sizeof(buf));
     else
-        rb->snprintf(buf, sizeof(buf), "%s · %d%%", legal_docs[d].name,
+        snprintf(buf, sizeof(buf), "%s · %d%%", legal_docs[d].name,
                      span > 0 ? legal.top * 100 / span : 100);
     text_a(x0, HDR_Y, fitted(buf, fit_len(buf, F_SUB, W)), F_SUB, C_MUTED, alpha);
     int y = LEGAL_Y0, lh = LEGAL_LH;
@@ -291,7 +292,7 @@ void draw_legal(int dx, int alpha)
             fill_a(x0, y + lh / 2, W, 1, C_SEP, alpha);
         else if (len)
         {
-            rb->memcpy(buf, legal.buf + legal.l[i].off, len);
+            memcpy(buf, legal.buf + legal.l[i].off, len);
             buf[len] = '\0';
             text_a(x0, y, buf, F_SUB, C_FG, alpha);
         }

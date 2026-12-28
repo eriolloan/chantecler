@@ -209,10 +209,10 @@ static void kb_arcs(int cx, int cy, const struct kb_arc *l, int n)
 static void kb_glyph(int x, int y, const char *s, int f, unsigned c)
 {
     int w, h;
-    rb->font_getstringsize((const unsigned char *)s, &w, &h, fonts[f]);
-    rb->lcd_setfont(fonts[f]);
-    rb->lcd_set_foreground(c);
-    rb->lcd_putsxy(x - w / 2, y - h / 2, (const unsigned char *)s);
+    font_getstringsize((const unsigned char *)s, &w, &h, fonts[f]);
+    screen_helper_setfont(fonts[f]);
+    lcd_set_foreground(c);
+    lcd_putsxy(x - w / 2, y - h / 2, (const unsigned char *)s);
 }
 
 static void kb_mask(int x, int y, int w, int h, const unsigned char *m, unsigned c, int vis)
@@ -314,7 +314,7 @@ void draw_kb(int dx, int alpha)
     int fh = font_h[F_HEAD], ty = KB_CY - fh / 2;
     int tw = text_w(kb.s, F_HEAD);
     char pre[KB_MAX + 1];
-    rb->strlcpy(pre, kb.s, (size_t)kb.cur + 1);
+    strlcpy(pre, kb.s, (size_t)kb.cur + 1);
     int cw = text_w(pre, F_HEAD);
     int x0 = cx - KB_TEXT_W / 2, tx;
     if (tw <= KB_TEXT_W)
@@ -355,7 +355,7 @@ static void kb_type(int k)
             int p = kb.cur - 1;
             while (p > 0 && ((unsigned char)kb.s[p] & 0xc0) == 0x80)
                 p--;
-            rb->memmove(kb.s + p, kb.s + kb.cur, kb.len - kb.cur + 1);
+            memmove(kb.s + p, kb.s + kb.cur, kb.len - kb.cur + 1);
             kb.len -= kb.cur - p;
             kb.cur = p;
         }
@@ -366,13 +366,13 @@ static void kb_type(int k)
     {
         char buf[2];
         const char *t = k == KB_SPACE ? " " : kb_key_text(k, buf);
-        int n = rb->strlen(t);
+        int n = strlen(t);
         if (kb.presel)
             kb_clear();
         if (kb.len + n > KB_MAX)
             return;
-        rb->memmove(kb.s + kb.cur + n, kb.s + kb.cur, kb.len - kb.cur + 1);
-        rb->memcpy(kb.s + kb.cur, t, n);
+        memmove(kb.s + kb.cur + n, kb.s + kb.cur, kb.len - kb.cur + 1);
+        memcpy(kb.s + kb.cur, t, n);
         kb.len += n;
         kb.cur += n;
         /* a word starts in capitals and goes on in small letters */
@@ -420,10 +420,10 @@ static void kb_close(void)
 void kb_open(const char *title, const char *text, bool presel,
                     bool (*done)(const char *s))
 {
-    rb->memset(&kb, 0, sizeof(kb));
-    rb->strlcpy(kb.s, text, sizeof(kb.s));
+    memset(&kb, 0, sizeof(kb));
+    strlcpy(kb.s, text, sizeof(kb.s));
     /* cut too long: on a character, not inside one */
-    int n = rb->strlen(kb.s), p = n;
+    int n = strlen(kb.s), p = n;
     while (p > 0 && ((unsigned char)kb.s[p - 1] & 0xc0) == 0x80)
         p--;
     if (p > 0 && ((unsigned char)kb.s[p - 1] & 0x80))
@@ -432,7 +432,7 @@ void kb_open(const char *title, const char *text, bool presel,
         if (n - (p - 1) < (lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2))
             kb.s[p - 1] = '\0';
     }
-    kb.len = kb.cur = rb->strlen(kb.s);
+    kb.len = kb.cur = strlen(kb.s);
     kb.presel = presel && kb.len;
     kb.ring = kb.presel || kb_word_start() ? KR_UPPER : KR_LOWER;
     kb.hl = KB_TOGGLE;
@@ -526,7 +526,7 @@ bool kb_wheel(void)
 {
     if (ui.view != V_KB)
         return false;
-    int p = rb->wheel_status(), was = kb.hl;
+    int p = wheel_status(), was = kb.hl;
     unsigned long now = NOW_US();
     if (p >= 0)
     {
