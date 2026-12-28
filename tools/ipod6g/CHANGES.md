@@ -1255,6 +1255,44 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Deux départs qui n'ont pas le même prix cessent d'être une clé
+- **Portée** : mesure. `apps/shell/shell.c`, `apps/shell/stats.c`,
+  `apps/shell/stats.h`, `tools/ipod6g/budgets.conf`,
+  `tools/ipod6g/verdict.sh`, `tools/ipod6g/ARCHITECTURE.md`,
+  `tools/ipod6g/DECISIONS.md`.
+- **Le défaut.** `sound_max_ms` et `launch_max_ms` relevaient sous un
+  seul plafond deux choses incomparables : démarrer depuis le
+  silence, et démarrer **par-dessus une piste qui joue** — où le cœur
+  vide son tampon de 49 Mo avant de recharger. Le jalon de G6 a
+  affiché « 650 → 1400 » entre deux relevés, ce qui ressemblait à une
+  régression ; c'était un protocole plus complet, quatre départs du
+  second genre contre un du premier. Une clé qui ne sait pas dire
+  cela ment.
+- **Le journal garde les deux maxima séparément.** `snd_max_ms` et
+  `launch_max_ms` deviennent des tableaux de deux, indexés par
+  `SND_SILENCE` / `SND_OVER`. Le détail de chaque départ portait déjà
+  la distinction (« from silence » / « over a track ») : seuls les
+  maxima la perdaient.
+- **La ligne passe en `budget v2:`**, avec `sound_silence_max_ms`,
+  `sound_over_max_ms`, `launch_silence_max_ms` et
+  `launch_over_max_ms` à la place des deux anciennes clés. Les
+  paragraphes `sound:` et `launch:` disent de même « max N ms from
+  silence, N ms over a track ».
+- **`verdict.sh` refuse un relevé v1** plutôt que de le juger sur des
+  clés absentes : il reconnaît l'ancienne ligne et dit pourquoi elle
+  ne vaut plus, au lieu d'un `MISS` obscur.
+- **Les plafonds** viennent des relevés de G1, G5 et G6 : silence
+  630–900 → **1000**, par-dessus une piste 1060–1400 → **1600** ;
+  pour la passe du lancement, 264–500 → **600** et 475–516 → **700**.
+  Le total des deux n'est pas plus permissif que l'ancien 1500 : il
+  est juste réparti là où chaque cas vit.
+- **Vérifié bout en bout au simulateur** : un scénario qui lance une
+  piste depuis le silence, puis une seconde par-dessus la première,
+  remplit les quatre clés indépendamment (`silence 260 / over 400`,
+  `21 / 371`). Les quatre sorties de `verdict.sh` sont exercées :
+  dans les budgets (0), deux dépassements (1), relevé v1 (2), aucune
+  ligne (2).
+
 ### Le noyau dans ses fichiers (vague G6, fin du découpage)
 - **Portée** : interface. `apps/shell/scene.c`, `apps/shell/scene.h`,
   `apps/shell/input.c`, `apps/shell/input.h`, `apps/shell/home.c`,

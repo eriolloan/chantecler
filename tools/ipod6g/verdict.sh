@@ -1,14 +1,19 @@
 #!/bin/sh
-# Verdict on a frame log: compares its "budget v1:" line against
+# Verdict on a frame log: compares its "budget v2:" line against
 # budgets.conf. Usage: verdict.sh <frames.txt> [budgets.conf]
 # Exit 0 all within budget, 1 at least one over, 2 no budget line.
 set -eu
 log=${1:?usage: verdict.sh <frames.txt> [budgets.conf]}
 conf=${2:-$(dirname "$0")/budgets.conf}
 
-line=$(grep '^budget v1:' "$log" || true)
+line=$(grep '^budget v2:' "$log" || true)
 if [ -z "$line" ]; then
-    echo "NO VERDICT: no 'budget v1:' line in $log (log from an older build?)"
+    if grep -q '^budget v1:' "$log"; then
+        echo "NO VERDICT: $log carries a v1 line, which measured both kinds"
+        echo "            of start under one key. Take the reading again."
+    else
+        echo "NO VERDICT: no 'budget v2:' line in $log (log from an older build?)"
+    fi
     exit 2
 fi
 

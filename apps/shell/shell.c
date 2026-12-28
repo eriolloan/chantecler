@@ -162,9 +162,12 @@ int disk_wakes[2];
 static long snd_req;        /* tick of the build; 0: nothing armed */
 int snd_n;
 static unsigned long snd_last_ms;
-unsigned long snd_max_ms;
+/* [SND_SILENCE] from silence, [SND_OVER] over a playing track: the core
+   empties a 49 MB buffer before it refills, so one start is dearer than
+   the other by construction. A single ceiling over both says nothing */
+unsigned long snd_max_ms[2];
 static unsigned long launch_last_ms;
-unsigned long launch_max_ms;        /* the queue made and started */
+unsigned long launch_max_ms[2];     /* the queue made and started */
 /* each start, the last ones kept: the last and the slowest alone do not
    tell a start from silence from one over a track, the drive up or down */
 #define SND_KEPT 12
@@ -180,8 +183,8 @@ void sound_log(int fd)
 {
     if (snd_n)
         rb->fdprintf(fd, "sound: %d starts, the press or the silence to the first sample: "
-                     "last %lu ms, max %lu ms\n",
-                     snd_n, snd_last_ms, snd_max_ms);
+                     "last %lu ms, max %lu ms from silence, %lu ms over a track\n",
+                     snd_n, snd_last_ms, snd_max_ms[SND_SILENCE], snd_max_ms[SND_OVER]);
     for (int i = MAX(0, snd_n - SND_KEPT); i < snd_n; i++)
     {
         const struct snd_start *s = &snd_log[i % SND_KEPT];
@@ -193,9 +196,10 @@ void sound_log(int fd)
             rb->fdprintf(fd, ", its pass %u ms", s->pass_ms);
         rb->fdprintf(fd, "\n");
     }
-    if (launch_max_ms)
+    if (launch_max_ms[SND_SILENCE] || launch_max_ms[SND_OVER])
         rb->fdprintf(fd, "launch: the queue made and its track started under the opening: "
-                     "last %lu ms, max %lu ms\n", launch_last_ms, launch_max_ms);
+                     "last %lu ms, max %lu ms from silence, %lu ms over a track\n",
+                     launch_last_ms, launch_max_ms[SND_SILENCE], launch_max_ms[SND_OVER]);
 }
 
 static void snd_arm(char how)
@@ -1847,7 +1851,8 @@ bool launch_job(void)
     launch_do();                /* it leaves LP_RAN or LP_FAILED */
     art_urgent(false);
     launch_last_ms = (NOW_US() - t0) / 1000 + 1;
-    launch_max_ms = MAX(launch_max_ms, launch_last_ms);
+    unsigned long *lm = &launch_max_ms[snd_now.over ? SND_OVER : SND_SILENCE];
+    *lm = MAX(*lm, launch_last_ms);
     return true;
 }
 
@@ -2875,8 +2880,9 @@ static void run(void)
             && rb->mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING)
         {
             snd_last_ms = (*rb->current_tick - snd_req) * (1000 / HZ);
-            if (snd_last_ms > snd_max_ms)
-                snd_max_ms = snd_last_ms;
+            unsigned long *sm = &snd_max_ms[snd_now.over ? SND_OVER : SND_SILENCE];
+            if (snd_last_ms > *sm)
+                *sm = snd_last_ms;
             snd_now.ms = MIN(snd_last_ms, 65535ul);
             snd_now.pass_ms = MIN(launch_last_ms, 65535ul);
             snd_log[snd_n % SND_KEPT] = snd_now;

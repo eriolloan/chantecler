@@ -431,12 +431,14 @@ static void budget_log(int fd, int resets)
         if (sessions[i].max_gap_us > gap_worst)
             gap_worst = sessions[i].max_gap_us;
     struct tagcache_stat *ts = rb->tagcache_get_stat();
-    rb->fdprintf(fd, "budget v1: freezes=%d freeze_worst_ms=%lu gap_max_ms=%lu"
-                 " sound_starts=%d sound_max_ms=%lu launch_max_ms=%lu"
+    rb->fdprintf(fd, "budget v2: freezes=%d freeze_worst_ms=%lu gap_max_ms=%lu"
+                 " sound_starts=%d sound_silence_max_ms=%lu sound_over_max_ms=%lu"
+                 " launch_silence_max_ms=%lu launch_over_max_ms=%lu"
                  " cover_wait_max_ms=%lu cover_late=%d ready_drops=%d"
                  " deferred=%d drive_resets=%d scan_last_ms=%ld\n",
                  wd_count, wd_worst / 1000, gap_worst / 1000,
-                 snd_n, snd_max_ms, launch_max_ms,
+                 snd_n, snd_max_ms[SND_SILENCE], snd_max_ms[SND_OVER],
+                 launch_max_ms[SND_SILENCE], launch_max_ms[SND_OVER],
                  aw_max[1] / 1000, aw_late, ts->unready_count,
                  db_defers, resets, ts->scan_ticks * (1000 / HZ));
 }

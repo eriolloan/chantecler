@@ -81,9 +81,12 @@ const char *kind_name(int k);       /* its kind's name, shell.c's scene */
 extern int disk_wakes[2];
 /* the panels' walks, their slowest */
 extern unsigned long sw_entry_max, sw_done_max, sw_begin_max, sw_skip_max;
-/* the press to the first sample, and the queue made under the opening */
+/* the press to the first sample, and the queue made under the opening,
+   each kept apart for the two kinds of start */
+#define SND_SILENCE 0       /* nothing was playing */
+#define SND_OVER    1       /* a track was, and its buffer is dropped */
 extern int snd_n;
-extern unsigned long snd_max_ms, launch_max_ms;
+extern unsigned long snd_max_ms[2], launch_max_ms[2];
 /* the covers' waits, and the column loads the database made wait */
 extern unsigned long aw_max[2];
 extern int aw_late, db_defers;

@@ -192,10 +192,15 @@ moves counters with it (AUDIT.md §4.4).
 - **`frames.txt`** is written at USB plug (`write_log`), `O_TRUNC`,
   header `frame log v1`. Sessions table (fixed columns), then prose
   blocks with keyed lines: freezes, late frames, covers, database.
-- **`budget v1:`** one keyed line per log: `freezes`,
-  `freeze_worst_ms`, `gap_max_ms`, `sound_starts`, `sound_max_ms`,
-  `launch_max_ms`, `cover_wait_max_ms`, `cover_late`, `ready_drops`,
-  `deferred`, `drive_resets`, `scan_last_ms`.
+- **`budget v2:`** one keyed line per log: `freezes`,
+  `freeze_worst_ms`, `gap_max_ms`, `sound_starts`,
+  `sound_silence_max_ms`, `sound_over_max_ms`,
+  `launch_silence_max_ms`, `launch_over_max_ms`, `cover_wait_max_ms`,
+  `cover_late`, `ready_drops`, `deferred`, `drive_resets`,
+  `scan_last_ms`. A start over a playing track and one from silence
+  are kept apart: the core drops its 49 MB buffer before it refills,
+  so they are not the same measurement and a single ceiling over both
+  hides a protocol change as a regression.
 - **`budgets.conf`** holds the ceilings; `verdict.sh <frames.txt>
   [budgets.conf]` exits 0 (holds), 1 (exceeded), 2 (unreadable).
   Budgets judge **device** logs only: simulator timings depend on the

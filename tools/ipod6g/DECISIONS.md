@@ -83,7 +83,7 @@ code that relies on it — say so in the commit.
 ## Measurement and tooling
 
 25. **`frames.txt`, written at USB plug, is the reference
-    instrument** (`frame log v1` + `budget v1:`); a performance claim
+    instrument** (`frame log v1` + `budget v2:`); a performance claim
     without a log line is an impression.
 26. **Budgets judge device logs only** (`budgets.conf`,
     `verdict.sh`); simulator timings depend on the host.
