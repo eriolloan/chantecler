@@ -18,9 +18,12 @@
  *
  ****************************************************************************/
 
-/* The interface's drawing kit, shared by its screens: the theme's colours
+/* The interface's drawing kit, shared by its screens. The theme's colours
    and metrics, its fonts, the framebuffer it draws straight into, and the
-   primitives on top of them. Alphas run 0..256 unless said otherwise. */
+   primitives on top of them. Alphas run 0..256 unless said otherwise.
+
+   It knows nothing of the interface's state: of the other files it uses
+   rb and nothing else, and it stays so. */
 
 #ifndef _SHELL_WIDGETS_H_
 #define _SHELL_WIDGETS_H_

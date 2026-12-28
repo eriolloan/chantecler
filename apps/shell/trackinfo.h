@@ -18,7 +18,9 @@
  *
  ****************************************************************************/
 
-/* Track Info and its kin: what the main loop and the context menus need. */
+/* Track Info and Album Info. A view of its own (V_INFO), opened from
+   the context menus: handle() offers it the buttons while it is up, over
+   Now Playing too, and the scene draws it. */
 
 #ifndef _SHELL_TRACKINFO_H_
 #define _SHELL_TRACKINFO_H_

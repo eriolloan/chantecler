@@ -6,7 +6,8 @@ defines globally; it uses another module when its object leaves one of
 that module's symbols undefined. Read from the objects, not the sources:
 what the linker sees is what is true, macros and #ifdefs settled.
 
-  deps.py            the table (markdown), then the counts
+  deps.py            the table (markdown), then the counts; a module's
+                     role is the first sentence of its header's comment
   deps.py check      compare with deps.base; exit 1 on any difference
   deps.py bless      adopt the graph as it is in deps.base
   deps.py why A B    the symbols of B that A uses
@@ -52,7 +53,8 @@ def read():
     orphans [(module, symbol)]"""
     objs = sorted((BUILD / "apps" / "shell").glob("*.o"))
     if not objs:
-        sys.exit(f"no objects under {BUILD}/apps/shell: make the device build first")
+        print(f"no objects under {BUILD}/apps/shell: make the device build first")
+        sys.exit(2)
     exports, owner = {}, {}
     for o in objs:
         exports[o.stem] = dict(nm(["-g", "--defined-only"], [o]))
@@ -107,6 +109,37 @@ def tangles(uses):
     return comp
 
 
+def header(module):
+    """the file that says what a module is: its header, the shared one for
+    the kernel, its source when it has no header of its own"""
+    h = SRC / ("shell_internal.h" if module == "shell" else f"{module}.h")
+    return h if h.exists() else SRC / f"{module}.c"
+
+
+def role(module):
+    """The first sentence of the comment at the top of that file: after
+    the licence, with only blank and preprocessor lines before it, and a
+    blank or preprocessor line after it -- a comment that sits on a
+    declaration is that declaration's, not the module's."""
+    h = header(module)
+    if not h.exists():
+        return None
+    text = h.read_text()
+    at = 0
+    for m in re.finditer(r"/\*(.*?)\*/[^\n]*\n([^\n]*)", text, re.S):
+        between = text[at:m.start()].splitlines()
+        at = m.end(1) + 2
+        if "Copyright" in m.group(1):
+            continue
+        if any(l.strip() and not l.startswith("#") for l in between):
+            return None
+        if m.group(2).strip() and not m.group(2).startswith("#"):
+            return None
+        words = " ".join(m.group(1).replace("*", " ").split())
+        return re.split(r"(?<=\.)\s", words)[0].rstrip(".")
+    return None
+
+
 def state(exports, uses):
     lines = {f"export {m} {s}" for m, syms in exports.items() for s in syms}
     lines |= {f"edge {a} {b}" for a, ps in uses.items() for b in ps}
@@ -114,26 +147,29 @@ def state(exports, uses):
 
 
 def table(exports, uses, orphans):
+    """the modules, the most used first, then the counts: markdown lines"""
     comp = tangles(uses)
     size = {}
     for c in comp.values():
         size[c] = size.get(c, 0) + 1
     users = {m: sorted(a for a, ps in uses.items() if m in ps) for m in exports}
-    print("| Module | Lines | Exports (code + data) | Used by | Uses | In a cycle |")
-    print("|---|---|---|---|---|---|")
+    out = ["| Module | Role | Lines | Exports (code + data) | Used by | Uses | In a cycle |",
+           "|---|---|---|---|---|---|---|"]
     for m in sorted(exports, key=lambda m: (-len(users[m]), m)):
         src = SRC / f"{m}.c"
         code = sum(t in "Tt" for t in exports[m].values())
-        print(f"| `{m}.c` | {sum(1 for _ in src.open()) if src.exists() else '?'} "
-              f"| {code} + {len(exports[m]) - code} | {len(users[m])} "
-              f"| {len(uses[m])} | {'yes' if size[comp[m]] > 1 else 'no'} |")
+        out.append(f"| `{m}.c` | {role(m) or '?'} "
+                   f"| {sum(1 for _ in src.open()) if src.exists() else '?'} "
+                   f"| {code} + {len(exports[m]) - code} | {len(users[m])} "
+                   f"| {len(uses[m])} | {'yes' if size[comp[m]] > 1 else 'no'} |")
     edges = sum(len(ps) for ps in uses.values())
     mutual = sum(1 for a, ps in uses.items() for b in ps if a < b and a in uses[b])
-    print()
-    print(f"{len(exports)} modules, {sum(map(len, exports.values()))} exports, "
-          f"{edges} dependencies, {mutual} mutual pairs; "
-          f"largest tangle: {max(size.values())} modules; "
-          f"{len(orphans)} exports with no user outside their file.")
+    out += ["",
+            f"{len(exports)} modules, {sum(map(len, exports.values()))} exports, "
+            f"{edges} dependencies, {mutual} mutual pairs; "
+            f"largest tangle: {max(size.values())} modules; "
+            f"{len(orphans)} exports with no user outside their file."]
+    return out
 
 
 def check(exports, uses, orphans):
@@ -192,7 +228,7 @@ def main():
         sys.exit(__doc__)
     exports, uses, orphans = read()
     if cmd == "table":
-        table(exports, uses, orphans)
+        print("\n".join(table(exports, uses, orphans)))
         return 0
     if cmd == "why":
         return why(uses, sys.argv[2], sys.argv[3])

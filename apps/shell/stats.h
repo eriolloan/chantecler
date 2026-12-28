@@ -18,7 +18,7 @@
  *
  ****************************************************************************/
 
-/* The interface's measurement: what every frame, every loop pass and
+/* The interface's measurement. What every frame, every loop pass and
    every launch cost, kept in RAM and written to .rockbox/frames.txt on
    USB (write_log), with one keyed line for tools/ipod6g/verdict.sh.
 

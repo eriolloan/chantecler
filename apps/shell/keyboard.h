@@ -18,7 +18,9 @@
  *
  ****************************************************************************/
 
-/* The keyboard: what the main loop and the screens that name things need. */
+/* The keyboard. A view of its own (V_KB), first in handle()'s order:
+   what names a thing opens it (kb_open), the scene draws it, and the
+   main loop steps its held keys and follows its wheel. */
 
 #ifndef _SHELL_KEYBOARD_H_
 #define _SHELL_KEYBOARD_H_

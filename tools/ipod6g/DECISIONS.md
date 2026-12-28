@@ -105,10 +105,15 @@ code that relies on it — say so in the commit.
     dependency that closes a cycle, unless blessed with its reason in
     the commit. A function is `static` until a second file needs it —
     then the compiler, not a reader, says what is dead.
+30. **The documents name functions, never lines.** `MODULES.md` is
+    generated (`docsync.py`): it carries each named function's file
+    and line, and each module's role from the comment at the top of
+    its header. A name the sources no longer hold fails the gate; a
+    line number written by hand in a living document is refused.
 
 ## Defaults changed
 
-30. **Core defaults flipped to on** for every target
+31. **Core defaults flipped to on** for every target
     (`settings_list.c`): automatic resume, runtime database,
     timestretch, hardware keyclick, ReplayGain anti-clipping. The
     device must behave well out of the box; the cost is a wider

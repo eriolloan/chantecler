@@ -23,6 +23,10 @@
 #include <stdbool.h>
 #include <stdarg.h>
 
+/* The core contract: everything the core calls of the interface. Until
+   the interface is up, an entry that can decline does (false, or -1),
+   and the core does its own. */
+
 /* The interface, where it was left (home the first time), with Now
    Playing over it when asked and something plays. Returns the GO_TO_*
    screen of the root loop it hands over to. */

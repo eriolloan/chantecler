@@ -18,7 +18,9 @@
  *
  ****************************************************************************/
 
-/* Time & Date: what the main loop needs of the clock screen. */
+/* Time & Date, the clock screen. A view of its own (V_CLOCK): handle()
+   offers it the buttons while it is up, the scene draws it, and the main
+   loop asks whether it still moves. */
 
 #ifndef _SHELL_CLOCK_H_
 #define _SHELL_CLOCK_H_

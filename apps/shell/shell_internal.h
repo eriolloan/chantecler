@@ -18,9 +18,13 @@
  *
  ****************************************************************************/
 
-/* Shared between the shell's files; not part of the core contract (that
-   is shell.h), and not the drawing kit (that is widgets.h): what the
-   interface's own files tell each other. */
+/* The kernel, and what the interface's files share. shell.c holds the
+   main loop (run), the columns and their arenas, the launch, the
+   settings panels and the watchers; this header is what the interface's
+   own files tell each other: the data model (item, column, arena), the
+   screen's state (struct shell_ui) and the layout every screen shares.
+   Not the core contract (that is shell.h), and not the drawing kit (that
+   is widgets.h). */
 
 #ifndef _SHELL_INTERNAL_H_
 #define _SHELL_INTERNAL_H_

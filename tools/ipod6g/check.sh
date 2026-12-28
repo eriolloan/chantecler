@@ -7,14 +7,18 @@
 #   device     the device firmware builds: the same
 #   tests      the host tests (tests/run.sh)
 #   deps       the module graph against its base (deps.py check)
-#   docs       what the documents point at exists (doccheck.py)
+#   docs       MODULES.md written again from the code, then every name
+#              the documents point at exists (docsync.py)
 #   diff       git diff --check, and no /* DIAG */ probe left in the shell
 #   scenarios  every scenario, pixel for pixel (scenarios.sh run); minutes
 #
 # Exit 0 when every step asked for passed, 1 otherwise. A failed step
 # does not stop the others, except the ones that would judge what it
-# failed to build: tests and scenarios read the simulator, deps the
-# device's objects. Each step's full output is kept in $OUT/STEP.log.
+# failed to build: tests and scenarios read the simulator, deps and docs
+# the device's objects. Each step's full output is kept in $OUT/STEP.log.
+#
+# One step writes: docs rewrites MODULES.md when the code moved, and
+# says so. That file goes in the commit with the code that moved it.
 #
 # What it cannot judge: timing and the disk. Those are the device's, with
 # frames.txt and verdict.sh.
@@ -42,7 +46,7 @@ step_sim()       { build build-sim; }
 step_device()    { PATH=$HOME/rbdev/bin:$PATH build build-ipod6g; }
 step_tests()     { "$HERE/tests/run.sh"; }
 step_deps()      { "$HERE/deps.py" check; }
-step_docs()      { "$HERE/doccheck.py"; }
+step_docs()      { "$HERE/docsync.py"; }
 step_scenarios() { "$HERE/scenarios.sh" run; }
 step_diff() {
     local rc=0
@@ -57,7 +61,7 @@ step_diff() {
 needs() {
     case $1 in
     tests|scenarios) echo sim ;;
-    deps)            echo device ;;
+    deps|docs)       echo device ;;
     esac
 }
 

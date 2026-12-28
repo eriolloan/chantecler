@@ -7,8 +7,11 @@ The interface is a custom shell, the modules under `apps/shell/`.
 
 ## Project documents
 - `tools/ipod6g/ARCHITECTURE.md`: how the interface lives in Rockbox,
-  the execution model, the map of `shell.c`, builds, measurement.
-  Read it before touching `shell.c`.
+  the execution model, the loop, the map of the modules, the state,
+  builds, measurement. Read it before touching `apps/shell/`.
+- `tools/ipod6g/MODULES.md`: generated, never edited. Each module's
+  role, size and exports, who uses whom, and the file and line of
+  every function the documents name.
 - `tools/ipod6g/DECISIONS.md`: the rules that still constrain the
   code, one entry each. Changing one means changing the code with it.
 - `tools/ipod6g/BACKLOG.md`: what is left to do.
@@ -60,8 +63,8 @@ log under `/tmp/check/`. Run it before every commit.
 - `tests`: the host tests. `scenarios`: every scenario, pixel for pixel
   (minutes; leave it out only when no screen can have changed).
 - `deps`: the module graph against `deps.base` (below).
-- `docs`: every link, anchor and file name in the documents resolves
-  (`doccheck.py`). The journals are only held to their links.
+- `docs`: `MODULES.md` written again from the code, then every name
+  the documents point at checked against it (`docsync.py`, below).
 - `diff`: `git diff --check`, and no `/* DIAG */` probe left.
 
 It does not judge timing or the disk: those stay the device's.
@@ -79,6 +82,29 @@ fails when:
   it, or `deps.py bless` and say why in the commit.
 - anything else moved (an export or a dependency gone, a new dependency
   on no cycle): `deps.py bless`, in the same commit.
+
+### The documents follow the code
+`tools/ipod6g/docsync.py` does it, and `check.sh docs` runs it.
+
+- **What moves by itself**: `MODULES.md`. A function that changed
+  line or file, a module's size, exports or users: rewritten at the
+  next run, which says how many lines changed. Commit it with the
+  code that moved it; never edit it, never resolve a conflict in it
+  by hand (run `docsync.py` again).
+- **A module's role** in that table is the first sentence of the
+  comment at the top of its header (of its `.c` when it has none).
+  That comment is the module's contract: change it there.
+- **What fails**, with the document's line, in the documents that
+  describe the code as it is (this one, ARCHITECTURE, DECISIONS,
+  DESIGN, NOTES). Between backticks: a name written with parentheses
+  that is no function or macro of the sources; a struct they do not
+  define; an identifier with an underscore that is no word of theirs;
+  a file that is not in the repository; and a line number written by
+  hand. So: name a function with its parentheses and it is tracked;
+  rename or delete one and the gate names every line to fix.
+- The journals (CHANGES, BACKLOG, AUDIT) say things as they were on
+  their day: only their links are held.
+- `docsync.py check` writes nothing and fails on a stale `MODULES.md`.
 
 ## Headless simulator
 `tools/ipod6g/sim.sh` runs the simulator on SDL's `offscreen` driver and

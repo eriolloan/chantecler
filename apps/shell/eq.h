@@ -18,7 +18,9 @@
  *
  ****************************************************************************/
 
-/* The Equalizer: what the main loop and the quick screen need of it. */
+/* The Equalizer. A view of its own (V_EQ), opened from Settings or from
+   the quick screen: handle() offers it the buttons while it is up, the
+   scene draws it, and the main loop asks whether it still moves. */
 
 #ifndef _SHELL_EQ_H_
 #define _SHELL_EQ_H_

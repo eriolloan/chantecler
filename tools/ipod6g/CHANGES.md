@@ -463,6 +463,62 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### La doc suit le code : carte des modules générée, noms tenus par la porte
+- **Portée** : `tools/ipod6g/docsync.py` (remplace `doccheck.py`),
+  `MODULES.md` (nouveau, généré), `deps.py` (colonne Rôle),
+  `check.sh` (étape `docs`) ; `ARCHITECTURE.md` §1, §3 (trois noms),
+  §4, §5, §6 ; commentaire de tête de 11 en-têtes de `apps/shell/` ;
+  `AGENTS.md`, `DECISIONS.md` (30 nouvelle, les défauts passent en 31).
+- **Constat** : `ARCHITECTURE.md` décrivait l'avant-découpage — « un
+  programme de ~18 000 lignes », une carte par bannières (il en reste
+  15), l'écran courant en « 14 drapeaux », le lancement en « une
+  énumération et cinq drapeaux ». Rien ne l'avait signalé : la porte
+  ne tenait que les liens et les noms de fichiers.
+- **Correction** :
+  - `MODULES.md` est écrit en entier par `docsync.py`, jamais à la
+    main : le tableau des modules (rôle, lignes, exports, utilisé
+    par, utilise), qui utilise qui, et le fichier et la ligne de
+    chaque fonction que les documents nomment. Une fonction qui
+    change de ligne ou de fichier y est reportée au passage suivant
+    de `check.sh docs`, qui dit combien de lignes ont changé.
+  - Le rôle d'un module est la première phrase du commentaire de
+    tête de son en-tête : c'est là qu'il se change. Onze commentaires
+    de tête sont réécrits pour que cette phrase dise ce qu'est le
+    module ; `art.h` et `widgets.h` disent en plus ce qu'ils ne font
+    pas (le fil des pochettes n'écrit ni l'état de l'écran ni une
+    colonne ; `widgets.c` n'utilise que `rb`).
+  - Ce qui ne peut pas se reporter seul échoue, avec la ligne du
+    document. Entre accents graves, dans les documents qui décrivent
+    le code d'aujourd'hui : un nom écrit avec ses parenthèses doit
+    être une fonction ou une macro définie dans les sources ; un
+    `struct`, défini ; un identifiant à tiret bas, un mot des
+    sources ; un nom de fichier, un fichier ; et un numéro de ligne
+    écrit à la main est refusé.
+  - Les définitions sont lues dans les sources par un lecteur écrit
+    pour le style de l'arbre (définition en colonne 0), faute de
+    `ctags` sur la machine et d'informations de ligne dans les
+    objets. Recoupé une fois : les 598 fonctions que `nm` voit dans
+    les objets de `apps/shell/` sont toutes trouvées.
+  - `ARCHITECTURE.md` : §1 (les modules, la règle de divergence), §4
+    (la passe telle que `run()` la fait, le lancement en une
+    structure à phases), §5 (carte des modules par usage, ce que dit
+    le graphe, ce que coûte une vue aujourd'hui), §6 (`struct
+    shell_ui`, les colonnes hors du chemin, ce qui passe d'un fil à
+    l'autre). Plus aucune bannière ni numéro de ligne.
+- **Trouvé au passage** : §3 nommait `stor_step(8000)` comme l'appel
+  de la boucle ; c'est `stor_walk()`, `stor_step` est son aide
+  privée. Le reste des noms de `ARCHITECTURE.md` existait encore.
+- **Résultat** : `check.sh` `CHECK OK` ; 61 noms placés. Vu en échec
+  sur fautes posées exprès : fonction renommée, `struct` inconnu,
+  identifiant inconnu, ligne écrite à la main, en-tête sans
+  commentaire de tête, `MODULES.md` périmé sous `docsync.py check` ;
+  et vu reporté : trois lignes ajoutées en tête de `stats.c`
+  déplacent ses cinq fonctions nommées, et sa taille, dans
+  `MODULES.md`.
+- **Limite** : le report se fait au passage de la porte, pas à la
+  frappe ; et un renommage n'est pas deviné — la porte dit où le
+  corriger.
+
 ### Une porte unique, et un cliquet sur le graphe des modules
 - **Portée** : `tools/ipod6g/check.sh`, `deps.py`, `deps.base`,
   `doccheck.py` (nouveaux) ; `scenarios/about/` (cadrage, référence
@@ -509,9 +565,10 @@ Le champ **Portée** dit à qui la modification profite :
   complet `CHECK OK` (builds simulateur et iPod sans avertissement,
   71 cas hôte, graphe conforme, 8 documents, 9 scénarios au pixel).
   Chaque étape vue en échec une fois sur une faute posée exprès.
-  Appareil : à confirmer (aucun comportement ne change ; des fonctions
-  devenues `static` peuvent être intégrées autrement par le
-  compilateur).
+  Appareil (relevé du 28/12 après usage) : toutes les clés passent
+  sauf `freezes` = 6, pire 666 ms — le niveau du relevé à froid de G5,
+  et aucune instruction n'a changé. Trois sont la cause 1 connue,
+  trois ne sont pas encore nommés (BACKLOG.md « Relevé du 28/12 »).
 
 ### Branché pendant un scan de la base, le disque se présente tout de suite
 - **Portée** : générique (`apps/tagcache.c`, `check_event_queue()`) ;

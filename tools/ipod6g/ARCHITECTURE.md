@@ -1,9 +1,10 @@
 # Chantecler architecture
 
 How the interface lives inside Rockbox, what runs when, and how to
-build, measure and test it. Line numbers drift with every change: a
-`shell.c` place is named by its banner (`/* ---------- name ---------- */`),
-grep the banner for the current line. Decisions that still constrain
+build, measure and test it. No line number is written here: a place is
+named by its function, and [MODULES.md](MODULES.md) says which file
+and line that is today. That file is generated, and `check.sh` writes
+it again each time it runs (section 5). Decisions that still constrain
 the code are in [DECISIONS.md](DECISIONS.md); interface rules are in
 [DESIGN.md](DESIGN.md) (French).
 
@@ -11,7 +12,7 @@ the code are in [DECISIONS.md](DECISIONS.md); interface rules are in
 - [2. The core contract](#2-the-core-contract)
 - [3. Execution model](#3-execution-model)
 - [4. One pass of the loop](#4-one-pass-of-the-loop)
-- [5. Map of shell.c](#5-map-of-shellc)
+- [5. Map of the modules](#5-map-of-the-modules)
 - [6. State](#6-state)
 - [7. Measurement](#7-measurement)
 - [8. Building](#8-building)
@@ -20,9 +21,8 @@ the code are in [DECISIONS.md](DECISIONS.md); interface rules are in
 
 ## 1. Overview
 
-The interface is one program, `apps/shell/shell.c` (~18 000 lines) and
-its drawing primitives `apps/shell/widgets.c`, compiled into the core
-(`apps/SOURCES`) under `HAVE_SHELL`, which only
+The interface is the modules of `apps/shell/` (section 5), compiled
+into the core (`apps/SOURCES`) under `HAVE_SHELL`, which only
 `firmware/export/config/ipod6g.h` defines. It replaces the root menu,
 the System screen and the WPS (`apps/root_menu.c`), turns the core's
 splashes into toasts (`apps/gui/splash.c`), and redraws the USB screen
@@ -30,11 +30,18 @@ splashes into toasts (`apps/gui/splash.c`), and redraws the USB screen
 (`apps/misc.c`). The original WPS, file, database and plugin browsers
 stay compiled but unreachable.
 
+The fork leaves Rockbox where the interface is, and nowhere else
+(DECISIONS.md, 3): `apps/` is the fork's to reshape, `firmware/` and
+the codecs stay mergeable with upstream, and core code the interface
+made unreachable leaves the build, not the tree.
+
 A legacy of its life as a plugin: most core calls go through the
-plugin table (`rb = plugin_get_api()`), but some are direct (`dsp_*`,
-`playlist_delete/move/randomise`, `tagcache_update`,
-`lang_core_load`…). Two conventions coexist; picking one is an open
-decision (AUDIT.md §10). Until then, match the surrounding code.
+plugin table (`rb`, which `setup()` takes from `plugin_get_api()`),
+but some are direct (`dsp_*`, `playlist_delete/move/randomise`,
+`tagcache_update`, `lang_core_load`…). Two conventions coexist, and
+the host tests stand on the first: `fake.c` is that table. Picking one
+is an open decision (BACKLOG.md « Après le découpage »). Until then,
+match the surrounding code.
 
 ## 2. The core contract
 
@@ -65,11 +72,11 @@ two of them:
 - **The main loop** (`run()`), on the core's main thread,
   `PRIORITY_USER_INTERFACE` (16). Everything that reads the button
   queue, everything that mutates interface state.
-- **The covers thread** (`art_thread`, banner `album art`),
+- **The covers thread** (`art_thread()`, in `art.c`),
   `PRIORITY_BACKGROUND` (20), lifted to 16 by `art_urgent()` while a
   cover the user is looking at is missing. It decodes covers, wakes
-  the disk, and runs the launch's heavy half (`launch_run` body) so
-  the loop never blocks on the disk.
+  the disk, and runs the launch's heavy half (`launch_job()`) so the
+  loop never blocks on the disk.
 
 Rules, each learned the hard way:
 
@@ -91,94 +98,144 @@ Rules, each learned the hard way:
   decoding back (`art_can`) until the track started, so the launch
   never loses the disk to a cover.
 - **Budgeted steps**: long walks run in slices from the loop
-  (`stor_step(8000)` µs, `plf_step`), never to completion.
+  (`stor_walk(8000)` and `plf_step(8000)`, in µs), never to completion.
 
 ## 4. One pass of the loop
 
-`run()` (banner `in and out`) does, in order:
+`run()`, in `shell.c`, does in order:
 
-1. **Decide `anim`** — any movement source: transitions, columns
-   easing, volume, toasts, fades, the home grid's drift. Boost the
-   CPU while it holds (`boost`), close the measurement session when
-   it does not.
-2. **Pick the wait.** Animating: poll (`button_get(false)`).
-   Idle: `button_get_w_tmo` with the smallest pending deadline —
-   art loader ½ s, Now Playing's elapsed ¼ s, keyboard thumb and
-   playlist naming 1 tick, grid drift and panel walk 25 Hz, a toast's
-   fade-out, the scrolling text's next step. Fonts missing after a
-   boot-time commit (it borrows all free memory): retry every 5 s.
-3. **Drain buttons.** For each: a non-wheel button first settles the
-   launch (`launch_run()`, then `launch_cancel()` if it ran), then
-   `handle(b)`.
-4. **Budgeted work**: storage walk, playlist naming, makeup, low
-   latency while effects show, seek and keyboard wheels, brightness.
-5. **Watchers, only when idle** (`!anim && !tk_on`): home counts,
-   database generation, podcasts, books, live rows every 10 s,
-   battery, `db_watch` (deferred column reloads), charge, panel
-   scans.
-6. **Launch bookkeeping**: measure the press-to-sound time
-   (`snd_req` → `snd_log`), release the hero cover's decode
-   (`art_poke`), run `recent_sync()` if a reload was owed.
-7. **Draw** (`update()`), then recompute `anim` with what drawing
-   revealed (a cover that just arrived starts a fade the top of the
-   loop did not know about) and boost again if needed.
-8. After drawing, `resume_find()` and the frame statistics.
+1. **Decide `anim`** — any movement source: a transition
+   (`ui.tk_on`), columns easing (`col_moving()`), the volume overlay,
+   a view that moves (`clk_moving()`, `eq_moving()`, `stor_busy()`),
+   toasts, fades, the home grid's drift (`hg_step()`). Boost the CPU
+   while it holds (`boost()`), close the measurement session
+   (`session_end()`) when it does not.
+2. **Pick the wait.** Animating: poll (`button_get(false)`). Idle:
+   `button_get_w_tmo` with the smallest pending deadline — art loader
+   ½ s, Now Playing's elapsed ¼ s, keyboard thumb and playlist naming
+   1 tick, grid drift and panel walk 25 Hz, a toast's fade-out, the
+   scrolling text's next step. Fonts missing after a boot-time commit
+   (it borrows all free memory): `load_fonts()` again every 5 s.
+3. **Drain buttons.** A real press first asks for the disk
+   (`disk_for_user()`). Then, for each button: one that is not the
+   wheel settles the launch (`launch_run()`, then `launch_cancel()`
+   if it ran), and `handle()` takes it.
+4. **Budgeted work**: the storage walk (`stor_walk()`), playlist
+   naming (`plf_step()`), makeup (`makeup_step()`), low latency while
+   effects show, the seek and keyboard wheels, brightness
+   (`light_step()`), held keys (`kb_step()`).
+5. **Watchers, only when idle** (no `anim`, no transition), each
+   timed by `wd_watch()`: `home_watch()`, `db_gen_watch()`,
+   `pod_watch()`, `book_watch()`, the live rows every 10 s,
+   `batt_watch()`, `db_watch()` (deferred column reloads),
+   `charge_watch()`, and `sw_step()` (the panels' walk).
+6. **Launch bookkeeping**: notice a launch the covers thread ran,
+   close Now Playing on one that failed (`launch_fail()`), run
+   `recent_sync()` if a reload was owed, hand Now Playing to the
+   core's track (`pend_watch()`), measure the press-to-sound time
+   (`snd_req` → `snd_log`) and release the hero cover's decode
+   (`art_poke()`).
+7. **Update** (`update()`: every tween and column advances to this
+   frame's clock), then recompute `anim` with what that revealed (a
+   cover that just arrived starts a fade the top of the loop did not
+   know about) and boost again if needed.
+8. **Draw**, when `anim` or something changed: `draw_frame()`,
+   `toast_frame()`, `lcd_update`, the frame's statistics
+   (`session_frame()`), then a yield — threads are cooperative, and
+   this is where playback runs.
+9. **What was kept out of the press**: a launch handed back to the
+   loop (`LP_ASKED`) runs once the transition is over, and so does
+   the resume's disk read (`resume_find()`).
+10. A pass over 100 ms is a freeze: `wd_note()` writes its line.
 
-`launch_*` state is an enum and five flags (`kind/ran/sent/busy/
-failed/one`) across seven functions; the panels' walk (`sw`) has an
-explicit phase enum — the model to follow when touching either
-(AUDIT.md §4.3).
+The launch is one struct (`launch`, private to `shell.c`) whose
+`phase` says where it is: the loop owns `LP_IDLE` and `LP_ASKED`, the
+covers thread owns `LP_SENT` → `LP_BUSY` → `LP_RAN` or `LP_FAILED`,
+and hands back to `LP_ASKED` when a database commit is under way.
+The panels' walk (`sw`) has its phase too. Both are the model for a
+piece of work that spans passes or threads: one variable, one owner
+per transition, single-word writes.
 
-## 5. Map of shell.c
+## 5. Map of the modules
 
-Banner sections in file order; "detaches" is the carving verdict of
-AUDIT.md §4.2-4.3 (step 6-7 of the work order §9).
+[MODULES.md](MODULES.md) is the map: every file of `apps/shell/` with
+its role, its size, what it exports, who uses whom, and the file and
+line of every function the documents name. It is **generated**:
+`docsync.py` writes it whole from the device build's objects and the
+sources, `check.sh` runs it, and nobody edits it. A module's role
+there is the first sentence of the comment at the top of its header:
+that comment is where a module says what it is, what it owns and what
+it must not do, and it is the one place to change when that changes.
 
-| Banner(s) | Content | Detaches? |
+The same run checks this document against the code, so a name between
+backticks here is a claim the gate holds: written with its
+parentheses, it is a function or a macro the sources define; after
+the word struct, a struct; with an underscore, a word of the sources;
+with a source file's extension, a file. A function that moves to
+another file, or down its file, is carried into MODULES.md by itself;
+one that is renamed or deleted fails the gate with the line that
+still names it.
+
+The modules by what they are for:
+
+| | Modules | Holds |
 |---|---|---|
-| `screen`, `frame statistics` | design tokens; the frame log | counters are written from the logic: needs a counters module first |
-| `data` | `item`, `column`, arenas, `cols[]`, `depth` | the base: expose through an internal header |
-| `context menus`, `home` | types and tables | with their screens |
-| `genres` | `genre_*`, `load_tags` | `genre_*` yes; `load_tags` with the lists |
-| `podcasts`, `audiobooks` | `fwalk`, `ep_read` shared | together |
-| `playlists` … `Music › Recent` | checked rows, Add Tracks, `load_column` | one block (`db_pass`, `pl_hs` shared) |
-| `settings`, `rows` | panel tables | with the panels |
-| `album art` … `full-size covers` | index, decode, caches, the covers thread | **yes — the largest autonomous piece (~2 300 lines)** |
-| `home layout` … `layout per level` | arithmetic, no state writes | yes |
-| `scene graph` | transitions, `fx_for` | not as is: reads all state |
-| `the queue` | Up next | with Now Playing |
-| `drawing: lists` … `scrolling text` | rows, menus, chrome, toasts | yes, wide boundary |
-| `drawing: Now Playing panel`, `quick screens` | | yes |
-| `drawing: home`, `Music panel's artwork grid` | `hg_*` | the grid yes (~15 private variables) |
-| `Time & Date`, `Storage`, `Track Info`, `Legal Notices`, `keyboard` | own `*_enter/handle/draw`, private state | **yes — the cleanest cuts** |
-| `making playlists` | naming, moving rows | yes |
-| `Equalizer`, `audio effects` | | yes |
-| `full frame`, `navigation` | `draw_frame` | with the scene graph |
-| `played / unplayed`, `launch_*` | | after the launch state is one struct |
-| `languages` | | yes |
-| `context menus: building`, `Add Tracks: checking`, `Up next's menu`, `home` | `enter`, `menu_open/act`, `panel_select` | with input |
-| `per-frame update`, `input`, `setup`, `in and out` | `handle()`, `run()` | the kernel, last |
-| `USB screen`, `restart`, `charging screen`, `core's splashes` | `shell.h` entry points | yes |
+| Kernel | `shell.c` | `run()`, `setup()`, `show()` and `hide()`; the columns and their arenas, `load_column()`; the launch (`launch_ask()`); the settings panels' tables; the watchers; Add Tracks' store; the core's entries of `shell.h` |
+| Input | `input.c` | `handle()`: one button, offered down the precedence written above `struct shell_ui`; the context menus, Add Tracks, Up next's menu, home's entries |
+| Frame | `scene.c`, `layout.c` | the scene graph and its transitions (`go()`, `scene_capture()`, `draw_frame()`); where each level sits (`slot()`) |
+| Drawing | `widgets.c`, `chrome.c`, `rows.c`, `npdraw.c`, `home.c`, `grid.c` | the kit (`fill()`, `text()`, tweens); status bar, titles, toasts; rows and their column (`draw_column()`); Now Playing, Up next, the quick screen; home's menu and panels; its grid of covers |
+| Data | `loaders.c`, `playlists.c`, `genres.c`, `shows.c`, `queue.c`, `art.c` | a column's rows from the database (`load_tags()`), the podcasts' and books' walks; the playlists and making them; merged genres; played marks and home's two panels; Up next's rows; the covers and their thread |
+| Views | `clock.c`, `diskuse.c`, `eq.c`, `trackinfo.c`, `legal.c`, `keyboard.c` | a screen of its own in place of the browser, `ui.view` its `V_*` |
+| Other screens | `langs.c`, `usbscreen.c` | the languages, a level of the browser; the full-screen states drawn for the core (USB, restart, charging) |
+| Measurement | `stats.c` | sessions, late frames, freezes, `write_log()` |
 
-Carving blockers to solve first (AUDIT.md §4.3): the screen state is
-14 flags with no single variable; the launch state is scattered; ~30
-scene-graph variables are read everywhere; four shared scratch
-buffers (`tcs_buf`, `fn_buf`, `sub_buf`, `uniqbuf`) are reused by
-nearly every loader.
+What the graph says, and what follows from it:
+
+- **Splitting the file did not split the dependencies.** Every module
+  is on one cycle. `shell.c` is used by all the others and uses most
+  of them back: it is the kernel and, at once, the base everybody
+  links against (`rb`, `ui`, `cols`, `depth`, the arenas). `input.c`
+  and `scene.c` name nearly every screen. Only `widgets.c` is an API:
+  of the other files it uses `rb` alone.
+- **The graph only loosens** (DECISIONS.md, 29). A function is
+  `static` until a second file needs it; `deps.py check` refuses an
+  export nobody uses, a new export, and a new dependency that closes
+  a cycle. `deps.py why A B` names what A uses of B.
+- **A view costs four edits today**: its `V_*` in
+  `shell_internal.h`; its line in `handle()`'s order; its branch
+  where `scene.c` draws `ND_VIEW`; and a term of `anim` in `run()` if
+  it moves by itself. One table of screens would make it one; that
+  and a base module for the data model are the two APIs to extract
+  (BACKLOG.md « Après le découpage »).
 
 ## 6. State
 
-- **Current screen** = the combination of 14 flags (`home_on`,
-  `np_open`, `q_open`, `qs_open`, `qm_open`, `editing`, `view`,
-  `section`, `addt.on`, `psel.on`, `lift.c`, `seek_on`, `np_quick`,
-  `rate_edit`), untangled by `handle()`'s cascade. The riskiest state
-  machine in the file: when adding a screen, search every flag you
-  bypass.
-- **Columns**: `cols[0..depth]` is the navigation path; each `column`
-  owns its items (arena-allocated), selection, easing. A column can
-  be `stale` (left empty while the database owned the disk).
-- **Shared scratch buffers** are single-owner-at-a-time; a comment at
-  the `rows checked` banner records the known overwrite trap.
+- **The screen** is one variable, `ui` (`struct shell_ui`, in
+  `shell_internal.h`), written by the main loop only. What is on
+  screen is still a combination of its fields — `home_on`, `view`,
+  `np_open`, `q_open`, `qs_open`, `qm_open`, `editing`, `seek_on`,
+  `np_quick`, `rate_edit` — and of three kept with their own state:
+  Add Tracks (`addt.on`), the rows checked (`psel.on`), a lifted row
+  (`lift`). The precedence between them is written once, above the
+  struct, and `handle()` follows it. Still the riskiest state machine
+  of the interface: when adding a screen, read that comment and
+  search every field you bypass.
+- **A transition** is `ui.tk_on`, `ui.tkind` and `ui.tk_t0`. A screen
+  calls `scene_capture()` before it changes anything, then `go()`.
+- **Columns**: `cols[0..depth]` is the navigation path, each level's
+  rows in its arena (`arenas`); a `column` owns its items, selection
+  and easing, and can be `stale` (left empty while the database owned
+  the disk). Four more stand beside the path: home's menu (`hcol`),
+  Up next (`qcol`) and its menu (`qmcol`), the chapters of the book
+  being listed (`bcol`).
+- **The launch** and the panels' walk: section 4.
+- **Shared scratch buffers** (`tcs_buf`, `fn_buf`, `sub_buf`, in
+  `loaders.c`) belong to the main loop's thread, one reader at a
+  time: a function that fills one and calls another loader has lost
+  it.
+- **Across the two threads** nothing is locked: the covers thread
+  writes its own slots, counts arrivals in `art_arrival`, and moves
+  `launch.phase`; each is a single-word write with one owner.
 - **Settings** live in the core's `global_settings` (9 `shell_*`
   entries in `settings_list.c`); interface-only state (played marks,
   playlist order) is files under `.rockbox/`.

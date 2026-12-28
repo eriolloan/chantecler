@@ -648,6 +648,34 @@ Le budget `freezes=0` **n'est pas élargi** : un appui qui fige l'écran
 deux dixièmes de seconde se voit, et ces deux chantiers sont la
 raison d'être du budget.
 
+#### Relevé du 28/12 (après le passage en `static`) : trois gels pas encore nommés
+
+Toutes les clés passent sauf `freezes` = 6, pire 666 ms — le niveau du
+relevé à froid de G5. Trois des six sont la cause 1 ci-dessus, au
+chiffre près : `handle 112.1` = `chapters 111.7`, `handle 110.6` =
+`playlists 110.5`, `handle 97.0` = `playlist tracks 96.8`. Les trois
+autres n'entrent dans aucune des deux causes nommées :
+
+1. **Up next ouvert juste après le démarrage : 666 ms** (`up=6s`,
+   après « queue open »). Tout est dans le dessin : `draw 663.7`,
+   nœud le plus lent `queue 657.5`. `queue_fill` nomme ses lignes par
+   `playlist_get_track_info`, appelé depuis le dessin ; la reprise
+   avait sonné 4 s plus tôt (`resume from silence`, `buffer 8 MB`).
+   Pourquoi cet appel a attendu deux tiers de seconde n'est pas
+   établi. *À instruire — c'est le pire gel relevé à ce jour.*
+2. **Un réglage changé : 412 ms** (`up=110s`, après « setting »,
+   `handle 402.6`). L'appui fait tout sur place : le rappel du
+   réglage, `settings_save()`, `pal_apply()`, `load_fonts()`. Lequel
+   des réglages, le relevé ne le dit pas. *À instruire : nommer le
+   réglage dans la marque de session.*
+3. **Fermeture de Now Playing : 112 ms** (`up=11s`, après « np
+   close »), ni dans l'appui ni dans le dessin : `lcd 61.2`,
+   `after 41.0`. *À instruire.*
+
+Rien de cela n'est imputable au passage en `static` (aucune
+instruction n'a changé) ; le protocole des relevés de G5 n'ouvrait
+pas Up next au démarrage et ne touchait pas aux réglages.
+
 ### Après le découpage : tenir la structure (28/12)
 
 Le découpage a séparé les fichiers, pas les dépendances. Mesuré sur
@@ -676,12 +704,11 @@ Ordre de travail :
 2. ~~Un script de dépendances et son cliquet~~ Fait le 28/12 :
    `deps.py`, `deps.base` ; les 54 exports sans utilisateur sont
    `static`, et le compilateur n'en a trouvé aucun de mort.
-3. **La doc** : `ARCHITECTURE.md` décrit encore l'avant-découpage —
-   §1 (« un programme de ~18 000 lignes »), §4 (le lancement en « une
-   énumération et cinq drapeaux »), §5 (carte par bannières : il en
-   reste 15), §6 (l'écran courant en « 14 drapeaux »). À réécrire en
-   carte des modules, le tableau généré par `deps.py` ; le contrat de
-   chaque module en tête de son `.h`.
+3. ~~La doc~~ Fait le 28/12 : `ARCHITECTURE.md` §1, §4, §5, §6
+   réécrits ; `MODULES.md` généré ; `docsync.py` tient les noms
+   (CHANGES.md « La doc suit le code »). Reste, pour l'audit ciblé :
+   les en-têtes disent ce qu'est chaque module, pas encore tout ce
+   qu'il possède — on ne l'écrit qu'une fois vérifié.
 4. **Audit ciblé**, sur ce que les outils ne disent pas :
    atteignabilité du code du cœur depuis les points d'entrée (les 172
    plugins du zip, le moteur de skins, `tagtree`, `debug_menu`,

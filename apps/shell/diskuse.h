@@ -18,7 +18,9 @@
  *
  ****************************************************************************/
 
-/* The Storage screen: what the main loop needs of it. */
+/* The Storage screen. A view of its own (V_STORAGE): handle() offers it
+   the buttons while it is up, the scene draws it, and the main loop
+   walks the disk for it a slice a pass (stor_walk). */
 
 #ifndef _SHELL_DISKUSE_H_
 #define _SHELL_DISKUSE_H_

@@ -18,7 +18,8 @@
  *
  ****************************************************************************/
 
-/* Legal Notices: what the main loop needs of it. */
+/* Legal Notices. A view of its own (V_LEGAL): handle() offers it the
+   buttons while it is up, the scene draws it. */
 
 #ifndef _SHELL_LEGAL_H_
 #define _SHELL_LEGAL_H_

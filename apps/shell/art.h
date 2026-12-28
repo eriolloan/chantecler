@@ -18,9 +18,14 @@
  *
  ****************************************************************************/
 
-/* The covers and the loader thread: what the rest of the interface asks
-   of them. The cache's own machinery -- the index, the slots, the decode
-   and the jobs -- stays private to art.c. */
+/* The covers and the thread that loads them. What the rest of the
+   interface asks of them is here; the cache's own machinery -- the
+   index, the slots, the decode and the jobs -- stays private to art.c.
+
+   On that thread: the decodes, the disk's wake, and the heavy half of a
+   launch, which shell.c hands it (launch_job). It never writes the
+   screen's state (struct shell_ui) nor a column: it fills its own slots
+   and counts arrivals (art_arrival), which the main loop picks up. */
 
 #ifndef _SHELL_ART_H_
 #define _SHELL_ART_H_
