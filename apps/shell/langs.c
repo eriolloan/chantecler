@@ -26,6 +26,7 @@
 #include "lang.h"
 #include "language.h"
 #include "shell/shell_internal.h"
+#include "shell/prefs.h"
 #include "shell/chrome.h"
 #include "shell/langs.h"
 #include "shell/widgets.h"

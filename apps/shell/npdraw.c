@@ -30,6 +30,8 @@
 #include "powermgmt.h"
 #include "option_select.h"
 #include "shell/shell_internal.h"
+#include "shell/prefs.h"
+#include "shell/launch.h"
 #include "shell/art.h"
 #include "shell/chrome.h"
 #include "shell/eq.h"

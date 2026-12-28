@@ -24,6 +24,7 @@
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
+#include "shell/home.h"
 #include "shell/art.h"
 #include "shell/chrome.h"
 #include "shell/loaders.h"

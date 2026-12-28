@@ -742,9 +742,10 @@ Ordre de travail :
    2. ~~`rb->` → appels directs~~ (fait le 28/12 : 1 286 appels,
       −12,7 Ko de code, `widgets.c` et `grid.c` ne dépendent plus de
       `shell.c`) ;
-   3. les sept ensembles restés dans `shell.c` chez leur
-      propriétaire : compteurs, menu d'Up next, disque, Add Tracks,
-      lancement, panneaux, accueil ;
+   3. ~~les sept ensembles restés dans `shell.c` chez leur
+      propriétaire~~ (fait le 28/12 : `shell.c` passe de 3 327 à
+      2 011 lignes et de 148 à 69 exports ; CHANGES.md « Sept
+      ensembles sortent de `shell.c` ») ;
    4. une table des vues ;
    5. les trois redites qui se fusionnent par un paramètre.
    Sans scénario aujourd'hui : accueil, Now Playing, fabrication de

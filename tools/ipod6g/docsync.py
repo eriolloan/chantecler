@@ -213,8 +213,9 @@ def check(src):
                        f"{what} {name.split()[-1]}")
     if words:
         pats = "\n".join(words)
+        # a file not committed yet is a source too
         found = set(subprocess.run(
-            ["git", "-C", str(ROOT), "grep", "-owhIF", "-f", "-", "--",
+            ["git", "-C", str(ROOT), "grep", "--untracked", "-owhIF", "-f", "-", "--",
              *CODE, "tools", ":!*.md"],
             input=pats, capture_output=True, text=True).stdout.split())
         for w in sorted(words.keys() - found):

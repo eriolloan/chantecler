@@ -353,10 +353,11 @@ const char *db_rel(const char *path)
 /* the screen, the levels and the loaders: named by the file under test,
    not exercised by it */
 void toast_hide(void) {}
+/* queue.c's own when the test links that file: this one gives way */
+__attribute__((weak)) void qm_reset(void) {}
 bool load_column(struct column *c) { (void)c; return true; }
 bool db_blocked(void) { return false; }
 void select_row(struct column *c, int k) { (void)c; (void)k; }
-void qm_reset(void) {}
 void start_level(int d, const char *how) { (void)d; (void)how; }
 void reset_column(struct column *c, int d) { (void)c; (void)d; }
 void header_for(int d) { (void)d; }

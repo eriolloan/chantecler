@@ -24,7 +24,9 @@
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
+#include "shell/launch.h"
 #include "shell/art.h"
+#include "shell/drive.h"
 #include "shell/loaders.h"
 #include "shell/playlists.h"
 #include "shell/stats.h"
@@ -278,4 +280,26 @@ void queue_play(void)
     else
         playlist_start((q_first + qcol.sel) % q_amount, 0, 0);
     queue_show(false);
+}
+
+/* ---------- its menu ---------- */
+/* a long SELECT on one of its rows opens a menu beside it, as the
+   browser's does one level deeper; input.c fills and reads it, the loop
+   opens it over time (qm_p) */
+struct item qm_items[MENU_MAX];
+struct column qmcol;
+int qm_p;            /* 0..256, how far it is open, linear */
+int qm_from;
+unsigned long qm_t0;
+int qm_k;            /* the Up next row it is for */
+int qm_ep = -1;      /* its episode's database entry, -1 none */
+bool qm_ep_done;     /* that episode counts as played */
+
+/* Up next's menu, a row lifted, a rating being set: all let go */
+void qm_reset(void)
+{
+    ui.qm_open = ui.rate_edit = false;
+    if (lift.c == &qcol)
+        lift.c = NULL;
+    qm_p = 0;
 }

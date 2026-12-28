@@ -25,6 +25,8 @@
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
+#include "shell/home.h"
+#include "shell/addtracks.h"
 #include "shell/layout.h"
 #include "shell/art.h"
 #include "shell/widgets.h"

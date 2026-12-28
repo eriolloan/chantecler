@@ -101,9 +101,9 @@ Rules, each learned the hard way:
   `db_watch()` reloads it when the copy returns.
 - **`recent_sync()` runs only from the loop**, and only when no launch
   is waiting: it rereads a column mid-flight otherwise.
-- **The first sound gates the decodes**: `snd_req` holds cover
-  decoding back (`art_can`) until the track started, so the launch
-  never loses the disk to a cover.
+- **The first sound gates the decodes**: `snd_start()` holds cover
+  decoding back (`ui.art_hold`, read by `art_can`) until the track is
+  heard, so the launch never loses the disk to a cover.
 - **Budgeted steps**: long walks run in slices from the loop
   (`stor_walk(8000)`, `plf_step(8000)` and `queue_step(5000)`, in µs),
   never to completion. A step that may read the drive reads one thing
@@ -147,7 +147,7 @@ Rules, each learned the hard way:
    close Now Playing on one that failed (`launch_fail()`), run
    `recent_sync()` if a reload was owed, hand Now Playing to the
    core's track (`pend_watch()`), measure the press-to-sound time
-   (`snd_req` → `snd_log`) and release the hero cover's decode
+   (`snd_heard()`) and release the hero cover's decode
    (`art_poke()`).
 7. **Update** (`update()`: every tween and column advances to this
    frame's clock), then recompute `anim` with what that revealed (a
@@ -162,7 +162,7 @@ Rules, each learned the hard way:
    the resume's disk read (`resume_find()`).
 10. A pass over 100 ms is a freeze: `wd_note()` writes its line.
 
-The launch is one struct (`launch`, private to `shell.c`) whose
+The launch is one struct (`launch`, private to `launch.c`) whose
 `phase` says where it is: the loop owns `LP_IDLE` and `LP_ASKED`, the
 covers thread owns `LP_SENT` → `LP_BUSY` → `LP_RAN` or `LP_FAILED`,
 and hands back to `LP_ASKED` when a database commit is under way.
@@ -194,23 +194,31 @@ The modules by what they are for:
 
 | | Modules | Holds |
 |---|---|---|
-| Kernel | `shell.c` | `run()`, `setup()`, `show()` and `hide()`; the columns and their arenas, `load_column()`; the launch (`launch_ask()`); the settings panels' tables; the watchers; Add Tracks' store; the core's entries of `shell.h` |
+| Kernel | `shell.c` | `run()`, `setup()`, `show()` and `hide()`; the columns and their arenas, `load_column()`, their headers (`header_for()`); Music's Recent and the queue kept for it; the watchers; the core's entries of `shell.h` |
+| Playing | `launch.c`, `drive.c` | a press that plays (`launch_ask()`, `launch_job()`), its track until the core has it, the resume's (`resume_find()`); the drive's power for a background read (`disk_up()`) |
+| Settings | `prefs.c` | the panels' rows and the setting each is bound to (`panel_open()`, `prow_setting()`) |
 | Input | `input.c` | `handle()`: one button, offered down the precedence written above `struct shell_ui`; the context menus, Add Tracks, Up next's menu, home's entries |
 | Frame | `scene.c`, `layout.c` | the scene graph and its transitions (`go()`, `scene_capture()`, `draw_frame()`); where each level sits (`slot()`) |
-| Drawing | `widgets.c`, `chrome.c`, `rows.c`, `npdraw.c`, `home.c`, `grid.c` | the kit (`fill()`, `text()`, tweens); status bar, titles, toasts; rows and their column (`draw_column()`); Now Playing, Up next, the quick screen; home's menu and panels; its grid of covers |
-| Data | `loaders.c`, `playlists.c`, `genres.c`, `shows.c`, `queue.c`, `art.c` | a column's rows from the database (`load_tags()`), the podcasts' and books' walks; the playlists and making them; merged genres; played marks and home's two panels; Up next's rows; the covers and their thread |
+| Drawing | `widgets.c`, `chrome.c`, `rows.c`, `npdraw.c`, `home.c`, `grid.c` | the kit (`fill()`, `text()`, tweens); status bar, titles, toasts; rows and their column (`draw_column()`); Now Playing, Up next, the quick screen; home's menu and panels, their state and the walks that fill them (`sw_step()`); its grid of covers |
+| Data | `loaders.c`, `playlists.c`, `genres.c`, `shows.c`, `queue.c`, `addtracks.c`, `art.c` | a column's rows from the database (`load_tags()`), the podcasts' and books' walks; the playlists and making them; merged genres; played marks; Up next's rows and its menu's state; Add Tracks' store; the covers and their thread |
 | Views | `clock.c`, `diskuse.c`, `eq.c`, `trackinfo.c`, `legal.c`, `keyboard.c` | a screen of its own in place of the browser, `ui.view` its `V_*` |
 | Other screens | `langs.c`, `usbscreen.c` | the languages, a level of the browser; the full-screen states drawn for the core (USB, restart, charging) |
-| Measurement | `stats.c` | sessions, late frames, freezes, `write_log()` |
+| Measurement | `stats.c` | sessions, late frames, freezes, `write_log()`; the counters the logic writes (`snd_arm()`, `load_note()`) |
 
 What the graph says, and what follows from it:
 
-- **Splitting the file did not split the dependencies.** Every module
-  is on one cycle. `shell.c` is used by all the others and uses most
-  of them back: it is the kernel and, at once, the base everybody
-  links against (`rb`, `ui`, `cols`, `depth`, the arenas). `input.c`
-  and `scene.c` name nearly every screen. Only `widgets.c` is an API:
-  of the other files it uses `rb` alone.
+- **Splitting the file did not split the dependencies.** All but one
+  module are on one cycle. `shell.c` is used by nearly all the others
+  and uses most of them back: it is the kernel and, at once, the base
+  everybody links against (`ui`, `cols`, `depth`, the arenas).
+  `input.c` and `scene.c` name nearly every screen. Only `widgets.c`
+  is an API: it uses none of the other files.
+- **Taking a piece out of `shell.c` shows its edges, it does not
+  remove them.** The seven pieces moved on 28/12 halved what
+  `shell.c` exports (148 to 69) and what `input.c` takes from it (86
+  to 40), and freed `stats.c` of it; the graph as a whole counts more
+  edges for it (169 to 220), each one a dependency that was already
+  there, inside one file.
 - **The graph only loosens** (DECISIONS.md, 29). A function is
   `static` until a second file needs it; `deps.py check` refuses an
   export nobody uses, a new export, and a new dependency that closes

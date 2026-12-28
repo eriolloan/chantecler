@@ -694,6 +694,61 @@ Le champ **Portée** dit à qui la modification profite :
   des anciens écrans ; 18 fichiers morts restent compilés pour le
   simulateur.
 
+### Sept ensembles sortent de `shell.c`
+- **Portée** : interface. `apps/shell/` : `shell.c`, `stats.c`,
+  `queue.c`, `home.c`, `input.c`, `art.c` ; quatre modules nouveaux,
+  `drive.c`, `addtracks.c`, `launch.c`, `prefs.c`.
+- **Constat** (AUDIT2 §4.1) : `shell.c` exportait 148 symboles dont
+  76 pour un seul autre module. Ce n'était pas un socle mais sept
+  morceaux restés du mauvais côté du découpage ; `input.c` en tirait
+  86 symboles.
+- **Correction**, des déplacements à l'identique sauf mention :
+  - **compteurs** → `stats.c`, qui les lisait seul. Le chronométrage
+    d'un départ de son devient cinq fonctions (`snd_arm`, `snd_heard`,
+    `snd_drop`…) ; ce que la logique en fait (retenir les décodages,
+    `ui.art_hold`) reste chez elle, dans `snd_start()` ;
+  - **menu d'Up next** → `queue.c` ;
+  - **le disque** → `drive.c` : `disk_up`, `disk_for_user`,
+    `ram_coming` quittent `art.c`, où ils n'avaient rien d'une
+    pochette, et le réveil demandé au fil des pochettes devient
+    `drive_wake_job()` ;
+  - **Add Tracks** → `addtracks.c` ;
+  - **lancement et reprise** → `launch.c`, avec `resume_find()` pris à
+    `input.c`. La boucle n'ouvre plus la structure du lancement : elle
+    demande (`launch_ran`, `launch_asked`, `launch_noticed`) ;
+  - **panneaux de réglages** → `prefs.c` ;
+  - **état de l'accueil** et les passes qui remplissent ses panneaux
+    → `home.c`, qui ne faisait que dessiner.
+- **Trouvé en déplaçant** : `home_scan()` comptait les albums et les
+  artistes de la base (deux passes sur ses index) dans trois variables
+  que rien ne lisait. Retiré ; la ligne `home:` du relevé dit
+  « database state » là où elle disait « library counts ».
+- **Résultat** (`deps.py`) :
+
+  | | Avant | Après |
+  |---|---|---|
+  | `shell.c`, lignes | 3 327 | 2 011 |
+  | `shell.c`, exports | 148 | 69 |
+  | ce qu'`input.c` tire de `shell.c` | 86 | 40 |
+  | ce que `stats.c` tire de `shell.c` | 15 | 0 |
+  | modules | 25 | 29 |
+  | dépendances | 169 | 220 |
+  | paires mutuelles | 42 | 60 |
+
+  Les dépendances et les paires **montent** : chaque morceau sorti
+  montre des liens qui existaient déjà à l'intérieur d'un seul
+  fichier. 53 arêtes entrent dans `deps.base`, 2 en sortent
+  (`stats` → `shell`, `queue` → `art`). Le cliquet les a refusées,
+  je les ai bénies pour cette raison : aucune ne relie deux morceaux
+  de code qui ne se parlaient pas déjà.
+- **Tests** : `fake.c` garde un `qm_reset` faible, que `queue.c`
+  remplace quand le test le lie. 96 cas, onze scénarios sans nouvelle
+  référence.
+- **Outil** : `docsync.py` voit aussi les fichiers pas encore
+  committés (il refusait les noms d'un module nouveau).
+- **Reste** : Music › Recent et la file gardée pour lui, les en-têtes
+  des niveaux et les veilleurs sont toujours dans `shell.c`.
+
 ### La doc suit le code : carte des modules générée, noms tenus par la porte
 - **Portée** : `tools/ipod6g/docsync.py` (remplace `doccheck.py`),
   `MODULES.md` (nouveau, généré), `deps.py` (colonne Rôle),

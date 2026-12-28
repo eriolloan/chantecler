@@ -78,7 +78,11 @@
 #include "shell/trackinfo.h"
 #include "shell/usbscreen.h"
 #include "shell/shell_internal.h"
+#include "shell/prefs.h"
+#include "shell/launch.h"
+#include "shell/addtracks.h"
 #include "shell/art.h"
+#include "shell/drive.h"
 #include "shell/layout.h"
 #include "shell/loaders.h"
 #include "shell/playlists.h"
@@ -122,17 +126,6 @@ void boost(bool *up, bool on)
 #define SCROLL_TAU  75      /* ms, time constant of the list chasing its target */
 
 /* ---------- screen ---------- */
-/* the panels' walks, their slowest: one entry read, one walk's end
-   (lists read again), the begin of a walk, and a slice's reads past
-   the other kinds' files */
-unsigned long sw_entry_max, sw_done_max, sw_begin_max, sw_skip_max;
-
-bool art_decoding, dec_prev;     /* the loader is in a decode */
-/* time spent drawing covers in the last two frames */
-unsigned long us_art, art_prev;
-/* the slowest scene node of the frame being drawn */
-unsigned long node_worst_us;
-int node_worst_kind;
 
 /* a path's last part; the whole of it without a slash: a track being
    loaded has an empty path for a moment (a NULL + 1 crashed Now Playing
@@ -142,77 +135,6 @@ const char *leaf_name(const char *path)
     const char *sl = strrchr(path, '/');
     return sl ? sl + 1 : path;
 }
-
-/* the pod/book panels walk every filename in the database: disk reads
-   entry by entry even with the database in RAM, seconds when the drive
-   is busy behind the streaming queue (3-6 s measured on device). Owed
-   walks go a slice per pass (sw_step). */
-unsigned scans_owed;
-/* the drive asked of the loader thread, for a read the loop owes
-   (disk_up) or for the user who has just come back (disk_for_user), and
-   how often each since boot; the simulator's has no power state */
-#ifndef SIMULATOR
-unsigned char disk_wake_want;
-#endif
-int disk_wakes[2];
-/* from building a queue in silence to hearing it: the first buffering
-   competes with whatever holds the disk (the boot update scan held it
-   ~2 s on device before it learnt to pause) */
-static long snd_req;        /* tick of the build; 0: nothing armed */
-int snd_n;
-static unsigned long snd_last_ms;
-/* [SND_SILENCE] from silence, [SND_OVER] over a playing track: the core
-   empties a 49 MB buffer before it refills, so one start is dearer than
-   the other by construction. A single ceiling over both says nothing */
-unsigned long snd_max_ms[2];
-static unsigned long launch_last_ms;
-unsigned long launch_max_ms[2];     /* the queue made and started */
-/* each start, the last ones kept: the last and the slowest alone do not
-   tell a start from silence from one over a track, the drive up or down */
-#define SND_KEPT 12
-static struct snd_start {
-    unsigned short up_s, ms, pass_ms;
-    char how;               /* 'l'aunch, 'q'ueue made in the press, 'r'esume */
-    bool over, disk;        /* a track played, the drive was up, as it began */
-} snd_log[SND_KEPT], snd_now;
-
-/* the journal's sound and launch paragraphs: their counters are the
-   shell's own, the file they go in is art_log's */
-void sound_log(int fd)
-{
-    if (snd_n)
-        fdprintf(fd, "sound: %d starts, the press or the silence to the first sample: "
-                     "last %lu ms, max %lu ms from silence, %lu ms over a track\n",
-                     snd_n, snd_last_ms, snd_max_ms[SND_SILENCE], snd_max_ms[SND_OVER]);
-    for (int i = MAX(0, snd_n - SND_KEPT); i < snd_n; i++)
-    {
-        const struct snd_start *s = &snd_log[i % SND_KEPT];
-        fdprintf(fd, "  up=%us %s %s, drive %s: %u ms", s->up_s,
-                     s->how == 'l' ? "launch" : s->how == 'r' ? "resume" : "queue",
-                     s->over ? "over a track" : "from silence",
-                     s->disk ? "up" : "down", s->ms);
-        if (s->pass_ms)
-            fdprintf(fd, ", its pass %u ms", s->pass_ms);
-        fdprintf(fd, "\n");
-    }
-    if (launch_max_ms[SND_SILENCE] || launch_max_ms[SND_OVER])
-        fdprintf(fd, "launch: the queue made and its track started under the opening: "
-                     "last %lu ms, max %lu ms from silence, %lu ms over a track\n",
-                     launch_last_ms, launch_max_ms[SND_SILENCE], launch_max_ms[SND_OVER]);
-}
-
-static void snd_arm(char how)
-{
-    snd_req = current_tick;
-    ui.art_hold = true;         /* the first buffering has the drive */
-    snd_now.how = how;
-    snd_now.up_s = snd_req / HZ;
-    snd_now.over = mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING;
-    snd_now.disk = storage_disk_is_active();
-    launch_last_ms = 0;
-}
-
-
 
 /* ---------- data ---------- */
 /* four of lists, and a context menu one deeper than the last */
@@ -234,140 +156,13 @@ static const char *const root_ctx[] = { "by artist", "by album", "by genre",
 /* ---------- context menus ---------- */
 #define MENU_SEP_H  9
 struct item menu_items[MENU_MAX];    /* the browser's menu */
-struct item qm_items[MENU_MAX];      /* Up next's */
-struct column qmcol;
-int qm_p;            /* 0..256, how far it is open, linear */
-int qm_from;
-unsigned long qm_t0;
-int qm_k;            /* the Up next row it is for */
-int qm_ep = -1;      /* its episode's database entry, -1 none */
-
-/* Up next's menu, a row lifted, a rating being set: all let go */
-void qm_reset(void)
-{
-    ui.qm_open = ui.rate_edit = false;
-    if (lift.c == &qcol)
-        lift.c = NULL;
-    qm_p = 0;
-}
-
-bool qm_ep_done;     /* that episode counts as played */
 struct liftrow lift;
 int rate_v;          /* 0..10, half stars */
 
-/* ---------- home ---------- */
-const char *const home_names[H_COUNT] = {
-    "Now Playing", "Music", "Podcasts", "Audiobooks", "Playlists", "Settings",
-};
-struct column hcol;              /* the home menu */
-struct item home_items[H_COUNT];
-int home_ent[H_COUNT];           /* row -> entry: Now Playing drops out
-                                           when nothing plays nor can resume */
-bool resume_ok;
-bool resume_pending, resume_scan;
-char resume_path[MAX_PATH];
-uint32_t resume_key, resume_show;
-struct mp3entry resume_id3;     /* its tags, valid with resume_ok */
-static int lib_albums, lib_artists, lib_tracks;
 int n_playlists;
-struct podpanel pod;
-struct bookpanel bk;
 char pod_art_path[MAX_PATH];     /* an episode of the show listed */
 const char *soon_ctx, *soon_count;   /* what an empty page says */
 bool soon_db;    /* Podcasts' or Audiobooks' list waits on the database */
-
-#define PR_HEAD(l)      { P_HEADER, (l), NULL, 0, false }
-#define PR_SET(l, f)    { P_SETTING, (l), NULL, offsetof(struct user_settings, f), false }
-#define PR_LINK(l)      { P_LINK, (l), NULL, 0, false }
-#define PR_INFO(t, id)  { P_INFO, -1, (t), (id), false }
-static const struct prow sound_rows[] = {
-    PR_LINK(LANG_EQUALIZER),
-    { P_PANEL, -1, "Audio Effects", PANEL_FX, false },
-    /* ReplayGain in one switch: replaygain_type's row */
-    { P_SETTING, -1, "Normalize Volume", offsetof(struct user_settings, replaygain_settings.type), false },
-    PR_HEAD(LANG_HEADPHONES),
-    PR_SET(LANG_HEADPHONE_PLUG_RESUME, unplug_resume),
-    PR_SET(LANG_VOLUME_LIMIT, volume_limit),
-};
-/* Sound's Audio Effects, a panel of its own; Volume Leveling is the
-   compressor's settings at once, under its threshold's offset */
-const struct prow fx_rows[FX_ROWS_N] = {
-    { P_SETTING, -1, "Stereo Width", offsetof(struct user_settings, stereo_width), false },
-    { P_SETTING, -1, "Surround", offsetof(struct user_settings, surround_enabled), false },
-    { P_SETTING, -1, "Bass Depth", offsetof(struct user_settings, pbe), true },
-    { P_SETTING, -1, "Ear Fatigue Reduction", offsetof(struct user_settings, afr_enabled), false },
-    { P_SETTING, -1, "Volume Leveling",
-      offsetof(struct user_settings, compressor_settings.threshold), true },
-};
-static const struct prow display_rows[] = {
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-    PR_SET(LANG_BRIGHTNESS, brightness),
-#endif
-    PR_SET(LANG_BACKLIGHT, backlight_timeout),
-    { P_SETTING, -1, "Scrolling Text", offsetof(struct user_settings, shell_scroll), false },
-    PR_HEAD(LANG_SHELL_THEME),
-    PR_SET(LANG_SHELL_STYLE, shell_theme),
-    PR_SET(LANG_ACCENT_COLOUR, shell_accent),   /* the theme's own only */
-    PR_SET(LANG_COLORWAY, shell_affiche_cw),
-    PR_SET(LANG_COLORWAY, shell_ludique_cw),
-    PR_SET(LANG_APPEARANCE, shell_appearance),
-    PR_SET(LANG_DARK_FROM, shell_dark_from),    /* auto's only */
-    PR_SET(LANG_LIGHT_FROM, shell_light_from),
-};
-static const struct prow general_rows[] = {
-    PR_SET(LANG_POWEROFF_IDLE, poweroff),
-#ifdef HAVE_HARDWARE_CLICK
-    { P_SETTING, LANG_KEYCLICK_HARDWARE, "Wheel Clicks",
-      offsetof(struct user_settings, keyclick_hardware), false },
-#endif
-    { P_HEADER, -1, "Collections", 0, false },
-    PR_SET(LANG_TAGCACHE_AUTOUPDATE, tagcache_autoupdate),
-    { P_ACTION, -1, "Update Library", ACT_UPDATE, false },
-    { P_ACTION, -1, "Rebuild Library", ACT_REBUILD, false },
-    { P_HEADER, -1, "System", 0, false },
-    PR_LINK(LANG_TIME_MENU),
-    PR_LINK(LANG_LANGUAGE),
-#if BATTERY_CAPACITY_INC > 0
-    { P_PANEL, -1, "Battery", PANEL_BATTERY, false },
-#else
-    PR_INFO("Battery", INFO_BATTERY),
-#endif
-    PR_INFO("Storage", INFO_STORAGE),
-    PR_HEAD(LANG_ABOUT),
-    PR_INFO("Version", INFO_VERSION),
-    PR_LINK(LANG_LEGAL_NOTICES),
-};
-#if BATTERY_CAPACITY_INC > 0
-/* General's Battery, a panel of its own, its charge under the title: the
-   capacity a swapped battery needs for its level and time left to hold,
-   shown once the switch says one is in */
-const struct prow battery_rows[BATTERY_ROWS_N] = {
-    { P_SETTING, -1, "Bigger Battery Installed", OFF_BIG_BATT, false },
-    { P_SETTING, LANG_BATTERY_CAPACITY, "Capacity",
-      offsetof(struct user_settings, battery_capacity), false },
-};
-bool big_batt;   /* the switch, read from the capacity on the way in */
-#endif
-/* the core's System screen, in its order: no rows, a core screen */
-const struct pcat pcats[NPCATS_] = {
-    { LANG_SOUND,       sound_rows,   ARRAYLEN(sound_rows) },
-    { LANG_DISPLAY,     display_rows, ARRAYLEN(display_rows) },
-    { LANG_GENERAL,     general_rows, ARRAYLEN(general_rows) },
-};
-struct item pcat_items[NPCATS];
-/* the categories' names, the core's strings: read again when a language
-   loads, the old ones gone with the old language */
-void pcat_names(void)
-{
-    for (int i = 0; i < NPCATS; i++)
-    {
-        pcat_items[i].name = (const char *)str(pcats[i].lang);
-        pcat_items[i].fit_w = -1;
-    }
-}
-struct pstate pst[2];
-int edit_p;          /* 0..256, row opening while the slider has the wheel */
-struct tween tw_edit;    /* edit_p, sampled once a frame */
 
 void *arena_items(struct arena *a, size_t n)
 {
@@ -417,165 +212,6 @@ bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n)
 {
     return tcs->idx_id >= 0 && tagcache_retrieve(tcs, tcs->idx_id, tag, buf, n)
            && buf[0] && buf[0] != '<';
-}
-
-
-
-
-struct addtrk addt;
-
-/* level 1's more: a playlist's tracks, some 160 bytes each; Add Tracks'
-   picks while the library is browsed for them */
-
-bool addt_on(void) { return addt.on; }
-
-int at_find(const char *file)
-{
-    uint32_t h = path_hash(db_rel(file));
-    for (unsigned s = h & (AT_SLOTS - 1); addt.slot[s] >= 0; s = (s + 1) & (AT_SLOTS - 1))
-    {
-        const struct asel *e = &addt.e[addt.slot[s]];
-        if (e->h == h && e->file && !strcasecmp(db_rel(e->file), db_rel(file)))
-            return addt.slot[s];
-    }
-    return -1;
-}
-
-static void at_slot(int i)
-{
-    unsigned s = addt.e[i].h & (AT_SLOTS - 1);
-    while (addt.slot[s] >= 0)
-        s = (s + 1) & (AT_SLOTS - 1);
-    addt.slot[s] = i;
-}
-
-void at_index(void)
-{
-    memset(addt.slot, 0xff, sizeof(addt.slot));
-    for (int i = 0; i < addt.n; i++)
-        at_slot(i);
-}
-
-/* the count kept for a row, made when it has none; full, they all go */
-struct acnt *at_cnt(uint32_t id)
-{
-    for (int pass = 0; pass < 2; pass++)
-    {
-        unsigned s = id % AT_CNTS;
-        for (int i = 0; i < AT_CNTS; i++, s = (s + 1) % AT_CNTS)
-        {
-            if (!addt.cnt[s].id)
-                addt.cnt[s].id = id;
-            if (addt.cnt[s].id == id)
-                return &addt.cnt[s];
-        }
-        memset(addt.cnt, 0, sizeof(addt.cnt));
-    }
-    return NULL;
-}
-
-/* what names row k among the rows that hold tracks; 0, it holds none */
-uint32_t at_cid(const struct column *c, int k)
-{
-    int t = c->kind == K_ARTISTS ? 1 : c->kind == K_ALBUMS ? 2 : c->kind == K_GENRES ? 3 : 0;
-    if (!t)
-        return 0;
-    return (path_hash(c->items[k].name) ^ (uint32_t)c->items[k].seek * 2654435761u) * 4 + t;
-}
-
-/* false: no room for one more */
-bool at_add(const char *file)
-{
-    if (at_find(file) >= 0)
-        return true;
-    size_t len = strlen(file) + 1;
-    if (addt.n >= PL_TRACKS
-        || (addt.n + 1) * sizeof(struct asel) + addt.str_used + len > PLTRACKS_MEM)
-        return false;
-    addt.str_used += len;
-    char *s = (char *)addt.e + PLTRACKS_MEM - addt.str_used;
-    memcpy(s, file, len);
-    addt.e[addt.n] = (struct asel){ path_hash(db_rel(file)), s };
-    at_slot(addt.n++);
-    addt.gen++;
-    return true;
-}
-
-/* one out: its place stays, empty, until at_pack() closes them all up */
-void at_drop(int i)
-{
-    addt.e[i].file = NULL;
-    addt.gen++;
-}
-
-void at_pack(void)
-{
-    int n = 0;
-    for (int i = 0; i < addt.n; i++)
-        if (addt.e[i].file)
-            addt.e[n++] = addt.e[i];
-    addt.n = n;
-    at_index();
-}
-
-const char *at_file(int i) { return addt.e[i].file; }
-
-
-/* ---------- Add Tracks: the selection listed ---------- */
-/* Review Selection lists the tracks checked, in the order they were. The
-   rows point at the picker's own paths, which stand while it is open, and
-   are named a block at a time as they show, as the queue's rows are: one
-   database pass a block, and the names made so far go when the memory
-   runs short. */
-#define RV_BLOCK    32
-#define RV_ROW_STR  512     /* a row's name, title and artist, at most */
-void review_fill(struct column *c, int k)
-{
-    struct arena *a = c->ar;
-    if (a->size - a->items_used - a->str_used < RV_BLOCK * RV_ROW_STR)
-    {
-        for (int i = 0; i < c->count; i++)
-        {
-            struct item *it = &c->items[i];
-            it->name = it->sub = NULL;
-            it->fit_w = it->sfit_w = 0;
-        }
-        a->str_used = 0;
-    }
-    int b0 = MAX(k - RV_BLOCK / 2, 0), b1 = MIN(b0 + RV_BLOCK, c->count), n = 0;
-    for (int i = b0; i < b1; i++)
-    {
-        struct item *it = &c->items[i];
-        if (it->name)
-            continue;
-        it->name = pl_pretty(a, it->file);
-        pl_hs[n++] = (struct plhash){ path_hash(db_rel(it->file)), i };
-    }
-    db_col = c;
-    db_pass(n, pltrack_path, pltrack_hit);
-}
-
-/* the rows for what is checked; false when nothing is */
-bool load_review(struct column *c)
-{
-    struct arena *a = c->ar;
-    a->items_used = a->str_used = 0;
-    c->items = (struct item *)(void *)a->base;
-    c->count = 0;
-    c->two = true;
-    for (int i = 0; i < addt.n; i++)
-    {
-        const char *file = at_file(i);
-        struct item *it = file ? arena_items(a, 1) : NULL;
-        if (!file)
-            continue;
-        if (!it)
-            break;
-        memset(it, 0, sizeof(*it));
-        it->file = file;
-        c->count++;
-    }
-    return c->count > 0;
 }
 
 /* ---------- Music › Recent ---------- */
@@ -631,7 +267,6 @@ static void pq_second_from_file(struct pqinfo *q)
 void col_place(struct column *c, int s);
 void header_for(int d);
 bool load_column(struct column *c);
-static void launch_settle(void);
 
 /* Recent's lists are to be read again (recent_sync), by the loop: the
    queue may have been replaced on the loader's thread, which leaves the
@@ -744,15 +379,15 @@ bool pq_read(struct pqinfo *q)
    writes and a launch waits 0.6-3 s behind it (measured on device), and
    a playlist's file borrows the audio buffer, which restarts and
    rebuffers it. */
-static int queue_new(const char *dir, const char *file)
+int queue_new(const char *dir, const char *file)
 {
     struct pqinfo q;
     bool keep = pq_capture(&q);
     if (audio_status() & AUDIO_STATUS_PLAY)
         audio_stop();
-    if (!snd_req
+    if (!snd_armed()
         && mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
-        snd_arm('q');
+        snd_start('q');
     int r = playlist_create(dir, file);
     if (r != -1 && keep && file_exists(PLAYLIST_CONTROL_FILE ".old"))
     {
@@ -902,28 +537,6 @@ static bool load_recent(struct column *c)
     return c->count > 0;
 }
 
-/* the slowest load of each kind of list, the drive up as it began and
-   down: a load that reads the drive holds its button press for the read,
-   and for the drive's wake when it was down (0.85 s measured on device) */
-static struct { int n; unsigned long up_us, down_us; } loadstats[K_LANGS + 1];
-static const char *const load_names[K_LANGS + 1] = {
-    [K_ROOT] = "recent", [K_ARTISTS] = "artists", [K_ALBUMS] = "albums",
-    [K_GENRES] = "genres", [K_TRACKS] = "tracks", [K_SHOWS] = "shows",
-    [K_EPISODES] = "episodes", [K_PLAYLISTS] = "playlists",
-    [K_PLTRACKS] = "playlist tracks", [K_BOOKS] = "books", [K_CHAPTERS] = "chapters",
-};
-
-/* the journal's list-loads paragraph, likewise */
-void loads_log(int fd)
-{
-    fdprintf(fd, "list loads, slowest ms with the drive up / down as they began (loads):");
-    for (int k = 0; k <= K_LANGS; k++)
-        if (loadstats[k].n && load_names[k])
-            fdprintf(fd, " %s %lu.%lu / %lu.%lu (%d);", load_names[k],
-                         MS(loadstats[k].up_us), MS(loadstats[k].down_us), loadstats[k].n);
-    fdprintf(fd, "\n");
-}
-
 /* the art loader prefetches from the list on screen: not while it is
    half built, which it is while the database reads yield */
 
@@ -934,7 +547,6 @@ void loads_log(int fd)
    commit waits, the search stays in RAM.) Such a column waits empty
    instead, and db_watch redoes it the moment the copy is back. */
 static bool db_cols_wait;
-int db_defers;              /* for the journal */
 
 bool db_blocked(void)
 {
@@ -974,12 +586,7 @@ bool load_column(struct column *c)
             : c->kind == K_PLAYLISTS ? load_playlists(c)
             : c->kind == K_PLTRACKS ? load_pltracks(c) : load_tags(c);
     cols_busy = false;
-    int k = c->recent ? K_ROOT : c->kind;
-    unsigned long us = NOW_US() - t0;
-    unsigned long *max = up ? &loadstats[k].up_us : &loadstats[k].down_us;
-    loadstats[k].n++;
-    if (us > *max)
-        *max = us;
+    load_note(c->recent ? K_ROOT : c->kind, up, NOW_US() - t0);
     if (c->kind == K_PLTRACKS && db_blocked())
     {
         c->stale = true;        /* its titles are owed, its rows are there */
@@ -987,29 +594,6 @@ bool load_column(struct column *c)
         db_defers++;
     }
     return ok;
-}
-
-/* ---------- settings ---------- */
-const char *prow_label(const struct prow *p)
-{
-    return p->text ? p->text : (const char *)str(p->lang);
-}
-
-bool set_is(const struct settings_list *s, uint32_t f) { return (s->flags & f) == f; }
-/* int and sound settings slide; bools switch; the rest show their value */
-static bool set_slides(const struct settings_list *s)
-{
-    return set_is(s, F_INT_SETTING) || set_is(s, F_T_SOUND);
-}
-
-bool row_slides(const struct prow *p, const struct settings_list *s)
-{
-    return p->kind == P_SETTING && !p->steps && set_slides(s);
-}
-
-bool panel_slider(const struct column *c, int k)
-{
-    return c->kind == K_PANEL && row_slides(&c->ps->rows[k], c->ps->set[k]);
 }
 
 /* ---------- rows ---------- */
@@ -1398,41 +982,6 @@ static bool wait_shown;     /* a wait drawn over the frame: the next one clears 
 bool charge_go;          /* turned off with power in: the charging screen */
 long charge_toast_at;    /* tick: power came in, the toast if no host takes it */
 
-/* the volume limit, a custom setting in the core: an int one here, so it
-   slides, worded in the volume overlay's percent; none at the top */
-static const char *vlim_format(char *buf, size_t size, int v, const char *unit)
-{
-    (void)unit;
-    if (v >= sound_max(SOUND_VOLUME))
-        return str(LANG_OFF);
-    snprintf(buf, size, "%d%%", vol_pct(v));
-    return buf;
-}
-
-/* a limit below the volume brings the volume down to it at once */
-static void vlim_apply(int v)
-{
-    (void)v;
-    sound_set(SOUND_VOLUME, global_status.volume);
-}
-
-static const struct settings_list *vlim_setting(void)
-{
-    static struct int_setting info = {
-        .option_callback = vlim_apply, .formatter = vlim_format,
-    };
-    static struct settings_list s = {
-        .flags = F_INT_SETTING | F_T_INT | F_NO_WRAP,
-        .lang_id = LANG_VOLUME_LIMIT,
-        .int_setting = &info,
-    };
-    info.step = 1;          /* the wheel's step on the volume too */
-    info.min = sound_min(SOUND_VOLUME);
-    info.max = sound_max(SOUND_VOLUME);
-    s.setting = &global_settings.volume_limit;
-    return &s;
-}
-
 /* ---------- audio effects ---------- */
 /* The analog volume makes up for the DSP's cuts ahead of its boosts
    (dsp_makeup): down at once, up once the audio already in the buffer, cut
@@ -1479,242 +1028,6 @@ static void low_latency(bool on)
     }
 }
 
-/* the settings of Audio Effects the core words or applies otherwise: an
-   int one each here, with its own words and callback */
-static const struct settings_list *own_int(struct settings_list *s, struct int_setting *i,
-                                           int *v, int min, int max, int step,
-                                           const char *(*fmt)(char *, size_t, int, const char *),
-                                           void (*cb)(int))
-{
-    i->min = min;
-    i->max = max;
-    i->step = step;
-    i->formatter = fmt;
-    i->option_callback = cb;
-    s->flags = F_INT_SETTING | F_T_INT;
-    s->int_setting = i;
-    s->setting = v;
-    return s;
-}
-
-/* Stereo Width: 100 % is the record as it is */
-static const char *sw_format(char *buf, size_t size, int v, const char *unit)
-{
-    (void)unit;
-    if (v == 100)
-        return "Normal";
-    snprintf(buf, size, "%d%%", v);
-    return buf;
-}
-static void sw_apply(int v) { sound_set(SOUND_STEREO_WIDTH, v); }
-
-/* Bass Depth, the core's bass enhancement, in its four steps */
-static const char *pct_off_format(char *buf, size_t size, int v, const char *unit)
-{
-    (void)unit;
-    if (!v)
-        return str(LANG_OFF);
-    snprintf(buf, size, "%d%%", v);
-    return buf;
-}
-static void pbe_set(int v)
-{
-    dsp_pbe_enable(v);
-    makeup_to(dsp_makeup());
-}
-
-/* Volume Leveling: the compressor in three strengths, with a soft knee and
-   its make-up gain, so quiet passages rise as loud ones come down;
-   compressor settings set elsewhere are Custom */
-enum { LV_OFF, LV_LIGHT, LV_MEDIUM, LV_STRONG, LV_CUSTOM };
-static const char *const lv_name[] = { "Off", "Light", "Medium", "Strong", "Custom" };
-static const signed char lv_threshold[] = { 0, -6, -12, -18 };   /* dB */
-static const signed char lv_ratio[] = { 0, 0, 1, 2 };           /* 2:1, 4:1, 6:1 */
-static int lv;
-
-static int lv_current(void)
-{
-    const struct compressor_settings *c = &global_settings.compressor_settings;
-    if (!c->threshold)
-        return LV_OFF;
-    for (int l = LV_LIGHT; l <= LV_STRONG; l++)
-        if (c->threshold == lv_threshold[l] && c->ratio == lv_ratio[l] && c->knee == 1
-            && c->makeup_gain == 1 && c->attack_time == 5 && c->release_time == 500)
-            return l;
-    return LV_CUSTOM;
-}
-
-static const char *lv_format(char *buf, size_t size, int v, const char *unit)
-{
-    (void)buf; (void)size; (void)unit;
-    return lv_name[clampi(v, 0, LV_CUSTOM)];
-}
-
-static void lv_set(int v)
-{
-    if (v > LV_STRONG)
-        return;
-    struct compressor_settings *c = &global_settings.compressor_settings;
-    c->threshold = lv_threshold[v];
-    if (v)
-    {
-        c->ratio = lv_ratio[v];
-        c->knee = 1;
-        c->makeup_gain = 1;
-        c->attack_time = 5;
-        c->release_time = 500;
-    }
-    dsp_set_compressor(c);
-}
-
-/* Normalize Volume: ReplayGain, by album, by track when shuffled, kept from
-   clipping; or off */
-static bool sc;
-
-static void sc_set(bool on)
-{
-    struct replaygain_settings *r = &global_settings.replaygain_settings;
-    r->type = on ? REPLAYGAIN_SHUFFLE : REPLAYGAIN_OFF;
-    r->noclip = true;
-    replaygain_update();
-}
-
-#if BATTERY_CAPACITY_INC > 0
-/* the switch off: the stock battery's capacity again, applied as its own
-   row would */
-static void big_batt_set(bool on)
-{
-    if (on)
-        return;
-    struct user_settings *gs = &global_settings;
-    const struct settings_list *s = find_setting(&gs->battery_capacity);
-    gs->battery_capacity = BATTERY_CAPACITY_DEFAULT;
-    if (s && s->int_setting->option_callback)
-        s->int_setting->option_callback(gs->battery_capacity);
-}
-#endif
-
-/* a row's setting: the core's, or one of those above */
-const struct settings_list *prow_setting(const struct prow *p)
-{
-    static struct settings_list ss[3];
-    static struct int_setting si[3];
-    struct user_settings *gs = &global_settings;
-    if (p->off == offsetof(struct user_settings, volume_limit))
-        return vlim_setting();
-    if (p->off == offsetof(struct user_settings, stereo_width))
-        return own_int(&ss[0], &si[0], &gs->stereo_width, 0, 250, 5, sw_format, sw_apply);
-    if (p->off == offsetof(struct user_settings, pbe))
-        return own_int(&ss[1], &si[1], &gs->pbe, 0, 100, 25, pct_off_format, pbe_set);
-    if (p->off == offsetof(struct user_settings, compressor_settings.threshold))
-    {
-        lv = lv_current();
-        return own_int(&ss[2], &si[2], &lv, LV_OFF, LV_STRONG, 1, lv_format, lv_set);
-    }
-#if BATTERY_CAPACITY_INC > 0
-    if (p->off == OFF_BIG_BATT)
-    {
-        static struct settings_list s;
-        static struct bool_setting b = { big_batt_set, LANG_ON, LANG_OFF, NULL };
-        s.flags = F_BOOL_SETTING | F_T_BOOL;
-        s.bool_setting = &b;
-        s.setting = &big_batt;
-        return &s;
-    }
-#endif
-    if (p->off == offsetof(struct user_settings, replaygain_settings.type))
-    {
-        static struct settings_list s;
-        static struct bool_setting b = { sc_set, LANG_ON, LANG_OFF, NULL };
-        sc = gs->replaygain_settings.type != REPLAYGAIN_OFF;
-        s.flags = F_BOOL_SETTING | F_T_BOOL;
-        s.bool_setting = &b;
-        s.setting = &sc;
-        return &s;
-    }
-    return find_setting((char *)gs + p->off);
-}
-
-/* the wheel steps a value either way and stops at its ends (SELECT steps
-   it to the next, the first after the last); turned fast (notches > 1), a
-   long range (Battery Capacity) takes several steps, up to a thirtieth of
-   it */
-void setting_step(const struct settings_list *s, int dir, int notches)
-{
-    if (set_is(s, F_INT_SETTING))
-    {
-        int count = 1, val = 0;
-        get_setting_info_for_bar(s, 0, &count, &val);
-        for (int i = MIN(notches, MAX(1, count / 30)); i > 0; i--)
-            panel_step_setting(s, dir);
-    }
-    else if (set_is(s, F_CHOICE_SETTING))
-    {
-        int *v = s->setting;
-        int n = clampi(*v + dir, 0, s->choice_setting->count - 1);
-        if (n == *v)
-            return;
-        *v = n;
-        if (s->choice_setting->option_callback)
-            s->choice_setting->option_callback(n);
-    }
-}
-
-/* auto's hours only with auto, a theme's colours only with that theme */
-static bool prow_wanted(const struct prow *p)
-{
-    const struct user_settings *gs = &global_settings;
-    if (p->kind != P_SETTING)
-        return true;
-    if (p->off == offsetof(struct user_settings, shell_dark_from)
-        || p->off == offsetof(struct user_settings, shell_light_from))
-        return gs->shell_appearance == 2;
-    if (p->off == offsetof(struct user_settings, shell_accent))
-        return gs->shell_theme == TH_PLAT;
-    if (p->off == offsetof(struct user_settings, shell_affiche_cw))
-        return gs->shell_theme == TH_AFFICHE;
-    if (p->off == offsetof(struct user_settings, shell_ludique_cw))
-        return gs->shell_theme == TH_LUDIQUE;
-#if BATTERY_CAPACITY_INC > 0
-    if (p->off == offsetof(struct user_settings, battery_capacity))
-        return big_batt;
-#endif
-    return true;
-}
-
-/* a panel opens with its first row selected: a settings category's, or
-   Audio Effects over Sound's */
-void panel_open(struct column *n, const struct prow *src, int nsrc, struct pstate *ps)
-{
-    n->kind = K_PANEL;
-    n->ps = ps;
-    ps->src = src;
-    ps->nsrc = nsrc;
-    if (src == general_rows)
-    {
-        sector_t size, free;
-        volume_size(IF_MV(0,) &size, &free);
-        info_size_kib = size;
-        info_free_kib = free;
-    }
-    n->count = 0;
-    for (int i = 0; i < nsrc && n->count < PROWS_MAX; i++)
-        if (prow_wanted(&src[i]))
-            ps->rows[n->count++] = src[i];
-    n->items = ps->items;
-    for (int i = 0; i < n->count; i++)
-    {
-        memset(&ps->items[i], 0, sizeof(ps->items[i]));
-        ps->items[i].name = prow_label(&ps->rows[i]);
-        ps->set[i] = ps->rows[i].kind != P_SETTING ? NULL : prow_setting(&ps->rows[i]);
-    }
-    int s = 0;
-    while (s < n->count - 1 && ps->rows[s].kind == P_HEADER)
-        s++;
-    n->sel = n->open_row = s;
-    n->pos = s * 256;
-}
-
 void col_place(struct column *c, int s)
 {
     c->sel = c->open_row = s;
@@ -1750,330 +1063,6 @@ void load_keep(struct column *c)
 }
 
 /* the podcast columns read again */
-
-void np_toggle(bool open);
-
-/* a launch a press asked for, run by the covers' thread while Now
-   Playing opens over the list (launch_job): stopping what plays waits
-   its fade out, 0.4 s, and making the queue writes the disk, behind its
-   wake when it is down: 0.5 to 1.1 s of a press with nothing moving,
-   measured on device, were it run in the press. Run once the opening
-   was over, as it was first, the opening's 430-460 ms came before the
-   first sound. */
-/* the launch's phase; kind stays the job's data. The loop owns ASKED
-   and IDLE; the covers' thread owns SENT -> BUSY -> RAN or FAILED, and
-   hands back to ASKED when a database commit is under way. Same
-   cross-thread contract as the flags it replaces: single-word writes,
-   one owner per transition. */
-enum { LP_IDLE, LP_ASKED, LP_SENT, LP_BUSY, LP_RAN, LP_FAILED };
-static struct {
-    int kind;
-    const struct column *c; /* LA_LIST, LA_BOOK: its tracks are the queue */
-    bool one;               /* its first file alone: a book of one file */
-    int idx;                /* the queue's track to start */
-    long el, off;           /* from el ms and byte off; 0, 0: where the
-                               core resumes it */
-    long ran;               /* the tick it ran at; 0: still to run */
-    int phase;              /* LP_*: where it is */
-    bool seen;              /* the loop noticed it finished */
-} launch;
-
-/* its track, which Now Playing shows from the press on: the queue is not
-   made yet and the one it replaces still plays, then the core has no
-   tags until it has read the file. Until the playing track is that one. */
-struct mp3entry pend_id3;
-uint32_t pend_key, pend_show;
-bool pend_on;
-
-struct mp3entry *shown_id3(void)
-{
-    return pend_on ? &pend_id3 : playing_id3();
-}
-
-/* the queue a launch plays: a playlist is the file itself, loaded as the
-   core loads it, its rows are its tracks; else c's tracks, or its first */
-static bool queue_build(int kind, const struct column *c, bool one)
-{
-    if (kind == LA_PLFILE)
-    {
-        static char dir[MAX_PATH];
-        strlcpy(dir, pl_file, sizeof(dir));
-        char *sl = strrchr(dir, '/');
-        *sl = '\0';
-        return queue_new(dir[0] ? dir : "/", sl + 1) != -1;
-    }
-    if (queue_new(NULL, NULL) != 0)
-        return false;
-    for (int i = 0; i < (one ? 1 : c->count); i++)
-        if (!rc_prev(c, i))     /* Recent's queue row holds no track of its own */
-            playlist_insert_track(NULL, c->items[i].file, PLAYLIST_INSERT_LAST,
-                                      false, false);
-    playlist_sync(NULL);
-    return true;
-}
-
-static bool launch_waiting(void)
-{
-    return launch.phase == LP_ASKED || launch.phase == LP_SENT
-        || launch.phase == LP_BUSY;
-}
-
-void launch_cancel(void)
-{
-    launch.kind = LA_NONE;
-    launch.phase = LP_IDLE;
-    pend_on = false;
-}
-
-/* the launch asked for: the queue made, its track started. Both are
-   synchronous (the fade out, the disk, the core's start: 660 ms seen). */
-static void launch_do(void)
-{
-    if (queue_build(launch.kind, launch.c, launch.one))
-    {
-        playlist_start(launch.idx, launch.el, launch.off);
-        launch.phase = LP_RAN;
-    }
-    else
-        launch.phase = LP_FAILED;
-    launch.ran = current_tick | 1;
-}
-
-/* the covers' thread runs it, at the interface's priority: at its own
-   the opening's frames would pass it over */
-bool launch_job(void)
-{
-    if (launch.phase != LP_SENT)
-        return false;
-    /* a database commit under way: starting the queue would wait it
-       out here while the loop reads buttons too. The loop takes the
-       launch back (launch_run), its wait showing the commit's toast */
-    if (tagcache_commit_busy())
-    {
-        launch.phase = LP_ASKED;
-        launch.seen = true;
-        return false;
-    }
-    art_what = "the launch";
-    launch.phase = LP_BUSY;
-    unsigned long t0 = NOW_US();
-    art_urgent(true);
-    launch_do();                /* it leaves LP_RAN or LP_FAILED */
-    art_urgent(false);
-    launch_last_ms = (NOW_US() - t0) / 1000 + 1;
-    unsigned long *lm = &launch_max_ms[snd_now.over ? SND_OVER : SND_SILENCE];
-    *lm = MAX(*lm, launch_last_ms);
-    return true;
-}
-
-/* the loop waits for a launch the covers' thread has: nothing reads the
-   list's rows or the queue under it. Run here if that thread is gone. */
-static void launch_settle(void)
-{
-    if (launch.phase == LP_BUSY && thread_self() == art_tid)
-        return;
-    while (launch_waiting())
-    {
-        if (launch.phase == LP_ASKED || art_quit || !art_tid)
-        {
-            launch_do();    /* handed back, or no thread to wait for */
-            break;
-        }
-        art_poke();
-        sleep(1);
-    }
-}
-
-/* a launch whose queue could not be made: Now Playing closes on it */
-static bool launch_fail(void)
-{
-    if (launch.phase != LP_FAILED)
-        return false;
-    bool reading = launch.kind == LA_PLFILE;
-    launch_cancel();
-    snd_req = 0;
-    ui.art_hold = false;
-    np_toggle(false);
-    play_failed(reading);
-    return true;
-}
-
-/* the launch done on return: ahead of a button that would find the queue
-   it replaces, or for want of the covers' thread */
-static void launch_run(void)
-{
-    if (launch_waiting())
-    {
-        if (launch.phase == LP_ASKED)
-            launch_do();
-        else
-            launch_settle();
-    }
-    launch_fail();
-}
-
-/* the launch's track is the playing one, tags read: Now Playing shows
-   the core's from here on. Or it never came (a file that would not
-   play): the core's too. */
-static bool pend_watch(void)
-{
-    if (!pend_on || !launch.ran)
-        return false;
-    struct mp3entry *id3 = playing_id3();
-    if (!(id3 && id3->path[0] && !strcasecmp(db_rel(id3->path), db_rel(pend_id3.path)))
-        && !TIME_AFTER(current_tick, launch.ran + 3 * HZ))
-        return false;
-    launch_cancel();
-    return true;
-}
-
-static void pend_str(char **dst, const char *s, char **buf, size_t *left)
-{
-    if (!s || !*left)
-        return;
-    size_t n = strlcpy(*buf, s, *left) + 1;
-    *dst = *buf;
-    n = MIN(n, *left);
-    *buf += n;
-    *left -= n;
-}
-
-/* a launch's track as Now Playing shows it: the database's tags when its
-   RAM copy finds the file (no disk in the press), else what its row
-   shows */
-static void pend_set(const struct item *it, bool pltrack, long el)
-{
-    static const struct { int tag; size_t field; } tags[] = {
-        { tag_title, offsetof(struct mp3entry, title) },
-        { tag_artist, offsetof(struct mp3entry, artist) },
-        { tag_album, offsetof(struct mp3entry, album) },
-        { tag_albumartist, offsetof(struct mp3entry, albumartist) },
-    };
-    struct tagcache_search tcs;
-    memset(&pend_id3, 0, sizeof(pend_id3));
-    char *buf = pend_id3.id3v2buf;
-    size_t left = sizeof(pend_id3.id3v2buf);
-    bool ok = tagcache_is_in_ram() && tagcache_find_index(&tcs, it->file);
-    if (ok)
-    {
-        for (unsigned i = 0; i < ARRAYLEN(tags); i++)
-            if (entry_tag(&tcs, tags[i].tag, sub_buf, sizeof(sub_buf)))
-                pend_str((char **)((char *)&pend_id3 + tags[i].field), sub_buf, &buf, &left);
-        pend_id3.length = MAX(0, tagcache_get_numeric(&tcs, tag_length));
-        tagcache_search_finish(&tcs);
-    }
-    else
-    {
-        pend_str(&pend_id3.title, it->name, &buf, &left);
-        if (pltrack)
-            pend_str(&pend_id3.artist, it->sub, &buf, &left);
-    }
-    strlcpy(pend_id3.path, it->file, sizeof(pend_id3.path));
-    pend_id3.elapsed = el;
-    track_cover(&pend_id3, &pend_key, &pend_show);
-    /* a playlist's row has its cover's key, by album or by folder */
-    if (!ok && pltrack && it->key)
-        pend_key = it->key;
-    pend_on = true;
-}
-
-/* a press launches a queue: Now Playing opens at once on its track, the
-   queue is made and started under its opening (launch_job) */
-void launch_ask(int kind, const struct column *c, bool one, const struct item *it,
-                int idx, long el, long off)
-{
-    launch.kind = kind;
-    launch.c = c;
-    launch.one = one;
-    launch.idx = idx;
-    launch.el = el;
-    launch.off = off;
-    launch.ran = 0;
-    launch.phase = art_tid && !art_quit && !tagcache_commit_busy()
-                 ? LP_SENT : LP_ASKED;
-    launch.seen = launch.phase != LP_SENT;
-    pend_set(it, kind == LA_PLFILE, el);
-    snd_arm('l');
-    art_poke();
-    ui.art_rides = false;      /* the cover flies in, it does not ride */
-    ui.art_fly = art_fly_ok();
-    scene_capture();
-    ui.np_open = true;
-    ui.np_quick = false;
-    seek_cancel();
-    ui.q_open = false;
-    qm_reset();
-    vol_shown = false;
-    go(TK_PLAY, "play");
-}
-
-/* chapter k of bcol's book, from where it was left when it is under
-   way, else from its start. In the file playing that is a seek;
-   otherwise the book becomes the playlist, Now Playing opening over the
-   list when anim */
-void book_start(int k, bool anim)
-{
-    const struct item *it = &bcol.items[k];
-    struct mp3entry *cur = playing_id3();
-    bool in_file = it->seek >= 0;
-    long el = (it->sort == EP_PROG ? it->at : 0) + (in_file ? it->seek : 0);
-    if (in_file && cur && !strcasecmp(db_rel(cur->path), db_rel(it->file)))
-    {
-        audio_pre_ff_rewind();
-        audio_ff_rewind(el);
-        if (anim)
-            np_toggle(true);
-        return;
-    }
-    if (in_file && !el)
-        el = 1;     /* from its start, not where the core would resume it */
-    if (anim)
-    {
-        launch_ask(LA_BOOK, &bcol, in_file, it, in_file ? 0 : k, el, 0);
-        return;
-    }
-    launch_cancel();
-    if (!queue_build(LA_BOOK, &bcol, in_file))
-    {
-        play_failed(false);
-        return;
-    }
-    playlist_start(in_file ? 0 : k, el, 0);
-}
-
-/* SELECT on a book: on with it. The chapter heard last when it is
-   under way, else the one after it; from the start once all are
-   heard. Playing already: Now Playing. */
-void book_resume(void)
-{
-    struct column *c = &cols[depth];
-    const struct item *it = &c->items[c->sel];
-    struct mp3entry *cur = playing_id3();
-    if (bcol.show == it->key && book_live_at(&bcol, cur) >= 0)
-    {
-        np_toggle(true);
-        return;
-    }
-    bcol_load(it->key);
-    if (!bcol.count)
-        return;
-    int k = 0;
-    if (bcol.items[0].seek >= 0)
-    {
-        while (k < bcol.count && bcol.items[k].sort != EP_PROG)
-            k++;
-    }
-    else
-    {
-        int last = -1;
-        for (int i = 0; i < bcol.count; i++)
-            if (bcol.items[i].idx != INT32_MIN
-                && (last < 0 || bcol.items[i].idx > bcol.items[last].idx))
-                last = i;
-        k = last < 0 ? 0 : bcol.items[last].sort == EP_PROG ? last : last + 1;
-    }
-    book_start(k < bcol.count ? k : 0, true);
-}
 
 /* what row k of an artists', genres' or albums' list stands for, as the
    filters of the list one level down; an album's under an artist, only
@@ -2178,174 +1167,6 @@ static bool update(unsigned long now)
 
 /* ---------- setup ---------- */
 
-/* ---------- home's numbers, read at start; the podcast panel again as
-   episodes play and get marked ---------- */
-static int count_unique(int tag)
-{
-    struct tagcache_search tcs;
-    int n = 0;
-    if (!tagcache_search(&tcs, tag))
-        return 0;
-    while (tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
-        if (tcs_buf[0] && tcs_buf[0] != '<')    /* not "<Untagged>" */
-            n++;
-    tagcache_search_finish(&tcs);
-    return n;
-}
-
-/* the panels' walks, a slice per pass (sw_step): over every filename
-   the first time, an entry a disk read, 0.5-1.5 s on device — never
-   taken in one pass, the files of other kinds read past included; then
-   over the episodes or the books the walk found (fw_cache), off the
-   disk altogether. The pod walk keeps the podcast heard last; the
-   book walk the book heard last, then a second pass sums its files'
-   time left. Nothing heard yet: the newest stands in. */
-#define SW_BUDGET 8000ul            /* one pass's slice, in us */
-enum { SW_IDLE, SW_POD, SW_BOOK, SW_BOOK_LEFT };
-static struct {
-    int phase;
-    bool searching;
-    bool disk;                      /* this phase reads the disk */
-    unsigned run;                   /* the owe this walk serves */
-    struct tagcache_search tcs;
-    struct fwalk w;                 /* the episodes or the books only */
-    struct fwlist l;                /* its finds, walking every file */
-    struct podpanel p;              /* scratch: committed when done */
-    struct bookpanel b;
-    uint32_t keys[BOOKS_MAX];
-    long best, best_mt;
-} sw;
-
-static void sw_stop(void)
-{
-    if (sw.searching)
-        tagcache_search_finish(&sw.tcs);
-    sw.searching = false;
-    scans_owed |= sw.run;           /* still owed, walked again later */
-    sw.run = 0;
-    sw.phase = SW_IDLE;
-}
-
-/* a phase opened; false when the database will not take a search */
-static bool sw_begin(int phase)
-{
-    sw.phase = phase;
-    sw.disk = fw_cold(phase == SW_POD ? FW_EP : FW_BOOK);
-    sw.best = phase == SW_POD ? -1 : 0;
-    sw.best_mt = -1;
-    if (phase == SW_POD)
-        memset(&sw.p, 0, sizeof(sw.p));
-    else if (phase == SW_BOOK)
-        memset(&sw.b, 0, sizeof(sw.b));
-    sw.searching = fw_begin(&sw.w, phase == SW_POD ? FW_EP : FW_BOOK, &sw.tcs, &sw.l);
-    if (!sw.searching)
-        sw_stop();
-    return sw.searching;
-}
-
-static void sw_pod_one(const char *path)
-{
-    if (!is_episode(path))
-        return;
-    struct epinfo e;
-    ep_read(&sw.tcs, path, playing_id3(), &e);
-    sw.p.unread += e.state == EP_NEW;
-    sw.p.any = true;
-    if (e.last < sw.best || (e.last == sw.best && e.mtime <= sw.best_mt))
-        return;
-    sw.best = e.last;
-    sw.best_mt = e.mtime;
-    sw.p.in_prog = e.state == EP_PROG;
-    sw.p.left_min = (int)((MAX(0, e.len - e.at) + 59999) / 60000);
-    strlcpy(sw.p.path, path, sizeof(sw.p.path));
-    if (!entry_tag(&sw.tcs, tag_title, sw.p.ep, sizeof(sw.p.ep)))
-        strlcpy(sw.p.ep, strrchr(sw.p.path, '/') + 1, sizeof(sw.p.ep));
-    sw.p.key = ep_show(&sw.tcs, sw.p.path, sw.p.show, sizeof(sw.p.show));
-}
-
-static void sw_book_one(const char *path)
-{
-    if (!is_book_file(path))
-        return;
-    struct epinfo e;
-    ep_read(&sw.tcs, path, playing_id3(), &e);
-    uint32_t key = entry_book(&sw.tcs, path, fn_buf, sizeof(fn_buf));
-    int k = 0;
-    while (k < sw.b.count && sw.keys[k] != key)
-        k++;
-    if (k == sw.b.count && k < BOOKS_MAX)
-        sw.keys[sw.b.count++] = key;
-    if (e.state == EP_NEW || e.last <= sw.best)
-    {
-        if (sw.b.heard || e.mtime <= sw.best_mt)
-            return;
-        sw.best_mt = e.mtime;       /* the stand-in */
-    }
-    else
-    {
-        sw.best = e.last;
-        sw.b.heard = true;
-    }
-    sw.b.key = key;
-    strlcpy(sw.b.title, fn_buf, sizeof(sw.b.title));
-    strlcpy(sw.b.path, path, sizeof(sw.b.path));
-}
-
-static void sw_left_one(const char *path)
-{
-    if (!is_book_file(path))
-        return;
-    if (entry_book(&sw.tcs, path, fn_buf, sizeof(fn_buf)) != sw.b.key)
-        return;
-    struct epinfo e;
-    ep_read(&sw.tcs, path, playing_id3(), &e);
-    long left = e.state == EP_DONE ? 0 : e.state == EP_PROG ? MAX(0, e.len - e.at) : e.len;
-    if (!strcmp(path, sw.b.path))
-        sw.b.left_file = left;
-    else
-        sw.b.left_other += left;
-}
-
-static bool home_db_ready;      /* the scan found the database up */
-
-static void home_scan(void)
-{
-    unsigned long t0 = NOW_US();
-    struct tagcache_stat *st = tagcache_get_stat();
-    home_db_ready = st && st->ready;
-    if (st && st->ready)
-    {
-        lib_tracks = st->total_entries;
-        lib_albums = count_unique(tag_album);
-        lib_artists = count_unique(tag_virt_canonicalartist);
-        /* the panels' walks, away from the keypress */
-        scans_owed |= OWE_POD | OWE_BOOK;
-    }
-    home_us[0] = NOW_US() - t0;
-    home_us[1] = 0;
-
-    n_playlists = pl_count();
-}
-
-/* home opened before the database was up (boot, USB just gone): its
-   numbers and panels catch up once it is */
-static bool home_watch(void)
-{
-    static long due;
-    if (home_db_ready || !ui.home_on || !TIME_AFTER(current_tick, due))
-        return false;
-    due = current_tick + HZ / 2;
-    struct tagcache_stat *st = tagcache_get_stat();
-    if (!st || !st->ready)
-        return false;
-    /* counting on the disk database contends with the boot work, and
-       the playlists' count reads their folder */
-    if (ram_coming() || !disk_up())
-        return false;
-    home_scan();
-    return true;
-}
-
 /* a scan added or removed files (renamed over USB, say): every list
    kept of the database is redone, the panels walk again and the grid
    draws a new bag. Deletions leave the entry count alone, so the walks'
@@ -2390,128 +1211,6 @@ static bool db_gen_watch(void)
     return true;
 }
 
-/* a pod walk committed: the panel and the lists under it */
-static void sw_pod_done(void)
-{
-    pod = sw.p;
-    pod_known = true;
-    pp_mark();
-    if (!ui.home_on && ui.section == H_PODCASTS
-        && (cols[depth].kind == K_SHOWS || cols[depth].kind == K_EPISODES))
-        pod_reload();
-}
-
-/* a book walk committed */
-static void sw_book_done(void)
-{
-    bk = sw.b;
-    bk_known = true;
-    pp_mark();
-    struct mp3entry *cur = playing_id3();
-    bool is = cur && is_book_file(cur->path);
-    if (is)
-    {
-        char title[8];
-        bcol_load(book_of(cur->path, id3_book_tag(cur), title, sizeof(title)));
-    }
-    if (ui.q_open && q_book)
-    {
-        if (is && bcol.count > 1)
-        {
-            qcol.items = bcol.items;
-            qcol.count = bcol.count;
-            col_place(&qcol, clampi(qcol.sel, 0, bcol.count - 1));
-        }
-        else
-            queue_show(false);
-    }
-    if (!ui.home_on && ui.section == H_BOOKS
-        && (cols[depth].kind == K_BOOKS || cols[depth].kind == K_CHAPTERS))
-        book_reload();
-}
-
-/* a panel's walk owed or under way: it waits for a quiet disk */
-bool sw_busy(void)
-{
-    return scans_owed || sw.phase != SW_IDLE;
-}
-
-/* a slice of the walks owed; true when a panel changed */
-static bool sw_step(void)
-{
-    /* a growing buffer is a refill under way: wait it out, the state
-       keeps (the drive flag alone looks quiet between its bursts). The
-       figure is read without the buffer's lock, held across disk work:
-       this very line waited on it 0.6 and 1.5 s on device. */
-    static size_t buf_prev;
-    size_t used = buf_used_peek();
-    bool filling = used > buf_prev;
-    buf_prev = used;
-    if (filling)
-        return false;
-    if (sw.phase == SW_IDLE)
-    {
-        if (!scans_owed)
-            return false;
-        /* a panel's walk at a time, each begun on its own terms: one
-           that reads the disk waits for the database's RAM copy and
-           for the drive to be up, one that does not begins at once */
-        unsigned run = scans_owed & OWE_POD ? OWE_POD : OWE_BOOK;
-        if (fw_cold(run == OWE_POD ? FW_EP : FW_BOOK) && (ram_coming() || !disk_up()))
-            return false;
-        sw.run = run;
-        scans_owed &= ~run;
-        unsigned long tb = NOW_US();
-        bool ok = sw_begin(run == OWE_POD ? SW_POD : SW_BOOK);
-        sw_begin_max = MAX(sw_begin_max, NOW_US() - tb);
-        if (!ok)
-        {
-            scans_owed |= sw.run;   /* the database busy: owed still */
-            sw.run = 0;
-            return false;
-        }
-    }
-    else if (sw.disk && !disk_up())
-        return false;       /* the drive went down under a held walk */
-    unsigned long t0 = NOW_US();
-    do
-    {
-        unsigned long te = NOW_US();
-        bool later = false;
-        if (fw_next_in(&sw.w, t0, SW_BUDGET, &later))
-        {
-            if (sw.phase == SW_POD)
-                sw_pod_one(tcs_buf);
-            else if (sw.phase == SW_BOOK)
-                sw_book_one(tcs_buf);
-            else
-                sw_left_one(tcs_buf);
-            sw_entry_max = MAX(sw_entry_max, NOW_US() - te);
-            continue;
-        }
-        sw_skip_max = MAX(sw_skip_max, NOW_US() - te);
-        if (later)
-            return false;   /* the slice went into other kinds' files */
-        /* the walk ran out: this phase is done */
-        fw_end(&sw.w);
-        sw.searching = false;
-        if (sw.phase == SW_POD)
-            sw_pod_done();
-        else if (sw.phase == SW_BOOK && sw.b.path[0]
-                 && sw_begin(SW_BOOK_LEFT))
-            continue;
-        else
-            sw_book_done();
-        sw.phase = SW_IDLE;
-        sw.run = 0;
-        if (ui.home_on)
-            home_refresh();
-        sw_done_max = MAX(sw_done_max, NOW_US() - te);
-        return true;
-    } while (NOW_US() - t0 < SW_BUDGET);
-    return false;
-}
-
 /* ---------- in and out ---------- */
 /* with the covers' decode scratch, the full-size cache's and an artist's
    covers ahead */
@@ -2544,10 +1243,7 @@ static void setup(void)
     pcat_names();
     panels_restore();
     np_setup();
-    /* Normalize Volume keeps from clipping, settings saved before it too */
-    if (global_settings.replaygain_settings.type != REPLAYGAIN_OFF
-        && !global_settings.replaygain_settings.noclip)
-        sc_set(true);
+    rg_keep_noclip();
 }
 
 /* home, from an empty scene: its rows walk in the way they come back from
@@ -2782,7 +1478,7 @@ static void run(void)
             tmo = 1;            /* a playlist's tracks, Up next's, being named */
         if (hg_showing())
             tmo = MIN(tmo, HZ / 25);    /* the drift: subpixel edges at 25 Hz */
-        if (sw.phase || scans_owed)
+        if (sw_busy())
             tmo = MIN(tmo, HZ / 25);    /* the panels' walk under way */
         if (!anim)              /* up again when it starts fading out */
             tmo = toast_tmo(tmo, NOW_US());
@@ -2825,7 +1521,7 @@ static void run(void)
             if (!IS_SYSEVENT(b) && !(b & (BUTTON_SCROLL_FWD | BUTTON_SCROLL_BACK)))
             {
                 launch_run();
-                if (launch.ran)
+                if (launch_ran())
                     launch_cancel();
             }
             handle(b);
@@ -2879,17 +1575,13 @@ static void run(void)
             dirty |= sw_step();
             wd_watch("scans", &ww);
         }
-        if (snd_req && TIME_AFTER(current_tick, snd_req + 30 * HZ))
+        if (snd_expired())
         {
-            snd_req = 0;        /* a build no play followed */
+            snd_drop();         /* a build no play followed */
             ui.art_hold = false;
             art_poke();         /* the hero's decode waited on the start */
         }
-        if (!launch.seen && launch.ran)     /* the covers' thread ran it */
-        {
-            launch.seen = true;
-            dirty = true;
-        }
+        dirty |= launch_noticed();     /* the covers' thread ran it */
         dirty |= launch_fail();
         if (recent_stale && !launch_waiting())
         {
@@ -2898,18 +1590,10 @@ static void run(void)
             dirty = true;
         }
         dirty |= pend_watch();
-        if (snd_req && !launch_waiting()    /* what it replaces still plays */
+        if (snd_armed() && !launch_waiting()    /* what it replaces still plays */
             && mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING)
         {
-            snd_last_ms = (current_tick - snd_req) * (1000 / HZ);
-            unsigned long *sm = &snd_max_ms[snd_now.over ? SND_OVER : SND_SILENCE];
-            if (snd_last_ms > *sm)
-                *sm = snd_last_ms;
-            snd_now.ms = MIN(snd_last_ms, 65535ul);
-            snd_now.pass_ms = MIN(launch_last_ms, 65535ul);
-            snd_log[snd_n % SND_KEPT] = snd_now;
-            snd_n++;
-            snd_req = 0;
+            snd_heard();
             ui.art_hold = false;
             art_poke();         /* the hero's decode waited on the start */
         }
@@ -3011,7 +1695,7 @@ static void run(void)
         }
         /* a launch the covers' thread could not take runs once the
            transition is over: it is synchronous and would freeze it */
-        if (!ui.tk_on && launch.phase == LP_ASKED)
+        if (!ui.tk_on && launch_asked())
         {
             launch_run();
             dirty = true;
@@ -3025,9 +1709,9 @@ static void run(void)
                 play_failed(true);
             else
             {
-                if (!snd_req
+                if (!snd_armed()
                     && mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
-                    snd_arm('r');
+                    snd_start('r');
                 playlist_resume_track(gs->resume_index, gs->resume_crc32,
                                           gs->resume_elapsed, gs->resume_offset);
             }

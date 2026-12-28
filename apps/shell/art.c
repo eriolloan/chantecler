@@ -27,7 +27,10 @@
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
+#include "shell/home.h"
+#include "shell/launch.h"
 #include "shell/art.h"
+#include "shell/drive.h"
 #include "shell/widgets.h"
 #include "storage.h"
 #include "png_load.h"
@@ -1657,31 +1660,8 @@ static bool hx_fill_job(void)
 static bool art_job(void)
 {
     art_deferred = false;
-#ifndef SIMULATOR
-    /* the drive woken for the loop (disk_up): its settle is this
-       thread's wait, a sector read all it takes */
-    if (disk_wake_want)
-    {
-#ifdef MAX_VARIABLE_LOG_SECTOR
-        static unsigned char sector[MAX_VARIABLE_LOG_SECTOR] STORAGE_ALIGN_ATTR;
-#else
-        static unsigned char sector[SECTOR_SIZE] STORAGE_ALIGN_ATTR;
-#endif
-        int who = disk_wake_want;
-        disk_wake_want = 0;
-        if (!storage_disk_is_active())
-        {
-            /* at the interface's priority, as a cover the screen waits
-               for: the power-up yields for the drive too */
-            art_what = "the drive's wake";
-            art_urgent(true);
-            storage_read_sectors(IF_MD(0,) 0, 1, sector);
-            art_urgent(false);
-            disk_wakes[who - 1]++;
-        }
+    if (drive_wake_job())
         return true;
-    }
-#endif
     if (launch_job())
         return true;
     /* the grid's boot file: one read, before anything else, so home's
@@ -1845,62 +1825,6 @@ void art_poke(void)
     if (art_idle && !art_poked)
         queue_post(&art_q, 1, 0);
     art_poked = true;       /* remembered over a pass under way */
-}
-
-/* the drive, for a read the loop makes in the background (a panels'
-   walk, home's counts). Powered down, its wake is ata_power_up's settle
-   delays, ~0.6 s in the thread whose read finds it so: three freezes of
-   that length in a boot on device, each walk having waited for the
-   drive to go down before it began. Down, the loader thread is asked
-   to wake it and the read waits for a later pass. */
-static bool disk_ask(int who)
-{
-#ifndef SIMULATOR
-    if (art_tid && !storage_disk_is_active())
-    {
-        if (who == DW_USER || !disk_wake_want)
-            disk_wake_want = who;
-        art_poke();
-        return false;
-    }
-#else
-    (void)who;
-#endif
-    return true;
-}
-
-bool disk_up(void)
-{
-    return disk_ask(DW_LOOP);
-}
-
-/* the user back at the player (a button, the hold switch let go): what
-   is pressed next reads the drive more often than not (a list, a queue,
-   covers), and a drive that powered down behind a full audio buffer made
-   that press wait its whole wake, 0.70 and 0.78 s measured on device. So
-   the wake starts at the first sign, in the loader thread, and is under
-   way or over when the read comes. Up, the drive is kept so while the
-   buttons are in use, as the core's file browser and playing screen do. */
-void disk_for_user(void)
-{
-    if (disk_ask(DW_USER))
-        storage_spin();
-}
-
-/* the database read off the disk while its RAM copy is on its way
-   (boot, USB just gone, a rebuild): slow, and it contends with the load
-   itself. The copy is waited out, a minute at most each time it goes. */
-bool ram_coming(void)
-{
-    static long since;          /* out since then; 0: in, or not wanted */
-    if (!global_settings.tagcache_ram || tagcache_is_in_ram())
-    {
-        since = 0;
-        return false;
-    }
-    if (!since)
-        since = current_tick | 1;
-    return TIME_BEFORE(current_tick, since + 60 * HZ);
 }
 
 void hero_prefetch(void)

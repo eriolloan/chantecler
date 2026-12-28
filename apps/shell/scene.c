@@ -28,6 +28,8 @@
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
+#include "shell/launch.h"
+#include "shell/addtracks.h"
 #include "shell/art.h"
 #include "shell/chrome.h"
 #include "shell/eq.h"

@@ -46,4 +46,15 @@ bool queue_load(int sel);
 void queue_show(bool open);     /* open or close it, with its transition */
 void queue_play(void);          /* play the selected row, and close */
 
+/* its menu, a column beside the row it is for */
+extern struct item qm_items[];
+extern struct column qmcol;
+extern int qm_p;        /* 0..256, how far it is open, linear */
+extern int qm_from;     /* where that opening started from */
+extern unsigned long qm_t0;
+extern int qm_k;        /* the Up next row it is for */
+extern int qm_ep;       /* its episode's database entry, -1 none */
+extern bool qm_ep_done; /* that episode counts as played */
+void qm_reset(void);    /* the menu closed, a lifted row and a rating let go */
+
 #endif /* SHELL_QUEUE_H */

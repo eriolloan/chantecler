@@ -28,6 +28,8 @@
 #include "plugin.h"
 #include "powermgmt.h"
 #include "shell/shell_internal.h"
+#include "shell/home.h"
+#include "shell/addtracks.h"
 #include "shell/art.h"
 #include "shell/layout.h"
 #include "shell/widgets.h"

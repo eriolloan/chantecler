@@ -22,11 +22,10 @@
    every launch cost, kept in RAM and written to .rockbox/frames.txt on
    USB (write_log), with one keyed line for tools/ipod6g/verdict.sh.
 
-   This file owns the sessions, the late frames and the freezes; it
-   never reads nor writes the interface's state (shell_internal.h).
-   The counters that belong to one piece of logic stay with that logic
-   and are declared here for the log to read. All of it runs on the
-   main loop's thread. */
+   This file owns the sessions, the late frames and the freezes, and
+   the counters the logic writes as it goes; it never reads nor writes
+   the interface's state (shell_internal.h). All of it runs on the main
+   loop's thread. */
 
 #ifndef _SHELL_STATS_H_
 #define _SHELL_STATS_H_
@@ -67,8 +66,8 @@ void lcd_cpu_roll(void);            /* this frame's lcd_update becomes the last'
 /* the log, written when the host takes the disk */
 void write_log(void);
 
-/* ---------- counters this file only reads ---------- */
-/* the covers, drawn and decoded: shell.c's loader and drawing own them */
+/* ---------- counters the logic writes ---------- */
+/* the covers, drawn and decoded: the loader and the drawing set them */
 extern bool art_decoding, dec_prev;
 extern unsigned long us_art, art_prev;
 /* the slowest scene node of the frame being drawn */
@@ -85,8 +84,20 @@ extern unsigned long sw_entry_max, sw_done_max, sw_begin_max, sw_skip_max;
    each kept apart for the two kinds of start */
 #define SND_SILENCE 0       /* nothing was playing */
 #define SND_OVER    1       /* a track was, and its buffer is dropped */
-extern int snd_n;
-extern unsigned long snd_max_ms[2], launch_max_ms[2];
+/* a start timed: armed as its queue is made ('l'aunch, 'q'ueue made in
+   the press, 'r'esume), heard at its first sample, or dropped; expired
+   when nothing played for half a minute */
+void snd_arm(char how);
+bool snd_armed(void);
+bool snd_expired(void);
+void snd_drop(void);
+void snd_heard(void);
+void snd_launch_ms(unsigned long ms);   /* the queue made and started */
+/* a list read, by its kind (K_*), the drive up as it began */
+void load_note(int kind, bool up, unsigned long us);
+/* the journal's paragraphs for both, printed from art_log */
+void loads_log(int fd);
+void sound_log(int fd);
 /* the covers' waits, and the column loads the database made wait */
 extern unsigned long aw_max[2];
 extern int aw_late, db_defers;
@@ -94,7 +105,7 @@ extern int aw_late, db_defers;
 void art_log(int fd);
 
 /* ---------- counters this file keeps for the screens ---------- */
-/* what home reads at start: library counts, podcasts, the resume track */
+/* what home reads at start: the database's state, podcasts, the resume track */
 extern unsigned long home_us[3];
 extern unsigned long resume_us[2];  /* resume_find worst: playlist, tags */
 /* Up next's rows: those read, those read from the playlist's file and

@@ -45,6 +45,10 @@ shell/shell.c
 shell/widgets.c
 shell/stats.c
 shell/art.c
+shell/drive.c
+shell/addtracks.c
+shell/launch.c
+shell/prefs.c
 shell/genres.c
 shell/grid.c
 shell/home.c

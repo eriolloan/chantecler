@@ -122,13 +122,6 @@ void art_urgent(bool on);
 /* once a frame, before anything is drawn */
 void art_frame_begin(void);
 
-/* the drive is spinning; the next read is the user's, so spin it up at
-   the interface's priority */
-bool disk_up(void);
-void disk_for_user(void);
-/* a cover the screen asked for is on its way into RAM */
-bool ram_coming(void);
-
 /* home's panels: their snapshot on disk, read at start, written back by
    the loader when a walk changed them */
 void panels_restore(void);
@@ -136,11 +129,6 @@ void pp_mark(void);
 
 /* the loader's state the interface reads. The loader owns every one of
    these; the UI thread only looks, except where said. */
-/* the drive the loader must wake before its next read: the interface
-   raises it, the loader spins it (device only) */
-#ifndef SIMULATOR
-extern unsigned char disk_wake_want;
-#endif
 extern bool art_idle;               /* no job waits */
 extern bool art_quit;               /* the thread is asked to end */
 extern unsigned int art_tid;        /* 0 until it runs */

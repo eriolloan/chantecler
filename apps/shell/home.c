@@ -26,12 +26,18 @@
 #include "shell/shell_internal.h"
 #include "shell/art.h"
 #include "shell/chrome.h"
+#include "shell/drive.h"
 #include "shell/grid.h"
 #include "shell/home.h"
+#include "shell/input.h"
 #include "shell/toast_art.h"
 #include "shell/layout.h"
 #include "shell/loaders.h"
+#include "shell/playlists.h"
+#include "shell/queue.h"
 #include "shell/rows.h"
+#include "shell/shows.h"
+#include "shell/stats.h"
 #include "shell/widgets.h"
 
 /* ---------- drawing: home ---------- */
@@ -291,4 +297,294 @@ void draw_hpanel(int dx, int alpha)
         draw_hcontent(home_ent[k], x0, HP_SLIDE * d / 256,
                       alpha * (256 - (d < 0 ? -d : d)) / 256);
     }
+}
+
+/* ---------- its state ---------- */
+const char *const home_names[H_COUNT] = {
+    "Now Playing", "Music", "Podcasts", "Audiobooks", "Playlists", "Settings",
+};
+struct column hcol;              /* the home menu */
+struct item home_items[H_COUNT];
+int home_ent[H_COUNT];           /* row -> entry: Now Playing drops out
+                                           when nothing plays nor can resume */
+struct podpanel pod;
+struct bookpanel bk;
+
+/* the pod/book panels walk every filename in the database: disk reads
+   entry by entry even with the database in RAM, seconds when the drive
+   is busy behind the streaming queue (3-6 s measured on device). Owed
+   walks go a slice per pass (sw_step). */
+unsigned scans_owed;
+
+/* ---------- the panels' walks, and what home reads at start ---------- */
+/* the panels' walks, a slice per pass (sw_step): over every filename
+   the first time, an entry a disk read, 0.5-1.5 s on device — never
+   taken in one pass, the files of other kinds read past included; then
+   over the episodes or the books the walk found (fw_cache), off the
+   disk altogether. The pod walk keeps the podcast heard last; the
+   book walk the book heard last, then a second pass sums its files'
+   time left. Nothing heard yet: the newest stands in. */
+#define SW_BUDGET 8000ul            /* one pass's slice, in us */
+enum { SW_IDLE, SW_POD, SW_BOOK, SW_BOOK_LEFT };
+static struct {
+    int phase;
+    bool searching;
+    bool disk;                      /* this phase reads the disk */
+    unsigned run;                   /* the owe this walk serves */
+    struct tagcache_search tcs;
+    struct fwalk w;                 /* the episodes or the books only */
+    struct fwlist l;                /* its finds, walking every file */
+    struct podpanel p;              /* scratch: committed when done */
+    struct bookpanel b;
+    uint32_t keys[BOOKS_MAX];
+    long best, best_mt;
+} sw;
+
+void sw_stop(void)
+{
+    if (sw.searching)
+        tagcache_search_finish(&sw.tcs);
+    sw.searching = false;
+    scans_owed |= sw.run;           /* still owed, walked again later */
+    sw.run = 0;
+    sw.phase = SW_IDLE;
+}
+
+/* a phase opened; false when the database will not take a search */
+static bool sw_begin(int phase)
+{
+    sw.phase = phase;
+    sw.disk = fw_cold(phase == SW_POD ? FW_EP : FW_BOOK);
+    sw.best = phase == SW_POD ? -1 : 0;
+    sw.best_mt = -1;
+    if (phase == SW_POD)
+        memset(&sw.p, 0, sizeof(sw.p));
+    else if (phase == SW_BOOK)
+        memset(&sw.b, 0, sizeof(sw.b));
+    sw.searching = fw_begin(&sw.w, phase == SW_POD ? FW_EP : FW_BOOK, &sw.tcs, &sw.l);
+    if (!sw.searching)
+        sw_stop();
+    return sw.searching;
+}
+
+static void sw_pod_one(const char *path)
+{
+    if (!is_episode(path))
+        return;
+    struct epinfo e;
+    ep_read(&sw.tcs, path, playing_id3(), &e);
+    sw.p.unread += e.state == EP_NEW;
+    sw.p.any = true;
+    if (e.last < sw.best || (e.last == sw.best && e.mtime <= sw.best_mt))
+        return;
+    sw.best = e.last;
+    sw.best_mt = e.mtime;
+    sw.p.in_prog = e.state == EP_PROG;
+    sw.p.left_min = (int)((MAX(0, e.len - e.at) + 59999) / 60000);
+    strlcpy(sw.p.path, path, sizeof(sw.p.path));
+    if (!entry_tag(&sw.tcs, tag_title, sw.p.ep, sizeof(sw.p.ep)))
+        strlcpy(sw.p.ep, strrchr(sw.p.path, '/') + 1, sizeof(sw.p.ep));
+    sw.p.key = ep_show(&sw.tcs, sw.p.path, sw.p.show, sizeof(sw.p.show));
+}
+
+static void sw_book_one(const char *path)
+{
+    if (!is_book_file(path))
+        return;
+    struct epinfo e;
+    ep_read(&sw.tcs, path, playing_id3(), &e);
+    uint32_t key = entry_book(&sw.tcs, path, fn_buf, sizeof(fn_buf));
+    int k = 0;
+    while (k < sw.b.count && sw.keys[k] != key)
+        k++;
+    if (k == sw.b.count && k < BOOKS_MAX)
+        sw.keys[sw.b.count++] = key;
+    if (e.state == EP_NEW || e.last <= sw.best)
+    {
+        if (sw.b.heard || e.mtime <= sw.best_mt)
+            return;
+        sw.best_mt = e.mtime;       /* the stand-in */
+    }
+    else
+    {
+        sw.best = e.last;
+        sw.b.heard = true;
+    }
+    sw.b.key = key;
+    strlcpy(sw.b.title, fn_buf, sizeof(sw.b.title));
+    strlcpy(sw.b.path, path, sizeof(sw.b.path));
+}
+
+static void sw_left_one(const char *path)
+{
+    if (!is_book_file(path))
+        return;
+    if (entry_book(&sw.tcs, path, fn_buf, sizeof(fn_buf)) != sw.b.key)
+        return;
+    struct epinfo e;
+    ep_read(&sw.tcs, path, playing_id3(), &e);
+    long left = e.state == EP_DONE ? 0 : e.state == EP_PROG ? MAX(0, e.len - e.at) : e.len;
+    if (!strcmp(path, sw.b.path))
+        sw.b.left_file = left;
+    else
+        sw.b.left_other += left;
+}
+
+static bool home_db_ready;      /* the scan found the database up */
+
+void home_scan(void)
+{
+    unsigned long t0 = NOW_US();
+    struct tagcache_stat *st = tagcache_get_stat();
+    home_db_ready = st && st->ready;
+    if (st && st->ready)
+    {
+        /* the panels' walks, away from the keypress */
+        scans_owed |= OWE_POD | OWE_BOOK;
+    }
+    home_us[0] = NOW_US() - t0;
+    home_us[1] = 0;
+
+    n_playlists = pl_count();
+}
+
+/* home opened before the database was up (boot, USB just gone): its
+   numbers and panels catch up once it is */
+bool home_watch(void)
+{
+    static long due;
+    if (home_db_ready || !ui.home_on || !TIME_AFTER(current_tick, due))
+        return false;
+    due = current_tick + HZ / 2;
+    struct tagcache_stat *st = tagcache_get_stat();
+    if (!st || !st->ready)
+        return false;
+    /* counting on the disk database contends with the boot work, and
+       the playlists' count reads their folder */
+    if (ram_coming() || !disk_up())
+        return false;
+    home_scan();
+    return true;
+}
+
+/* a pod walk committed: the panel and the lists under it */
+static void sw_pod_done(void)
+{
+    pod = sw.p;
+    pod_known = true;
+    pp_mark();
+    if (!ui.home_on && ui.section == H_PODCASTS
+        && (cols[depth].kind == K_SHOWS || cols[depth].kind == K_EPISODES))
+        pod_reload();
+}
+
+/* a book walk committed */
+static void sw_book_done(void)
+{
+    bk = sw.b;
+    bk_known = true;
+    pp_mark();
+    struct mp3entry *cur = playing_id3();
+    bool is = cur && is_book_file(cur->path);
+    if (is)
+    {
+        char title[8];
+        bcol_load(book_of(cur->path, id3_book_tag(cur), title, sizeof(title)));
+    }
+    if (ui.q_open && q_book)
+    {
+        if (is && bcol.count > 1)
+        {
+            qcol.items = bcol.items;
+            qcol.count = bcol.count;
+            col_place(&qcol, clampi(qcol.sel, 0, bcol.count - 1));
+        }
+        else
+            queue_show(false);
+    }
+    if (!ui.home_on && ui.section == H_BOOKS
+        && (cols[depth].kind == K_BOOKS || cols[depth].kind == K_CHAPTERS))
+        book_reload();
+}
+
+/* a panel's walk owed or under way: it waits for a quiet disk */
+bool sw_busy(void)
+{
+    return scans_owed || sw.phase != SW_IDLE;
+}
+
+/* a slice of the walks owed; true when a panel changed */
+bool sw_step(void)
+{
+    /* a growing buffer is a refill under way: wait it out, the state
+       keeps (the drive flag alone looks quiet between its bursts). The
+       figure is read without the buffer's lock, held across disk work:
+       this very line waited on it 0.6 and 1.5 s on device. */
+    static size_t buf_prev;
+    size_t used = buf_used_peek();
+    bool filling = used > buf_prev;
+    buf_prev = used;
+    if (filling)
+        return false;
+    if (sw.phase == SW_IDLE)
+    {
+        if (!scans_owed)
+            return false;
+        /* a panel's walk at a time, each begun on its own terms: one
+           that reads the disk waits for the database's RAM copy and
+           for the drive to be up, one that does not begins at once */
+        unsigned run = scans_owed & OWE_POD ? OWE_POD : OWE_BOOK;
+        if (fw_cold(run == OWE_POD ? FW_EP : FW_BOOK) && (ram_coming() || !disk_up()))
+            return false;
+        sw.run = run;
+        scans_owed &= ~run;
+        unsigned long tb = NOW_US();
+        bool ok = sw_begin(run == OWE_POD ? SW_POD : SW_BOOK);
+        sw_begin_max = MAX(sw_begin_max, NOW_US() - tb);
+        if (!ok)
+        {
+            scans_owed |= sw.run;   /* the database busy: owed still */
+            sw.run = 0;
+            return false;
+        }
+    }
+    else if (sw.disk && !disk_up())
+        return false;       /* the drive went down under a held walk */
+    unsigned long t0 = NOW_US();
+    do
+    {
+        unsigned long te = NOW_US();
+        bool later = false;
+        if (fw_next_in(&sw.w, t0, SW_BUDGET, &later))
+        {
+            if (sw.phase == SW_POD)
+                sw_pod_one(tcs_buf);
+            else if (sw.phase == SW_BOOK)
+                sw_book_one(tcs_buf);
+            else
+                sw_left_one(tcs_buf);
+            sw_entry_max = MAX(sw_entry_max, NOW_US() - te);
+            continue;
+        }
+        sw_skip_max = MAX(sw_skip_max, NOW_US() - te);
+        if (later)
+            return false;   /* the slice went into other kinds' files */
+        /* the walk ran out: this phase is done */
+        fw_end(&sw.w);
+        sw.searching = false;
+        if (sw.phase == SW_POD)
+            sw_pod_done();
+        else if (sw.phase == SW_BOOK && sw.b.path[0]
+                 && sw_begin(SW_BOOK_LEFT))
+            continue;
+        else
+            sw_book_done();
+        sw.phase = SW_IDLE;
+        sw.run = 0;
+        if (ui.home_on)
+            home_refresh();
+        sw_done_max = MAX(sw_done_max, NOW_US() - te);
+        return true;
+    } while (NOW_US() - t0 < SW_BUDGET);
+    return false;
 }

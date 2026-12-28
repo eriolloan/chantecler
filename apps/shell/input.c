@@ -37,6 +37,9 @@
 #include "piezo.h"
 #endif
 #include "shell/shell_internal.h"
+#include "shell/prefs.h"
+#include "shell/launch.h"
+#include "shell/addtracks.h"
 #include "shell/art.h"
 #include "shell/chrome.h"
 #include "shell/clock.h"
@@ -1344,47 +1347,6 @@ bool effects_shown(void)
 }
 
 /* ---------- home ---------- */
-/* the track a resume would start, for its cover: loading the saved
-   playlist does not start playback */
-static uint32_t resume_crc = ~0u;
-void resume_find(void)
-{
-    struct system_status *gs = &global_status;
-    if (gs->resume_index < 0)
-    {
-        resume_ok = false;
-        return;
-    }
-    if (resume_ok && gs->resume_crc32 == resume_crc)
-        return;
-    unsigned long t0 = NOW_US();
-    resume_ok = false;
-    struct playlist_track_info info;
-    bool have = (playlist_amount() > 0 || playlist_resume() != -1)
-                && playlist_get_track_info(NULL, gs->resume_index, &info) >= 0;
-    unsigned long t1 = NOW_US();
-    if (t1 - t0 > resume_us[0])
-        resume_us[0] = t1 - t0;
-    if (have)
-    {
-        strlcpy(resume_path, info.filename, sizeof(resume_path));
-        resume_key = resume_show = 0;
-        memset(&resume_id3, 0, sizeof(resume_id3));
-        int fd = open(resume_path, O_RDONLY);
-        if (fd >= 0)
-        {
-            if (get_metadata(&resume_id3, fd, resume_path))
-                track_cover(&resume_id3, &resume_key, &resume_show);
-            close(fd);
-        }
-        resume_crc = gs->resume_crc32;
-        resume_ok = true;
-    }
-    if (NOW_US() - t1 > resume_us[1])
-        resume_us[1] = NOW_US() - t1;
-    home_us[2] = NOW_US() - t0;
-}
-
 /* Now Playing opens over whatever shows it: while something plays, and
    also when a playlist can be resumed, the resume starting once the
    screen is open */

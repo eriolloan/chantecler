@@ -48,26 +48,14 @@ void handle(long btn);
 /* what a press ends up doing, called from the loop and from each other */
 void section_list(struct column *c, int e);     /* a home entry's level 0 */
 void home_refresh(void);            /* home's rows, counts and panels again */
-void resume_find(void);             /* the resume track, read from the disk */
 void recent_sync(void);             /* Music > Recent, from the playing track */
 void np_toggle(bool open);          /* Now Playing in or out */
-/* a settings panel over this one: its rows and the state they use */
-void panel_open(struct column *n, const struct prow *src, int nsrc,
-                struct pstate *ps);
 bool effects_shown(void);           /* Audio Effects has the screen */
 void seek_apply(void);              /* the lookup the wheel set */
 void seek_wind(void);               /* PREV/NEXT held: wind on */
 #ifdef HAVE_WHEEL_POSITION
 void seek_wheel(void);              /* the wheel's absolute position */
 #endif
-
-/* Add Tracks' store: paths kept in the order checked, found by hash */
-bool at_add(const char *file);
-void at_drop(int i);
-void at_pack(void);
-void at_index(void);
-const char *at_file(int i);
-bool load_review(struct column *c);
 
 /* the previous queue, kept in a file so Up next can put it back */
 bool pq_read(struct pqinfo *q);

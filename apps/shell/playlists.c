@@ -34,6 +34,7 @@
 #include "shell/layout.h"
 #include "shell/widgets.h"
 #include "shell/playlists.h"
+#include "shell/queue.h"
 #include "shell/keyboard.h"
 
 /* ---------- playlists ---------- */

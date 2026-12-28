@@ -20,10 +20,9 @@
 
 /* The interface's measurement: the sessions, the late frames, the
    freezes and the log they are written to. It owns that storage and the
-   writers; the counters tied to one piece of logic live with it, in
-   shell.c, and are read here through stats.h. Nothing here reads or
-   writes the interface's state. All of it runs on the main loop's
-   thread. */
+   writers, and the counters the logic writes as it goes (stats.h).
+   Nothing here reads or writes the interface's state. All of it runs
+   on the main loop's thread. */
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
@@ -32,6 +31,141 @@
 #include "storage.h"
 #include "codec_thread.h"   /* the codec thread's priority, in the frame log */
 #include "buffering.h"
+
+/* ---------- counters the logic writes ---------- */
+/* the panels' walks, their slowest: one entry read, one walk's end
+   (lists read again), the begin of a walk, and a slice's reads past
+   the other kinds' files */
+unsigned long sw_entry_max, sw_done_max, sw_begin_max, sw_skip_max;
+
+bool art_decoding, dec_prev;     /* the loader is in a decode */
+/* time spent drawing covers in the last two frames */
+unsigned long us_art, art_prev;
+/* the slowest scene node of the frame being drawn */
+unsigned long node_worst_us;
+int node_worst_kind;
+
+/* from building a queue in silence to hearing it: the first buffering
+   competes with whatever holds the disk (the boot update scan held it
+   ~2 s on device before it learnt to pause) */
+static long snd_req;        /* tick of the build; 0: nothing armed */
+static int snd_n;
+static unsigned long snd_last_ms;
+/* [SND_SILENCE] from silence, [SND_OVER] over a playing track: the core
+   empties a 49 MB buffer before it refills, so one start is dearer than
+   the other by construction. A single ceiling over both says nothing */
+static unsigned long snd_max_ms[2];
+static unsigned long launch_last_ms;
+static unsigned long launch_max_ms[2];     /* the queue made and started */
+/* each start, the last ones kept: the last and the slowest alone do not
+   tell a start from silence from one over a track, the drive up or down */
+#define SND_KEPT 12
+static struct snd_start {
+    unsigned short up_s, ms, pass_ms;
+    char how;               /* 'l'aunch, 'q'ueue made in the press, 'r'esume */
+    bool over, disk;        /* a track played, the drive was up, as it began */
+} snd_log[SND_KEPT], snd_now;
+
+/* the journal's sound and launch paragraphs; the file they go in is
+   art_log's */
+void sound_log(int fd)
+{
+    if (snd_n)
+        fdprintf(fd, "sound: %d starts, the press or the silence to the first sample: "
+                     "last %lu ms, max %lu ms from silence, %lu ms over a track\n",
+                     snd_n, snd_last_ms, snd_max_ms[SND_SILENCE], snd_max_ms[SND_OVER]);
+    for (int i = MAX(0, snd_n - SND_KEPT); i < snd_n; i++)
+    {
+        const struct snd_start *s = &snd_log[i % SND_KEPT];
+        fdprintf(fd, "  up=%us %s %s, drive %s: %u ms", s->up_s,
+                     s->how == 'l' ? "launch" : s->how == 'r' ? "resume" : "queue",
+                     s->over ? "over a track" : "from silence",
+                     s->disk ? "up" : "down", s->ms);
+        if (s->pass_ms)
+            fdprintf(fd, ", its pass %u ms", s->pass_ms);
+        fdprintf(fd, "\n");
+    }
+    if (launch_max_ms[SND_SILENCE] || launch_max_ms[SND_OVER])
+        fdprintf(fd, "launch: the queue made and its track started under the opening: "
+                     "last %lu ms, max %lu ms from silence, %lu ms over a track\n",
+                     launch_last_ms, launch_max_ms[SND_SILENCE], launch_max_ms[SND_OVER]);
+}
+
+void snd_arm(char how)
+{
+    snd_req = current_tick;
+    snd_now.how = how;
+    snd_now.up_s = snd_req / HZ;
+    snd_now.over = mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) == CHANNEL_PLAYING;
+    snd_now.disk = storage_disk_is_active();
+    launch_last_ms = 0;
+}
+
+bool snd_armed(void) { return snd_req != 0; }
+
+/* armed half a minute ago and nothing played: a build no play followed */
+bool snd_expired(void)
+{
+    return snd_req && TIME_AFTER(current_tick, snd_req + 30 * HZ);
+}
+
+void snd_drop(void) { snd_req = 0; }
+
+/* the first sample: the start timed, kept, and done with */
+void snd_heard(void)
+{
+    snd_last_ms = (current_tick - snd_req) * (1000 / HZ);
+    unsigned long *sm = &snd_max_ms[snd_now.over ? SND_OVER : SND_SILENCE];
+    if (snd_last_ms > *sm)
+        *sm = snd_last_ms;
+    snd_now.ms = MIN(snd_last_ms, 65535ul);
+    snd_now.pass_ms = MIN(launch_last_ms, 65535ul);
+    snd_log[snd_n % SND_KEPT] = snd_now;
+    snd_n++;
+    snd_req = 0;
+}
+
+/* the queue made and its track started took this long */
+void snd_launch_ms(unsigned long ms)
+{
+    launch_last_ms = ms;
+    unsigned long *lm = &launch_max_ms[snd_now.over ? SND_OVER : SND_SILENCE];
+    *lm = MAX(*lm, launch_last_ms);
+}
+
+/* the slowest load of each kind of list, the drive up as it began and
+   down: a load that reads the drive holds its button press for the read,
+   and for the drive's wake when it was down (0.85 s measured on device) */
+static struct { int n; unsigned long up_us, down_us; } loadstats[K_LANGS + 1];
+static const char *const load_names[K_LANGS + 1] = {
+    [K_ROOT] = "recent", [K_ARTISTS] = "artists", [K_ALBUMS] = "albums",
+    [K_GENRES] = "genres", [K_TRACKS] = "tracks", [K_SHOWS] = "shows",
+    [K_EPISODES] = "episodes", [K_PLAYLISTS] = "playlists",
+    [K_PLTRACKS] = "playlist tracks", [K_BOOKS] = "books", [K_CHAPTERS] = "chapters",
+};
+
+void load_note(int kind, bool up, unsigned long us)
+{
+    unsigned long *max = up ? &loadstats[kind].up_us : &loadstats[kind].down_us;
+    loadstats[kind].n++;
+    if (us > *max)
+        *max = us;
+}
+
+/* the journal's list-loads paragraph */
+void loads_log(int fd)
+{
+    fdprintf(fd, "list loads, slowest ms with the drive up / down as they began (loads):");
+    for (int k = 0; k <= K_LANGS; k++)
+        if (loadstats[k].n && load_names[k])
+            fdprintf(fd, " %s %lu.%lu / %lu.%lu (%d);", load_names[k],
+                         MS(loadstats[k].up_us), MS(loadstats[k].down_us), loadstats[k].n);
+    fdprintf(fd, "\n");
+}
+
+int db_defers;              /* column loads the database made wait */
+/* the drive woken, for the loop [DW_LOOP - 1] and for the user */
+int disk_wakes[2];
 
 /* ---------- frame statistics ---------- */
 #define HITCH_US    40000   /* a frame later than this gets its breakdown logged */
@@ -141,7 +275,7 @@ void wd_pass_begin(void)
     wd_wakes0 = disk_wakes[0] + disk_wakes[1];
 }
 
-/* what home reads at start: library counts, podcasts, the resume track */
+/* what home reads at start: the database's state, podcasts, the resume track */
 unsigned long home_us[3];
 unsigned long resume_us[2];  /* resume_find worst: playlist, tags */
 struct queue_stat queue_stat;
@@ -539,7 +673,7 @@ void write_log(void)
         fdprintf(fd, "\n");
     }
     art_log(fd);
-    fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms (playlist %lu.%lu, tags %lu.%lu worst)\n",
+    fdprintf(fd, "home: database state %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms (playlist %lu.%lu, tags %lu.%lu worst)\n",
                  MS(home_us[0]), MS(home_us[1]), MS(home_us[2]),
                  MS(resume_us[0]), MS(resume_us[1]));
     fdprintf(fd, "queue: %d rows read, %d of them from the playlist's file (slowest read "
