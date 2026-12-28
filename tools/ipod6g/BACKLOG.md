@@ -494,7 +494,8 @@ tampons `tcs_buf`, `fn_buf`, `sub_buf`, `uniqbuf` déménagent avec eux,
 leur contrat « UI thread only » en commentaire), `playlists.c`
 (bannière playlists … Music › Recent + making playlists). Puis les
 **tests PC des playlists** (§9.8) : harnais `tools/ipod6g/tests/`, à
-concevoir dans sa propre séance. → jalon.
+concevoir dans sa propre séance. → jalon. *Fait le 28/12 : 69 cas,
+huit mutations vues échouer. Le plan d'audit est épuisé.*
 
 **G5, le dessin** : `drawlist.c` (drawing: lists … scrolling text),
 `npdraw.c` (drawing: Now Playing panel + quick screens), `queue.c`

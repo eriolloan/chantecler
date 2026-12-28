@@ -703,8 +703,6 @@ void pl_sync(const char *written, const char *sel)
     n_playlists = pl_count();
 }
 
-/* s without its spaces at either end, in name; false, said, when a file
-   can't be named so */
 bool pl_trim(const char *s, char *name)
 {
     while (*s == ' ')
@@ -741,7 +739,6 @@ int pl_create(const char *s, char *name, char *path)
     return fd;
 }
 
-/* a name a file can have, one the keyboard can show whole */
 bool pl_name_ok(const char *s)
 {
     if (!s || !s[0] || s[0] == '.' || rb->strlen(s) > KB_MAX)
@@ -1100,8 +1097,6 @@ void pl_scan_end(struct plscan *s, int32_t at)
         s->run = -1;
 }
 
-/* the tracks as load_pltracks counts them, a BOM skipped; how many, at
-   most PL_TRACKS, -1 when unread; the file's length in size */
 int pl_scan(int fd, int32_t *size)
 {
     static char buf[512];
@@ -1141,8 +1136,6 @@ int pl_scan(int fd, int32_t *size)
     return MIN(s.n, PL_TRACKS);
 }
 
-/* bytes from to to of in, onto out; a line break after them when nl and
-   they end without one */
 bool pl_copy(int in, int out, int32_t from, int32_t to, bool nl)
 {
     static char buf[512];
@@ -1164,7 +1157,6 @@ bool pl_copy(int in, int out, int32_t from, int32_t to, bool nl)
    drop's, each with its lines; those past the list after them, what is
    around them where it was. The file is replaced: the core plays on from
    the one it has open, and finds its track again by name when resumed. */
-#define DROP_SEL    (-2)    /* pl_rewrite's drop: the rows checked */
 bool pl_rewrite(const struct column *c, int drop)
 {
     char tmp[MAX_PATH];

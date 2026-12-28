@@ -116,6 +116,28 @@ int pl_append(const char *path, int n, const char *(*get)(int), int *dup);
 /* what was added, said */
 void added_toast(int added, int dup, const char *name);
 
+/* ---------- writing one again ---------- */
+/* a playlist's tracks counted and placed: how many, at most PL_TRACKS,
+   -1 when unread; its length in size. Track i spans pl_hs[i].h to
+   pl_hs[i].i, the lines written for it included. */
+int pl_scan(int fd, int32_t *size);
+/* bytes from to to of in, onto out; a line break after them when nl and
+   they end without one */
+bool pl_copy(int in, int out, int32_t from, int32_t to, bool nl);
+#define DROP_SEL    (-2)    /* pl_rewrite's drop: the rows checked */
+/* the open playlist written again, its tracks in c's order but row
+   drop's; false when it could not be, the file left as it was */
+bool pl_rewrite(const struct column *c, int drop);
+
+/* ---------- naming one ---------- */
+/* a name a file can have, one the keyboard can show whole */
+bool pl_name_ok(const char *s);
+/* s without its spaces at either end, in name (KB_MAX + 1 bytes);
+   false, said, when a file can't be named so */
+bool pl_trim(const char *s, char *name);
+/* whether the catalog already holds one named so */
+bool pl_exists(const char *name);
+
 /* ---------- making them ---------- */
 void pl_new_open(void);
 void pl_rename_open(void);

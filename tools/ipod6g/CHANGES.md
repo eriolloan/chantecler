@@ -1255,6 +1255,55 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Les playlists se testent sur l'ordinateur
+- **Portée** : outillage et mesure. `tools/ipod6g/tests/run.sh`,
+  `tools/ipod6g/tests/fake.c`, `tools/ipod6g/tests/fake.h`,
+  `tools/ipod6g/tests/hostfs.c`, `tools/ipod6g/tests/t_playlists.c`
+  (nouveaux), `apps/shell/playlists.h`, `apps/shell/playlists.c`,
+  `AGENTS.md`, `tools/ipod6g/ARCHITECTURE.md` — §9.8 du BACKLOG, la
+  dernière tâche du plan d'audit.
+- **Pourquoi les playlists d'abord** : une erreur y perd ou abîme ce
+  que l'utilisateur a fait lui-même, et rien n'en rendait compte. Les
+  scénarios jugent des pixels, les budgets jugent un relevé
+  d'appareil ; le contenu d'un fichier réécrit n'était jugé par
+  personne.
+- **Le harnais compile le vrai source**, pas une copie : les drapeaux
+  sont lus du build simulateur (donc jamais écrits deux fois),
+  `fake.c` pose sous le fichier une table `rb` faite des appels de
+  l'ordinateur et tient lieu des symboles du shell que le test
+  n'exerce pas. Les fichiers sont de vrais fichiers, dans un dossier
+  que le test possède : le code cherche, réécrit et renomme, et c'est
+  là qu'un défaut perd une playlist.
+- **`hostfs.c`** existe pour une raison précise : un build simulateur
+  renomme `open`, `read` et les autres en `sim_*`, et un fichier qui
+  porte ce renommage ne peut pas y répondre — son corps serait
+  renommé avec sa tête. Ce fichier-là n'inclut aucun en-tête Rockbox.
+- **69 cas**, sur ce qui peut faire perdre une playlist : une ligne
+  lue comme un chemin (relatif, absolu, antislash, lettre de lecteur,
+  `.` et `..`, blancs en fin), le comptage et le placement des pistes
+  (`#EXTINF` attaché à la sienne, BOM, CRLF, dernière ligne sans
+  saut), la copie d'octets, la réécriture (une piste retirée avec son
+  `#EXTINF`, l'ordre des rangées suivi, les rangées cochées, le refus
+  quand le fichier a changé, ce qui suit la dernière piste gardé,
+  aucun fichier temporaire laissé), le nom affiché d'une piste, les
+  noms de fichier acceptés, les ajouts et leurs doublons.
+- **Les huit mutations essayées sont toutes vues** (le saut manquant
+  non ajouté, `..` non remonté, `#EXTINF` détaché, la fin du fichier
+  non copiée, l'ordre des rangées ignoré, les doublons non vus, le
+  nom en point accepté, les séparateurs acceptés) : de 1 à 9 cas
+  rouges chacune. Un test que personne n'a vu échouer ne prouve rien.
+- **Un comportement écrit noir sur blanc** plutôt que corrigé : la
+  même piste deux fois dans un même lot entre deux fois, parce que la
+  passe qui cherche les doublons lit le fichier une seule fois, avant
+  d'écrire. Ajouter un album, un artiste ou un genre ne peut pas le
+  produire — la base liste une piste une fois — donc le cas est
+  consigné pour qu'un changement soit une décision, pas une surprise.
+- **`playlists.h` déclare enfin le groupe de la réécriture** :
+  `pl_scan`, `pl_copy`, `pl_rewrite`, `DROP_SEL`, `pl_name_ok`,
+  `pl_trim`, `pl_exists` étaient publics sans être annoncés. Les
+  commentaires qui les décrivent sont passés du `.c` à l'en-tête, là
+  où on les cherche.
+
 ### Deux départs qui n'ont pas le même prix cessent d'être une clé
 - **Portée** : mesure. `apps/shell/shell.c`, `apps/shell/stats.c`,
   `apps/shell/stats.h`, `tools/ipod6g/budgets.conf`,

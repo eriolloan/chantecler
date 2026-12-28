@@ -251,6 +251,13 @@ What the simulator cannot show (AUDIT.md §6.2): priorities
 bytes never yields there. Anything involving timing or the disk is
 proven on the device, with `frames.txt` and the budgets.
 
+Below the simulator, `tools/ipod6g/tests/run.sh` runs the pure logic
+on the computer: a shell file compiled from its real source with the
+simulator's flags, a `rb` table of host calls under it, real files in
+a folder the test owns (AGENTS.md « Host tests »). It answers what a
+value should be — a resolved path, a track count, the bytes a
+rewritten playlist holds — not what the screen shows.
+
 ## 10. The trunk
 
 The fork also changes the core (inventory: AUDIT.md §5.1): tagcache

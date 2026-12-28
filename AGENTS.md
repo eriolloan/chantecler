@@ -82,6 +82,29 @@ and nothing ever shows on the desktop.
 - Before a test that changes the database or the playlists, back up
   `build-sim/simdisk/.rockbox/` and restore it afterwards.
 
+## Host tests
+`tools/ipod6g/tests/run.sh` builds the shell's pure logic natively and
+runs it on the computer, in seconds, with no simulator window and no
+device. A file under test is compiled from its real source, against the
+real headers, with the simulator's own flags (read from `build-sim`, so
+they are never written down twice); `fake.c` puts a `rb` table of host
+calls under it and stands in for the shell symbols the test does not
+exercise.
+
+- Files are real files in a folder the test owns, because the code
+  seeks, rewrites and renames them — that is where a bug loses a
+  playlist, so it is not pretended.
+- `t_NAME.c` declares what it compiles in a `uses:` line of its header
+  comment; `run.sh NAME` runs one.
+- Three levels of saying so: `CHECK`, `CHECK_INT`, `CHECK_STR`, each
+  under a `CASE("what is claimed")`. Exit 0 all passed, 1 a failure,
+  2 the harness could not build.
+- What belongs here is logic whose result is a value: paths, names,
+  counts, file bytes, comparisons. Anything that needs the screen, the
+  database or time belongs in a scenario or on the device.
+- A new test must be shown to fail: break the line it covers, see the
+  case go red, put it back. A test nobody has seen fail proves nothing.
+
 ## Scenarios
 `tools/ipod6g/scenarios.sh run` plays every scenario under
 `tools/ipod6g/scenarios/` on a pristine disk — an invented library
