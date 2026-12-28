@@ -302,11 +302,18 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   disque allumé, 790 ms disque éteint), les chapitres d'un livre d'un
   seul fichier à sa première ouverture (non mesuré). La ligne `list
   loads` du journal les suit.
-  *28/12 : la cause du prix n'était pas le disque mais la taille des
-  lectures — 512 octets, donc une commande disque par secteur, 1,6 ms
-  pièce d'après le journal. Un tampon de 16 Ko partagé par les lecteurs
-  (`PL_BUF`) les remplace. À confirmer sur l'appareil ; les chapitres
-  d'un livre, eux, ne sont pas touchés.*
+  *28/12, mesuré sur l'appareil à chaque pas : 412 → 364 (lectures par
+  blocs de 16 Ko au lieu de 512 octets) → 348 (la passe base quitte
+  l'appui) → 200 (les rangées visibles nommées une par une, le reste
+  par tranches) → 128 (noms embellis et clés de dossier par tranches)
+  → 101 (une seule passe sur la ligne pour savoir si le chemin est
+  propre) → **92,1 ms** (le chemin propre rangé dans l'arène sans
+  tampon). Sous le seuil de 100 ms : ce n'est plus un gel. Restent
+  ~45 ms de lecture-découpe et ~30 de chemins, planchers de ce trajet
+  tant que l'ouverture lit la playlist entière.*
+  *Reste ouvert, devenu le pire : la liste des playlists, 99,5 ms —
+  elle lit chaque fichier en entier pour compter ses pistes. Les
+  chapitres d'un livre ne sont toujours pas mesurés.*
 - ~~**Lancer un morceau disque éteint** (23/12) : SELECT sur une piste
   comme premier geste gèle 0,50, 0,53 et 1,08 s. Déduit du code : l'arrêt
   avec son fondu, puis la création de la file, qui écrit sur le disque

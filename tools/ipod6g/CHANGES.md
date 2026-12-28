@@ -1255,6 +1255,16 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### L'appui qui ouvre une playlist n'est plus un gel
+- **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`.
+- **92,1 ms** pour 3 017 titres, contre 412 au départ de la séance :
+  sous le seuil des 100 ms, donc plus un gel du tout.
+- **Les chronomètres fins retirés** : la ligne du journal reprend sa
+  forme courte (`file`, puis les rangées visibles nommées). Trois
+  `NOW_US()` par piste, c'était 9 000 appels dans la mesure même d'un
+  appui qu'on cherchait à alléger ; ils ont fait leur travail, qui
+  était de désigner le poste à déplacer — ils ne restent pas.
+
 ### Un chemin propre va dans l'arène sans passer par un tampon
 - **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`.
 - **Où en est l'appui** : 412 → **100,9 ms** (`file 97,9` :

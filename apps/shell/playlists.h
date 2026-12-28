@@ -72,7 +72,7 @@ void db_pass(int n, const char *(*path)(int), void (*hit)(struct tagcache_search
    file, read and turned into rows, against the database pass that names
    them. The two have nothing in common to cure, hence the split. */
 struct plload {
-    unsigned long us, file_us, name_us, line_us, res_us, row_us;
+    unsigned long us, file_us, name_us;
     int tracks, bytes;
 };
 extern struct plload plload;

@@ -285,11 +285,9 @@ void plload_log(int fd)
 {
     if (!plload.us)
         return;
-    rb->fdprintf(fd, "playlist opened, slowest %lu.%lu ms: file %lu.%lu (%d tracks, %d KB: "
-                 "lines %lu.%lu, paths %lu.%lu, names %lu.%lu); "
+    rb->fdprintf(fd, "playlist opened, slowest %lu.%lu ms: file %lu.%lu (%d tracks, %d KB); "
                  "the rows on screen named %lu.%lu, the rest a slice a frame\n",
                  MS(plload.us), MS(plload.file_us), plload.tracks, plload.bytes >> 10,
-                 MS(plload.line_us), MS(plload.res_us), MS(plload.row_us),
                  MS(plload.name_us));
 }
 
@@ -765,17 +763,10 @@ bool load_pltracks(struct column *c)
     rb->strlcpy(dir, pl_file, sizeof(dir));
     *rb->strrchr(dir, '/') = '\0';
     pl_open(&r, fd);
-    unsigned long line_us = 0, res_us = 0, name_us = 0, tk;
-    while (1)
+    while (c->count < PL_TRACKS && pl_line(&r, tcs_buf, sizeof(tcs_buf)))
     {
-        tk = NOW_US();
-        bool more = c->count < PL_TRACKS && pl_line(&r, tcs_buf, sizeof(tcs_buf));
-        line_us += NOW_US() - tk;
-        if (!more)
-            break;
         if (tcs_buf[0] == '#')
             continue;
-        tk = NOW_US();
         struct item *it = arena_items(a, 1);
         /* a line already a path from the root is kept as it stands: it
            goes to the arena once, instead of through a buffer first */
@@ -788,7 +779,6 @@ bool load_pltracks(struct column *c)
         }
         rb->memset(it, 0, sizeof(*it));
         it->file = file;
-        res_us += NOW_US() - tk;
         /* Its file's own name, a pointer into the path just stored: no
            copy, no tidying up, nothing per track that the press pays
            for. The slice pass tidies it and takes its folder's key, the
@@ -827,8 +817,7 @@ bool load_pltracks(struct column *c)
         pl_name_now(c, 0);
         unsigned long nm_us = NOW_US() - t1, us = NOW_US() - t0;
         if (us > plload.us)
-            plload = (struct plload){ us, file_us, nm_us, line_us, res_us, name_us,
-                                      c->count, bytes };
+            plload = (struct plload){ us, file_us, nm_us, c->count, bytes };
     }
     return c->count > 0;
 }
