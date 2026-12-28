@@ -350,6 +350,9 @@ bool settings_parseline(char* line, char** name, char** value)
 static void system_flush(void)
 {
     playlist_shutdown();
+#ifdef HAVE_SHELL
+    shell_flush();      /* ahead of tree_flush(), the database's own */
+#endif
     tree_flush();
     open_plugin_cache_flush();
     call_storage_idle_notifys(true); /*doesnt work on usb and shutdown from ata thread */

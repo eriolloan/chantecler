@@ -54,6 +54,7 @@ shell/genres.c
 shell/grid.c
 shell/home.c
 shell/loaders.c
+shell/marks.c
 shell/playlists.c
 shell/queue.c
 shell/chrome.c

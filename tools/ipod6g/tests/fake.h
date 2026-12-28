@@ -60,6 +60,15 @@ extern int fake_drive_asks;     /* the drive asked for while down */
 extern int fake_db_passes;      /* searches over every path */
 extern int fake_db_disk_finds;  /* paths looked up with the copy out: the
                                    real thing reads the whole tag for one */
+/* the database's command queue: writes taken in, never flushed until a
+   test empties it; one asked with no room left would have waited */
+#define FAKE_DB_QUEUE 31
+extern int fake_db_queued;      /* writes in the queue */
+extern int fake_db_writes;      /* writes taken in since the reset */
+extern int fake_db_waits;       /* writes that found the queue full */
+extern int fake_db_wakes;       /* flushes asked for */
+extern int fake_db_writeouts;   /* the queue asked written out now */
+extern long fake_db_last[3];    /* the last write: entry, tag, value */
 /* all of the above as a test finds them at its start */
 void fake_world_reset(void);
 

@@ -30,6 +30,7 @@
 #include "shell/shell_internal.h"
 #include "shell/art.h"
 #include "shell/loaders.h"
+#include "shell/marks.h"
 #include "metadata.h"
 #include "cuesheet.h"
 #include "shell/stats.h"
@@ -186,34 +187,6 @@ bool is_episode(const char *path)
     return !strncasecmp(db_rel(path), "/podcasts/", 10);
 }
 
-/* episodes marked played or unplayed this session: the database takes
-   the writes when the disk next idles, reading it back before that gives
-   the old state. The marks stand in until the episode plays again. */
-#define EP_MARKS 512    /* a book's files, a show's episodes, all at once */
-static struct { int idx; bool played; } ep_marks[EP_MARKS];
-static int ep_nmarks;
-
-/* the mark on a database entry, -1 when none */
-static int ep_mark_find(int idx)
-{
-    for (int i = 0; i < MIN(ep_nmarks, EP_MARKS); i++)
-        if (ep_marks[i].idx == idx)
-            return i;
-    return -1;
-}
-
-void ep_mark_set(int idx, bool played)
-{
-    int m = ep_mark_find(idx);
-    if (m < 0)
-        m = ep_nmarks++ % EP_MARKS;
-    ep_marks[m].idx = idx;
-    ep_marks[m].played = played;
-    tagcache_update_numeric(idx, tag_playcount, played);
-    tagcache_update_numeric(idx, tag_lastelapsed, 0);
-    tagcache_update_numeric(idx, tag_lastoffset, 0);
-}
-
 void ep_read(struct tagcache_search *tcs, const char *path,
                     const struct mp3entry *cur, struct epinfo *e)
 {
@@ -225,16 +198,16 @@ void ep_read(struct tagcache_search *tcs, const char *path,
     bool live = cur && !strcasecmp(db_rel(cur->path), db_rel(path));
     /* the playing episode marked played shows played while it plays on */
     bool marked = live && tcs->idx_id == tagtree_marked_played();
-    int m = ep_mark_find(tcs->idx_id);
+    int m = ep_mark_get(tcs->idx_id);
     if (m >= 0 && live && !marked)
     {
-        ep_marks[m].idx = -1;       /* heard again: playback has the say */
+        ep_mark_drop(tcs->idx_id);  /* heard again: playback has the say */
         m = -1;
     }
     if (m >= 0 || marked)
     {
         e->at = 0;
-        e->state = marked || ep_marks[m].played ? EP_DONE : EP_NEW;
+        e->state = marked || m > 0 ? EP_DONE : EP_NEW;
         return;
     }
     if (live)

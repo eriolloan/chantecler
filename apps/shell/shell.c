@@ -80,6 +80,7 @@
 #include "shell/drive.h"
 #include "shell/layout.h"
 #include "shell/loaders.h"
+#include "shell/marks.h"
 #include "shell/playlists.h"
 #include "shell/stats.h"
 #include "shell/widgets.h"
@@ -1439,6 +1440,7 @@ static void run(void)
     long last_min = -1;
     long live_due = current_tick + 10 * HZ;   /* the podcast rows' minutes */
     bool q_more = false;                /* Up next has rows still to read */
+    bool marks_more = false;            /* marks have writes still owed */
     /* what the views' last pass asked of this one (VS_*): kept across
        the screens that take the loop away, USB and the charge */
     static unsigned vs;
@@ -1473,7 +1475,7 @@ static void run(void)
             tmo = MIN(tmo, HZ / 4);     /* the elapsed time redraws at 4 Hz */
         if (vs & VS_CLOSE)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
-        if (plf.on || q_more)
+        if (plf.on || q_more || marks_more)
             tmo = 1;            /* a playlist's tracks, Up next's, being named */
         if (hg_showing())
             tmo = MIN(tmo, HZ / 25);    /* the drift: subpixel edges at 25 Hz */
@@ -1534,6 +1536,7 @@ static void run(void)
         int qs = queue_step(5000);
         dirty |= (qs & QS_NAMED) != 0;
         q_more = (qs & QS_MORE) != 0;
+        marks_more = ep_marks_step();
         dirty |= upd_later_taken();
         makeup_step(false);
         low_latency(effects_shown());
@@ -1879,9 +1882,20 @@ bool shell_shutdown(void)
 {
     if (!shell_up)
         return false;
+    /* the searches the loop keeps open between two passes: the core
+       waits for every search to end before it saves anything, and
+       these end only if the loop runs. One left open, the wait lasted
+       until the power was cut 20 s later, nothing saved. */
+    plf_stop();
+    sw_stop();
     lcd_scroll_stop();
     backlight_off();
     return true;
+}
+
+void shell_flush(void)
+{
+    ep_marks_flush();
 }
 
 /* a wait at boot, under the logo: what the core does, without its step

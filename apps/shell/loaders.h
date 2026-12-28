@@ -88,10 +88,6 @@ struct epinfo { int state; long len, at, mtime, last; };
 void ep_read(struct tagcache_search *tcs, const char *path,
                     const struct mp3entry *cur, struct epinfo *e);
 
-/* a database entry marked played or unplayed: written to the database,
-   and kept as a mark the loads read until a scan takes the write in */
-void ep_mark_set(int idx, bool played);
-
 /* an episode's show, and its key; a show's key, salted apart from an
    album's */
 uint32_t pod_key(uint32_t k, uint32_t salt);

@@ -13,7 +13,8 @@ Le champ **Portée** dit à qui la modification profite :
 ## Performances
 
 ### Marquer une émission entière gelait l'interface plusieurs secondes
-- **Portée** : générique. `apps/tagcache.c` (`queue_command`).
+- **Portée** : générique pour `apps/tagcache.c` (`queue_command`,
+  `tagcache_commands_room`) ; interface pour `apps/shell/marks.c`.
 - **Constat** (appareil, `frames.txt`) : « Mark All Played » puis
   « Mark All Unplayed » sur une émission : deux passes de boucle de
   4 652 et 4 414 ms, tout dans le traitement du bouton.
@@ -30,6 +31,28 @@ Le champ **Portée** dit à qui la modification profite :
   Sur l'appareil, la même émission marquée puis démarquée : 104 ms deux
   fois dans le traitement du bouton, encore 4 ms au-dessus du seuil de
   gel.
+- **Second temps** : le bouton ne fait plus que poser la marque
+  (`ep_mark_set`), ses trois écritures sont dues. La boucle les remet à
+  chaque passe (`ep_marks_step`), autant que la file en prend sans
+  attendre ; file pleine, `tagcache_commands_room()` demande au fil de
+  la vider tout de suite. Les marques dues partent d'un coup quand le
+  cœur sauvegarde, à l'extinction et au branchement USB (`shell_flush`,
+  appelé de `system_flush()`). Là, c'est le fil appelant qui vide la
+  file (`tagcache_commands_make_room`) : celui de la base, une fois le
+  câble annoncé, attend le débranchement et ne répond plus. Sous un
+  commit, ce qui ne tient pas dans la file reste dû jusqu'à sa fin.
+  La dernière marque remise, la boucle demande à la base d'écrire sa
+  file tout de suite (`tagcache_commands_write`) au lieu d'attendre le
+  repos du disque : une réinitialisation à la main (SELECT+MENU), dont
+  le firmware n'est pas averti, perdait les dernières marques (6 sur 53
+  sur l'appareil, trois fois de suite). Avec l'écriture immédiate, les
+  53 y survivent, comme à une extinction par PLAY.
+  Les marques ont leur fichier, `marks.c`, et leurs tests hôte
+  (`t_marks`, sept cas).
+  Sur l'appareil, une émission de 53 épisodes marquée non lue puis
+  lue : aucune passe au-dessus de 100 ms, 24,5 ms pour l'image la plus
+  tardive des deux transitions qui portent le marquage ; les 159
+  écritures sont dans l'index relu sur le disque.
 
 ### La molette ne perd plus de crans
 - **Portée** : interface et pilote. `apps/shell/shell.c`,
@@ -482,6 +505,33 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+
+### Extinction pendant un parcours de la base : rien n'était sauvegardé
+- **Portée** : interface. `apps/shell/shell.c` (`shell_shutdown`),
+  `apps/shell/input.c` (`handle_event`).
+- **Constat** (appareil) : une émission de 53 épisodes marquée lue, puis
+  l'extinction aussitôt : au redémarrage, 6 épisodes non lus, une autre
+  fois 1. Dans l'index relu sur le disque, ce sont les derniers marqués ;
+  et `.resume.cfg`, que toute extinction propre réécrit, datait de trois
+  heures plus tôt.
+- **Cause** : avant de rien sauvegarder, le cœur attend la fin de toutes
+  les recherches ouvertes dans la base (`tagcache_prepare_shutdown`).
+  L'interface en garde une ouverte entre deux passes de sa boucle : le
+  parcours des panneaux de l'accueil (`sw_step`), que tout marquage
+  redemande, et le nommage d'une playlist (`plf_step`). L'extinction
+  s'exécute sur le fil de cette boucle : la recherche ne finissait
+  jamais, l'attente durait jusqu'à la coupure forcée, 20 s plus tard,
+  écran déjà éteint. Rien n'était écrit : ni la file de la base (les
+  dernières marques, les compteurs de lecture), ni l'état de reprise.
+- **Correction** : `shell_shutdown()` ferme ces deux recherches avant
+  l'attente ; le parcours reste dû si l'extinction est annulée. Même
+  chose au branchement USB, où le fil de la base attend lui aussi les
+  recherches ouvertes avant de céder le disque.
+- **Résultat** (simulateur, parcours tenu ouvert de force, code
+  temporaire retiré) : avant, 20,0 s entre la demande et l'arrêt, aucun
+  état écrit, 2 épisodes sur 12 perdus ; après, 0,4 s, état écrit, les
+  12 marqués. Sur l'appareil : à confirmer.
+
 ### Up next ne lit plus le disque depuis le dessin
 - **Portée** : interface, et une fonction ajoutée au cœur
   (`playlist_track_cached()`, `apps/playlist.c`). `apps/shell/queue.c`,

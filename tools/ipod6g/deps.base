@@ -64,6 +64,7 @@ edge input launch
 edge input layout
 edge input legal
 edge input loaders
+edge input marks
 edge input npdraw
 edge input playlists
 edge input prefs
@@ -106,6 +107,7 @@ edge legal shell
 edge legal widgets
 edge loaders art
 edge loaders genres
+edge loaders marks
 edge loaders npdraw
 edge loaders shell
 edge loaders stats
@@ -179,6 +181,7 @@ edge shell input
 edge shell launch
 edge shell layout
 edge shell loaders
+edge shell marks
 edge shell npdraw
 edge shell playlists
 edge shell prefs
@@ -195,6 +198,7 @@ edge shows chrome
 edge shows home
 edge shows input
 edge shows loaders
+edge shows marks
 edge shows npdraw
 edge shows shell
 edge stats art
@@ -418,7 +422,6 @@ export loaders db_rel
 export loaders dur_str
 export loaders entry_book
 export loaders ep_key
-export loaders ep_mark_set
 export loaders ep_read
 export loaders ep_show
 export loaders ep_untagged
@@ -446,6 +449,11 @@ export loaders shows_unread
 export loaders sub_buf
 export loaders tcs_buf
 export loaders track_cover
+export marks ep_mark_drop
+export marks ep_mark_get
+export marks ep_mark_set
+export marks ep_marks_flush
+export marks ep_marks_step
 export npdraw draw_np_chips
 export npdraw draw_np_meta
 export npdraw draw_np_prog
@@ -625,6 +633,7 @@ export shell row_tall
 export shell sel_long
 export shell select_row
 export shell shell_boot
+export shell shell_flush
 export shell shell_screen
 export shell shell_shutdown
 export shell shell_splash

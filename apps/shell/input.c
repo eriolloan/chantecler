@@ -53,6 +53,7 @@
 #include "shell/layout.h"
 #include "shell/legal.h"
 #include "shell/loaders.h"
+#include "shell/marks.h"
 #include "shell/npdraw.h"
 #include "shell/playlists.h"
 #include "shell/queue.h"
@@ -1667,6 +1668,11 @@ static void handle_event(long b)
         art_exit();
         charge_toast_at = 0;    /* a host: the USB screen says it */
         launch_cancel();        /* its list will not be there after */
+        /* the searches held between two passes: the database's thread
+           waits them out before it lets the host in, and they end only
+           if the loop runs */
+        plf_stop();
+        sw_stop();
     }
     if (b == SYS_CHARGER_CONNECTED)
         charge_toast_at = current_tick + HZ;

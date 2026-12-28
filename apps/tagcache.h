@@ -263,6 +263,17 @@ long tagcache_increase_serial(void);
 bool tagcache_import_changelog(void);
 bool tagcache_create_changelog(struct tagcache_search *tcs);
 void tagcache_update_numeric(int idx_id, int tag, long data);
+/* Room for n more of those without waiting on the queue's flush; none,
+ * and the flush is asked for now rather than at the disk's next idle. */
+bool tagcache_commands_room(int n);
+/* The same, the caller's own thread writing the queue out when it takes
+ * that: for when the database's is not there to, a host on the cable or
+ * the power going. False: a commit holds the index. */
+bool tagcache_commands_make_room(int n);
+/* What the queue holds written now by the database's thread, not at the
+ * disk's next idle: for what the user asked for by hand, which a reset
+ * before that idle would lose. Wakes a sleeping disk. */
+void tagcache_commands_write(void);
 bool tagcache_modify_numeric_entry(struct tagcache_search *tcs, 
                                    int tag, long data);
 

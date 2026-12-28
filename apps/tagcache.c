@@ -4069,6 +4069,33 @@ static void queue_command(int cmd, long idx_id, int tag, long data)
     }
 }
 
+static bool commands_room(int n)
+{
+    return TAGCACHE_COMMAND_QUEUE_LENGTH - 1 - tc_stat.queue_length >= n;
+}
+
+bool tagcache_commands_room(int n)
+{
+    if (commands_room(n))
+        return true;
+    if (queue_empty(&tagcache_queue))
+        queue_post(&tagcache_queue, Q_RUN_COMMANDS, 0);
+    return false;
+}
+
+bool tagcache_commands_make_room(int n)
+{
+    if (!commands_room(n))
+        run_command_queue(true);
+    return commands_room(n);
+}
+
+void tagcache_commands_write(void)
+{
+    if (!COMMAND_QUEUE_IS_EMPTY)
+        queue_post(&tagcache_queue, Q_RUN_COMMANDS, 0);
+}
+
 long tagcache_increase_serial(void)
 {
     long old;
@@ -5948,6 +5975,10 @@ static void tagcache_thread(void)
 
             case Q_REBUILD:
                 rebuild_db();
+                break;
+
+            case Q_RUN_COMMANDS:
+                run_command_queue(true);
                 break;
 
             /* An update asked for is the automatic one, run whatever

@@ -28,6 +28,7 @@
 #include "shell/art.h"
 #include "shell/chrome.h"
 #include "shell/loaders.h"
+#include "shell/marks.h"
 #include "shell/shows.h"
 #include "shell/widgets.h"
 

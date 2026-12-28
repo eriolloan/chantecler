@@ -190,6 +190,45 @@ bool tagcache_find_index(struct tagcache_search *tcs, const char *file)
     return false;
 }
 
+int fake_db_queued, fake_db_writes, fake_db_waits, fake_db_wakes;
+int fake_db_writeouts;
+long fake_db_last[3];
+
+void tagcache_update_numeric(int idx_id, int tag, long data)
+{
+    if (fake_db_queued >= FAKE_DB_QUEUE)
+    {
+        fake_db_waits++;        /* the real one sleeps until the flush */
+        fake_db_queued = 0;
+    }
+    fake_db_queued++;
+    fake_db_writes++;
+    fake_db_last[0] = idx_id;
+    fake_db_last[1] = tag;
+    fake_db_last[2] = data;
+}
+
+bool tagcache_commands_room(int n)
+{
+    if (FAKE_DB_QUEUE - fake_db_queued >= n)
+        return true;
+    fake_db_wakes++;
+    return false;
+}
+
+/* the caller's own flush: refused while a commit holds the index */
+bool tagcache_commands_make_room(int n)
+{
+    if (FAKE_DB_QUEUE - fake_db_queued < n && !fake_db_commit)
+        fake_db_queued = 0;
+    return FAKE_DB_QUEUE - fake_db_queued >= n;
+}
+
+void tagcache_commands_write(void)
+{
+    fake_db_writeouts++;
+}
+
 struct tagcache_stat *tagcache_get_stat(void)
 {
     static struct tagcache_stat st;
@@ -261,6 +300,8 @@ void fake_world_reset(void)
     current_tick = 1000;
     fake_read_ticks = 0;
     fake_file_reads = fake_drive_asks = fake_db_passes = fake_db_disk_finds = 0;
+    fake_db_queued = fake_db_writes = fake_db_waits = fake_db_wakes = 0;
+    fake_db_writeouts = 0;
 }
 
 struct user_settings global_settings;

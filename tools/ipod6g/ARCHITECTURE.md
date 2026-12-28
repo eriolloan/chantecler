@@ -60,6 +60,7 @@ Everything the core sees of the interface is `apps/shell/shell.h`:
 | `shell_usb_begin/show/stopped/tick/end` | `usb_screen.c` | the USB screen, readied before the fonts close |
 | `shell_splash`, `shell_splash_progress` | `splash.c` | the core's messages as toasts; `false` until the interface is up |
 | `shell_shutdown` | `misc.c` | keep the screen as it is, backlight out |
+| `shell_flush` | `misc.c` | the core saving what it holds (power off, a host on the cable): the database writes the interface still owes, ahead of the database's own flush |
 | `shell_boot` | `main.c` | the boot screen once settings are read |
 | `shell_ask_restart` | `misc.c` | a new firmware on disk: restart into it? |
 
@@ -111,6 +112,12 @@ Rules, each learned the hard way:
   past its budget at most, and nothing while the drive is down:
   `disk_up()` asks the covers thread to wake it, and the read waits
   for a later pass.
+- **A search held between two passes is closed before the core
+  blocks**: the panels' walk and a playlist's naming keep a database
+  search open across passes (`sw_stop()`, `plf_stop()` close them).
+  The core's handlers for the power going and for a host wait until
+  no search is open, on the loop's own thread: `shell_shutdown()` and
+  `handle_event()` close them first.
 
 ## 4. One pass of the loop
 
@@ -137,6 +144,9 @@ Rules, each learned the hard way:
 4. **Budgeted work**: playlist
    naming (`plf_step()`), Up next's rows (`queue_step()`: the frame
    that draws them reads nothing, a row not read yet shows empty),
+   the played marks' writes (`ep_marks_step()`: as many as the
+   database's command queue takes without a wait, the mark itself
+   set with the button),
    makeup (`makeup_step()`), low latency while
    effects show, the seek wheel, brightness
    (`light_step()`), then every view's pass (`views_step()`): the
@@ -205,7 +215,7 @@ The modules by what they are for:
 | Input | `input.c` | `handle()`: one button, offered down the precedence written above `struct shell_ui`; the context menus, Add Tracks, Up next's menu, home's entries |
 | Frame | `scene.c`, `layout.c` | the scene graph and its transitions (`go()`, `scene_capture()`, `draw_frame()`); where each level sits (`slot()`) |
 | Drawing | `widgets.c`, `chrome.c`, `rows.c`, `npdraw.c`, `home.c`, `grid.c` | the kit (`fill()`, `text()`, tweens); status bar, titles, toasts; rows and their column (`draw_column()`); Now Playing, Up next, the quick screen; home's menu and panels, their state and the walks that fill them (`sw_step()`); its grid of covers |
-| Data | `loaders.c`, `playlists.c`, `genres.c`, `shows.c`, `queue.c`, `addtracks.c`, `art.c` | a column's rows from the database (`load_tags()`), the podcasts' and books' walks; the playlists and making them; merged genres; played marks; Up next's rows and its menu's state; Add Tracks' store; the covers and their thread |
+| Data | `loaders.c`, `playlists.c`, `genres.c`, `shows.c`, `marks.c`, `queue.c`, `addtracks.c`, `art.c` | a column's rows from the database (`load_tags()`), the podcasts' and books' walks; the playlists and making them; merged genres; played marks; Up next's rows and its menu's state; Add Tracks' store; the covers and their thread |
 | Views | `views.c`; `clock.c`, `diskuse.c`, `eq.c`, `trackinfo.c`, `legal.c`, `keyboard.c` | a screen of its own in place of the browser, `ui.view` its `V_*`. Each exports its entry and one `struct view`; the table asks them (`view_handle()`, `view_draw()`, `view_moving()`, `views_step()`) |
 | Other screens | `langs.c`, `usbscreen.c` | the languages, a level of the browser; the full-screen states drawn for the core (USB, restart, charging) |
 | Measurement | `stats.c` | sessions, late frames, freezes, `write_log()`; the counters the logic writes (`snd_arm()`, `load_note()`) |

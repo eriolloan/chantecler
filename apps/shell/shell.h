@@ -52,6 +52,11 @@ bool shell_splash_progress(int current, int total, const char *fmt, va_list ap);
    screen stays as it is and the backlight goes out, with nothing said. */
 bool shell_shutdown(void);
 
+/* The core about to save what it holds, the power going or a host taking
+   the disk: the writes the interface still owes the database, ahead of
+   the database's own. */
+void shell_flush(void);
+
 /* The boot screen, once the settings are read: the theme's ground and the
    logo in its accent, auto's variant by the clock. It stays until the
    interface draws. */
