@@ -97,7 +97,7 @@ void psel_end(void);
 
 /* ---------- a row lifted ---------- */
 /* the wheel moves it among its list's rows from floor on, until dropped */
-void lift_start(struct column *c, int floor, void (*fill)(struct column *, int));
+void lift_start(struct column *c, int floor);
 void lift_step(int dir);
 void lift_drop(bool keep);
 

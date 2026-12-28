@@ -809,13 +809,10 @@ void draw_column(struct column *c, const struct slotpos *sa,
         struct item *it = &c->items[k];
         if (c->kind == K_PLTRACKS && it->file)
             pl_dress(c->ar, it);    /* a row reached before its slice */
+        if (!it->name && c->review)
+            review_fill(c, k);
         if (!it->name)
-        {
-            if (c->review)
-                review_fill(c, k);
-            else
-                queue_fill(c, k);
-        }
+            continue;       /* Up next's, not read yet: queue_step */
         unsigned ink = mix(C_FG, C_MUTED, spas * (256 - raw) / 256);
         int fnt = raw > 128 ? F_LISTB : F_LIST;
         /* the indent belongs to the active end of the blend below; scaling

@@ -658,11 +658,16 @@ autres n'entrent dans aucune des deux causes nommées :
 
 1. **Up next ouvert juste après le démarrage : 666 ms** (`up=6s`,
    après « queue open »). Tout est dans le dessin : `draw 663.7`,
-   nœud le plus lent `queue 657.5`. `queue_fill` nomme ses lignes par
-   `playlist_get_track_info`, appelé depuis le dessin ; la reprise
-   avait sonné 4 s plus tôt (`resume from silence`, `buffer 8 MB`).
-   Pourquoi cet appel a attendu deux tiers de seconde n'est pas
-   établi. *À instruire — c'est le pire gel relevé à ce jour.*
+   nœud le plus lent `queue 657.5`. `queue_fill` nommait 32 lignes
+   d'un coup depuis le dessin, par `playlist_get_track_info`, qui lit
+   le fichier de la playlist tant que le cœur n'a pas résolu ses
+   références (quelques secondes après un départ, et dictionnaire des
+   dossiers construit). *Corrigé et confirmé sur l'appareil le 28/12
+   (CHANGES.md « Up next ne lit plus le disque depuis le dessin ») :
+   `freezes` 0 sur le même trajet.* Deux lectures du même genre
+   restent dans le dessin ou dans l'appui, sans garde sur la copie en
+   RAM : `review_fill` (Add Tracks, sélection passée en revue) et la
+   passe des têtes de playlists (`load_playlists`).
 2. **Un réglage changé : 412 ms** (`up=110s`, après « setting »,
    `handle 402.6`). L'appui fait tout sur place : le rappel du
    réglage, `settings_save()`, `pal_apply()`, `load_fonts()`. Lequel
@@ -675,6 +680,23 @@ autres n'entrent dans aucune des deux causes nommées :
 Rien de cela n'est imputable au passage en `static` (aucune
 instruction n'a changé) ; le protocole des relevés de G5 n'ouvrait
 pas Up next au démarrage et ne touchait pas aux réglages.
+
+Le relevé d'après la correction d'Up next (28/12, démarrage avec
+reprise puis Up next) laisse deux choses à instruire :
+
+- **Une vignette hors cache met 5,4 s à se décoder au démarrage**
+  (`1 decoded, max 5419.1 ms`), contre 0,7 à 0,8 s aux relevés
+  précédents : le lecteur de son tient 65 % du processeur (tampon à
+  3 Mo, priorité 12 à 13) pendant que la base balaie le disque. Le
+  travail du chargeur ne s'interrompt pas : une pochette du cache a
+  attendu 532 ms derrière (budget 500 ; `cover_late` 1 pour 0).
+  *À instruire : un décodage qui cède la main à une lecture du cache,
+  ou qui attend la fin du rattrapage du lecteur de son.*
+- **Le pas d'Up next le plus lent : 50,8 ms**, lecture la plus lente
+  0,1 ms. Le temps est hors de la lecture chronométrée :
+  *[INFÉRENCE]* l'attente du verrou de la playlist dans
+  `playlist_track_cached()`, derrière la lecture d'un autre fil.
+  *À chronométrer : étendre la mesure de la lecture à cet appel.*
 
 ### Après le découpage : tenir la structure (28/12)
 

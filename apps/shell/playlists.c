@@ -1404,14 +1404,12 @@ void pl_track_remove(void)
     pl_sync(pl_file, NULL);
 }
 
-/* the selected row of c lifted, none above floor; fill, if any, reads a
-   row the list has not read yet */
-void lift_start(struct column *c, int floor, void (*fill)(struct column *, int))
+/* the selected row of c lifted, none above floor */
+void lift_start(struct column *c, int floor)
 {
     lift.c = c;
     lift.from = c->sel;
     lift.floor = floor;
-    lift.fill = fill;
 }
 
 /* the lifted row a place down or up; the list keeps it only once dropped */
@@ -1421,10 +1419,10 @@ void lift_step(int dir)
     int k = c->sel, nk = k + dir;
     if (nk < lift.floor || nk >= c->count)
         return;
-    if (lift.fill && !c->items[k].name)
-        lift.fill(c, k);
-    if (lift.fill && !c->items[nk].name)
-        lift.fill(c, nk);
+    /* Up next reads its rows as they come within reach (queue_step): one
+       not read yet is not known to the list, and cannot change places */
+    if (!c->items[k].name || !c->items[nk].name)
+        return;
     struct item t = c->items[k];
     c->items[k] = c->items[nk];
     c->items[nk] = t;
@@ -1499,7 +1497,7 @@ void grp_lift(void)
     c->count = m + 1;
     psel.moving = n;
     col_place(c, p);
-    lift_start(c, 0, NULL);
+    lift_start(c, 0);
     header_for(depth);
 }
 

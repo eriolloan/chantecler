@@ -98,7 +98,11 @@ Rules, each learned the hard way:
   decoding back (`art_can`) until the track started, so the launch
   never loses the disk to a cover.
 - **Budgeted steps**: long walks run in slices from the loop
-  (`stor_walk(8000)` and `plf_step(8000)`, in µs), never to completion.
+  (`stor_walk(8000)`, `plf_step(8000)` and `queue_step(5000)`, in µs),
+  never to completion. A step that may read the drive reads one thing
+  past its budget at most, and nothing while the drive is down:
+  `disk_up()` asks the covers thread to wake it, and the read waits
+  for a later pass.
 
 ## 4. One pass of the loop
 
@@ -112,8 +116,9 @@ Rules, each learned the hard way:
    (`session_end()`) when it does not.
 2. **Pick the wait.** Animating: poll (`button_get(false)`). Idle:
    `button_get_w_tmo` with the smallest pending deadline — art loader
-   ½ s, Now Playing's elapsed ¼ s, keyboard thumb and playlist naming
-   1 tick, grid drift and panel walk 25 Hz, a toast's fade-out, the
+   ½ s, Now Playing's elapsed ¼ s, keyboard thumb, playlist naming
+   and Up next's rows still to read 1 tick, grid drift and panel walk
+   25 Hz, a toast's fade-out, the
    scrolling text's next step. Fonts missing after a boot-time commit
    (it borrows all free memory): `load_fonts()` again every 5 s.
 3. **Drain buttons.** A real press first asks for the disk
@@ -121,7 +126,9 @@ Rules, each learned the hard way:
    wheel settles the launch (`launch_run()`, then `launch_cancel()`
    if it ran), and `handle()` takes it.
 4. **Budgeted work**: the storage walk (`stor_walk()`), playlist
-   naming (`plf_step()`), makeup (`makeup_step()`), low latency while
+   naming (`plf_step()`), Up next's rows (`queue_step()`: the frame
+   that draws them reads nothing, a row not read yet shows empty),
+   makeup (`makeup_step()`), low latency while
    effects show, the seek and keyboard wheels, brightness
    (`light_step()`), held keys (`kb_step()`).
 5. **Watchers, only when idle** (no `anim`, no transition), each
@@ -301,7 +308,10 @@ Fifo commands: `key|down|up NAME [ms]`, `delay MS`, `quit`,
 `batt PCT [charge]|auto`, `clock HH:MM|auto` (the last two pin the
 simulated battery and clock for reproducible captures). `sim.sh`
 wraps it; `scenarios.sh` plays pixel-compared scenarios on an
-invented library (AGENTS.md « Scenarios »).
+invented library (AGENTS.md « Scenarios »). A scenario runs on a
+fresh install's settings unless it carries its own, and a fresh
+install keeps no copy of the database in RAM, which the device does:
+`queue-ram` is the one scenario that runs as the device does.
 
 What the simulator cannot show (AUDIT.md §6.2): priorities
 (`art_urgent` compiles empty), disk wake, DMA waits; a read under 512
@@ -313,7 +323,11 @@ on the computer: a shell file compiled from its real source with the
 simulator's flags, a `rb` table of host calls under it, real files in
 a folder the test owns (AGENTS.md « Host tests »). It answers what a
 value should be — a resolved path, a track count, the bytes a
-rewritten playlist holds — not what the screen shows.
+rewritten playlist holds — not what the screen shows. Its queue, its
+database, its drive and its clock are what a test says they are: what
+the code does when a read is slow, the drive down or the database's
+copy out is proven there, the simulator showing none of it and the
+device not on demand.
 
 ## 10. The trunk
 

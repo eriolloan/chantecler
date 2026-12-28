@@ -463,6 +463,102 @@ Le champ **Portée** dit à qui la modification profite :
   du firmware.
 
 ## Corrections de plantages et de défauts du cœur
+### Up next ne lit plus le disque depuis le dessin
+- **Portée** : interface, et une fonction ajoutée au cœur
+  (`playlist_track_cached()`, `apps/playlist.c`). `apps/shell/queue.c`,
+  `rows.c`, `shell.c`, `playlists.c`, `stats.c` ; `tools/ipod6g/tests/`,
+  `scenarios.sh`.
+- **Constat** : Up next ouvert 4 s après une reprise au démarrage
+  fige l'écran 666 ms, le pire gel relevé (28/12) : `draw 663.7`,
+  nœud `queue 657.5`, lecteur de son servi 255 ms pendant ce temps.
+- **Cause** : `queue_fill`, appelé par le dessin à la première ligne
+  sans nom, nommait d'un coup un bloc de 32 lignes. Le fichier de
+  chaque piste vient de `playlist_get_track_info()`, qui **lit le
+  fichier de la playlist** pour toute piste dont le cœur n'a pas
+  encore résolu la place dans le dictionnaire des dossiers. Il le
+  fait en arrière-plan, quelques secondes après le départ d'une
+  file, et seulement une fois ce dictionnaire construit. Au
+  démarrage, 32 lectures passaient donc une à une derrière la
+  construction du dictionnaire, le balayage de la base et le
+  remplissage du tampon audio : 657 ms pour 32 lignes. Le bloc se
+  terminait par une passe sur toute la base, lue sur le disque si
+  sa copie en RAM n'était pas encore là. *Ce relevé ne sépare pas
+  les deux parts ; la correction retire les deux du dessin, et la
+  ligne `queue:` les séparera.*
+- **Correction** :
+  - Les lignes sont nommées par la boucle (`queue_step(5000)`, avec
+    les autres pas à budget), plus par le dessin : une ligne pas
+    encore lue s'affiche vide.
+  - Un pas lit des lignes jusqu'à épuiser son budget, une au moins :
+    une lecture lente, c'est une ligne par passe. Ce qui est à
+    l'écran d'abord, puis autour de la sélection, là où va la
+    molette : au repos, une ligne est nommée avant d'entrer à l'écran.
+  - Disque éteint, rien n'est lu au fichier : le chargeur le réveille
+    (`disk_up()`), les lignes dont le cœur a le nom en RAM sont
+    nommées quand même. `playlist_track_cached()` dit lequel des deux
+    cas, avant de lire.
+  - Titre, artiste et pochette viennent de la base **par chemin**
+    dans sa copie en RAM, ligne par ligne (0 passe sur toute la
+    base, là où il y en avait une par bloc). Un chemin que la copie
+    n'a pas tel quel (casse différente) est cherché par une passe,
+    liste au repos. Copie en route : nom du fichier, puis le titre à
+    son arrivée. Pas de copie à attendre (réglage éteint, le défaut
+    d'une installation neuve) : la passe, au repos et disque allumé.
+  - Une ligne soulevée ne change plus de place avec une ligne pas
+    encore lue ; `lift_start()` perd son rappel de lecture.
+- **Mesure ajoutée** : ligne `queue:` du relevé — lignes lues, dont
+  au fichier de la playlist, lecture la plus lente, pas le plus
+  lent, passes sur la base.
+- **Tests** :
+  - `tests/t_queue.c`, 25 cas sur l'ordinateur : disque lent (une
+    lecture par passe, ce qui est à l'écran d'abord), disque éteint,
+    copie de la base en route, absente, base tenue par un commit,
+    chemin d'une autre casse, arène pleine, ligne soulevée. `fake.c`
+    tient pour cela une file, une base, un disque et une horloge que
+    le test fixe. Chaque garde a été retirée une fois pour voir son
+    cas échouer.
+  - Scénarios `queue` (installation neuve) et `queue-ram` (copie de
+    la base en RAM, comme sur l'appareil) : mêmes captures, au pixel
+    près identiques à celles du code d'avant ; le relevé du
+    simulateur doit dire 1 passe pour l'un, 0 pour l'autre.
+    `scenarios.sh` gagne pour cela `config.cfg` par scénario et
+    l'étape `journal`.
+  - Le scénario a attrapé une régression de la première version :
+    sans copie en RAM, les lignes restaient sous le nom du fichier.
+- **Graphe** : `queue.c` dépend maintenant de `art.c` (`disk_up()`,
+  `ram_coming()`) et de `stats.c` (`queue_stat`) ; `queue_step`
+  remplace `queue_fill`. Base bénie. Les deux fonctions du disque
+  n'ont rien à voir avec les pochettes : candidates à un module à
+  elles.
+- **Limite** : disque partagé, une lecture reste une attente de la
+  boucle, une par passe : l'ouverture peut perdre des images, sans
+  figer. Sans copie de la base en RAM, la passe lit toujours le
+  disque depuis la boucle, liste au repos.
+- **Résultat** : `check.sh` `CHECK OK`, 11 scénarios.
+  Confirmé sur l'appareil le 28/12, même trajet (reprise au
+  démarrage, Now Playing, Up next ouvert aussitôt, cinq défilements) :
+  - `freezes` **0** (666 ms avant), `gap_max_ms` 44 ; les
+    défilements dans Up next tiennent 40 im/s, 30 ms au pire.
+  - `queue: 6 rows read, 6 of them from the playlist's file (slowest
+    read 0.1 ms), slowest step 50.8 ms; 0 passes` : les six noms
+    étaient bien au fichier, et les six chemins ont été trouvés dans
+    la copie en RAM, sans passe.
+  - Le pas le plus lent fait 50,8 ms quand la lecture la plus lente
+    en fait 0,1 : le temps est hors de la lecture chronométrée, et
+    hors des images de l'ouverture (`input` 0,5 ms). *[INFÉRENCE]
+    l'attente du verrou de la playlist, à l'appui, derrière la
+    lecture d'un autre fil (commande du disque la plus longue :
+    39,1 ms). Sans gel ; à chronométrer.*
+  - Les lectures ayant été rapides cette fois, ce relevé ne dit pas
+    laquelle des deux parts faisait les 657 ms d'origine.
+  - Le relevé sort en FAIL sur les pochettes (`cover_wait_max_ms`
+    532 pour 500, `cover_late` 1) : la vignette de l'album, hors
+    cache, a mis 5,4 s à se décoder au démarrage, lecteur de son à
+    65 % du processeur, et une pochette du cache a attendu derrière.
+    C'est le dépassement déjà connu d'une pochette hors cache
+    (BACKLOG.md, jalon de G5), en plus long ; rien de ce chemin
+    n'est touché ici.
+
 ### La doc suit le code : carte des modules générée, noms tenus par la porte
 - **Portée** : `tools/ipod6g/docsync.py` (remplace `doccheck.py`),
   `MODULES.md` (nouveau, généré), `deps.py` (colonne Rôle),

@@ -2750,6 +2750,7 @@ static void run(void)
     unsigned long art_seen = 0;
     long last_min = -1;
     long live_due = *rb->current_tick + 10 * HZ;   /* the podcast rows' minutes */
+    bool q_more = false;                /* Up next has rows still to read */
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     bool ui_up = false;
 #ifdef HAS_BUTTON_HOLD
@@ -2780,8 +2781,8 @@ static void run(void)
             tmo = MIN(tmo, HZ / 4);     /* the elapsed time redraws at 4 Hz */
         if (kb_following())
             tmo = 1;            /* the thumb on the wheel: follow it closely */
-        if (plf.on)
-            tmo = 1;            /* a playlist's tracks being named */
+        if (plf.on || q_more)
+            tmo = 1;            /* a playlist's tracks, Up next's, being named */
         if (hg_showing())
             tmo = MIN(tmo, HZ / 25);    /* the drift: subpixel edges at 25 Hz */
         if (sw.phase || scans_owed)
@@ -2839,6 +2840,9 @@ static void run(void)
             break;
         dirty |= stor_walk(8000);       /* true when the walk ended */
         dirty |= plf_step(8000);
+        int qs = queue_step(5000);
+        dirty |= (qs & QS_NAMED) != 0;
+        q_more = (qs & QS_MORE) != 0;
         dirty |= upd_later_taken();
         makeup_step(false);
         low_latency(effects_shown());

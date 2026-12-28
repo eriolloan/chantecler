@@ -871,7 +871,7 @@ static void menu_act(void)
             if (c->kind == K_PLTRACKS && psel.on)
                 grp_lift();
             else
-                lift_start(&cols[depth], cols[depth].kind == K_PLAYLISTS, NULL);
+                lift_start(&cols[depth], cols[depth].kind == K_PLAYLISTS);
             tick();
             break;
         case MA_DELETE:
@@ -1067,7 +1067,7 @@ static void qm_act(void)
         case MA_MOVE:
             qm_show(false);
             select_row(&qcol, qm_k);
-            lift_start(&qcol, 0, queue_fill);
+            lift_start(&qcol, 0);
             tick();
             break;
         case MA_INFO:

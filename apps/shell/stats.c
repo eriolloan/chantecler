@@ -144,6 +144,7 @@ void wd_pass_begin(void)
 /* what home reads at start: library counts, podcasts, the resume track */
 unsigned long home_us[3];
 unsigned long resume_us[2];  /* resume_find worst: playlist, tags */
+struct queue_stat queue_stat;
 /* walks for the episodes or the books: over every file, over those found */
 unsigned fw_full, fw_cached;
 
@@ -541,6 +542,11 @@ void write_log(void)
     rb->fdprintf(fd, "home: library counts %lu.%lu ms, podcasts %lu.%lu ms, resume %lu.%lu ms (playlist %lu.%lu, tags %lu.%lu worst)\n",
                  MS(home_us[0]), MS(home_us[1]), MS(home_us[2]),
                  MS(resume_us[0]), MS(resume_us[1]));
+    rb->fdprintf(fd, "queue: %d rows read, %d of them from the playlist's file (slowest read "
+                 "%lu.%lu ms), slowest step %lu.%lu ms; %d passes over the database (a path "
+                 "it does not hold as written, or no copy of it in RAM)\n",
+                 queue_stat.rows, queue_stat.from_file, MS(queue_stat.read_us),
+                 MS(queue_stat.step_us), queue_stat.passes);
     rb->fdprintf(fd, "walks (podcasts, books): %u over every file, %u over those found\n",
                  fw_full, fw_cached);
     rb->fdprintf(fd, "walk slowest: entry %lu.%lu ms, end %lu.%lu ms, begin %lu.%lu ms\n",

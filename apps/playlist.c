@@ -2497,6 +2497,41 @@ out:
 }
 
 /*
+ * True when the name of the track at index is to be had without reading
+ * the playlist's file or its control file: its place in the directory
+ * cache is resolved. That happens in the background, from a few seconds
+ * after a playlist starts and only once the cache is built
+ * (dc_thread_playlist); until then playlist_get_track_info() reads the
+ * disk for every track. A caller that must not wait for the disk asks
+ * here first.
+ */
+bool playlist_track_cached(struct playlist_info* playlist, int index)
+{
+    bool cached = false;
+
+#ifdef HAVE_DIRCACHE
+    if (!playlist)
+        playlist = &current_playlist;
+
+    playlist_read_lock(playlist);
+    if (index >= 0 && index < playlist->amount && playlist->dcfrefs_handle)
+    {
+        struct dircache_fileref *dcfrefs =
+            core_get_data_pinned(playlist->dcfrefs_handle);
+        /* as get_track_filename() asks, without the path */
+        cached = dircache_get_fileref_path(&dcfrefs[index], NULL, 0) >= 0;
+        core_put_data_pinned(dcfrefs);
+    }
+    playlist_read_unlock(playlist);
+#else
+    (void)playlist;
+    (void)index;
+#endif
+
+    return cached;
+}
+
+/*
  * initialize an insert context to add tracks to a playlist
  * don't forget to release it when finished adding files
  */

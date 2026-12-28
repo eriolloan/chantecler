@@ -24,8 +24,10 @@
 
    Files are real files, in a folder the test owns, because the code
    under test seeks, rewrites and renames them -- that is the part a
-   bug loses a playlist in, so it is the part not to pretend. The
-   database is not: no test here asks it anything. */
+   bug loses a playlist in, so it is the part not to pretend.
+   The queue, the database, the drive and the clock are what a test says
+   they are (fake.h): a list of tracks, a list of files known, up or
+   down, and a tick that only a read of the playlist's file moves. */
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
@@ -150,20 +152,32 @@ static int f_snprintf(char *buf, size_t n, const char *fmt, ...)
     return r;
 }
 
-/* no database here: a search finds nothing, which is what a playlist
-   whose tracks are not tagged looks like */
+/* ---------- the database: the files a test says it knows ---------- */
+/* None unless said: a search finds nothing, which is what a playlist
+   whose tracks are not tagged looks like. */
+const struct fake_entry *fake_db;
+int fake_db_n;
+bool fake_db_ram, fake_db_commit;
+int fake_db_passes, fake_db_disk_finds;
+
+/* a search over every path: position is the entry it stands before */
 static bool f_tagcache_search(struct tagcache_search *tcs, int tag)
 {
     memset(tcs, 0, sizeof(*tcs));
     tcs->valid = true;
-    (void)tag;
+    tcs->idx_id = -1;
+    if (tag == tag_filename)
+        fake_db_passes++;
     return true;
 }
 
 static bool f_tagcache_get_next(struct tagcache_search *tcs, char *buf, long n)
 {
-    (void)tcs; (void)buf; (void)n;
-    return false;
+    if (tcs->position >= fake_db_n)
+        return false;
+    f_strlcpy(buf, fake_db[tcs->position].path, n);
+    tcs->idx_id = tcs->position++;
+    return true;
 }
 
 static void f_tagcache_search_finish(struct tagcache_search *tcs)
@@ -171,20 +185,96 @@ static void f_tagcache_search_finish(struct tagcache_search *tcs)
     tcs->valid = false;
 }
 
-static bool f_tagcache_is_in_ram(void) { return false; }
+static bool f_tagcache_is_in_ram(void) { return fake_db_ram; }
 
-/* nothing plays */
-static int f_playlist_amount(void) { return 0; }
+/* a path as the database wrote it, and no other way */
+static bool f_tagcache_find_index(struct tagcache_search *tcs, const char *file)
+{
+    if (!fake_db_ram)
+        fake_db_disk_finds++;
+    for (int i = 0; i < fake_db_n; i++)
+        if (!strcmp(fake_db[i].path, file))
+        {
+            memset(tcs, 0, sizeof(*tcs));
+            tcs->valid = true;
+            tcs->idx_id = i;
+            return true;
+        }
+    return false;
+}
+
+static struct tagcache_stat *f_tagcache_get_stat(void)
+{
+    static struct tagcache_stat st;
+    st.initialized = st.ready = true;
+    st.ramcache = fake_db_ram;
+    st.commit_step = fake_db_commit;
+    return &st;
+}
+
+/* ---------- the queue: the tracks a test says play ---------- */
+const struct fake_track *fake_queue;
+int fake_queue_n;
+bool fake_drive_up;
+volatile long fake_tick;
+int fake_read_ticks;
+int fake_file_reads, fake_drive_asks;
+
+static int f_playlist_amount(void) { return fake_queue_n; }
+
 static int f_playlist_get_first_index(const struct playlist_info *p)
 {
     (void)p;
     return 0;
 }
+
+static int f_playlist_get_display_index(void) { return 1; }
+
+/* a name the core does not hold in RAM is a read of the playlist's file:
+   counted, and it takes the time the test says */
 static int f_playlist_get_track_info(struct playlist_info *p, int i,
                                      struct playlist_track_info *info)
 {
-    (void)p; (void)i; (void)info;
-    return -1;
+    (void)p;
+    if (i < 0 || i >= fake_queue_n)
+        return -1;
+    if (!fake_queue[i].cached)
+    {
+        fake_file_reads++;
+        fake_tick += fake_read_ticks;
+    }
+    f_strlcpy(info->filename, fake_queue[i].path, sizeof(info->filename));
+    info->index = i;
+    info->display_index = i + 1;
+    info->attr = 0;
+    return 0;
+}
+
+/* the core's own, called by its name */
+bool playlist_track_cached(struct playlist_info *p, int i)
+{
+    (void)p;
+    return i >= 0 && i < fake_queue_n && fake_queue[i].cached;
+}
+
+/* the drive, as the loop asks for it before a read (art.h) */
+bool disk_up(void)
+{
+    if (!fake_drive_up)
+        fake_drive_asks++;
+    return fake_drive_up;
+}
+
+void fake_world_reset(void)
+{
+    fake_queue = NULL;
+    fake_db = NULL;
+    fake_queue_n = fake_db_n = 0;
+    fake_db_ram = fake_db_commit = false;
+    fake_drive_up = true;
+    fake_tick = 1000;
+    fake_read_ticks = 0;
+    fake_file_reads = fake_drive_asks = fake_db_passes = fake_db_disk_finds = 0;
 }
 
 static struct user_settings fake_settings;
@@ -221,12 +311,16 @@ static const struct plugin_api fake_api = {
     .memset = memset,
     .qsort = qsort,
     .global_settings = &fake_settings,
+    .current_tick = &fake_tick,
     .tagcache_search = f_tagcache_search,
     .tagcache_get_next = f_tagcache_get_next,
     .tagcache_search_finish = f_tagcache_search_finish,
     .tagcache_is_in_ram = f_tagcache_is_in_ram,
+    .tagcache_find_index = f_tagcache_find_index,
+    .tagcache_get_stat = f_tagcache_get_stat,
     .playlist_amount = f_playlist_amount,
     .playlist_get_first_index = f_playlist_get_first_index,
+    .playlist_get_display_index = f_playlist_get_display_index,
     .playlist_get_track_info = f_playlist_get_track_info,
 };
 
@@ -234,7 +328,10 @@ const struct plugin_api *rb = &fake_api;
 
 /* ---------- the shell around the file under test ---------- */
 
-/* an arena that is just a block: the tests are short-lived */
+/* An arena a test gave a base is the real thing, items from its start
+   and strings from its end (shell.c's two functions, as they are): the
+   code under test reads what is left of it. One without is just a
+   block: the tests are short-lived. */
 static char arena_mem[64 * 1024];
 static size_t arena_at;
 
@@ -248,8 +345,14 @@ char tcs_buf[1024], fn_buf[MAX_PATH], sub_buf[1024];
 
 const char *arena_str(struct arena *a, const char *s)
 {
-    (void)a;
     size_t n = strlen(s) + 1;
+    if (a && a->base)
+    {
+        if (a->items_used + a->str_used + n > a->size)
+            return NULL;
+        a->str_used += n;
+        return memcpy(a->base + a->size - a->str_used, s, n);
+    }
     if (arena_at + n > sizeof(arena_mem))
         return NULL;
     char *p = arena_mem + arena_at;
@@ -260,8 +363,15 @@ const char *arena_str(struct arena *a, const char *s)
 
 void *arena_items(struct arena *a, size_t n)
 {
-    (void)a;
-    size_t sz = n;
+    size_t sz = n * sizeof(struct item);
+    if (a && a->base)
+    {
+        if (a->items_used + sz + a->str_used > a->size)
+            return NULL;
+        void *p = a->base + a->items_used;
+        a->items_used += sz;
+        return p;
+    }
     arena_at = (arena_at + 7) & ~(size_t)7;
     if (arena_at + sz > sizeof(arena_mem))
         return NULL;
@@ -319,10 +429,18 @@ void kb_open(const char *title, const char *text, bool presel,
 {
     (void)title; (void)text; (void)presel; (void)done;
 }
+
+/* the title and the artist of the entry a search stands on */
 bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n)
 {
-    (void)tcs; (void)tag; (void)buf; (void)n;
-    return false;
+    if (tcs->idx_id < 0 || tcs->idx_id >= fake_db_n)
+        return false;
+    const struct fake_entry *e = &fake_db[tcs->idx_id];
+    const char *s = tag == tag_title ? e->title : tag == tag_artist ? e->artist : NULL;
+    if (!s)
+        return false;
+    f_strlcpy(buf, s, n);
+    return true;
 }
 void cat_filters(const struct column *c, int k, struct column *n)
 {

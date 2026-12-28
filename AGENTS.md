@@ -178,8 +178,15 @@ exercise.
   under a `CASE("what is claimed")`. Exit 0 all passed, 1 a failure,
   2 the harness could not build.
 - What belongs here is logic whose result is a value: paths, names,
-  counts, file bytes, comparisons. Anything that needs the screen, the
-  database or time belongs in a scenario or on the device.
+  counts, file bytes, comparisons. Anything that needs the screen
+  belongs in a scenario; a duration, on the device.
+- The queue the core holds, its database, the drive and the clock are
+  what a test says they are (`fake.h`): tracks whose names are in RAM
+  or cost a read, files the database knows, a copy of it in RAM or
+  not, a drive up or down, a tick that only such a read moves. What the
+  code does when the drive is slow or down, or the database's copy is
+  out, is tested here: the simulator shows none of it, the device not
+  on demand (`t_queue.c`).
 - A new test must be shown to fail: break the line it covers, see the
   case go red, put it back. A test nobody has seen fail proves nothing.
 
@@ -197,6 +204,13 @@ touch the screens; after a *wanted* change of look, re-bless
   earns a scenario, nothing else does.
 - The simulator does not see performance (no priorities, no disk waits):
   scenarios judge pixels; budgets (`verdict.sh`) judge device logs only.
+- A scenario runs on a fresh install's settings. A `config.cfg` in its
+  directory replaces them: `queue-ram` keeps the database's copy in
+  RAM, as the device does and no other scenario.
+- `journal PREFIX PATTERN`, as a scenario's last step, plugs the host
+  in and requires the frame log's line starting with PREFIX to match:
+  for which path the code took where two paths draw the same screen.
+  A count, never a duration.
 - Never capture the home's cover mosaic (it keeps turning), a scrolling
   label, or host-dependent data (the Storage row): frame the shot
   (`shot name WxH+X+Y`) or capture at rest.

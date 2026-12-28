@@ -37,6 +37,32 @@ extern struct fake_toast fake_toast;
 void fake_toast_reset(void);
 void fake_arena_reset(void);
 
+/* ---------- the queue the core holds, its database, the drive ---------- */
+
+/* a track of the playlist; cached: the core has its name in RAM, and
+   reading it takes no read of the playlist's file */
+struct fake_track { const char *path; bool cached; };
+/* a file the database knows, under the path it wrote */
+struct fake_entry { const char *path, *title, *artist; };
+/* none of either until a test sets them: nothing plays, no file is known */
+extern const struct fake_track *fake_queue;
+extern int fake_queue_n;
+extern const struct fake_entry *fake_db;
+extern int fake_db_n;
+extern bool fake_db_ram;        /* the database's copy is in RAM */
+extern bool fake_db_commit;     /* a commit holds the database */
+extern bool fake_drive_up;
+extern volatile long fake_tick; /* the clock, 10 ms a tick */
+extern int fake_read_ticks;     /* what a read of the playlist's file costs */
+/* what the code under test asked for */
+extern int fake_file_reads;     /* names read from the playlist's file */
+extern int fake_drive_asks;     /* the drive asked for while down */
+extern int fake_db_passes;      /* searches over every path */
+extern int fake_db_disk_finds;  /* paths looked up with the copy out: the
+                                   real thing reads the whole tag for one */
+/* all of the above as a test finds them at its start */
+void fake_world_reset(void);
+
 /* ---------- saying what passed ---------- */
 
 extern int fake_fails, fake_cases, fake_reads;
@@ -47,6 +73,7 @@ extern const char *fake_case;
         fake_cases++; \
         fake_toast_reset(); \
         fake_arena_reset(); \
+        fake_world_reset(); \
     } while (0)
 
 #define CHECK(cond) do { \

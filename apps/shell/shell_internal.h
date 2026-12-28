@@ -423,7 +423,6 @@ void qm_reset(void);
 struct liftrow {
     struct column *c;       /* its list; NULL: none lifted */
     int from, floor;
-    void (*fill)(struct column *c, int k);  /* a row read before it moves */
 };
 extern struct liftrow lift;
 

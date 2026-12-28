@@ -32,8 +32,12 @@ extern int q_first;             /* the playlist index row 0 names */
 extern int q_amount;            /* how many tracks the playlist holds */
 extern bool q_book;             /* the rows are a book's chapters, bcol's own */
 
-/* name the block of rows around k, and give them their covers */
-void queue_fill(struct column *c, int k);
+/* name rows, what shows first, for budget_us at most and one row at
+   least: once a pass of the main loop, never from a frame. QS_NAMED: a
+   row changed, draw; QS_MORE: rows are still to read, come back soon. */
+#define QS_NAMED    1
+#define QS_MORE     2
+int queue_step(unsigned long budget_us);
 
 /* read the column again, its selection on row sel (-1: the track
    playing). False when there is nothing to list. */

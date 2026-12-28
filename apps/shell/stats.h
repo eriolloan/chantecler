@@ -97,6 +97,14 @@ void art_log(int fd);
 /* what home reads at start: library counts, podcasts, the resume track */
 extern unsigned long home_us[3];
 extern unsigned long resume_us[2];  /* resume_find worst: playlist, tags */
+/* Up next's rows: those read, those read from the playlist's file and
+   the slowest such read; the passes over the database; the slowest
+   queue_step */
+struct queue_stat {
+    int rows, from_file, passes;
+    unsigned long read_us, step_us;
+};
+extern struct queue_stat queue_stat;
 /* walks for the episodes or the books: over every file, over those found */
 extern unsigned fw_full, fw_cached;
 

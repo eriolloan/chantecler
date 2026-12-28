@@ -2,8 +2,9 @@
 # Scenarios: drive the simulator over a fixed, invented library
 # (fixture.py) and compare every capture with its blessed reference,
 # pixel for pixel. A scenario is a directory under tools/ipod6g/scenarios/:
-# `steps`, a shell fragment run with sim.sh's helpers (c, k, hold, shot),
-# and `ref/`, the blessed captures.
+# `steps`, a shell fragment run with sim.sh's helpers (c, k, hold, shot)
+# and `journal` below, and `ref/`, the blessed captures. One that needs
+# settings other than a fresh install's carries them in `config.cfg`.
 #
 #   scenarios.sh run [NAME...]    play and compare; exit 1 on any mismatch
 #   scenarios.sh bless [NAME...]  adopt the last run's captures as references
@@ -14,7 +15,9 @@
 # fifo, and the library database kept from the template's first indexing.
 # The simulator does not see performance (no priorities, no disk waits):
 # a scenario judges pixels, never durations — frames.txt budgets belong
-# to device logs (verdict.sh).
+# to device logs (verdict.sh). What it may judge besides pixels is a
+# count the interface keeps (journal): which path the code took, where
+# two paths draw the same screen.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 SIMDIR=${SIMDIR:-$(cd "$HERE/../.." && pwd)/build-sim}
@@ -77,6 +80,24 @@ dbsnap() {
     echo "  database kept for the template"
 }
 
+# journal PREFIX PATTERN: the host takes the disk, the interface writes
+# its frame log, and the line that starts with PREFIX must match PATTERN
+# (both grep -E). The simulator is left on the USB screen: a scenario's
+# last step.
+journal() {
+    local f=$FIX/.rockbox/frames.txt i
+    rm -f "$f"
+    c "key u"
+    for i in $(seq 1 40); do
+        grep -q '^budget v2:' "$f" 2>/dev/null && break     # its last line
+        sleep 0.25
+    done
+    grep -E "^$1" "$f" 2>/dev/null | grep -Eq "$2" && return 0
+    echo "  journal: no \"$1\" line matches \"$2\"; the log says:"
+    grep -E "^$1" "$f" 2>/dev/null | sed 's/^/    /'
+    return 1
+}
+
 # pixel equality; a visual diff is left next to a differing capture
 same() {
     local ae
@@ -93,6 +114,7 @@ run_one() {
     rm -rf "$out"
     mkdir -p "$out"
     prepare
+    [ -f "$SCEN/$name/config.cfg" ] && cp "$SCEN/$name/config.cfg" "$FIX/.rockbox/config.cfg"
     boot || return 1
     dbsnap || return 1
     ( set -e; . "$SCEN/$name/steps" ) || rc=1

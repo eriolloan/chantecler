@@ -91,11 +91,13 @@ edge playlists keyboard
 edge playlists loaders
 edge playlists scene
 edge playlists shell
+edge queue art
 edge queue loaders
 edge queue npdraw
 edge queue playlists
 edge queue scene
 edge queue shell
+edge queue stats
 edge queue widgets
 edge rows art
 edge rows eq
@@ -427,10 +429,10 @@ export queue q_book
 export queue q_first
 export queue qarena
 export queue qcol
-export queue queue_fill
 export queue queue_load
 export queue queue_play
 export queue queue_show
+export queue queue_step
 export rows draw_column
 export rows draw_stack_back
 export rows draw_stack_front
@@ -622,6 +624,7 @@ export stats lcd_cpu_begin
 export stats lcd_cpu_end
 export stats lcd_cpu_roll
 export stats pending_what
+export stats queue_stat
 export stats resume_us
 export stats seg_cur
 export stats seg_prev
