@@ -1255,6 +1255,28 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Ouvrir une playlist : ce qui se voit d'abord, le reste par tranches
+- **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`,
+  `apps/shell/rows.c`.
+- **Mesuré sur l'appareil, pas déduit** : le journal découpe désormais
+  la part « fichier » en trois — `lines 76,9, paths 52,1, names 71,7`
+  pour 3 017 titres. Une extrapolation depuis le banc PC avait prévu
+  un gain de 70 ms sur la découpe en lignes : l'appareil n'en a rendu
+  que 2. Le PP5022 a 8 Ko de cache pour un tampon de 16 Ko, 3 017
+  `struct item` et autant de chaînes ; le coût est l'accès mémoire,
+  que le PC ne montre pas. Les proportions du banc ne valent rien ici.
+- **Ce que l'appui ne fait plus** : embellir le nom de chaque piste
+  (`pl_pretty` : extension ôtée, numéro de piste ôté, tirets bas en
+  espaces) et hacher son dossier (`dir_key`, pour la pochette
+  partagée). Une rangée reçoit le nom de son fichier — un pointeur
+  dans le chemin déjà stocké, sans copie — et la passe par tranches
+  l'habille, les rangées à l'écran d'abord.
+- **Une rangée atteinte avant sa tranche s'habille en étant dessinée**
+  (`rows.c`), ce qui coûte douze appels par image au pire : on ne peut
+  pas voir une rangée sans nom propre, même en dévalant la liste.
+- **Attendu** : ~70 ms de moins dans l'appui. À confirmer sur
+  l'appareil.
+
 ### Ce que l'appui ne fait plus : hacher trois mille chemins, lire octet par octet
 - **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`,
   `tools/ipod6g/tests/fake.c`.

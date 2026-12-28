@@ -233,9 +233,11 @@ void plload_log(int fd)
 {
     if (!plload.us)
         return;
-    rb->fdprintf(fd, "playlist opened, slowest %lu.%lu ms: file %lu.%lu (%d tracks, %d KB); "
+    rb->fdprintf(fd, "playlist opened, slowest %lu.%lu ms: file %lu.%lu (%d tracks, %d KB: "
+                 "lines %lu.%lu, paths %lu.%lu, names %lu.%lu); "
                  "the rows on screen named %lu.%lu, the rest a slice a frame\n",
                  MS(plload.us), MS(plload.file_us), plload.tracks, plload.bytes >> 10,
+                 MS(plload.line_us), MS(plload.res_us), MS(plload.row_us),
                  MS(plload.name_us));
 }
 
@@ -566,9 +568,12 @@ bool plf_step(unsigned long budget_us)
         const struct column *c = plf.c;
         while (plf.hashed < c->count && plf.hashed < PL_TRACKS)
         {
-            const struct item *it = &c->items[plf.hashed++];
+            struct item *it = &c->items[plf.hashed++];
             if (it->file)
+            {
+                pl_dress(c->ar, it);
                 plf_hs[plf.n++] = (struct plhash){ path_hash(db_rel(it->file)), it->idx };
+            }
             if (!(plf.hashed & 63) && NOW_US() - t0 >= budget_us)
                 return false;
         }
@@ -661,12 +666,25 @@ void pl_name_late(struct column *c)
     pl_name_now(c, c->sel);
 }
 
+/* what a row needs before it is drawn and the press does not pay for:
+   its name tidied, its folder's key for the cover it shares */
+void pl_dress(struct arena *a, struct item *it)
+{
+    if (it->key)
+        return;
+    it->name = pl_pretty(a, it->file);
+    it->key = dir_key(it->file);
+}
+
 void pl_name_now(struct column *c, int from)
 {
-    if (!rb->tagcache_is_in_ram())
-        return;
     db_col = c;
     int to = MIN(c->count, from + PL_NAME_NOW);
+    for (int i = MAX(from, 0); i < to; i++)
+        if (c->items[i].file)
+            pl_dress(c->ar, &c->items[i]);
+    if (!rb->tagcache_is_in_ram())
+        return;
     for (int i = MAX(from, 0); i < to; i++)
     {
         struct tagcache_search tcs;
@@ -695,11 +713,19 @@ bool load_pltracks(struct column *c)
     rb->strlcpy(dir, pl_file, sizeof(dir));
     *rb->strrchr(dir, '/') = '\0';
     pl_open(&r, fd);
-    while (c->count < PL_TRACKS && pl_line(&r, tcs_buf, sizeof(tcs_buf)))
+    unsigned long line_us = 0, res_us = 0, name_us = 0, tk;
+    while (1)
     {
+        tk = NOW_US();
+        bool more = c->count < PL_TRACKS && pl_line(&r, tcs_buf, sizeof(tcs_buf));
+        line_us += NOW_US() - tk;
+        if (!more)
+            break;
         if (tcs_buf[0] == '#')
             continue;
+        tk = NOW_US();
         pl_resolve(dir, tcs_buf, fn_buf, sizeof(fn_buf));
+        res_us += NOW_US() - tk;
         struct item *it = arena_items(a, 1);
         if (!it)
             break;
@@ -710,8 +736,12 @@ bool load_pltracks(struct column *c)
             a->items_used -= sizeof(struct item);
             break;
         }
-        it->name = pl_pretty(a, it->file);
-        it->key = dir_key(it->file);
+        /* Its file's own name, a pointer into the path just stored: no
+           copy, no tidying up, nothing per track that the press pays
+           for. The slice pass tidies it and takes its folder's key, the
+           rows on screen first. */
+        const char *b = rb->strrchr(it->file, '/');
+        it->name = b ? b + 1 : it->file;
         it->idx = c->count;     /* its place in the file, kept when moved */
         c->count++;
     }
@@ -742,9 +772,10 @@ bool load_pltracks(struct column *c)
         plf_start(c);
         unsigned long t1 = NOW_US();
         pl_name_now(c, 0);
-        unsigned long name_us = NOW_US() - t1, us = NOW_US() - t0;
+        unsigned long nm_us = NOW_US() - t1, us = NOW_US() - t0;
         if (us > plload.us)
-            plload = (struct plload){ us, file_us, name_us, c->count, bytes };
+            plload = (struct plload){ us, file_us, nm_us, line_us, res_us, name_us,
+                                      c->count, bytes };
     }
     return c->count > 0;
 }

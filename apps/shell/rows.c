@@ -805,6 +805,8 @@ void draw_column(struct column *c, const struct slotpos *sa,
            right and muted when passive, bold where the box is, cut with
            "..." when too long; the second line in small muted type */
         struct item *it = &c->items[k];
+        if (c->kind == K_PLTRACKS && it->file)
+            pl_dress(c->ar, it);    /* a row reached before its slice */
         if (!it->name)
         {
             if (c->review)
