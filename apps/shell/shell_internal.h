@@ -40,6 +40,20 @@
    clock's 24h / AM-PM and the restart prompt's buttons */
 #define T_CLK_STEP  140
 
+/* ---------- how long a transition's parts take ---------- */
+#define T_LEVEL     260     /* ms, enter / leave a level */
+#define T_NP_OPEN   300
+#define T_NP_CLOSE  230
+#define T_NP_STAGE  200     /* each staggered part of Now Playing */
+#define T_QUEUE     260
+#define T_EDIT      150
+#define T_MORPH     320     /* home: an entry's label into its section's title */
+#define HOME_STAGGER 22     /* ms between two rows leaving or entering home */
+#define T_OPEN      170     /* selected row opening its margins */
+#define T_VOL_SHOW  1200    /* volume gauge stays up after the last change */
+#define T_VOL_FADE  300
+#define T_SEEK_IDLE 3000    /* a lookup left alone jumps there */
+
 /* ---------- transitions ---------- */
 /* what is playing out; tk_total, in shell.c, holds each one's length */
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
@@ -248,6 +262,58 @@ extern bool resume_ok;              /* the resume track was read */
 extern char resume_path[MAX_PATH];
 extern struct mp3entry resume_id3;  /* its tags, valid with resume_ok */
 extern bool pend_on;                /* a press is waiting to sound */
+extern struct mp3entry pend_id3;    /* its tags, until the core has them */
+extern uint32_t pend_key, pend_show;    /* its cover's keys */
+extern uint32_t resume_key, resume_show;
+extern int home_ent[];              /* home row -> entry */
+extern struct item home_items[];    /* home's rows */
+#define ROOT_N 4        /* Artist, Album, Genre, Recent */
+extern struct item root_items[ROOT_N];  /* the browser's first level */
+extern const char *soon_ctx, *soon_count;   /* what an empty page says */
+extern bool soon_db;        /* the list waits on the database */
+
+/* the pod/book panels walk every filename in the database: owed walks
+   go a slice per pass (sw_step) */
+#define OWE_POD  1u
+#define OWE_BOOK 2u
+extern unsigned scans_owed;
+
+/* level 1's more: a playlist's tracks, Add Tracks' picks with them */
+#define PLTRACKS_MEM (1u << 20)
+
+/* the settings categories, each a panel of rows */
+struct pcat { int lang; const struct prow *rows; int n; };
+#define NPCATS_ 3       /* Sound, Display, General */
+extern const struct pcat pcats[NPCATS_];
+#define NPCATS NPCATS_
+extern struct item pcat_items[NPCATS_];
+extern struct pstate pst[2];
+extern struct tween tw_edit;
+#define BATTERY_ROWS_N 2
+extern const struct prow battery_rows[BATTERY_ROWS_N];
+extern bool big_batt;       /* Battery's switch: a capacity of its own */
+
+extern struct item menu_items[];    /* the browser's menu */
+extern struct item qm_items[];      /* Up next's */
+extern int qm_from, qm_ep;
+extern unsigned long qm_t0;
+extern bool qm_ep_done;
+extern bool play_long, sel_long, ep_press;
+extern bool quit, usb_back;
+extern bool charge_go;
+extern long charge_toast_at;
+extern bool resume_pending, resume_scan;
+
+void ep_spot(int idx, long *el, long *off);
+void hdr_all(void);
+void load_keep(struct column *c);
+enum { LA_NONE, LA_LIST, LA_PLFILE, LA_BOOK };   /* what a launch plays */
+void launch_ask(int kind, const struct column *c, bool one,
+                const struct item *it, int idx, long el, long off);
+void launch_cancel(void);
+void book_resume(void);
+void cancel_shutdown(void);
+extern char pod_art_path[MAX_PATH]; /* an episode of the show listed */
 const char *leaf_name(const char *path);
 
 extern int qm_p;        /* 0..256, how far Up next's menu is open, linear */
@@ -255,8 +321,11 @@ extern int qm_k;        /* the Up next row it is for */
 
 /* the core's setting a panel row is bound to, NULL for the rest */
 const struct settings_list *prow_setting(const struct prow *p);
-extern const struct prow fx_rows[];     /* Audio Effects' rows */
+#define FX_ROWS_N 5
+extern const struct prow fx_rows[FX_ROWS_N];    /* Audio Effects' rows */
 void setting_step(const struct settings_list *s, int dir, int notches);
+
+void pcat_names(void);      /* the settings categories' labels, from the core */
 
 void qs_eq(void);           /* the quick screen hands over to the EQ */
 void qs_page_go(int page);  /* its first page, or Audio Effects */

@@ -18,15 +18,6 @@
  *
  ****************************************************************************/
 
-/* The playlists: the core's catalog of .m3u files, their rows (the
-   first two tracks' covers, in the order the file lists them), the
-   tracks of one, and making them -- new, renamed, appended to,
-   reordered, deleted.
-
-   A playlist is a file of paths, which the database may or may not
-   know: a row's cover comes from a pass over the database matching
-   those paths, hashed, never a lookup per line. */
-
 /* A row and a list of them: what a panel row, a menu row and a list
    row share -- their text, their thumbnail, their check and state
    marks -- and the column that stacks them, with the stagger that

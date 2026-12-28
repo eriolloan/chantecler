@@ -1255,6 +1255,53 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Le noyau dans ses fichiers (vague G6, fin du découpage)
+- **Portée** : interface. `apps/shell/scene.c`, `apps/shell/scene.h`,
+  `apps/shell/input.c`, `apps/shell/input.h`, `apps/shell/home.c`,
+  `apps/shell/home.h`, `apps/shell/shows.c`, `apps/shell/shows.h`,
+  `apps/shell/langs.c`, `apps/shell/langs.h` (nouveaux),
+  `apps/shell/shell.c`, `apps/shell/shell_internal.h`, `apps/SOURCES`
+  — dernier groupe du découpage (BACKLOG §9.7).
+- **`scene.c` (1 307 lignes)** : le graphe de scène et l'image. Un
+  écran est une liste de nœuds à identité stable ; une transition
+  apparie les nœuds de la scène capturée et ceux de la scène présente,
+  et chaque image interpole entre les deux. Le modèle (`struct node`,
+  `enum nkind`, `NID`/`NKIND`, `SCENE_MAX`) monte dans `scene.h`, d'où
+  `shell.c` le lit encore pour le journal et les quelques scènes qu'il
+  capture.
+- **`input.c` (2 033 lignes)** : ce que fait un bouton. `handle()`
+  offre chaque appui à une précédence — clavier, rangée soulevée, vue
+  pleine, écran rapide, Now Playing et ses parties, accueil, curseur
+  d'un panneau, puis la liste. Avec lui déménagent les menus qu'un
+  appui long ouvre, le magasin d'Add Tracks et la file précédente.
+- **`home.c` (294 lignes)** : l'accueil tel qu'il se dessine — son
+  menu de sections et le panneau à côté.
+- **`shows.c` (328 lignes)** : les podcasts et les livres — quel
+  épisode est lu, où en est un livre, et les deux panneaux d'accueil
+  qui le disent. Ce découpage-là n'était pas au plan : il évitait
+  d'exporter une trentaine de symboles vers `input.c`.
+- **`langs.c` (127 lignes)** : l'écran des langues, repoussé depuis
+  G1 parce qu'il dépendait de la navigation. G4 et G6 ayant déplacé
+  celle-ci, il sort sans rien hisser de neuf.
+- **L'`enum focus` n'est pas né.** Le plan le prévoyait ici ; la
+  relecture de `handle()` confirme le constat de P2 : la cascade est
+  une chaîne d'**offres**, chaque palier pouvant décliner et laisser
+  tomber l'appui plus bas. Un `focus_top()` statique n'aurait eu
+  aucun consommateur exactement équivalent — il aurait fallu
+  réécrire la logique, pas la déplacer. Le commentaire de précédence
+  de `shell_internal.h` reste la seule description, et elle est
+  juste.
+- **Un bavard corrigé** : les fichiers créés en G5 portaient, sous
+  leur licence, le paragraphe de documentation de `playlists.c`,
+  copié avec l'en-tête. Supprimé partout.
+- **`run()` et le lancement restent dans `shell.c`**, comme prévu,
+  avec les points d'entrée, le démarrage, l'USB et les splashes du
+  cœur.
+- **Résultat** : `shell.c` passe de 7 247 à 3 299 lignes — **moins de
+  18 % des 18 158 du départ**, en 25 modules. Builds simulateur et
+  iPod sans `error` ni `warning:`, 23/24 scénarios — seul écart
+  `about/01-about`, l'instabilité connue.
+
 ### Le dessin dans ses fichiers (vague G5)
 - **Portée** : interface. `apps/shell/queue.c`, `apps/shell/queue.h`,
   `apps/shell/rows.c`, `apps/shell/rows.h`, `apps/shell/chrome.c`,
