@@ -21,7 +21,7 @@ so many others.
 | `widgets.c` | The interface's drawing kit, shared by its screens | 1458 | 57 + 21 | 19 | 0 | no |
 | `loaders.c` | Where a column's rows come from, and the walks the panels share | 1066 | 34 + 6 | 14 | 6 | yes |
 | `scene.c` | The scene graph and the frame | 1295 | 8 + 6 | 14 | 14 | yes |
-| `art.c` | The covers and the thread that loads them | 2190 | 21 + 32 | 13 | 9 | yes |
+| `art.c` | The covers and the thread that loads them | 2190 | 20 + 32 | 13 | 9 | yes |
 | `npdraw.c` | Now Playing, Up next over it, and the quick screen | 516 | 15 + 0 | 13 | 11 | yes |
 | `input.c` | What a button does | 2008 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
@@ -43,13 +43,13 @@ so many others.
 | `views.c` | The table of the views, the screens that take the browser's place | 69 | 4 + 0 | 3 | 7 | yes |
 | `clock.c` | Time & Date, the clock screen | 399 | 1 + 1 | 2 | 3 | yes |
 | `diskuse.c` | The Storage screen | 299 | 1 + 1 | 2 | 4 | yes |
-| `grid.c` | Home's Music panel: the grid of covers | 489 | 4 + 0 | 2 | 2 | yes |
+| `grid.c` | Home's Music panel: the grid of covers | 517 | 4 + 0 | 2 | 2 | yes |
 | `legal.c` | Legal Notices | 304 | 1 + 1 | 2 | 4 | yes |
 | `trackinfo.c` | Track Info and Album Info | 307 | 1 + 1 | 2 | 8 | yes |
 | `usbscreen.c` | The full-screen states the interface draws with the browser out of the way | 756 | 10 + 0 | 2 | 4 | yes |
 | `langs.c` | The language screen | 129 | 2 + 0 | 1 | 3 | yes |
 
-31 modules, 571 exports, 225 dependencies, 51 mutual pairs; largest tangle: 29 modules; 0 exports with no user outside their file.
+31 modules, 570 exports, 225 dependencies, 51 mutual pairs; largest tangle: 29 modules; 0 exports with no user outside their file.
 
 ## Who uses whom
 
@@ -66,7 +66,7 @@ In brackets, how many of the other module's symbols it uses;
 | `drive.c` | `art.c` (4), `stats.c` (1) |
 | `eq.c` | `widgets.c` (14), `shell.c` (3), `scene.c` (2), `input.c` (1), `stats.c` (1) |
 | `genres.c` | `shell.c` (2) |
-| `grid.c` | `art.c` (17), `widgets.c` (3) |
+| `grid.c` | `art.c` (16), `widgets.c` (3) |
 | `home.c` | `loaders.c` (17), `widgets.c` (11), `art.c` (7), `shell.c` (7), `stats.c` (5), `layout.c` (3), `queue.c` (3), `drive.c` (2), `shows.c` (2), `chrome.c` (1), `grid.c` (1), `input.c` (1), `npdraw.c` (1), `playlists.c` (1), `rows.c` (1) |
 | `input.c` | `shell.c` (41), `playlists.c` (26), `queue.c` (16), `loaders.c` (15), `prefs.c` (11), `scene.c` (11), `addtracks.c` (8), `home.c` (8), `launch.c` (8), `npdraw.c` (6), `stats.c` (6), `art.c` (5), `shows.c` (5), `widgets.c` (4), `chrome.c` (3), `eq.c` (2), `keyboard.c` (2), `langs.c` (2), `layout.c` (2), `clock.c` (1), `diskuse.c` (1), `drive.c` (1), `legal.c` (1), `marks.c` (1), `rows.c` (1), `trackinfo.c` (1), `usbscreen.c` (1), `views.c` (1) |
 | `keyboard.c` | `widgets.c` (13), `scene.c` (2), `input.c` (1), `shell.c` (1) |

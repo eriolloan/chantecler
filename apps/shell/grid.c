@@ -410,16 +410,44 @@ static void hg_tile(long fx8, int y, unsigned col, int p, int a, int xclip)
     }
 }
 
-/* a cover tile at rest: scale_cover's edge coverage carries the drift's
-   subpixel part, as fill_a does for the color tiles */
+/* a cover tile at rest: at its own size and on whole rows, the drift's
+   subpixel part is one weight for the whole tile. Each pixel is the mix
+   of two neighbours in its row, and the two edge columns weigh by how
+   much of them the tile covers, as fill_a does for the color tiles.
+   Pixel for pixel what art.c's scale_cover draws there, without its sampling:
+   the grid is 35,000 of them a frame, 25 ms of a 33 ms frame on device. */
 static void hg_tile_cover(const fb_data *src, long fx8, int y, int a, int xclip)
 {
-    int xl = MAX((int)(fx8 >> 8), xclip);
-    int xr = MIN((int)((fx8 + HG_CELL * 256 + 255) >> 8), LCD_WIDTH);
+    int x = (int)(fx8 >> 8), f = (int)(fx8 & 255);
+    int xl = MAX(x, xclip), xr = MIN(x + HG_CELL + (f != 0), LCD_WIDTH);
     int yt = MAX(y, 0), yb = MIN(y + HG_CELL, LCD_HEIGHT);
-    if (xl < xr && yt < yb)
-        scale_cover(src, HGP_S, fb, fb_stride, xl, xr, yt, yb,
-                    (int)fx8, y * 256, HG_CELL * 256, HG_CELL * 256, 65536, a);
+    unsigned a32 = a * 32 / 256;
+    if (xl >= xr || yt >= yb || !a32)
+        return;
+    uint32_t w = (256 - f) >> 3;        /* the right neighbour's share, /32 */
+    /* the tile's columns between its two edge ones, 1..HG_CELL - 1 */
+    int j0 = MAX(xl - x, 1), j1 = MIN(xr - x, HG_CELL);
+    /* the edge columns: the first pixel of the row, the last one */
+    unsigned al = xl == x ? a * (256 - f) / 256 * 32 / 256 : 0;
+    unsigned ar = xr > x + HG_CELL ? a * f / 256 * 32 / 256 : 0;
+    for (int r = yt; r < yb; r++)
+    {
+        const fb_data *s = src + (r - y) * HG_CELL;
+        fb_data *d = fb + r * fb_stride;
+        if (al)
+            put_px(d + x, spread(s[0]), al);
+        if (ar)
+            put_px(d + x + HG_CELL, spread(s[HG_CELL - 1]), ar);
+        if (j0 >= j1)
+            continue;
+        uint32_t p = spread(s[j0 - 1]);
+        for (int j = j0; j < j1; j++)
+        {
+            uint32_t q = spread(s[j]);
+            put_px(d + x + j, ((p * (32 - w) + q * w) >> 5) & M_GRB, a32);
+            p = q;
+        }
+    }
 }
 
 /* a cover face mid-flip: the trapezoid's columns sample the tile nearest */

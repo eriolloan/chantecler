@@ -107,9 +107,6 @@ void hero_prefetch(void);
    1/256 px; blit_cover rounds to whole pixels where it can */
 void blit_cover(const fb_data *src, int s, uint32_t key, int x8, int y8, int w8, int h8,
                 int alpha);
-void scale_cover(const fb_data *src, int s, fb_data *dst, int dstride,
-                 int x0, int x1, int y0, int y1,
-                 int x8, int y8, int w8, int h8, int32_t k, int alpha);
 
 /* the loader: its buffer out of the plugin's, its thread, its end */
 void art_carve(char **buf, size_t *size);

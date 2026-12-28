@@ -12,6 +12,24 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
+### L'accueil défilait à 27 images par seconde
+- **Portée** : interface. `apps/shell/grid.c`, `apps/shell/widgets.h`.
+- **Constat** (appareil, `frames.txt`) : la molette sur le menu
+  d'accueil : 27 à 29 im/s, seul écran sous 40 ; `home-panel` 26 ms par
+  image, 35 quand une pochette de Podcasts arrive avec.
+- **Cause** : la grille de Music passait ses tuiles, 35 000 pixels par
+  image, par `scale_cover`, le rééchantillonnage d'une pochette qui
+  change de taille. Les tuiles sont à leur taille, sur des rangées
+  entières : seule leur dérive tombe entre deux pixels. Et `put_px`,
+  sous `-Os`, était un appel de fonction par pixel.
+- **Correction** : `hg_tile_cover` mélange chaque pixel avec son voisin
+  de rangée, d'un poids unique pour la tuile ; au pixel près ce que
+  `scale_cover` dessinait (258 048 cas comparés au simulateur). `put_px`
+  forcé en ligne ; `scale_cover` n'a plus d'appelant hors de `art.c`.
+- **Résultat** (appareil) : défilement à 40–42 im/s, image dessinée en
+  10 à 18 ms au lieu de 32 ; `home-panel` 21 ms au pire (dont 16 de
+  pochettes), 7 à 8 ms au repos sur Music.
+
 ### Marquer une émission entière gelait l'interface plusieurs secondes
 - **Portée** : générique pour `apps/tagcache.c` (`queue_command`,
   `tagcache_commands_room`) ; interface pour `apps/shell/marks.c`.

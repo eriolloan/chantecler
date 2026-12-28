@@ -2118,7 +2118,7 @@ static int cover_of(int p, int a, int b)
    [x0, x1) x [y0, y1) of dst, whose origin is the screen's: centred and
    cropped to fill, sampled bilinearly at 1/32 px, the edge pixels weighted
    by how much of them the rectangle covers */
-void scale_cover(const fb_data *src, int s, fb_data *dst, int dstride,
+static void scale_cover(const fb_data *src, int s, fb_data *dst, int dstride,
                         int x0, int x1, int y0, int y1,
                         int x8, int y8, int w8, int h8, int32_t k, int alpha)
 {

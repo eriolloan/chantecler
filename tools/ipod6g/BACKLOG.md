@@ -643,7 +643,9 @@ de G1 — le protocole d'alors ne les avait pas déclenchés.
    grille ne tient ses 42 im/s que parce que l'écran n'est pas
    redessiné en entier à chaque passe. Un cache de la grille composée
    (une seule surface, décalée au défilement) est la piste évidente ;
-   elle n'a pas été chiffrée. *À instruire.*
+   elle n'a pas été chiffrée. **Fait le 29/12, autrement** : les
+   tuiles ne passent plus par `scale_cover` (`hg_tile_cover`), le
+   panneau coûte 7 à 8 ms au repos. Le cache n'a plus d'objet.
 
 Le budget `freezes=0` **n'est pas élargi** : un appui qui fige l'écran
 deux dixièmes de seconde se voit, et ces deux chantiers sont la

@@ -286,7 +286,6 @@ export art name_key
 export art panels_restore
 export art pod_known
 export art pp_mark
-export art scale_cover
 export art track_key
 export art ui_input_us
 export art ui_move_us

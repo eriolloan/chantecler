@@ -135,7 +135,8 @@ static inline unsigned mix(unsigned a, unsigned b, int t) /* a -> b, t 0..256 */
 #define M_HI    0x07C0F83Ful
 static inline uint32_t spread(unsigned c) { return (c | (c << 16)) & M_GRB; }
 
-static inline void put_px(fb_data *d, uint32_t sp, unsigned a)     /* a 0..32 */
+/* in the loop that calls it, never a call a pixel: -Os would make it one */
+static FORCE_INLINE void put_px(fb_data *d, uint32_t sp, unsigned a)   /* a 0..32 */
 {
     if (a < 32)
     {
