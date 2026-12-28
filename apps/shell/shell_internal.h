@@ -408,6 +408,9 @@ void pl_path(const struct item *it, char *buf, size_t n);
 
 /* a column's rows read, by its kind; where its selection sits */
 bool load_column(struct column *c);
+/* the database's RAM copy is out, under a commit: a search opened now
+   reads the indexes off the disk against the indexer's own reads */
+bool db_blocked(void);
 void select_row(struct column *c, int s);
 
 /* Up next's menu closed */

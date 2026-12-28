@@ -181,7 +181,7 @@ int plugin_open(const char *plugin, const char *parameter);
  * when this happens please take the opportunity to sort in
  * any new functions "waiting" at the end of the list.
  */
-#define PLUGIN_API_VERSION 294
+#define PLUGIN_API_VERSION 295
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 
@@ -848,6 +848,7 @@ struct plugin_api {
     bool (*tagcache_search_add_filter)(struct tagcache_search *tcs,
                                     int tag, int seek);
     bool (*tagcache_get_next)(struct tagcache_search *tcs, char *buf, long size);
+    bool (*tagcache_find_index)(struct tagcache_search *tcs, const char *filename);
     bool (*tagcache_retrieve)(struct tagcache_search *tcs, int idxid,
                            int tag, char *buf, long size);
     void (*tagcache_search_finish)(struct tagcache_search *tcs);

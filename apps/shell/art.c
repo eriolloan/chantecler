@@ -32,6 +32,7 @@
 #include "storage.h"
 #include "png_load.h"
 #include "shell/stats.h"
+#include "shell/playlists.h"
 
 /* ---------- album art ---------- */
 /* A cover is decoded once, by a background thread, to a 140 px square and a
@@ -2167,6 +2168,7 @@ void art_log(int fd)
                      " reading the filename tag on disk\n",
                  ts->find_ram, ts->find_none, ts->find_disk);
     loads_log(fd);
+    plload_log(fd);
     rb->fdprintf(fd, "\ncovers: %d decoded (max %lu.%lu ms, total %lu.%lu ms), %d without art, "
                      "%d read from the cache (max %lu.%lu ms, avg %lu.%lu ms), %d in the index, "
                      "%d found changed at their source\n",

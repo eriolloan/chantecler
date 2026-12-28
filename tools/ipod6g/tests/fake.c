@@ -298,6 +298,7 @@ const char *db_rel(const char *path)
    not exercised by it */
 void toast_hide(void) {}
 bool load_column(struct column *c) { (void)c; return true; }
+bool db_blocked(void) { return false; }
 void select_row(struct column *c, int k) { (void)c; (void)k; }
 void qm_reset(void) {}
 void start_level(int d, const char *how) { (void)d; (void)how; }

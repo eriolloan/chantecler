@@ -97,15 +97,33 @@ bool pl_line(struct plreader *r, char *line, int size)
             if (r->n <= 0)
                 break;
         }
-        char ch = pl_buf[r->at++];
-        if (ch == '\n' || ch == '\r')
+        const char *from = pl_buf + r->at;
+        int left = r->n - r->at, i = 0;
+        if (!len)       /* the breaks before a line are none of it */
         {
-            if (len)
-                break;
-            continue;
+            while (i < left && (from[i] == '\n' || from[i] == '\r'))
+                i++;
+            r->at += i;
+            from += i;
+            left -= i;
+            if (!left)
+                continue;
+            i = 0;
         }
-        if (len < size - 1)
-            line[len++] = ch;
+        while (i < left && from[i] != '\n' && from[i] != '\r')
+            i++;
+        int take = MIN(i, size - 1 - len);      /* a long line is cut, not kept */
+        if (take > 0)
+        {
+            rb->memcpy(line + len, from, take);
+            len += take;
+        }
+        r->at += i;
+        if (i < left)   /* the break is in this block: the line ends here */
+        {
+            r->at++;
+            break;
+        }
     }
     line[len] = '\0';
     bool bom = r->first && !rb->strncmp(line, "\xef\xbb\xbf", 3);
@@ -193,6 +211,20 @@ int cmp_plhash(const void *a, const void *b)
 {
     const struct plhash *x = a, *y = b;
     return x->h < y->h ? -1 : x->h > y->h;
+}
+
+/* what an open of a playlist cost, for the journal: reading the file is
+   one thing to cure, naming its rows another */
+struct plload plload;
+
+void plload_log(int fd)
+{
+    if (!plload.us)
+        return;
+    rb->fdprintf(fd, "playlist opened, slowest %lu.%lu ms: file %lu.%lu (%d tracks, %d KB); "
+                 "the rows on screen named %lu.%lu, the rest a slice a frame\n",
+                 MS(plload.us), MS(plload.file_us), plload.tracks, plload.bytes >> 10,
+                 MS(plload.name_us));
 }
 
 /* the database's entry under tcs against the n sorted paths hashed in hs:
@@ -569,10 +601,57 @@ const char *pl_pretty(struct arena *a, const char *file)
     return r ? r : b;
 }
 
+/* the rows from from on that the screen can show, named at once: the
+   list must not open under file names */
+#define PL_NAME_NOW 24
+
+/* the pass that names the rest, armed on the hashes in pl_hs */
+static void plf_arm(struct column *c, int n)
+{
+    rb->memcpy(plf_hs, pl_hs, n * sizeof(pl_hs[0]));
+    rb->qsort(plf_hs, n, sizeof(plf_hs[0]), cmp_plhash);
+    plf.c = c;
+    plf.n = plf.left = n;
+    plf.on = true;
+}
+
+/* the titles a list was owed while the database's copy was out: its rows
+   are there and stay where they are, their names alone were missing, so
+   it is not read again -- the hashes are taken from the rows. */
+void pl_name_late(struct column *c)
+{
+    int n = 0;
+    for (int i = 0; i < c->count && i < PL_TRACKS; i++)
+        if (c->items[i].file)
+            pl_hs[n++] = (struct plhash){ path_hash(db_rel(c->items[i].file)),
+                                          c->items[i].idx };
+    if (!n)
+        return;
+    plf_arm(c, n);
+    pl_name_now(c, c->sel);
+}
+
+void pl_name_now(struct column *c, int from)
+{
+    if (!rb->tagcache_is_in_ram())
+        return;
+    db_col = c;
+    int to = MIN(c->count, from + PL_NAME_NOW);
+    for (int i = MAX(from, 0); i < to; i++)
+    {
+        struct tagcache_search tcs;
+        if (!c->items[i].file || !rb->tagcache_find_index(&tcs, c->items[i].file))
+            continue;
+        pltrack_hit(&tcs, i);
+        rb->tagcache_search_finish(&tcs);
+    }
+}
+
 /* the open playlist's tracks in its order; one pass over the database
    names them, the file's name standing in for the others */
 bool load_pltracks(struct column *c)
 {
+    unsigned long t0 = NOW_US();
     struct plreader r;
     struct arena *a = c->ar;
     a->items_used = a->str_used = 0;
@@ -607,6 +686,8 @@ bool load_pltracks(struct column *c)
         pl_hs[c->count] = (struct plhash){ path_hash(db_rel(it->file)), c->count };
         c->count++;
     }
+    int bytes = (int)rb->lseek(fd, 0, SEEK_CUR);
+    unsigned long file_us = NOW_US() - t0;
     rb->close(fd);
     if (!c->count)
     {
@@ -620,18 +701,21 @@ bool load_pltracks(struct column *c)
         c->count = 1;
         return true;
     }
-    if (rb->tagcache_is_in_ram())
+    if (c->count && !db_blocked())
     {
-        db_col = c;
-        db_pass(c->count, pltrack_path, pltrack_hit);
-    }
-    else if (c->count)
-    {
-        rb->memcpy(plf_hs, pl_hs, c->count * sizeof(pl_hs[0]));
-        rb->qsort(plf_hs, c->count, sizeof(plf_hs[0]), cmp_plhash);
-        plf.c = c;
-        plf.n = plf.left = c->count;
-        plf.on = true;
+        /* The pass that names every row walks the whole database once,
+           103 ms of a button press for 4308 entries, and the screen
+           shows a dozen rows of the three thousand. So the rows in view
+           are named one by one -- a lookup walks the RAM copy's hashes,
+           cheap beside a pass -- and the pass that names the rest goes
+           a slice a frame (plf_step), as it already did with the
+           database off the disk. */
+        plf_arm(c, c->count);
+        unsigned long t1 = NOW_US();
+        pl_name_now(c, 0);
+        unsigned long name_us = NOW_US() - t1, us = NOW_US() - t0;
+        if (us > plload.us)
+            plload = (struct plload){ us, file_us, name_us, c->count, bytes };
     }
     return c->count > 0;
 }

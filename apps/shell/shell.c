@@ -937,7 +937,7 @@ void loads_log(int fd)
 static bool db_cols_wait;
 int db_defers;              /* for the journal */
 
-static bool db_blocked(void)
+bool db_blocked(void)
 {
     struct tagcache_stat *st = rb->tagcache_get_stat();
     return st && !st->ramcache && (st->updating || st->commit_step > 0);
@@ -949,9 +949,14 @@ bool load_column(struct column *c)
     if (plf.c == c)
         plf_stop();
     c->stale = false;
+    /* A playlist's rows are its file's lines, which the database has no
+       say in: only their titles come from it, and they come a slice a
+       frame. It shows its rows and asks to be read again when the copy
+       is back, rather than stand empty for the commit. */
     if (db_blocked()
         && c->kind != K_SHOWS && c->kind != K_EPISODES && c->kind != K_BOOKS
-        && c->kind != K_CHAPTERS && c->kind != K_PLAYLISTS)
+        && c->kind != K_CHAPTERS && c->kind != K_PLAYLISTS
+        && c->kind != K_PLTRACKS)
     {
         c->count = 0;
         c->stale = true;
@@ -976,6 +981,12 @@ bool load_column(struct column *c)
     loadstats[k].n++;
     if (us > *max)
         *max = us;
+    if (c->kind == K_PLTRACKS && db_blocked())
+    {
+        c->stale = true;        /* its titles are owed, its rows are there */
+        db_cols_wait = true;
+        db_defers++;
+    }
     return ok;
 }
 
@@ -2677,8 +2688,18 @@ static bool db_watch(unsigned long now)
         for (int i = 0; i <= depth; i++)
             if (cols[i].stale)
             {
-                load_column(&cols[i]);
-                col_place(&cols[i], 0);
+                /* a playlist waited for its titles, not for its rows:
+                   they stay, and the selection with them */
+                if (cols[i].kind == K_PLTRACKS)
+                {
+                    cols[i].stale = false;
+                    pl_name_late(&cols[i]);
+                }
+                else
+                {
+                    load_column(&cols[i]);
+                    col_place(&cols[i], 0);
+                }
                 header_for(i);
                 changed = true;
             }

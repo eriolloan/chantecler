@@ -66,6 +66,19 @@ uint32_t path_hash(const char *s);
 int cmp_plhash(const void *a, const void *b);
 /* n paths from path(i), hit(tcs, i) for each the database knows */
 void db_pass(int n, const char *(*path)(int), void (*hit)(struct tagcache_search *, int));
+/* What the slowest open of a playlist's tracks cost, told apart: the
+   file, read and turned into rows, against the database pass that names
+   them. The two have nothing in common to cure, hence the split. */
+struct plload {
+    unsigned long us, file_us, name_us;
+    int tracks, bytes;
+};
+extern struct plload plload;
+void plload_log(int fd);
+/* the rows of c from from on that the screen shows, named now */
+void pl_name_now(struct column *c, int from);
+/* c's titles, owed since the database's copy was out, asked for again */
+void pl_name_late(struct column *c);
 /* a line of a playlist, made absolute against its folder */
 void pl_resolve(const char *dir, char *line, char *out, int size);
 /* a track's folder, keyed as its cover is */

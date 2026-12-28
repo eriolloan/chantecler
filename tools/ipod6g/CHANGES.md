@@ -1255,6 +1255,32 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Ouvrir une playlist : la base quitte l'appui, la liste ne s'efface plus
+- **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`,
+  `apps/shell/shell.c`, `apps/shell/shell_internal.h`,
+  `apps/shell/art.c`, `apps/plugin.c`, `apps/plugin.h`,
+  `tools/ipod6g/tests/fake.c`.
+- **Mesuré d'abord, découpé dans le journal** (ligne `playlist
+  opened`) : sur les 348 ms qu'un appui payait, **190 pour le fichier**
+  (3 017 titres, 220 Ko) et **158 pour la base**, elle-même en deux —
+  103 ms à parcourir ses 4 308 entrées, 55 à nommer 3 017 rangées.
+- **L'écran en montre douze.** Les rangées en vue sont donc nommées
+  une par une (`tagcache_find_index`, qui marche sur les hachages de
+  la copie RAM) et la passe qui nomme le reste part par tranches d'une
+  image — ce mécanisme existait déjà pour la base restée sur le
+  disque, il sert maintenant toujours. `tagcache_find_index` est
+  ajouté à la table de l'API (version 294 → 295).
+- **Résultat sur l'appareil : 348 → 200,5 ms**, dont 2,5 ms de
+  nommage. Le reste est le fichier, et seulement 17 ms de disque
+  là-dedans.
+- **La seconde de liste vide**, vue à l'usage et visible au relevé
+  (`deferred=1`) : une liste chargée pendant un commit de base
+  attendait, vide, que la copie RAM revienne. Les rangées d'une
+  playlist sont les lignes de son fichier — la base n'a son mot à dire
+  que sur les titres, et ils arrivent désormais par tranches. Elle
+  s'affiche donc tout de suite et réclame ses titres quand la copie
+  revient (`pl_name_late`), sans se relire ni bouger sa sélection.
+
 ### Une playlist se lit par blocs, plus secteur par secteur
 - **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`,
   `apps/shell/shell.c`, `tools/ipod6g/tests/{fake.c,fake.h,t_playlists.c}`.

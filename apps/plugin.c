@@ -724,6 +724,7 @@ static const struct plugin_api rockbox_api = {
     tagcache_search_set_uniqbuf,
     tagcache_search_add_filter,
     tagcache_get_next,
+    tagcache_find_index,
     tagcache_retrieve,
     tagcache_search_finish,
     tagcache_get_numeric,
