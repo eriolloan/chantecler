@@ -99,6 +99,8 @@ static struct wd {
     unsigned long handle_us;    /* the buttons handled, alone */
     const char *watch;          /* the slowest watcher of the pass */
     unsigned long watch_us;
+    unsigned long node_us;      /* the slowest node of the frame it drew */
+    int node_kind;
     long btn;                   /* the last button the pass handled */
     unsigned char woke;         /* the drive, down as the pass began: woken
                                    by the pass (1), by the loader (2) */
@@ -388,6 +390,8 @@ void wd_note(unsigned long work_us, unsigned long handle_us,
     w->handle_us = handle_us;
     w->watch = wd_ww_name;
     w->watch_us = wd_ww_us;
+    w->node_us = node_worst_us;
+    w->node_kind = w->s.draw ? node_worst_kind : -1;
     w->btn = btn;
 }
 
@@ -522,6 +526,9 @@ void write_log(void)
                      MS(w->handle_us), MS(w->s.input - w->handle_us),
                      MS(w->s.update), MS(w->s.clock),
                      MS(w->s.draw), MS(w->s.lcd), MS(w->s.after));
+        if (w->node_kind >= 0)
+            rb->fdprintf(fd, "; slowest node %s %lu.%lu", kind_name(w->node_kind),
+                         MS(w->node_us));
         if (w->watch)
             rb->fdprintf(fd, "; slowest watcher %s %lu.%lu", w->watch, MS(w->watch_us));
         if (w->btn)
