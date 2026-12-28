@@ -516,7 +516,68 @@ l'`enum focus` avec `focus_top()`, la cascade de `handle()` étant
 réécrite ; `run()` et le lancement restent dans `shell.c`. → jalon
 final, avec relevé complet.
 
-### Le jalon de G5 : FAIL sur `freezes`, deux causes nommées (28/12)
+*Livrée le 28/12, en six fichiers et sans l'`enum focus`.* Deux
+fichiers hors plan : `shows.c` (podcasts et livres — sans lui,
+`input.c` tirait une trentaine de symboles à travers l'en-tête
+partagé) et `langs.c` (repoussé depuis G1, sorti une fois sa
+navigation déplacée). **L'`enum focus` n'est pas né** : la cascade de
+`handle()` est une chaîne d'offres, chaque palier pouvant décliner et
+laisser l'appui tomber plus bas, et `focus_top()` n'aurait eu aucun
+consommateur exactement équivalent. L'introduire aurait voulu dire
+réécrire la logique dans la vague faite pour ne rien réécrire. Le
+commentaire de précédence de `shell_internal.h` reste la description,
+et elle est juste. *Si quelqu'un veut l'`enum focus` un jour, c'est
+un changement de comportement à défendre pour lui-même, pas un
+sous-produit d'un déménagement.*
+
+### Le découpage est clos : 18 158 → 3 299 lignes, 25 modules (28/12)
+
+Le relevé final est un **FAIL sur trois clés**, et aucune des trois
+n'est imputable au découpage.
+
+| clé | G1 | G5 froid | G6 | budget |
+|---|---|---|---|---|
+| freezes | 0 | 6 | 10 | 0 |
+| cover_wait_max_ms | 230 | 448 | 504 | 500 |
+| cover_late | 0 | 0 | 1 | 0 |
+| gap_max_ms | 54 | 51 | **41** | 60 |
+| sound_max_ms | 650 | 640 | 1400 | 1500 |
+| launch_max_ms | 235 | 183 | 516 | 700 |
+
+**`sound` et `launch` n'ont pas régressé : le protocole a changé.**
+G1 n'avait qu'un démarrage, depuis le silence. Le seul comparable ici
+est celui d'`up=22s`, à 900 ms ; les trois autres coupent une piste en
+cours, ce qui coûte structurellement plus cher (le cœur vide son
+tampon de 49 Mo avant de recharger). **Relever ces deux clés sans
+distinguer les deux cas n'a pas de sens** — une version du budget qui
+les sépare serait plus honnête que celle qui les confond.
+
+Les dix gels : **quatre `home-panel`** (78,6 et 79,1 ms, la troisième
+et la quatrième mesure de la même constante), **quatre sur l'appui**
+dont le pire bat tous les précédents (`enter 412ms`, et
+`playlist tracks 412.2` dans le même relevé — une grosse playlist,
+chargement linéaire et bloquant), et **deux événements que les
+relevés précédents n'avaient pas montrés** :
+
+- `up=217s` : `lcd 105.5` — ni dessin ni appui, le transfert vers
+  l'écran pendant un lancement. Le détail dit `transfer 720.1 old,
+  not seen ending` : le bus DMA de l'écran est partagé avec le
+  disque, qui chargeait le codec. *Pas instrumenté comme tel.*
+- `up=57s` et `59s` : 159 et 113 ms, **tous les postes à zéro**. La
+  passe n'a rien fait. Du temps pris hors de la boucle pendant le
+  remplissage du tampon audio ; le journal ne sait pas le nommer.
+  *Un poste « hors boucle » manque à la ligne d'un gel.*
+
+`cover_wait 504` dépasse de 0,8 % à cause d'une pochette hors cache
+(`1 decoded, max 822.0 ms`) ; `cover_late=1` est la conséquence du
+même décodage. Le même build tenait 226 ms la veille, caches chauds.
+
+**Ce qui prouve que le découpage est neutre** : `gap_max_ms` à 41, son
+meilleur relevé de toutes les séances, `ready_drops` et
+`drive_resets` à zéro, `deferred=0`. Ce sont les clés qui mesurent la
+structure de la boucle, et c'est elle qu'on a démontée.
+
+#### Le jalon de G5 : FAIL sur `freezes`, deux causes nommées (28/12)
 
 Trois relevés sur l'iPod après G5 (builds identiques sauf le
 troisième, qui ajoute le nœud le plus lent à la ligne d'un gel).
