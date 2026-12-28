@@ -43,7 +43,7 @@ so many others.
 | `views.c` | The table of the views, the screens that take the browser's place | 69 | 4 + 0 | 3 | 7 | yes |
 | `clock.c` | Time & Date, the clock screen | 399 | 1 + 1 | 2 | 3 | yes |
 | `diskuse.c` | The Storage screen | 299 | 1 + 1 | 2 | 4 | yes |
-| `grid.c` | Home's Music panel: the grid of covers | 517 | 4 + 0 | 2 | 2 | yes |
+| `grid.c` | Home's Music panel: the grid of covers | 534 | 4 + 0 | 2 | 2 | yes |
 | `legal.c` | Legal Notices | 304 | 1 + 1 | 2 | 4 | yes |
 | `trackinfo.c` | Track Info and Album Info | 307 | 1 + 1 | 2 | 8 | yes |
 | `usbscreen.c` | The full-screen states the interface draws with the browser out of the way | 756 | 10 + 0 | 2 | 4 | yes |

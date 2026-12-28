@@ -450,7 +450,10 @@ static void hg_tile_cover(const fb_data *src, long fx8, int y, int a, int xclip)
     }
 }
 
-/* a cover face mid-flip: the trapezoid's columns sample the tile nearest */
+/* a cover face mid-flip: the trapezoid's columns sample the tile nearest.
+   Down a column the source row of screen row r is r * HG_CELL / hh:
+   stepped with its remainder carried, the same rows without a division
+   a pixel — three faces turning are 9,000 of them a frame. */
 static void hg_flip_cover(const fb_data *src, long fx8, int y, int p, int a, int xclip)
 {
     int x = (int)(fx8 >> 8) + ((fx8 & 255) >= 128);
@@ -469,14 +472,28 @@ static void hg_flip_cover(const fb_data *src, long fx8, int y, int p, int a, int
     for (int i = 0; i < wv; i++)
     {
         int px = cx - wv / 2 + i;
-        if (px < xclip || px >= LCD_WIDTH)
+        if (px < xclip || px < 0 || px >= LCD_WIDTH)
             continue;
-        int hh = hl + (hr - hl) * i / (wv > 1 ? wv - 1 : 1);
-        const fb_data *col = src + i * HG_CELL / wv;
+        int hh = hl + (hr - hl) * i / (wv - 1);
         int top = cy - hh / 2;
-        for (int r = 0; r < hh; r++)
-            blend_at(px, top + r,
-                     spread(col[MIN(r * HG_CELL / hh, HG_CELL - 1) * HG_CELL]), a32);
+        int r0 = MAX(-top, 0), r1 = MIN(hh, LCD_HEIGHT - top);
+        if (r0 >= r1)
+            continue;
+        int q = HG_CELL / hh, rem = HG_CELL % hh;
+        int acc = r0 * HG_CELL % hh;
+        const fb_data *s = src + i * HG_CELL / wv + r0 * HG_CELL / hh * HG_CELL;
+        fb_data *d = fb + (top + r0) * fb_stride + px;
+        for (int r = r0; r < r1; r++, d += fb_stride)
+        {
+            put_px(d, spread(*s), a32);
+            s += q * HG_CELL;
+            acc += rem;
+            if (acc >= hh)
+            {
+                acc -= hh;
+                s += HG_CELL;
+            }
+        }
     }
 }
 

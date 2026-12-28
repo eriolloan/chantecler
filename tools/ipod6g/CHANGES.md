@@ -12,6 +12,21 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
+### Une tuile qui se retourne divisait à chaque pixel
+- **Portée** : interface. `apps/shell/grid.c`.
+- **Constat** (appareil, consigné au `BACKLOG.md`) : une image de 78 ms pendant
+  une série de retournements de la grille d'accueil, le panneau
+  coûtant alors 33 ms au repos.
+- **Cause** : `hg_flip_cover` cherchait la rangée de chaque pixel par
+  une division, que ce processeur fait par un appel : 9 000 par image
+  pour trois faces qui tournent.
+- **Correction** : la rangée avance par pas, son reste reporté ;
+  quatre divisions par colonne, aucune par pixel. Au pixel près le
+  même tracé (373 230 cas comparés au simulateur, 98 796 dessinés).
+- **Résultat** (appareil, Music laissé au repos, retournements vus,
+  15 lignes `idle` au relevé) : image dessinée en 10,5 ms au pire,
+  `home-panel` 7,0 ms ; aucune image en retard.
+
 ### Deux pochettes qui se croisent étaient remises à l'échelle à chaque image
 - **Portée** : interface. `apps/shell/art.c`.
 - **Constat** (appareil, `frames.txt`) : la molette sur le menu

@@ -635,7 +635,9 @@ de G1 — le protocole d'alors ne les avait pas déclenchés.
    retournements (un à la fois — une ligne dans `hg_step`, pic vers
    45 ms, série trois fois plus lente), ou réécrire `hg_flip_cover`
    en tracé par colonnes dans le style de `scale_cover` (garde
-   l'animation, gain plus large). *Reporté.*
+   l'animation, gain plus large). **Fait le 29/12** : `hg_flip_cover`
+   ne divise plus par pixel, une série coûte ce que coûte le repos
+   (10,5 ms l'image au pire).
 
 3. **Le fond, à ne pas perdre de vue** : le panneau d'accueil coûte
    déjà **33 ms par image au repos**, pour un budget d'image de
