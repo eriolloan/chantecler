@@ -12,6 +12,20 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
+### Deux pochettes qui se croisent étaient remises à l'échelle à chaque image
+- **Portée** : interface. `apps/shell/art.c`.
+- **Constat** (appareil, `frames.txt`) : la molette sur le menu
+  d'accueil : `art_max` 16 ms, `home-panel` 21 ms au pire, des écarts
+  de 30 ms entre deux images.
+- **Cause** : une pochette dessinée à une autre taille que la sienne
+  est mise à l'échelle une fois, puis recopiée ; ce cache n'avait
+  qu'une place. De Podcasts à Audiobooks les deux panneaux se croisent,
+  chacun avec sa pochette : chacune chassait l'autre, à chaque image.
+- **Correction** : deux places (`SCALED_N`), la moins récemment
+  dessinée cède. 39 Ko de plus sur la mémoire de l'interface.
+- **Résultat** (appareil) : `art_max` 3 à 4,5 ms (9,3 au pire, une
+  fois), `home-panel` 13 ms au lieu de 21, 42–43 im/s.
+
 ### L'accueil défilait à 27 images par seconde
 - **Portée** : interface. `apps/shell/grid.c`, `apps/shell/widgets.h`.
 - **Constat** (appareil, `frames.txt`) : la molette sur le menu

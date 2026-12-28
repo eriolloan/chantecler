@@ -114,8 +114,12 @@ static void want_set(struct artwant *w, uint32_t key, int32_t seek,
 static struct idxent *aidx;             /* sorted by key */
 static int aidx_n, art_slots;
 static fb_data *thumb_px, *big_px, *art_tmp, *thumb_tmp;
-static fb_data *scaled_px;      /* the last cover scaled at rest */
-static uint32_t scaled_key;     /* whose */
+/* the covers scaled at rest: two, for the two panels that cross as home's
+   menu turns; one slot had each scaled again every frame, 8 ms apiece */
+#define SCALED_N 2
+static fb_data *scaled_px;
+static struct { uint32_t key; short w, h; } scaled[SCALED_N];
+static int scaled_last;         /* the slot drawn last: the other one goes */
 static fb_data *hero_px;
 static fb_data *hero_tmp;       /* a cover decoded for the cache alone */
 static struct artslot hero;             /* key 0: nothing in hero_px */
@@ -1210,8 +1214,9 @@ static void art_forget(uint32_t key)
     if (hero_none == key)
         hero_none = 0;
     hx_drop(key);
-    if (scaled_key == key)
-        scaled_key = 0;
+    for (int i = 0; i < SCALED_N; i++)
+        if (scaled[i].key == key)
+            scaled[i].key = 0;
     for (int i = 0; i < HGP_SLOTS; i++)
         if (hgp_state[i] == HGP_OK && hgp_key[i] == key)
             hgp_state[i] = HGP_WANT;    /* its tile reloads from the new source */
@@ -1967,7 +1972,7 @@ void art_carve(char **buf, size_t *size)
     big_px = (fb_data *)(void *)p;          p += BIG_SLOTS * ART_PX * sizeof(fb_data);
     art_tmp = (fb_data *)(void *)p;         p += ART_PX * sizeof(fb_data);
     thumb_tmp = (fb_data *)(void *)p;       p += THUMB_PX * sizeof(fb_data);
-    scaled_px = (fb_data *)(void *)p;       p += ART_PX * sizeof(fb_data);
+    scaled_px = (fb_data *)(void *)p;       p += SCALED_N * ART_PX * sizeof(fb_data);
     hero_px = (fb_data *)(void *)p;         p += HERO_PX * sizeof(fb_data);
     hero_tmp = (fb_data *)(void *)p;        p += HERO_PX * sizeof(fb_data);
     hgp_px = (fb_data *)(void *)p;          p += HGP_SLOTS * HGP_PX * sizeof(fb_data);
@@ -2149,9 +2154,6 @@ static void scale_cover(const fb_data *src, int s, fb_data *dst, int dstride,
     }
 }
 
-/* so a cover at rest is scaled once */
-static int scaled_w, scaled_h;
-
 /* a cover drawn into a rectangle given in 1/256 px. On whole pixels at the
    square's own scale it is a plain copy; on whole pixels at another scale
    (Now Playing at rest) it is scaled once and then copied; only a cover on
@@ -2170,14 +2172,20 @@ void blit_cover(const fb_data *src, int s, uint32_t key, int x8, int y8, int w8,
              x8 >> 8, y8 >> 8, w, h, alpha);
     else if (whole && s == ART_S && w <= ART_S && h <= ART_S)
     {
-        if (scaled_key != key || scaled_w != w || scaled_h != h)
+        int i = 0;
+        while (i < SCALED_N
+               && (scaled[i].key != key || scaled[i].w != w || scaled[i].h != h))
+            i++;
+        if (i == SCALED_N)
         {
-            scale_cover(src, s, scaled_px, w, 0, w, 0, h, 0, 0, w8, h8, k, 256);
-            scaled_key = key;
-            scaled_w = w;
-            scaled_h = h;
+            i = !scaled_last;
+            scale_cover(src, s, scaled_px + i * ART_PX, w, 0, w, 0, h, 0, 0, w8, h8, k, 256);
+            scaled[i].key = key;
+            scaled[i].w = w;
+            scaled[i].h = h;
         }
-        blit(scaled_px, w, x8 >> 8, y8 >> 8, w, h, alpha);
+        scaled_last = i;
+        blit(scaled_px + i * ART_PX, w, x8 >> 8, y8 >> 8, w, h, alpha);
     }
     else
     {

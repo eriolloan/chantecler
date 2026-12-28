@@ -21,7 +21,7 @@ so many others.
 | `widgets.c` | The interface's drawing kit, shared by its screens | 1458 | 57 + 21 | 19 | 0 | no |
 | `loaders.c` | Where a column's rows come from, and the walks the panels share | 1066 | 34 + 6 | 14 | 6 | yes |
 | `scene.c` | The scene graph and the frame | 1295 | 8 + 6 | 14 | 14 | yes |
-| `art.c` | The covers and the thread that loads them | 2190 | 20 + 32 | 13 | 9 | yes |
+| `art.c` | The covers and the thread that loads them | 2198 | 20 + 32 | 13 | 9 | yes |
 | `npdraw.c` | Now Playing, Up next over it, and the quick screen | 516 | 15 + 0 | 13 | 11 | yes |
 | `input.c` | What a button does | 2008 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
@@ -97,9 +97,9 @@ and where the sources define it.
 
 | Name | Defined at | Named in |
 |---|---|---|
-| `art_poke()` | `apps/shell/art.c:1821` | ARCHITECTURE |
-| `art_thread()` | `apps/shell/art.c:1793` | ARCHITECTURE |
-| `art_urgent()` | `apps/shell/art.c:161` | ARCHITECTURE |
+| `art_poke()` | `apps/shell/art.c:1826` | ARCHITECTURE |
+| `art_thread()` | `apps/shell/art.c:1798` | ARCHITECTURE |
+| `art_urgent()` | `apps/shell/art.c:165` | ARCHITECTURE |
 | `batt_watch()` | `apps/shell/shell.c:1319` | ARCHITECTURE |
 | `battery_trap()` | `bootloader/ipod-s5l87xx.c:318` | NOTES |
 | `book_watch()` | `apps/shell/shows.c:212` | ARCHITECTURE |
