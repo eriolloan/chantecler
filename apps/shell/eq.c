@@ -19,9 +19,9 @@
  ****************************************************************************/
 
 /* The Equalizer: five bands, a preset or Custom's own gains. The screen
-   owns its state and writes the core's settings through eq_set(); the
-   main loop opens it, feeds it buttons, draws it and asks whether it
-   still moves. */
+   owns its state and writes the core's settings through eq_set(); what
+   opens it calls eq_enter, the rest goes through the table of views
+   (eq_view). */
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
@@ -173,11 +173,8 @@ static void eq_aim(unsigned long now)
     tw_go(&eq.scroll, eq_scroll_for(eq.sel), now, T_EQ_MOVE);
 }
 
-bool eq_moving(void)
+static bool eq_moving(unsigned long now)
 {
-    if (ui.view != V_EQ)
-        return false;
-    unsigned long now = NOW_US();
     bool m = tw_moving(&eq.scroll, now) || tw_moving(&eq.sub, now);
     for (int i = 0; i < EQ_N; i++)
         m |= tw_moving(&eq.curve[i], now);
@@ -248,7 +245,7 @@ static void eq_custom_open(bool open)
 }
 
 /* the wheel, SELECT, PREV / NEXT and a short MENU are the screen's */
-bool eq_handle(long b)
+static bool eq_handle(long b)
 {
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
     bool rel = b & BUTTON_REL, rep = b & BUTTON_REPEAT;
@@ -456,7 +453,7 @@ static void draw_eq_custom(int dx, int alpha)
     }
 }
 
-void draw_eq(int dx, int alpha)
+static void draw_eq(int dx, int alpha)
 {
     int p = tw_at(&eq.sub, NOW_US());
     if (p < 256)
@@ -476,3 +473,9 @@ void eq_enter_from_qs(bool np, bool q, bool home, int view)
     eq.view = view;
     eq_open();
 }
+
+const struct view eq_view = {
+    .handle = eq_handle,
+    .draw = draw_eq,
+    .moving = eq_moving,
+};

@@ -46,6 +46,7 @@ shell/widgets.c
 shell/stats.c
 shell/art.c
 shell/drive.c
+shell/views.c
 shell/addtracks.c
 shell/launch.c
 shell/prefs.c

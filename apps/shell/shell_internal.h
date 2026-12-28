@@ -337,12 +337,14 @@ struct mp3entry *playing_id3(void);
 /* what the browser shows; also home's rows, in this order */
 enum { H_NP, H_MUSIC, H_PODCASTS, H_BOOKS, H_PLAYLISTS, H_SETTINGS, H_COUNT };
 /* a screen of its own in place of the browser (the scene's ND_VIEW):
-   Time & Date, Storage, Equalizer, Track Info, Legal Notices */
+   Time & Date, Storage, Equalizer, Track Info, the keyboard, Legal
+   Notices. Each has its line in views.c */
 enum { V_NONE, V_CLOCK, V_STORAGE, V_EQ, V_INFO, V_KB, V_LEGAL };
 
-/* screens and overlays; input precedence, highest first: keyboard >
-   lifted row > full views (clock, storage, EQ, info, legal; Track Info
-   keeps its keys over Now Playing, all but MENU) > quick screen > Now
+/* screens and overlays; input precedence, highest first: a lifted row
+   or the keyboard (each takes every button, never both up) > full views
+   (clock, storage, EQ, info, legal; Track Info keeps its keys over Now
+   Playing, all but MENU; views.h, VO_*) > quick screen > Now
    Playing (queue > chips > seek > volume) > home > a panel slider
    (editing) > the browser's list. handle() offers each button down this
    order; a handler may decline and let it fall through. Owned by the

@@ -20,9 +20,10 @@
 
 /* Time & Date: the screen that sets the clock, and the title and date it
    draws. One input in focus at a time; the values confirmed are what the
-   top of the screen reads. Its own state lives here, the main loop opens
-   it (clk_enter), feeds it buttons (clk_handle), draws it (draw_clock)
-   and asks whether it still animates (clk_moving). */
+   top of the screen reads. Its own state lives here; what opens it
+   calls clk_enter, the rest goes through the table of views (clk_view):
+   its buttons (clk_handle), its drawing (draw_clock) and whether it
+   still animates (clk_moving). */
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
@@ -67,13 +68,12 @@ static int clk_days(int mon, int year)
     return d[mon] + (mon == 1 && leap);
 }
 
-bool clk_moving(void)
+static bool clk_moving(unsigned long now)
 {
-    unsigned long now = NOW_US();
-    return ui.view == V_CLOCK && (tw_moving(&tw_row, now) || tw_moving(&tw_hour, now)
-                        || tw_moving(&tw_min, now) || tw_moving(&tw_seg, now)
-                        || tw_moving(&tw_field, now)
-                        || (clk_fade >= 0 && now - clk_fade_t0 < T_CLK_FADE * 1000ul));
+    return tw_moving(&tw_row, now) || tw_moving(&tw_hour, now)
+           || tw_moving(&tw_min, now) || tw_moving(&tw_seg, now)
+           || tw_moving(&tw_field, now)
+           || (clk_fade >= 0 && now - clk_fade_t0 < T_CLK_FADE * 1000ul);
 }
 
 void clk_enter(void)
@@ -177,7 +177,7 @@ static void clk_turn(int dir)
 }
 
 /* the wheel, SELECT, PREV / NEXT and a short MENU are the screen's */
-bool clk_handle(long b)
+static bool clk_handle(long b)
 {
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
     bool rep = b & BUTTON_REPEAT, rel = b & BUTTON_REL;
@@ -287,7 +287,7 @@ static int clk_y(int r, int at, int peek, int *alpha)
     return peek + CLK_STEP * (r - 256) / 256;
 }
 
-void draw_clock(int dx, int alpha)
+static void draw_clock(int dx, int alpha)
 {
     char t[24], d[24];
     unsigned long now = NOW_US();
@@ -392,3 +392,9 @@ void draw_clock(int dx, int alpha)
         }
     }
 }
+
+const struct view clk_view = {
+    .handle = clk_handle,
+    .draw = draw_clock,
+    .moving = clk_moving,
+};

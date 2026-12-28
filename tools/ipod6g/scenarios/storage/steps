@@ -1,0 +1,13 @@
+# Settings -> General -> Storage: the disk is walked a slice a pass and
+# each kind of audio gets its size; a short MENU leaves. The free space,
+# the bar and Other are the host's disk: the first shot keeps the two
+# kinds the fixture fills (Music, Podcasts), the second the labels of
+# the panel it comes back to.
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 500" "key down" "delay 250" "key down" "delay 250" "key return" "delay 500"
+for i in $(seq 14); do c "key down" "delay 120"; done
+c "key up" "delay 300" "key up" "delay 300"
+c "key return" "delay 3000"
+shot 01-kinds 320x50+0+124
+c "key Escape" "delay 800"
+shot 02-left 80x136+0+104

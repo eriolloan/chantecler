@@ -694,6 +694,62 @@ Le champ **Portée** dit à qui la modification profite :
   des anciens écrans ; 18 fichiers morts restent compilés pour le
   simulateur.
 
+### Les vues passent par une table
+- **Portée** : interface. `apps/shell/views.[ch]` (nouveau),
+  `clock`, `diskuse`, `eq`, `trackinfo`, `legal`, `keyboard`,
+  `input.c`, `scene.c`, `shell.c`.
+- **Constat** (AUDIT2 §4.2) : les six vues étaient nommées une à une
+  par trois fichiers — `input.c` pour leurs boutons, `scene.c` pour
+  leur dessin, `shell.c` pour ce qui bouge et leurs pas. Ajouter une
+  vue demandait quatre modifications dans trois fichiers.
+- **Correction** : chaque vue exporte son entrée et un seul
+  `struct view` (`handle`, `draw`, `moving`, `step`, et ce
+  par-dessus quoi elle garde les boutons). `views.c` en tient la
+  table, indexée par `V_*`, et répond à quatre questions :
+  `view_handle`, `view_draw`, `view_moving`, `views_step`. Vingt
+  fonctions des vues ne sont plus exportées : dix-huit en `static`,
+  deux fondues dans le pas de leur vue.
+- **Ce que la boucle sait d'un pas** : il rend des drapeaux (`VS_*`),
+  comme `queue_step` le fait déjà — une image due, une image de plus
+  (bouton tenu du clavier), du travail en cours (la passe du
+  stockage : la passe suivante n'attend pas), le pouce suivi (elle
+  attend un tick au plus).
+- **Trois écarts avec l'ancien code**, aucun visible `[INFÉRENCE]` :
+  - la passe du stockage vient après la lecture des noms d'une
+    playlist et d'Up next, elle venait avant ;
+  - « la vue bouge-t-elle » se demande à l'instant de l'image
+    dessinée ; l'horloge et l'égaliseur lisaient l'heure eux-mêmes,
+    une fraction de milliseconde plus tard ;
+  - un rang soulevé passe avant le clavier dans l'ordre des boutons.
+    Chacun des deux prend tous les boutons : ils ne sont jamais levés
+    ensemble, l'ordre entre eux ne se voit pas.
+- **Gardé à l'identique** : la passe du stockage continue sous
+  l'égaliseur ouvert depuis l'écran rapide ; Track Info garde ses
+  touches par-dessus Now Playing, sauf MENU.
+- **Résultat** (`deps.py`) :
+
+  | | Avant | Après |
+  |---|---|---|
+  | exports | 573 | 563 |
+  | dépendances | 220 | 220 |
+  | paires mutuelles | 60 | 51 |
+  | fichiers à toucher pour une vue nouvelle, hors le sien | 3 | 1 |
+
+  Les dépendances ne baissent pas : dix partent (`scene.c` et
+  `shell.c` ne nomment plus aucune vue), dix arrivent (la table vers
+  les six vues et vers `ui`, les trois demandeurs vers la table).
+  L'audit annonçait seize ramenées à six ; il ne comptait pas les
+  entrées, qu'`input.c` appelle toujours par leur nom.
+- **Filet** : scénarios `about`, `eq`, `keyboard`, `trackinfo` sans
+  nouvelle référence. L'horloge et le stockage n'en avaient pas :
+  `clock` (six captures) et `storage` (deux) sont nouveaux, **bénis
+  sur l'ancien code** puis rejoués sur la table, au pixel près. Vus
+  en échec : sans le pas des vues, `storage` ne reçoit plus ses
+  tailles ; si aucune vue ne dit qu'elle bouge, quatre captures de
+  `clock` et celle de `storage` s'arrêtent en cours de mouvement.
+  `storage` ne compare que Music et Podcasts : l'espace libre, la
+  barre et Other sont ceux du disque de l'ordinateur.
+
 ### Sept ensembles sortent de `shell.c`
 - **Portée** : interface. `apps/shell/` : `shell.c`, `stats.c`,
   `queue.c`, `home.c`, `input.c`, `art.c` ; quatre modules nouveaux,

@@ -25,14 +25,12 @@
 #ifndef _SHELL_CLOCK_H_
 #define _SHELL_CLOCK_H_
 
+#include "shell/views.h"
+
 /* open it: the clock is read, the inputs are armed, the view transitions in */
 void clk_enter(void);
-/* the wheel, SELECT, PREV / NEXT and a short MENU are the screen's;
-   false lets the button fall through */
-bool clk_handle(long b);
-/* dx: the view's own slide, alpha: 0..256 */
-void draw_clock(int dx, int alpha);
-/* a tween or the confirmed numeral's fade is still running */
-bool clk_moving(void);
+/* the view: the wheel, SELECT, PREV / NEXT and a short MENU are its own;
+   it moves while a tween or the confirmed numeral's fade runs */
+extern const struct view clk_view;
 
 #endif /* _SHELL_CLOCK_H_ */

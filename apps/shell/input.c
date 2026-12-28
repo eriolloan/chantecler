@@ -61,6 +61,7 @@
 #include "shell/shows.h"
 #include "shell/stats.h"
 #include "shell/trackinfo.h"
+#include "shell/views.h"
 #include "shell/usbscreen.h"
 #include "shell/widgets.h"
 
@@ -1712,22 +1713,11 @@ void handle(long b)
 
     if (kb_swallow(base, rel, rep))
         return;
-    if (ui.view == V_KB && kb_handle(b))
-        return;
+    /* a lifted row and the keyboard each take every button: neither is
+       reached while the other is up, their order here is free */
     if (lift.c && lift.c != &qcol && pl_move_handle(b))
         return;
-    if (ui.view == V_CLOCK && !np && !ui.qs_open && clk_handle(b))
-        return;
-    if (ui.view == V_STORAGE && !np && !ui.qs_open && stor_handle(b))
-        return;
-    if (ui.view == V_EQ && !np && !ui.qs_open && eq_handle(b))
-        return;
-    /* over Up next, the info keeps the keys but the quick screen's */
-    if (ui.view == V_INFO && !ui.qs_open
-        && (info_handle(b)
-            || (np && (b & ~(BUTTON_REPEAT | BUTTON_REL)) != BUTTON_MENU)))
-        return;
-    if (ui.view == V_LEGAL && !np && !ui.qs_open && legal_handle(b))
+    if (view_handle(b))
         return;
     if (base == BUTTON_SCROLL_FWD || base == BUTTON_SCROLL_BACK)
     {

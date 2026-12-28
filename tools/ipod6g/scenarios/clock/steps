@@ -1,0 +1,21 @@
+# Settings -> General -> Time & Date: the format's two choices, then
+# the hour's dial once one is picked. The wheel turns the dial, SELECT
+# confirms it and a short MENU leaves. Every capture is taken once the
+# tweens are over: a view that says it moves is what draws their last
+# frame. The simulator's clock is pinned (10:08, 1 January 2026).
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 500" "key down" "delay 250" "key down" "delay 250" "key return" "delay 500"
+for i in $(seq 14); do c "key down" "delay 120"; done
+for i in $(seq 5); do c "key up" "delay 300"; done
+c "key return" "delay 1200"
+shot 01-format
+c "key down" "delay 600"
+shot 02-ampm
+c "key return" "delay 800"
+shot 03-hour
+c "key down" "delay 200" "key down" "delay 700"
+shot 04-hour-turned
+c "key return" "delay 900"
+shot 05-confirmed
+c "key Escape" "delay 800"
+shot 06-left 80x136+0+104

@@ -242,7 +242,7 @@ static int info_max_off(void)
     return MAX(0, info.n * INFO_ROW + INFO_MARGIN - (LCD_HEIGHT - INFO_Y0));
 }
 
-bool info_handle(long b)
+static bool info_handle(long b)
 {
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
     switch (base)
@@ -270,10 +270,11 @@ bool info_handle(long b)
         case BUTTON_RIGHT:
             return true;
     }
-    return false;
+    /* over Up next, the info keeps the keys but the quick screen's */
+    return ui.np_open;
 }
 
-void draw_info(int dx, int alpha)
+static void draw_info(int dx, int alpha)
 {
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
     unsigned fg = mix(C_BG, C_FG, alpha), muted = mix(C_BG, C_MUTED, alpha);
@@ -299,3 +300,9 @@ void draw_info(int dx, int alpha)
     for (int j = 0; off && xb > xa && j < INFO_FADE; j++)
         veil(xa, top + j, xb - xa, 1, C_BG, 256 - 256 * j / INFO_FADE);
 }
+
+const struct view info_view = {
+    .handle = info_handle,
+    .draw = draw_info,
+    .over = VO_NP,
+};

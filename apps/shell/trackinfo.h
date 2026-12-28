@@ -26,12 +26,12 @@
 #define _SHELL_TRACKINFO_H_
 
 #include "shell/shell_internal.h"      /* struct column */
+#include "shell/views.h"
 
 /* open over the menu row k of c: an album's, a chapter's or a track's */
 void info_open(const struct column *c, int k);
-/* a short MENU leaves, the wheel scrolls the rows */
-bool info_handle(long b);
-/* dx: the view's own slide, alpha: 0..256 */
-void draw_info(int dx, int alpha);
+/* the view: a short MENU leaves, the wheel scrolls the rows; over Now
+   Playing it keeps every button but that one */
+extern const struct view info_view;
 
 #endif /* _SHELL_TRACKINFO_H_ */

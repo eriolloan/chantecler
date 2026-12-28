@@ -20,8 +20,9 @@
 
 /* The keyboard: a ring of keys around the text, laid out as the click
    wheel is. The screen owns the text being typed and the thumb's
-   position; the main loop opens it, feeds it buttons, steps its held
-   ones, follows the wheel and draws it. */
+   position; what needs a name opens it (kb_open), the rest goes through
+   the table of views (kb_view): its buttons, its drawing, and a pass
+   that steps its held buttons and follows the wheel. */
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
@@ -228,7 +229,7 @@ static bool kb_has_text(void)
     return false;
 }
 
-void draw_kb(int dx, int alpha)
+static void draw_kb(int dx, int alpha)
 {
     int cx = KB_CX + dx;
     unsigned pas = mix(C_BG, C_PASSIVE, alpha);
@@ -443,7 +444,7 @@ void kb_open(const char *title, const char *text, bool presel,
     go(TK_VIEW_OPEN, "keyboard open");
 }
 
-bool kb_handle(long b)
+static bool kb_handle(long b)
 {
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
     bool rel = b & BUTTON_REL, rep = b & BUTTON_REPEAT;
@@ -490,7 +491,7 @@ bool kb_handle(long b)
 
 /* a button held long enough acts, PREV / NEXT again while held; true
    while one is down */
-bool kb_step(void)
+static bool kb_step(void)
 {
     if (ui.view != V_KB || !kb.down)
         return false;
@@ -522,7 +523,7 @@ bool kb_step(void)
 /* the key under the thumb, kept until it is a step past its edge; a key
    lit just before the thumb lifted was slid onto, the one before stays.
    true when the lit key changed */
-bool kb_wheel(void)
+static bool kb_wheel(void)
 {
     if (ui.view != V_KB)
         return false;
@@ -576,8 +577,26 @@ bool kb_swallow(long base, bool rel, bool rep)
     return false;
 }
 
-/* the thumb is on the wheel: the main loop follows it closely */
-bool kb_following(void)
+/* the keyboard's pass: the key under the thumb, then a held button. A
+   held one fills its mark frame after frame; the thumb on the wheel is
+   followed closely */
+static unsigned kb_pass(void)
 {
-    return ui.view == V_KB && kb.touched;
+    unsigned f = 0;
+#ifdef HAVE_WHEEL_POSITION
+    if (kb_wheel())
+        f |= VS_DIRTY;
+#endif
+    if (kb_step())
+        f |= VS_ANIM;
+    if (ui.view == V_KB && kb.touched)
+        f |= VS_CLOSE;
+    return f;
 }
+
+const struct view kb_view = {
+    .handle = kb_handle,
+    .draw = draw_kb,
+    .step = kb_pass,
+    .over = VO_NP | VO_QS,
+};

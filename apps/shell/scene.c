@@ -32,7 +32,6 @@
 #include "shell/addtracks.h"
 #include "shell/art.h"
 #include "shell/chrome.h"
-#include "shell/eq.h"
 #include "shell/grid.h"
 #include "shell/home.h"
 #include "shell/layout.h"
@@ -42,13 +41,9 @@
 #include "shell/queue.h"
 #include "shell/rows.h"
 #include "shell/scene.h"
-#include "shell/clock.h"
-#include "shell/diskuse.h"
-#include "shell/keyboard.h"
-#include "shell/legal.h"
 #include "shell/usbscreen.h"
 #include "shell/stats.h"
-#include "shell/trackinfo.h"
+#include "shell/views.h"
 #include "shell/widgets.h"
 
 /* ---------- scene graph ---------- */
@@ -1174,18 +1169,7 @@ static void draw_node_body(const struct node *a, const struct node *b, int p, in
             break;
         }
         case ND_VIEW:
-            if (b->band.view == V_STORAGE)
-                draw_storage(lerp(a->band.relx, b->band.relx, p), alpha);
-            else if (b->band.view == V_INFO)
-                draw_info(lerp(a->band.relx, b->band.relx, p), alpha);
-            else if (b->band.view == V_KB)
-                draw_kb(lerp(a->band.relx, b->band.relx, p), alpha);
-            else if (b->band.view == V_EQ)
-                draw_eq(lerp(a->band.relx, b->band.relx, p), alpha);
-            else if (b->band.view == V_LEGAL)
-                draw_legal(lerp(a->band.relx, b->band.relx, p), alpha);
-            else
-                draw_clock(lerp(a->band.relx, b->band.relx, p), alpha);
+            view_draw(b->band.view, lerp(a->band.relx, b->band.relx, p), alpha);
             break;
         case ND_QUEUE:
             draw_queue(lerp(a->rect.x, b->rect.x, p), ui.cur_py);

@@ -19,9 +19,9 @@
  ****************************************************************************/
 
 /* Legal Notices: the licences shipped in docs, read as one text. The
-   screen owns the buffer, the line table and the scroll; the main loop
-   opens it (legal_open), feeds it buttons (legal_handle) and draws it
-   (draw_legal). */
+   screen owns the buffer, the line table and the scroll; what opens it
+   calls legal_open, its buttons (legal_handle) and its drawing
+   (draw_legal) go through the table of views (legal_view). */
 
 #include "plugin.h"
 #include "lang.h"
@@ -236,7 +236,7 @@ void legal_open(void)
     go(TK_VIEW_OPEN, "legal open");
 }
 
-bool legal_handle(long b)
+static bool legal_handle(long b)
 {
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
     switch (base)
@@ -268,7 +268,7 @@ bool legal_handle(long b)
 }
 
 /* the title, the document the top line is in and how far down the text */
-void draw_legal(int dx, int alpha)
+static void draw_legal(int dx, int alpha)
 {
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
     text_a(x0, TITLE_Y, str(LANG_LEGAL_NOTICES), F_TITLE, C_FG, alpha);
@@ -298,3 +298,8 @@ void draw_legal(int dx, int alpha)
         }
     }
 }
+
+const struct view legal_view = {
+    .handle = legal_handle,
+    .draw = draw_legal,
+};

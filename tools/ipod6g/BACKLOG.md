@@ -746,10 +746,11 @@ Ordre de travail :
       propriétaire~~ (fait le 28/12 : `shell.c` passe de 3 327 à
       2 011 lignes et de 148 à 69 exports ; CHANGES.md « Sept
       ensembles sortent de `shell.c` ») ;
-   4. une table des vues ;
+   4. ~~une table des vues~~ (fait le 28/12 : `views.c`, une ligne
+      par vue ; CHANGES.md « Les vues passent par une table ») ;
    5. les trois redites qui se fusionnent par un paramètre.
    Sans scénario aujourd'hui : accueil, Now Playing, fabrication de
-   playlists, podcasts et livres, horloge, stockage, panneaux de
+   playlists, podcasts et livres, panneaux de
    réglages (hors About et Equalizer), menus contextuels.
 
 Décidé le 28/12, hors vagues (AUDIT2 §6) : la copie de la base en RAM

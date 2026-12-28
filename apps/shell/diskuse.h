@@ -25,17 +25,13 @@
 #ifndef _SHELL_DISKUSE_H_
 #define _SHELL_DISKUSE_H_
 
+#include "shell/views.h"
+
 /* open it: the volume is read, the walk starts, the view transitions in */
 void stor_enter(void);
-/* a short MENU leaves; the wheel and the keys are held off the list */
-bool stor_handle(long b);
-/* dx: the view's own slide, alpha: 0..256 */
-void draw_storage(int dx, int alpha);
-/* the walk is running, or the kinds are still fading in */
-bool stor_busy(void);
-/* walk for at most budget_us; true when the walk has just ended */
-bool stor_walk(unsigned long budget_us);
-/* the kinds are fading in at now */
-bool stor_fading(unsigned long now);
+/* the view: a short MENU leaves, the wheel and the keys are held off
+   the list; its pass walks the disk a slice, up or under what covers
+   it, and it moves while the kinds fade in */
+extern const struct view stor_view;
 
 #endif /* _SHELL_DISKUSE_H_ */

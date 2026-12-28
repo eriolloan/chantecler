@@ -21,10 +21,10 @@
 /* The Storage screen: how much of the disk each kind of audio takes, and
    the walk that finds out. The file is named diskuse, not storage: a
    shell/storage.h would shadow the core's storage.h for every file in
-   this directory. Its own state lives here; the main loop opens it
-   (stor_enter), feeds it buttons (stor_handle), draws it (draw_storage),
-   walks it a slice at a time (stor_walk) and asks whether it still
-   animates (stor_busy, stor_fading). */
+   this directory. Its own state lives here; what opens it calls
+   stor_enter, the rest goes through the table of views (stor_view): its
+   buttons (stor_handle), its drawing (draw_storage), the walk a slice a
+   pass (stor_pass) and whether it still animates (stor_fading). */
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
@@ -125,13 +125,6 @@ static void stor_step(unsigned long budget_us)
     }
 }
 
-bool stor_busy(void)
-{
-    return ui.view == V_STORAGE
-           && (stor.depth >= 0
-               || (stor.known && NOW_US() - stor.known_t0 < T_STOR_FADE * 1000ul));
-}
-
 void stor_enter(void)
 {
     scene_capture();
@@ -160,7 +153,7 @@ static void stor_close(void)
 }
 
 /* nothing to set: a short MENU leaves, the rest is held off the list */
-bool stor_handle(long b)
+static bool stor_handle(long b)
 {
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
     switch (base)
@@ -205,7 +198,7 @@ static void stor_colors(unsigned c[SK_N])
             c[k++] = pal.dark ? hue[i].dark : hue[i].light;
 }
 
-void draw_storage(int dx, int alpha)
+static void draw_storage(int dx, int alpha)
 {
     /* the bar's place, height, gap, least width, by theme */
     static const struct { short y, h, gap, minw; } bars[3] = {
@@ -277,18 +270,31 @@ void draw_storage(int dx, int alpha)
     }
 }
 
-/* the walk's slice from the main loop; true when it has just ended */
-bool stor_walk(unsigned long budget_us)
+/* the walk's slice from the main loop, under what covers the view too:
+   a frame when it has just ended, no wait while it runs under the eyes */
+static unsigned stor_pass(void)
 {
-    if (stor.depth < 0)
-        return false;
-    stor_step(budget_us);
-    return stor.depth < 0;
+    unsigned f = 0;
+    if (stor.depth >= 0)
+    {
+        stor_step(8000);
+        if (stor.depth < 0)
+            f |= VS_DIRTY;
+    }
+    if (ui.view == V_STORAGE && stor.depth >= 0)
+        f |= VS_BUSY;
+    return f;
 }
 
 /* the kinds are fading in: the frame after this one still moves */
-bool stor_fading(unsigned long now)
+static bool stor_fading(unsigned long now)
 {
-    return ui.view == V_STORAGE && stor.known
-           && now - stor.known_t0 < T_STOR_FADE * 1000ul;
+    return stor.known && now - stor.known_t0 < T_STOR_FADE * 1000ul;
 }
+
+const struct view stor_view = {
+    .handle = stor_handle,
+    .draw = draw_storage,
+    .moving = stor_fading,
+    .step = stor_pass,
+};

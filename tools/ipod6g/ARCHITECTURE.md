@@ -105,7 +105,8 @@ Rules, each learned the hard way:
   decoding back (`ui.art_hold`, read by `art_can`) until the track is
   heard, so the launch never loses the disk to a cover.
 - **Budgeted steps**: long walks run in slices from the loop
-  (`stor_walk(8000)`, `plf_step(8000)` and `queue_step(5000)`, in µs),
+  (`plf_step(8000)`, `queue_step(5000)` and the storage view's
+  `stor_pass()`, 8000, in µs),
   never to completion. A step that may read the drive reads one thing
   past its budget at most, and nothing while the drive is down:
   `disk_up()` asks the covers thread to wake it, and the read waits
@@ -117,7 +118,8 @@ Rules, each learned the hard way:
 
 1. **Decide `anim`** — any movement source: a transition
    (`ui.tk_on`), columns easing (`col_moving()`), the volume overlay,
-   a view that moves (`clk_moving()`, `eq_moving()`, `stor_busy()`),
+   the view up moving (`view_moving()`) or one at work (`VS_BUSY`
+   from the pass before: the storage walk),
    toasts, fades, the home grid's drift (`hg_step()`). Boost the CPU
    while it holds (`boost()`), close the measurement session
    (`session_end()`) when it does not.
@@ -132,12 +134,15 @@ Rules, each learned the hard way:
    (`disk_for_user()`). Then, for each button: one that is not the
    wheel settles the launch (`launch_run()`, then `launch_cancel()`
    if it ran), and `handle()` takes it.
-4. **Budgeted work**: the storage walk (`stor_walk()`), playlist
+4. **Budgeted work**: playlist
    naming (`plf_step()`), Up next's rows (`queue_step()`: the frame
    that draws them reads nothing, a row not read yet shows empty),
    makeup (`makeup_step()`), low latency while
-   effects show, the seek and keyboard wheels, brightness
-   (`light_step()`), held keys (`kb_step()`).
+   effects show, the seek wheel, brightness
+   (`light_step()`), then every view's pass (`views_step()`): the
+   storage walk (`stor_pass()`), the keyboard's wheel and held keys
+   (`kb_pass()`). What a pass returns (`VS_*`) is a frame owed now,
+   and the next pass's wait.
 5. **Watchers, only when idle** (no `anim`, no transition), each
    timed by `wd_watch()`: `home_watch()`, `db_gen_watch()`,
    `pod_watch()`, `book_watch()`, the live rows every 10 s,
@@ -201,7 +206,7 @@ The modules by what they are for:
 | Frame | `scene.c`, `layout.c` | the scene graph and its transitions (`go()`, `scene_capture()`, `draw_frame()`); where each level sits (`slot()`) |
 | Drawing | `widgets.c`, `chrome.c`, `rows.c`, `npdraw.c`, `home.c`, `grid.c` | the kit (`fill()`, `text()`, tweens); status bar, titles, toasts; rows and their column (`draw_column()`); Now Playing, Up next, the quick screen; home's menu and panels, their state and the walks that fill them (`sw_step()`); its grid of covers |
 | Data | `loaders.c`, `playlists.c`, `genres.c`, `shows.c`, `queue.c`, `addtracks.c`, `art.c` | a column's rows from the database (`load_tags()`), the podcasts' and books' walks; the playlists and making them; merged genres; played marks; Up next's rows and its menu's state; Add Tracks' store; the covers and their thread |
-| Views | `clock.c`, `diskuse.c`, `eq.c`, `trackinfo.c`, `legal.c`, `keyboard.c` | a screen of its own in place of the browser, `ui.view` its `V_*` |
+| Views | `views.c`; `clock.c`, `diskuse.c`, `eq.c`, `trackinfo.c`, `legal.c`, `keyboard.c` | a screen of its own in place of the browser, `ui.view` its `V_*`. Each exports its entry and one `struct view`; the table asks them (`view_handle()`, `view_draw()`, `view_moving()`, `views_step()`) |
 | Other screens | `langs.c`, `usbscreen.c` | the languages, a level of the browser; the full-screen states drawn for the core (USB, restart, charging) |
 | Measurement | `stats.c` | sessions, late frames, freezes, `write_log()`; the counters the logic writes (`snd_arm()`, `load_note()`) |
 
@@ -223,12 +228,15 @@ What the graph says, and what follows from it:
   `static` until a second file needs it; `deps.py check` refuses an
   export nobody uses, a new export, and a new dependency that closes
   a cycle. `deps.py why A B` names what A uses of B.
-- **A view costs four edits today**: its `V_*` in
-  `shell_internal.h`; its line in `handle()`'s order; its branch
-  where `scene.c` draws `ND_VIEW`; and a term of `anim` in `run()` if
-  it moves by itself. One table of screens would make it one; that
-  and a base module for the data model are the two APIs to extract
-  (BACKLOG.md « Après le découpage »).
+- **A view is one line of a table** (`views.c`): its `V_*` in
+  `shell_internal.h`, its file exporting a `struct view` (`handle`,
+  `draw`, `moving`, `step`, and what it keeps the buttons over), and
+  that line. `input.c`, `scene.c` and `run()` ask the table, and name
+  a view only to open it. The table moved the dependencies, it did
+  not remove any (220 before and after); what it removed is the nine
+  pairs of files that used each other through the views. A base
+  module for the data model is the API left to extract (BACKLOG.md
+  « Après le découpage »).
 
 ## 6. State
 

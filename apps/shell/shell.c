@@ -59,9 +59,6 @@
 #include "root_menu.h"
 #include "menus/exported_menus.h"
 #include "shell/shell.h"
-#include "shell/clock.h"
-#include "shell/diskuse.h"
-#include "shell/eq.h"
 #include "shell/chrome.h"
 #include "shell/toast_art.h"
 #include "shell/grid.h"
@@ -72,11 +69,9 @@
 #include "shell/rows.h"
 #include "shell/scene.h"
 #include "shell/shows.h"
-#include "shell/keyboard.h"
 #include "shell/langs.h"
-#include "shell/legal.h"
-#include "shell/trackinfo.h"
 #include "shell/usbscreen.h"
+#include "shell/views.h"
 #include "shell/shell_internal.h"
 #include "shell/prefs.h"
 #include "shell/launch.h"
@@ -1444,6 +1439,9 @@ static void run(void)
     long last_min = -1;
     long live_due = current_tick + 10 * HZ;   /* the podcast rows' minutes */
     bool q_more = false;                /* Up next has rows still to read */
+    /* what the views' last pass asked of this one (VS_*): kept across
+       the screens that take the loop away, USB and the charge */
+    static unsigned vs;
     unsigned long t_end = NOW_US();     /* end of the previous loop's work */
     bool ui_up = false;
 #ifdef HAS_BUTTON_HOLD
@@ -1452,9 +1450,10 @@ static void run(void)
     live = true;
     while (!quit)
     {
-        bool anim = ui.tk_on || vol_shown || edit_p != (ui.editing ? 256 : 0) || clk_moving()
+        bool anim = ui.tk_on || vol_shown || edit_p != (ui.editing ? 256 : 0)
+                    || view_moving(NOW_US()) || (vs & VS_BUSY)
                     || light_easing()
-                    || stor_busy() || eq_moving() || ui.seek_on || mk.at
+                    || ui.seek_on || mk.at
                     || (ui.q_open && col_moving(&qcol)) || qm_p != (ui.qm_open ? 256 : 0)
                     || (qm_p && col_moving(&qmcol)) || art_fading()
                     || toast_moving(NOW_US());
@@ -1472,7 +1471,7 @@ static void run(void)
         long tmo = art_idle ? HZ / 2 : HZ / 25;
         if (ui.np_open && !ui.tk_on)
             tmo = MIN(tmo, HZ / 4);     /* the elapsed time redraws at 4 Hz */
-        if (kb_following())
+        if (vs & VS_CLOSE)
             tmo = 1;            /* the thumb on the wheel: follow it closely */
         if (plf.on || q_more)
             tmo = 1;            /* a playlist's tracks, Up next's, being named */
@@ -1531,7 +1530,6 @@ static void run(void)
         unsigned long t_hd = NOW_US();
         if (quit)
             break;
-        dirty |= stor_walk(8000);       /* true when the walk ended */
         dirty |= plf_step(8000);
         int qs = queue_step(5000);
         dirty |= (qs & QS_NAMED) != 0;
@@ -1541,11 +1539,11 @@ static void run(void)
         low_latency(effects_shown());
 #ifdef HAVE_WHEEL_POSITION
         seek_wheel();
-        dirty |= kb_wheel();
 #endif
         seek_wind();
         dirty |= light_step(NOW_US());
-        bool kb_held = kb_step();
+        vs = views_step();
+        dirty |= (vs & VS_DIRTY) != 0;
         if (!anim && !ui.tk_on)
         {
             unsigned long ww = NOW_US();
@@ -1607,11 +1605,10 @@ static void run(void)
         if (moving || ui.tk_on)
             ui_move_us = t_up;
         anim = moving || hg_moving()
-               || art_fading() || toast_moving(t_up) || clk_moving() || eq_moving()
+               || art_fading() || toast_moving(t_up) || view_moving(t_up)
                || ui.seek_on       /* the playhead follows the wheel or a held key */
-               || kb_held       /* a held button fills its mark */
-               || light_easing() /* brightness glides between frames too */
-               || stor_fading(t_up);
+               || (vs & VS_ANIM)   /* a held button fills its mark */
+               || light_easing();  /* brightness glides between frames too */
         if (art_arrival != art_seen)
         {
             art_seen = art_arrival;

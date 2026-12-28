@@ -25,6 +25,8 @@
 #ifndef _SHELL_EQ_H_
 #define _SHELL_EQ_H_
 
+#include "shell/views.h"
+
 /* the preset the core's settings are, for a row's value */
 const char *eq_name(void);
 /* capture, then open it from Settings */
@@ -32,11 +34,8 @@ void eq_enter(void);
 /* open it from the quick screen's Audio Effects, remembering what was
    under the quick screen; the caller captures and clears the flags */
 void eq_enter_from_qs(bool np, bool q, bool home, int view);
-/* the wheel, SELECT, PREV / NEXT and a short MENU are the screen's */
-bool eq_handle(long b);
-/* the curve, the list or Custom's sliders are still moving */
-bool eq_moving(void);
-/* dx: the view's own slide, alpha: 0..256 */
-void draw_eq(int dx, int alpha);
+/* the view: the wheel, SELECT, PREV / NEXT and a short MENU are its
+   own; it moves while the curve, the list or Custom's sliders do */
+extern const struct view eq_view;
 
 #endif /* _SHELL_EQ_H_ */

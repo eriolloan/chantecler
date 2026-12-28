@@ -24,12 +24,12 @@
 #ifndef _SHELL_LEGAL_H_
 #define _SHELL_LEGAL_H_
 
+#include "shell/views.h"
+
 /* open it: the documents are read at the first open, the text starts at
    its top */
 void legal_open(void);
-/* a short MENU leaves, the wheel scrolls the text */
-bool legal_handle(long b);
-/* dx: the view's own slide, alpha: 0..256 */
-void draw_legal(int dx, int alpha);
+/* the view: a short MENU leaves, the wheel scrolls the text */
+extern const struct view legal_view;
 
 #endif /* _SHELL_LEGAL_H_ */

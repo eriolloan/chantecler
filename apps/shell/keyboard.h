@@ -25,6 +25,8 @@
 #ifndef _SHELL_KEYBOARD_H_
 #define _SHELL_KEYBOARD_H_
 
+#include "shell/views.h"
+
 /* bytes of text the keyboard holds: what asks for a name sizes its own
    buffer on it */
 #define KB_MAX      48
@@ -34,21 +36,12 @@
    returning false */
 void kb_open(const char *title, const char *text, bool presel,
              bool (*done)(const char *s));
-/* every button is the keyboard's while it is up */
-bool kb_handle(long b);
-/* a button held long enough acts, PREV / NEXT again while held; true
-   while one is down */
-bool kb_step(void);
 /* true: the event is the tail of the hold that closed the keyboard, and
    the caller drops it */
 bool kb_swallow(long base, bool rel, bool rep);
-/* the thumb is on the wheel: the main loop follows it closely */
-bool kb_following(void);
-#ifdef HAVE_WHEEL_POSITION
-/* the key under the thumb; true when the lit key changed */
-bool kb_wheel(void);
-#endif
-/* dx: the view's own slide, alpha: 0..256 */
-void draw_kb(int dx, int alpha);
+/* the view: every button is the keyboard's while it is up, over Now
+   Playing and the quick screen too. Its pass lights the key under the
+   thumb and makes a button held long enough act */
+extern const struct view kb_view;
 
 #endif /* _SHELL_KEYBOARD_H_ */
