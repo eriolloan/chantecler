@@ -3928,6 +3928,16 @@ Le champ **Portée** dit à qui la modification profite :
   - détail de `lcd_update` : verrou, copie, attente, transfert
     (`ba8f61e`).
 - **render_bench** : coût du dessin et de l'écran (`4e6126a`).
+- **reach.py** (28/12) : ce que le firmware perdrait si une référence
+  était coupée. Il refait le ramassage de l'éditeur de liens sur un
+  build iPod à une section par fonction (`build-reach`) ; son graphe
+  doit retrouver exactement les sections que l'éditeur de liens a
+  gardées (7 007 sur 7 803), et il le dit à chaque passage.
+  `reach.py without SYM...` chiffre une coupe par fichier avant qu'on
+  la fasse, `reach.py why SYM` donne la chaîne qui retient un symbole.
+  Premier usage : AUDIT2.md — `shell_screen()` ne rend jamais la
+  main, et cinq coupes retirent au moins 101 932 octets de code sur
+  853 188 sans toucher à ce qui s'exécute.
 - **Retiré** : Settings › General › Development › Test Codec (`53e3a65`)
   et les plugins de test compilés pour l'iPod 6G (`HAVE_TEST_PLUGINS`),
   une fois les mesures finies. Le simulateur compile toujours test_codec ;

@@ -18,7 +18,10 @@ The interface is a custom shell, the modules under `apps/shell/`.
 - `tools/ipod6g/CHANGES.md`: the change log, one entry per change.
 - `tools/ipod6g/DESIGN.md`, `tools/ipod6g/NOTES.md`: interface decisions
   and measurements.
-- `tools/ipod6g/AUDIT.md`: the 27/12 audit; its §9 is the work order.
+- `tools/ipod6g/AUDIT.md`: the 27/12 audit, before `shell.c` was split.
+- `tools/ipod6g/AUDIT2.md`: the 28/12 audit, after it: what the
+  interface made unreachable in the core, `rb->` or direct calls, what
+  is left to extract from `shell.c`; its §7 is the work order.
 
 ## Language
 - UI labels, commit subjects and code comments are in English.
@@ -82,6 +85,24 @@ fails when:
   it, or `deps.py bless` and say why in the commit.
 - anything else moved (an export or a dependency gone, a new dependency
   on no cycle): `deps.py bless`, in the same commit.
+
+### What a cut would drop
+`tools/ipod6g/reach.py` says it before the cut is made. It redoes the
+linker's garbage collection on a device build with one section per
+function (`reach.py build` makes `build-reach`), then removes
+references and reports what nothing reaches any more.
+
+- `reach.py`: the firmware as linked, then after each cut it knows
+  (the plugin table's entries the interface does not use; the arms of
+  the root menu's loop, dead since `shell_screen()` never returns).
+- `reach.py without SYM...`: what would leave, by source file, once
+  nothing named these symbols. Run it before taking core code out of
+  the build (DECISIONS.md, 3) and quote its figures in the commit.
+- `reach.py why SYM [CUT]`: the chain of references that keeps a
+  symbol in.
+- Its graph must reach exactly the sections the linker kept; it says
+  so on every run, or says how far off it is. A figure from a run that
+  does not say so is not one.
 
 ### The documents follow the code
 `tools/ipod6g/docsync.py` does it, and `check.sh docs` runs it.

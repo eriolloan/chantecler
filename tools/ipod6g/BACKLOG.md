@@ -709,20 +709,35 @@ Ordre de travail :
    (CHANGES.md « La doc suit le code »). Reste, pour l'audit ciblé :
    les en-têtes disent ce qu'est chaque module, pas encore tout ce
    qu'il possède — on ne l'écrit qu'une fois vérifié.
-4. **Audit ciblé**, sur ce que les outils ne disent pas :
-   atteignabilité du code du cœur depuis les points d'entrée (les 172
-   plugins du zip, le moteur de skins, `tagtree`, `debug_menu`,
-   `onplay`, `tree`, `bookmark`, `shortcuts` — aucun `plugin_load`
-   dans `apps/shell`, le reste n'est pas tracé), état des redites
-   d'AUDIT §4.5, forme des deux API qui se dessinent : une interface
-   d'écran (les écrans feuilles tirent tous `rb`, `ui`, `go`,
-   `scene_capture`, `menu_long`, `tick`) et un socle pour le modèle
-   de données (`item`, `column`, arènes, `cols`, `depth`).
-5. **Refactorisations par vagues**, chacune avec son filet posé
-   avant : un scénario pour l'écran touché, un test hôte pour la
-   logique extraite. Sans scénario aujourd'hui : accueil, Now
-   Playing, Up next, fabrication de playlists, podcasts et livres,
-   horloge, stockage, panneaux de réglages, menus contextuels.
+4. ~~Audit ciblé~~ Fait le 28/12 : [AUDIT2.md](AUDIT2.md), et
+   `reach.py` pour chiffrer une coupe avant de la faire.
+5. **Refactorisations par vagues**, dans l'ordre d'AUDIT2 §7, chacune
+   avec son filet posé avant, mesurée (`reach.py`, `deps.py`) et
+   fermée par `check.sh` :
+   1. sortir du build ce qui ne s'exécute plus : les plugins, les
+      bras morts de `root_menu()`, les deux ancres de la table des
+      réglages, la barre d'état à skin, `-ffunction-sections`
+      (au moins 102 Ko de code sur 853, et 10 Mo d'installation sur
+      20,4) ;
+   2. `rb->` → appels directs, en une vague mécanique — *si tu
+      valides le conseil d'AUDIT2 §3* ;
+   3. les sept ensembles restés dans `shell.c` chez leur
+      propriétaire : compteurs, menu d'Up next, disque, Add Tracks,
+      lancement, panneaux, accueil ;
+   4. une table des vues ;
+   5. les trois redites qui se fusionnent par un paramètre.
+   Sans scénario aujourd'hui : accueil, Now Playing, fabrication de
+   playlists, podcasts et livres, horloge, stockage, panneaux de
+   réglages (hors About et Equalizer), menus contextuels.
+
+À décider, hors vagues (AUDIT2 §6) :
+- **La copie de la base en RAM est éteinte par défaut** et
+  l'interface n'a pas de réglage pour elle ; l'appareil mesuré l'a
+  allumée. L'allumer par défaut sous l'interface (DECISIONS.md, 31),
+  ou l'exposer ? Dix scénarios sur onze tournent copie éteinte.
+- **Les plugins** : 172 fichiers que rien ne peut lancer. Les sortir
+  du build de l'iPod 6G retire la moitié de l'installation ; c'est
+  aussi renoncer à les rendre accessibles un jour depuis l'interface.
 
 ## Ultra-optimisation
 Tolérable en l'état ; à ne reprendre que s'il ne reste rien de plus
