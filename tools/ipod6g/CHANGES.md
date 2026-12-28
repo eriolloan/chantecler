@@ -559,6 +559,46 @@ Le champ **Portée** dit à qui la modification profite :
     (BACKLOG.md, jalon de G5), en plus long ; rien de ce chemin
     n'est touché ici.
 
+### Les plugins ne sont plus construits
+- **Portée** : 6G. `tools/configure`, `tools/ipod6g/install.sh`.
+- **Constat** (AUDIT2 §2.4) : 172 fichiers `.rock` dans `rockbox.zip`,
+  la moitié de l'installation, et l'essentiel d'un build complet
+  (3 min 27 s dès qu'un en-tête du cœur change).
+- **Cause** : rien ne peut en lancer un. `shell_screen()` ne rend
+  jamais la main à `root_menu()`, et tous les appels de `plugin_load`
+  sont derrière lui.
+- **Correction** : `plugins="no"` pour le 6G dans `tools/configure`
+  (simulateur compris). `install.sh` n'installe plus `rocks/` et
+  **efface celui que les installations d'avant ont laissé sur
+  l'iPod**, sauvegardes de jeux comprises.
+- **Résultat** : `rockbox.zip` passe de 9,5 à 3,5 Mo (20,4 → 7,2 Mo
+  décompressé, 437 → 243 fichiers), l'installation à 6,8 Mo. Le
+  firmware garde sa taille (`size` : 1 427 160) : aucun code n'en
+  sort encore. Les onze scénarios ne bougent pas.
+- **Limites** :
+  - le zip garde un `rocks/` de 58 scripts et niveaux (363 Ko) que
+    `tools/buildzip.pl` copie de l'arbre ; `install.sh` l'écarte ;
+  - le chargeur (`plugin.c`) et sa table restent dans le firmware tant
+    que l'interface appelle le cœur par `rb->` ;
+  - un dossier de build d'avant garde `ENABLEDPLUGINS=yes` et ses
+    `.rock` (ARCHITECTURE.md, Building).
+
+### La copie de la base en RAM est allumée par défaut
+- **Portée** : générique (`apps/settings_list.c`, `tagcache_ram`).
+- **Constat** (AUDIT2 §6) : éteinte par défaut, sans réglage dans
+  l'interface. L'appareil mesuré l'avait allumée par un ancien
+  fichier de configuration : tout ce qui a été réglé l'a été copie
+  chargée, et une installation neuve lisait la base sur le disque. Dix
+  scénarios sur onze tournaient copie éteinte.
+- **Correction** : défaut à « on ». Le scénario `queue` attend
+  maintenant 0 passe sur la base ; `queue-ram` devient `queue-disk`
+  (copie éteinte par son `config.cfg`, 1 passe), mêmes captures.
+- **Résultat** : les onze scénarios passent sans nouvelle référence,
+  dix d'entre eux copie chargée. Rien ne change sur un appareil dont
+  le fichier de configuration dit déjà « on ».
+- **Non mesuré** : le démarrage d'une installation neuve sur
+  l'appareil, copie en cours de chargement.
+
 ### La doc suit le code : carte des modules générée, noms tenus par la porte
 - **Portée** : `tools/ipod6g/docsync.py` (remplace `doccheck.py`),
   `MODULES.md` (nouveau, généré), `deps.py` (colonne Rôle),

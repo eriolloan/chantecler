@@ -1,0 +1,4 @@
+# Up next with no copy of the database in RAM (config.cfg): the same
+# screens as `queue`, the rows' tags from one pass over the database.
+QUEUE_PASSES=1
+. "$SCEN/queue/steps"

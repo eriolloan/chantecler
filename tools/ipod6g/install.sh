@@ -11,14 +11,16 @@ until [ -d "$RB" ]; do sleep 5; done
 # the device under the mount, never a guessed /dev/sda
 PART=$(findmnt -n -o SOURCE --target "$MNT")
 DEV=${IPOD_DEV:-/dev/$(lsblk -no pkname "$PART")}
-unzip -o -q build-ipod6g/rockbox.zip -d "$MNT/"
+# no plugin is built, and nothing could launch one: the scripts and
+# levels the zip still carries for them stay off the device, and what
+# earlier installs left goes
+unzip -o -q build-ipod6g/rockbox.zip -d "$MNT/" -x '.rockbox/rocks/*'
+rm -rf "$RB/rocks"
 mkdir -p "$RB/fonts"
 cp tools/ipod6g/fonts/*.fnt "$RB/fonts/"
 # what the interface left as a plugin; its cover cache carries over
-rm -f "$RB/metro_proto.txt" "$RB/rocks/apps/metro_proto.rock"
+rm -f "$RB/metro_proto.txt"
 [ -d "$RB/metro" ] && [ ! -e "$RB/covers" ] && mv "$RB/metro" "$RB/covers"
-# the test plugins, built for the measuring only (53e3a65)
-rm -f "$RB"/rocks/apps/test_*.rock "$RB"/rocks/viewers/test_*.rock
 [ "$1" = "--cold" ] && rm -rf "$RB/covers"
 sync
 cmp build-ipod6g/rockbox.ipod "$RB/rockbox.ipod"

@@ -29,7 +29,9 @@ code that relies on it — say so in the commit.
    fixing drivers and decoders, and those fixes must still apply.
    Core code the interface has made unreachable **leaves the build
    (`SOURCES`), not the tree**: a deleted file conflicts at every
-   upstream merge, an uncompiled one does not.
+   upstream merge, an uncompiled one does not. Plugins are the first
+   to go: none is built (`tools/configure`), since nothing can launch
+   one.
 
 ## Input
 
@@ -115,6 +117,9 @@ code that relies on it — say so in the commit.
 
 31. **Core defaults flipped to on** for every target
     (`settings_list.c`): automatic resume, runtime database,
-    timestretch, hardware keyclick, ReplayGain anti-clipping. The
-    device must behave well out of the box; the cost is a wider
-    trunk diff (AUDIT.md §5.3).
+    timestretch, hardware keyclick, ReplayGain anti-clipping, the
+    database's copy in RAM. The device must behave well out of the
+    box; the cost is a wider trunk diff (AUDIT.md §5.3). The copy in
+    RAM has no setting in the interface, and every budget was
+    measured with it loaded: a fresh install must not read the
+    database from the disk where the measured device does not.

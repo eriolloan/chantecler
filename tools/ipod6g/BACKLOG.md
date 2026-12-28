@@ -257,10 +257,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
 
 - **Supprimer les extensions ?** Les entrées Files et Plugins de Settings
   sont retirées : l'interface se suffit, les fichiers se gèrent sur
-  l'ordinateur. Le code des navigateurs et des plugins reste compilé pour
+  l'ordinateur. Les plugins ne sont plus construits (28/12) ; le code
+  des navigateurs et le chargeur de plugins restent compilés pour
   l'instant. La section temporaire « Development » (Test Codec) est
   retirée, mesures finies ; `53e3a65` la montre si un plugin doit être
-  essayé sur l'iPod.
+  essayé sur l'iPod (il faut alors `ENABLEDPLUGINS=yes`).
 - **Garder un mécanisme d'apps (jeux, etc.) ?**
 - **mpegplayer**, fonctions vidéo comprises. Il coupe l'égaliseur sans
   passer par `eq_precut_apply()` : la compensation du precut resterait
@@ -736,11 +737,11 @@ Ordre de travail :
 5. **Refactorisations par vagues**, dans l'ordre d'AUDIT2 §7, chacune
    avec son filet posé avant, mesurée (`reach.py`, `deps.py`) et
    fermée par `check.sh` :
-   1. sortir du build ce qui ne s'exécute plus : les plugins, les
+   1. sortir du build ce qui ne s'exécute plus : ~~les plugins~~
+      (fait le 28/12 : l'installation passe de 20,4 à 6,8 Mo), les
       bras morts de `root_menu()`, les deux ancres de la table des
       réglages, la barre d'état à skin, `-ffunction-sections`
-      (au moins 102 Ko de code sur 853, et 10 Mo d'installation sur
-      20,4) ;
+      (au moins 102 Ko de code sur 853) ;
    2. `rb->` → appels directs, en une vague mécanique — *si tu
       valides le conseil d'AUDIT2 §3* ;
    3. les sept ensembles restés dans `shell.c` chez leur
@@ -752,14 +753,15 @@ Ordre de travail :
    playlists, podcasts et livres, horloge, stockage, panneaux de
    réglages (hors About et Equalizer), menus contextuels.
 
-À décider, hors vagues (AUDIT2 §6) :
-- **La copie de la base en RAM est éteinte par défaut** et
-  l'interface n'a pas de réglage pour elle ; l'appareil mesuré l'a
-  allumée. L'allumer par défaut sous l'interface (DECISIONS.md, 31),
-  ou l'exposer ? Dix scénarios sur onze tournent copie éteinte.
-- **Les plugins** : 172 fichiers que rien ne peut lancer. Les sortir
-  du build de l'iPod 6G retire la moitié de l'installation ; c'est
-  aussi renoncer à les rendre accessibles un jour depuis l'interface.
+Décidé le 28/12, hors vagues (AUDIT2 §6) : la copie de la base en RAM
+est allumée par défaut (DECISIONS.md, 31), les plugins ne sont plus
+construits (DECISIONS.md, 3). Reste de ce côté :
+- **Le zip porte encore un `rocks/`** de 58 scripts et niveaux
+  (363 Ko) que `tools/buildzip.pl` copie depuis l'arbre même sans
+  plugin ; `install.sh` l'écarte. Le retirer du zip demande de
+  toucher ce script, resté celui de l'amont.
+- **`plugin.c` et sa table restent dans le firmware** tant que
+  l'interface appelle le cœur par `rb->` (vague 2).
 
 ## Ultra-optimisation
 Tolérable en l'état ; à ne reprendre que s'il ne reste rien de plus

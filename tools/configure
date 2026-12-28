@@ -2202,7 +2202,8 @@ fi
     bmp2rb_native="$rootdir/tools/bmp2rb -f 4"
     output="rockbox.ipod"
     appextra=""
-    plugins="yes"
+    # nothing can launch one: the interface never returns to the root menu
+    plugins="no"
     bootoutput="bootloader-$modelname.ipod"
     # toolset is the tools within the tools directory that we build for
     # this particular target.

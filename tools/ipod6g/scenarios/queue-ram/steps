@@ -1,5 +1,0 @@
-# Up next with the database's copy in RAM, as on the device (config.cfg):
-# the same screens as `queue`, the rows' tags looked up by path, and no
-# pass over the database.
-QUEUE_PASSES=0
-. "$SCEN/queue/steps"

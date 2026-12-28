@@ -1,8 +1,8 @@
 # Up next over Now Playing: a long PLAY opens it on the playing track,
 # every row named (title, artist, cover), and the wheel moves down it.
-# A fresh install keeps no copy of the database in RAM: the rows' tags
-# come from one pass over it, which the journal counts (QUEUE_PASSES:
-# what `queue-ram` expects instead).
+# A fresh install keeps a copy of the database in RAM: the rows' tags
+# are looked up there by path, with no pass over the database, which
+# the journal counts (QUEUE_PASSES: what `queue-disk` expects instead).
 c "key return" "delay 500" "key return" "delay 500"
 c "key down" "delay 300" "key return" "delay 600" "key return" "delay 600"
 c "key return" "delay 400" "key space" "delay 500"
@@ -12,4 +12,4 @@ shot 01-up-next
 for i in $(seq 5); do c "key down" "delay 150"; done
 c "delay 800"
 shot 02-scrolled
-journal "queue: " "; ${QUEUE_PASSES:-1} passes over the database"
+journal "queue: " "; ${QUEUE_PASSES:-0} passes over the database"

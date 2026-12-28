@@ -28,7 +28,8 @@ the System screen and the WPS (`apps/root_menu.c`), turns the core's
 splashes into toasts (`apps/gui/splash.c`), and redraws the USB screen
 (`apps/gui/usb_screen.c`), the shutdown and the restart prompt
 (`apps/misc.c`). The original WPS, file, database and plugin browsers
-stay compiled but unreachable.
+stay compiled but unreachable. No plugin is built: nothing could
+launch one (`plugins="no"` for the 6G in `tools/configure`).
 
 The fork leaves Rockbox where the interface is, and nowhere else
 (DECISIONS.md, 3): `apps/` is the fork's to reshape, `firmware/` and
@@ -294,6 +295,14 @@ A build is clean only with no ` error` and no `warning:` in its
 output. `tools/ipod6g/install.sh` installs the zip on the iPod,
 verifies the copy and ejects (AGENTS.md « Installing on the iPod »).
 
+Neither build makes plugins. A build directory configured before
+28/12 still says `ENABLEDPLUGINS=yes` in its `Makefile`: set it to
+`no` (or re-configure) and delete the directory's `apps/plugins/`,
+whose `.rock` files `make zip` would otherwise still pack. The zip
+keeps a `rocks/` of scripts and levels that `tools/buildzip.pl`,
+left as upstream's, copies from the tree; `install.sh` leaves it off
+the device.
+
 Generated sources regenerate from the repository: `boot_art.py`
 (Inkscape), `toast_art.py` (ImageMagick), `theme_fonts.py` (Archivo
 and Fredoka, from downloaded fonts). The Plat theme's nine
@@ -309,9 +318,9 @@ Fifo commands: `key|down|up NAME [ms]`, `delay MS`, `quit`,
 simulated battery and clock for reproducible captures). `sim.sh`
 wraps it; `scenarios.sh` plays pixel-compared scenarios on an
 invented library (AGENTS.md « Scenarios »). A scenario runs on a
-fresh install's settings unless it carries its own, and a fresh
-install keeps no copy of the database in RAM, which the device does:
-`queue-ram` is the one scenario that runs as the device does.
+fresh install's settings unless it carries its own; a fresh install
+keeps a copy of the database in RAM, as the device does, and
+`queue-disk` is the one scenario that runs without it.
 
 What the simulator cannot show (AUDIT.md §6.2): priorities
 (`art_urgent` compiles empty), disk wake, DMA waits; a read under 512
