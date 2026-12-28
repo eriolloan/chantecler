@@ -500,12 +500,73 @@ concevoir dans sa propre séance. → jalon.
 `npdraw.c` (drawing: Now Playing panel + quick screens), `queue.c`
 (the queue, avec Now Playing). → jalon.
 
+*Livrée le 28/12, en quatre fichiers et non trois* : `drawlist.c`
+aurait porté la barre d'état, l'en-tête et les toasts sous un nom qui
+ment, parce que la région « drawing: lists … scrolling text » mêle les
+rangées et le cadre qui les entoure. Donc `rows.c` (la rangée et la
+colonne) et `chrome.c` (barre d'état, titre, en-tête, barre de la
+base, toasts). De même, `node_path`/`node_art`/`node_hero`/`draw_art`
+sont restés dans `shell.c` : ils lisent `struct node`, donc ils
+partiront avec le graphe de scène en G6.
+
 **G6, le noyau, en dernier** : `scene.c` (scene graph + full frame +
 navigation), `input.c` (`handle()` + context menus: building + Add
 Tracks: checking + Up next's menu + home) — c'est là que naît
 l'`enum focus` avec `focus_top()`, la cascade de `handle()` étant
 réécrite ; `run()` et le lancement restent dans `shell.c`. → jalon
 final, avec relevé complet.
+
+### Le jalon de G5 : FAIL sur `freezes`, deux causes nommées (28/12)
+
+Trois relevés sur l'iPod après G5 (builds identiques sauf le
+troisième, qui ajoute le nœud le plus lent à la ligne d'un gel).
+Toutes les autres clés passent, et s'améliorent : `sound 640`,
+`launch 183`, `gap_max 42`, `cover_wait 226` une fois le cache chaud.
+
+| | froid | chaud | isolé |
+|---|---|---|---|
+| freezes | 6 | 4 | 1 |
+| gels `handle` | 4 | 3 | 0 (aucun appui) |
+| gels `draw` | 2 | 1 | 1 |
+
+**Aucune des deux causes n'est imputable au découpage** : le code des
+deux chemins a été déplacé verbatim, et les deux existaient au relevé
+de G1 — le protocole d'alors ne les avait pas déclenchés.
+
+1. **L'appui qui lit le disque** (130 à 228 ms, 3 à 4 par session) —
+   le défaut §9.8, plus large que documenté. `handle 129.6` est
+   exactement `playlists 129.5` du relevé des chargements : la boucle
+   ne rend la main qu'après le chargement de la liste. Les deux pires
+   ne sont pas des chargements mais des écritures : 194 ms après
+   « add tracks done », 228 ms au retour. **Correction : la
+   transition part sur l'appui, la colonne se remplit pendant qu'elle
+   joue.** Touche `playlists.c` et `loaders.c`, que G4 a isolés.
+   *Reporté après G6.*
+
+2. **Les retournements de la grille d'accueil** (78 ms, 1 par
+   session). `grid.c:62` autorise trois retournements simultanés, et
+   une face qui tourne passe par `hg_flip_cover`, qui mélange
+   **pixel par pixel** (`blend_at`) le trapèze de la perspective :
+   environ 10 000 appels scalaires par tuile, contre une passe de
+   `scale_cover` par rectangle pour une tuile au repos. À `up=11s` la
+   série de démarrage remplace d'un coup les tuiles du fichier de
+   boot. Deux corrections possibles, non exclusives : échelonner les
+   retournements (un à la fois — une ligne dans `hg_step`, pic vers
+   45 ms, série trois fois plus lente), ou réécrire `hg_flip_cover`
+   en tracé par colonnes dans le style de `scale_cover` (garde
+   l'animation, gain plus large). *Reporté.*
+
+3. **Le fond, à ne pas perdre de vue** : le panneau d'accueil coûte
+   déjà **33 ms par image au repos**, pour un budget d'image de
+   23 ms — 22 tuiles passées à `scale_cover` à chaque image. La
+   grille ne tient ses 42 im/s que parce que l'écran n'est pas
+   redessiné en entier à chaque passe. Un cache de la grille composée
+   (une seule surface, décalée au défilement) est la piste évidente ;
+   elle n'a pas été chiffrée. *À instruire.*
+
+Le budget `freezes=0` **n'est pas élargi** : un appui qui fige l'écran
+deux dixièmes de seconde se voit, et ces deux chantiers sont la
+raison d'être du budget.
 
 ## Ultra-optimisation
 Tolérable en l'état ; à ne reprendre que s'il ne reste rien de plus
