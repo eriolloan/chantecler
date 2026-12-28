@@ -60,8 +60,10 @@ const char *kind_name(int k)
     return k >= 0 && k < ND_KINDS ? names[k] : "-";
 }
 
-struct node sc_a[SCENE_MAX], sc_b[SCENE_MAX];
-int n_a, n_b;
+struct node sc_a[SCENE_MAX];            /* the scene left */
+static struct node sc_b[SCENE_MAX];     /* the scene now */
+int n_a;
+static int n_b;
 
 const short tk_total[] = { 0, 400, 400, 300, 230, 360, 260, 260,
                                   200, 200, 360, 400, 400, 260, 260,

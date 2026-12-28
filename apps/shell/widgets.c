@@ -506,7 +506,7 @@ void fill_a(int x, int y, int w, int h, unsigned c, int alpha)
 #define MASK_S      (MASK_W + 2)        /* a blank pixel all around */
 static unsigned char tmask[MASK_S * (MASK_H + 2)];
 static int tmask_w, tmask_h, tmask_f = -1;
-char tmask_s[64];
+static char tmask_s[64];
 
 /* a glyph's pixel (c, r), w px wide: how much of it the ink covers, 0..255 */
 static inline int glyph_cov(const struct font *pf, const unsigned char *bits,
@@ -748,7 +748,8 @@ static const unsigned short star_rows[10] = {
     0x020, 0x070, 0x070, 0x7ff, 0x3fe, 0x1fc, 0x1fc, 0x3de, 0x38e, 0x603,
 };
 
-void draw_star(int x, int y, int lit_w, unsigned on, unsigned off)
+/* a star, its left half lit up to lit_w px */
+static void draw_star(int x, int y, int lit_w, unsigned on, unsigned off)
 {
     for (int r = 0; r < 10; r++)
         for (int i = 0; i < STAR_W; i++)

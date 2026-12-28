@@ -37,8 +37,6 @@ int ep_lookup(const char *file, bool *done);    /* EP_NEW / EP_PROG / EP_DONE */
    the playing track or from the database */
 void pod_reload(void);
 void book_reload(void);
-void pod_from_id3(const struct mp3entry *id3);
-void bk_from_id3(const struct mp3entry *id3);
 bool pod_watch(void);       /* its panel changed: draw again */
 bool book_watch(void);
 bool pod_live(void);        /* a show is playing */

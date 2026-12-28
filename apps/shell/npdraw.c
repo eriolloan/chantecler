@@ -126,7 +126,8 @@ bool light_step(unsigned long t)
 #endif
 }
 
-void light_by(int dir)
+/* the backlight a notch up or down */
+static void light_by(int dir)
 {
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
     if (light_cur < 0)
@@ -141,7 +142,8 @@ void light_by(int dir)
 #endif
 }
 
-int light_pct(void)
+/* where it stands, 0..100 */
+static int light_pct(void)
 {
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
     int v = light_easing() ? light_cur : rb->global_settings->brightness;

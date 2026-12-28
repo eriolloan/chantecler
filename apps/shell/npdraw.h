@@ -49,8 +49,6 @@ int vol_pct(int v);
 /* the backlight, eased to the level a setting or the quick screen asks */
 bool light_easing(void);        /* still moving */
 bool light_step(unsigned long t);   /* one step; true if it changed */
-int light_pct(void);            /* where it stands, 0..100 */
-void light_by(int dir);         /* a notch up or down */
 
 /* the playing entry's address and the chips' settings, taken once at
    setup while audio is idle */

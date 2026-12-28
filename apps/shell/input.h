@@ -46,14 +46,11 @@ struct pqinfo {
 void handle(long btn);
 
 /* what a press ends up doing, called from the loop and from each other */
-void enter(void);                   /* the selected row: open, or play */
-void move_sel(struct column *c, int dir);
 void section_list(struct column *c, int e);     /* a home entry's level 0 */
 void home_refresh(void);            /* home's rows, counts and panels again */
 void resume_find(void);             /* the resume track, read from the disk */
 void recent_sync(void);             /* Music > Recent, from the playing track */
 void np_toggle(bool open);          /* Now Playing in or out */
-void np_resume_open(void);          /* open it on the resume track */
 /* a settings panel over this one: its rows and the state they use */
 void panel_open(struct column *n, const struct prow *src, int nsrc,
                 struct pstate *ps);
@@ -63,10 +60,6 @@ void seek_wind(void);               /* PREV/NEXT held: wind on */
 #ifdef HAVE_WHEEL_POSITION
 void seek_wheel(void);              /* the wheel's absolute position */
 #endif
-void pq_play(void);                 /* the previous queue takes over */
-void pq_select(void);
-void menu_reset(struct column *m, struct item *buf);
-void menu_add(struct column *m, int act, const char *name);
 
 /* Add Tracks' store: paths kept in the order checked, found by hash */
 bool at_add(const char *file);
@@ -74,9 +67,6 @@ void at_drop(int i);
 void at_pack(void);
 void at_index(void);
 const char *at_file(int i);
-bool at_check(const struct column *c, int k, int d, bool on);
-int at_last(int d);
-void addt_open(void);
 bool load_review(struct column *c);
 
 /* the previous queue, kept in a file so Up next can put it back */

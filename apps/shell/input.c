@@ -56,14 +56,14 @@
 #include "shell/usbscreen.h"
 #include "shell/widgets.h"
 
-void np_resume_open(void);
-void menu_reset(struct column *m, struct item *buf);
-void menu_add(struct column *m, int act, const char *name);
+static void np_resume_open(void);
+static void menu_reset(struct column *m, struct item *buf);
+static void menu_add(struct column *m, int act, const char *name);
 
 /* the previous queue takes the place of the one in place, which becomes
    the previous one when it played music; it resumes where it stood once
    Now Playing has opened */
-void pq_play(void)
+static void pq_play(void)
 {
     struct pqinfo prev, cur;
     if (!pq_read(&prev))
@@ -105,7 +105,7 @@ void pq_play(void)
 }
 
 /* SELECT on the previous queue: asked first when a queue plays */
-void pq_select(void)
+static void pq_select(void)
 {
     if (!playing_id3())
     {
@@ -123,7 +123,7 @@ void pq_select(void)
 }
 
 /* Add Tracks: row k of the tracks at level d checked, or not any more */
-bool at_check(const struct column *c, int k, int d, bool on)
+static bool at_check(const struct column *c, int k, int d, bool on)
 {
     const char *file = c->items[k].file;
     int i = at_find(file);
@@ -148,14 +148,14 @@ bool at_check(const struct column *c, int k, int d, bool on)
 }
 
 /* the track checked last, when it is one of the list at level d */
-int at_last(int d)
+static int at_last(int d)
 {
     return addt.last_d == d && addt.last_up == cols[d - 1].sel ? addt.last : -1;
 }
 
 /* Add Tracks, from a playlist's menu or from the row of an empty one: the
    library takes the browser's place, the playlist is kept by name */
-void addt_open(void)
+static void addt_open(void)
 {
     const struct column *c = &cols[cols[depth].kind == K_MENU ? depth - 1 : depth];
     if (c->kind == K_PLAYLISTS)
@@ -190,7 +190,8 @@ void addt_open(void)
     go(TK_ADDT_OPEN, "add tracks");
 }
 
-void enter(void)
+/* the selected row: open, or play */
+static void enter(void)
 {
     struct column *c = &cols[depth];
     if (c->count == 0)
@@ -340,7 +341,7 @@ void tick(void)
 #endif
 }
 
-void move_sel(struct column *c, int dir)
+static void move_sel(struct column *c, int dir)
 {
     int s = c->sel;
     do
@@ -358,7 +359,7 @@ void move_sel(struct column *c, int dir)
 }
 
 /* ---------- context menus: building, acting ---------- */
-void menu_reset(struct column *m, struct item *buf)
+static void menu_reset(struct column *m, struct item *buf)
 {
     rb->memset(m, 0, sizeof(*m));
     m->kind = K_MENU;
@@ -367,7 +368,7 @@ void menu_reset(struct column *m, struct item *buf)
     tw_set(&m->open_tw, 256);
 }
 
-void menu_add(struct column *m, int act, const char *name)
+static void menu_add(struct column *m, int act, const char *name)
 {
     struct item *it = &m->items[m->count++];
     rb->memset(it, 0, sizeof(*it));
@@ -1382,7 +1383,7 @@ void resume_find(void)
 /* Now Playing opens over whatever shows it: while something plays, and
    also when a playlist can be resumed, the resume starting once the
    screen is open */
-void np_resume_open(void)
+static void np_resume_open(void)
 {
     if (!playing_id3())
     {

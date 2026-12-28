@@ -185,7 +185,7 @@ bool eq_moving(void)
 }
 
 /* the view, over what the caller has just captured */
-void eq_open(void)
+static void eq_open(void)
 {
     eq.sel = eq_current();
     eq.custom = false;

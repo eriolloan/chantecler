@@ -68,8 +68,8 @@ struct node {
 };
 #define SCENE_MAX   16
 
-extern struct node sc_a[SCENE_MAX], sc_b[SCENE_MAX];    /* the scene left, the scene now */
-extern int n_a, n_b;
+extern struct node sc_a[SCENE_MAX];     /* the scene left */
+extern int n_a;
 
 /* where id sits in a captured scene, -1 when it was not in it */
 int scene_find(const struct node *s, int n, int id);

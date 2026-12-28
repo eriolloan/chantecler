@@ -116,7 +116,9 @@ bool at_pane(int d)
 /* ---------- header blocks ---------- */
 /* under the title on levels 0-1; deeper the title is gone and the name
    heads the screen in the headline font */
-int hdr_y(int d) { return titled(d) ? HDR_Y : HDR_Y2; }
+static int hdr_y(int d) { return titled(d) ? HDR_Y : HDR_Y2; }
+static bool root_pair(int d);
+static int root_lab_w(void);
 /* the longest word of a text: no block of it can be narrower */
 static int word_w(const char *s, int f)
 {
@@ -150,7 +152,7 @@ int lead(int f) { return font_h[f] - LEAD_CUT; }    /* line step inside a block 
 /* Add Tracks' levels from 2 on: the count at the top, the name under it,
    its last line on the list, room kept for two and a detail line */
 bool addt_deep(int d) { return hdrs[d].apart && wide_at(d); }
-int addt_top(void)
+static int addt_top(void)
 {
     return MAX(ART2_Y + ART2_H + 4,
                HDR_Y2 + font_h[F_SUB] + 8 + 2 * lead(F_HEAD) + font_h[F_SUB] + 8);
@@ -163,7 +165,7 @@ static int name_h(const struct header *h)
         return y + font_h[F_SUB];
     return h->lines ? y - lead(h->font) + font_h[h->font] : 0;
 }
-int hdr_bottom(int d)
+static int hdr_bottom(int d)
 {
     const struct header *h = &hdrs[d];
     if (!h->lines && !h->count[0])
@@ -208,13 +210,13 @@ void set_header(int d, const char *ctx, const char *sub, const char *count)
 /* ---------- layout per level ---------- */
 /* Music's root beside a list: two columns, the root's labels flushed
    right against the screen's left edge */
-bool root_pair(int d)
+static bool root_pair(int d)
 {
     return d == 1 && cols[0].kind == K_ROOT && !wide_at(1) && !at_exit(1);
 }
 
 /* the width the root's labels need, bold as the selected row draws them */
-int root_lab_w(void)
+static int root_lab_w(void)
 {
     const struct column *c = &cols[0];
     int w = 0;
@@ -226,7 +228,7 @@ int root_lab_w(void)
 
 /* what the header block above the root takes, its lines already broken
    to hdr_w(): where it is full width, under the title, nothing */
-int hdr_nat(int d)
+static int hdr_nat(int d)
 {
     const struct header *h = &hdrs[d];
     if (at_pane(d))
@@ -244,14 +246,14 @@ int hdr_nat(int d)
 /* the left column of a two-column level: the widest of its labels and of
    the header block over them, the block's left edge where the title's is;
    its labels are flushed right against its own edge */
-int root_w(int d)
+static int root_w(int d)
 {
     return HOME_X + MAX(root_lab_w(), hdr_nat(d)) + TEXT_INSET;
 }
 
 /* where the active list starts: against the left column, which the
    header no longer reaches past */
-int act_x(int d)
+static int act_x(int d)
 {
     return root_pair(d) ? root_w(d) + 16 : ACTIVE_X;
 }
@@ -268,7 +270,7 @@ static int grid_focus(int top, int selh)
     return f;
 }
 
-int list_top(int d)
+static int list_top(int d)
 {
     if (addt_deep(d))
         return addt_top();

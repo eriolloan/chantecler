@@ -998,7 +998,7 @@ const char *prow_label(const struct prow *p)
 
 bool set_is(const struct settings_list *s, uint32_t f) { return (s->flags & f) == f; }
 /* int and sound settings slide; bools switch; the rest show their value */
-bool set_slides(const struct settings_list *s)
+static bool set_slides(const struct settings_list *s)
 {
     return set_is(s, F_INT_SETTING) || set_is(s, F_T_SOUND);
 }

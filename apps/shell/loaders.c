@@ -645,7 +645,7 @@ bool loose_file(const char *path)
         || (n == 11 && !rb->strncasecmp(path, "/audiobooks", 11));
 }
 
-bool is_m4b(const char *path)
+static bool is_m4b(const char *path)
 {
     const char *dot = rb->strrchr(path, '.');
     return dot && !rb->strcasecmp(dot, ".m4b");
@@ -683,7 +683,7 @@ uint32_t book_of(const char *path, const char *album, char *buf, size_t n)
 /* a book file loose in /Audiobooks without an album tag is named by its
    title, which the chapters of one book share: they come together, and
    chapters titled each their own stay books of one file */
-bool book_by_title(const char *path)
+static bool book_by_title(const char *path)
 {
     return loose_file(path) && !is_m4b(path);
 }
@@ -789,7 +789,7 @@ bool load_books(struct column *c)
 }
 
 /* names with their numbers compared as numbers: "(3)" before "(10)" */
-int nat_cmp(const char *a, const char *b)
+static int nat_cmp(const char *a, const char *b)
 {
 #define IS_DIGIT(ch) ((ch) >= '0' && (ch) <= '9')
 #define LOWER(ch) ((ch) >= 'A' && (ch) <= 'Z' ? (ch) | 0x20 : (ch))
@@ -835,7 +835,7 @@ static int cmp_chapters(const void *a, const void *b)
    file's state cut at them. Without two chapters, the row stays. The
    file's chapters are read once: read again at each walk's end, they
    held the disk up to 0.7 s behind the audio buffering on device. */
-void file_chapters(struct column *c)
+static void file_chapters(struct column *c)
 {
     static struct mp3entry id3;
     static struct cuesheet cue;

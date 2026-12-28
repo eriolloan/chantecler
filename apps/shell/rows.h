@@ -58,7 +58,4 @@ void draw_stack_back(int x, int y, uint32_t key, uint32_t ukey, const char *file
 void draw_stack_front(int x, int y, bool back, uint32_t key, uint32_t ukey,
                       const char *file, int lines, int alpha);
 
-/* the focused list at rest, nothing over it: its text may scroll */
-bool row_scrolls(const struct column *c);
-
 #endif /* SHELL_ROWS_H */

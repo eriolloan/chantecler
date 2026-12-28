@@ -25,8 +25,6 @@
 
 /* the preset the core's settings are, for a row's value */
 const char *eq_name(void);
-/* open it over what the caller has just captured */
-void eq_open(void);
 /* capture, then open it from Settings */
 void eq_enter(void);
 /* open it from the quick screen's Audio Effects, remembering what was

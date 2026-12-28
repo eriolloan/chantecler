@@ -35,7 +35,6 @@ extern char pl_file[MAX_PATH];
 /* ---------- the catalog ---------- */
 /* where the core keeps the playlists */
 const char *pl_dir(void);
-bool is_playlist(const char *name);
 /* New Playlist, then the catalog; and the catalog alone */
 bool load_playlists(struct column *c);
 bool pl_rows(struct column *c);
@@ -56,8 +55,6 @@ struct plfind {
 extern struct plfind plf;
 bool plf_step(unsigned long budget_us);
 void plf_stop(void);
-/* the pass started on c: it hashes c's rows, then names them */
-void plf_start(struct column *c);
 
 /* ---------- a path, hashed, against the database ---------- */
 /* a playlist's lines are paths; the database is searched once over all
@@ -65,35 +62,21 @@ void plf_start(struct column *c);
 struct plhash { uint32_t h; int i; };
 extern struct plhash pl_hs[PL_TRACKS];
 uint32_t path_hash(const char *s);
-int cmp_plhash(const void *a, const void *b);
 /* n paths from path(i), hit(tcs, i) for each the database knows */
 void db_pass(int n, const char *(*path)(int), void (*hit)(struct tagcache_search *, int));
-/* What the slowest open of a playlist's tracks cost, told apart: the
-   file, read and turned into rows, against the database pass that names
-   them. The two have nothing in common to cure, hence the split. */
-struct plload {
-    unsigned long us, file_us, name_us;
-    int tracks, bytes;
-};
-extern struct plload plload;
+/* what the slowest open of a playlist's tracks cost, for the frame log */
 void plload_log(int fd);
-/* the rows of c from from on that the screen shows, named now */
-void pl_name_now(struct column *c, int from);
 /* a row's name tidied and its folder's key, done once, off the press */
 void pl_dress(struct arena *a, struct item *it);
 /* c's titles, owed since the database's copy was out, asked for again */
 void pl_name_late(struct column *c);
 /* a line of a playlist, made absolute against its folder */
-const char *pl_keep(struct arena *a, const char *dir, char *line, char *scratch, int size);
 void pl_resolve(const char *dir, char *line, char *out, int size);
 /* a track's folder, keyed as its cover is */
 uint32_t dir_key(const char *path);
 /* the column a database pass is naming */
 extern struct column *db_col;
 
-/* the playlist rows' covers, by their first two tracks */
-const char *pl_head_path(int i);
-void pl_head_hit(struct tagcache_search *tcs, int i);
 /* a queue's or a playlist's track, named from its entry */
 const char *pltrack_path(int i);
 void pltrack_hit(struct tagcache_search *tcs, int i);
@@ -126,9 +109,6 @@ void pl_open(struct plreader *r, int fd);
 bool pl_line(struct plreader *r, char *line, int size);
 /* a path as a row shows it: the name, no folder, no extension */
 const char *pl_pretty(struct arena *a, const char *file);
-/* the file of a playlist named name.ext */
-void pl_name_path(const char *name, const char *ext, char *buf, size_t n);
-/* a name the catalog does not hold yet, from hint */
 const char *pl_new_name(const char *hint);
 /* n paths appended to the playlist at path; *dup takes those already in */
 int pl_append(const char *path, int n, const char *(*get)(int), int *dup);
@@ -154,8 +134,6 @@ bool pl_name_ok(const char *s);
 /* s without its spaces at either end, in name (KB_MAX + 1 bytes);
    false, said, when a file can't be named so */
 bool pl_trim(const char *s, char *name);
-/* whether the catalog already holds one named so */
-bool pl_exists(const char *name);
 
 /* ---------- making them ---------- */
 void pl_new_open(void);
@@ -165,7 +143,6 @@ void pl_track_remove(void);
 /* a lifted row dropped, among the playlists or a playlist's tracks */
 bool pl_move_handle(long b);
 void grp_lift(void);
-void grp_drop(bool keep);
 /* Add to Playlist: the picker, and what it adds */
 void pick_open(void);
 void pick_add(const struct item *it);
@@ -173,7 +150,5 @@ void pick_add(const struct item *it);
 bool q_save_done(const char *s);
 /* the catalog read again, a name selected */
 void pl_sync(const char *written, const char *sel);
-/* a playlist made: last in the order kept */
-void pl_order_add(const char *name, const char *ext);
 
 #endif /* _SHELL_PLAYLISTS_H_ */

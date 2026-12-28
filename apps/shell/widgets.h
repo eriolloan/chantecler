@@ -200,8 +200,6 @@ void w_slide(int x, int y, int w, int frac, bool on, bool ed, int al);
 void draw_switch(int x, int y, bool val, bool on, int al);
 #define STAR_W      11
 #define STAR_STEP   14
-/* a star, its left half lit up to lit_w px */
-void draw_star(int x, int y, int lit_w, unsigned on, unsigned off);
 /* five stars for a rating 0..10, a half star a step */
 void draw_stars(int x, int y, int v, unsigned on, unsigned off);
 /* a coverage mask painted in c, vis 0..256 */

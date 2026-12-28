@@ -98,8 +98,6 @@ bool art_at(int d);
 bool at_pane(int d);
 /* Add Tracks' levels from 2 on: the count at the top */
 bool addt_deep(int d);
-/* Music's root beside a list: two columns */
-bool root_pair(int d);
 /* this frame a settings category's label is the title's */
 extern bool sets_morph;
 /* this frame the stack's covers fly, bit k the one of row k */
@@ -114,20 +112,13 @@ int home_indent(int d);
 void home_label_at(int k, int *x, int *y);
 
 /* ---------- header blocks ---------- */
-int hdr_y(int d);
 int hdr_w(int d);
 int hdr_top(int d);
-int hdr_bottom(int d);
-int hdr_nat(int d);
 int count_y(int d);
-int addt_top(void);
 /* the line step inside a block */
 int lead(int f);
 /* the block's text, wrapped and cut to the level's width */
 void set_header(int d, const char *ctx, const char *sub, const char *count);
-/* the width the root's labels need, bold as the selected row draws them */
-int root_lab_w(void);
-int root_w(int d);
 
 /* ---------- the columns ---------- */
 /* where a column sits on screen, and the rows' grid in it */
@@ -135,8 +126,6 @@ int root_w(int d);
    selection passes the focus line */
 struct slotpos { int x, w, top, focus, anchor, fol, pas; };
 struct slotpos slot(int i, int d);
-int act_x(int d);
-int list_top(int d);
 int title_x(int d);
 /* the status bar is as wide as the active column reaches */
 int sb_width(int d);

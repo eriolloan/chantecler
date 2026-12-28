@@ -232,7 +232,6 @@ int row_h(const struct column *c, int k);    /* a row's height, gap included */
 /* a panel row's label, and how it behaves */
 const char *prow_label(const struct prow *p);
 bool set_is(const struct settings_list *s, uint32_t f);
-bool set_slides(const struct settings_list *s);
 bool row_slides(const struct prow *p, const struct settings_list *s);
 bool panel_slider(const struct column *c, int k);
 bool row_is_header(const struct column *c, int k);
@@ -329,7 +328,6 @@ void pcat_names(void);      /* the settings categories' labels, from the core */
 
 void qs_eq(void);           /* the quick screen hands over to the EQ */
 void qs_page_go(int page);  /* its first page, or Audio Effects */
-void light_by(int dir);     /* the backlight a notch up or down */
 
 
 /* the raw genre strings of a loaded column collapse into single genres */

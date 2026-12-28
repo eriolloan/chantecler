@@ -115,6 +115,8 @@ static const char *row_fit(struct item *it, int fnt, int maxw)
 }
 
 
+static bool row_scrolls(const struct column *c);
+
 /* a row's label as cut; the selected row's, cut and still (under the box
    whole, faded in whole), scrolls through instead */
 static void row_text(const struct column *c, int k, const struct item *it,
@@ -899,8 +901,8 @@ void draw_column(struct column *c, const struct slotpos *sa,
 
 /* ---------- scrolling text ---------- */
 
-/* the focused list at rest, nothing over it */
-bool row_scrolls(const struct column *c)
+/* the focused list at rest, nothing over it: its text may scroll */
+static bool row_scrolls(const struct column *c)
 {
     if (!rb->global_settings->shell_scroll || ui.tk_on || ui.view || vol_shown || ui.qs_open
         || lift.c || ui.editing || col_moving(c))

@@ -60,7 +60,7 @@ const char *pl_dir(void)
 #define PL_ORDER    ROCKBOX_DIR "/playlist_order.txt"
 #define PL_UNLISTED 0x7fffffff
 
-bool is_playlist(const char *name)
+static bool is_playlist(const char *name)
 {
     const char *ext = rb->strrchr(name, '.');
     return ext && (!rb->strcasecmp(ext, ".m3u") || !rb->strcasecmp(ext, ".m3u8"));
@@ -174,7 +174,7 @@ static bool pl_plain(const char *line)
 
 /* the line resolved and put in the arena, with one copy where the line
    is already a path from the root -- which is nearly every line */
-const char *pl_keep(struct arena *a, const char *dir, char *line, char *scratch, int size)
+static const char *pl_keep(struct arena *a, const char *dir, char *line, char *scratch, int size)
 {
     if (pl_plain(line))
         return arena_str(a, line);
@@ -271,15 +271,20 @@ uint32_t path_hash(const char *s)
 }
 
 struct plhash pl_hs[PL_TRACKS];
-int cmp_plhash(const void *a, const void *b)
+static int cmp_plhash(const void *a, const void *b)
 {
     const struct plhash *x = a, *y = b;
     return x->h < y->h ? -1 : x->h > y->h;
 }
 
-/* what an open of a playlist cost, for the journal: reading the file is
-   one thing to cure, naming its rows another */
-struct plload plload;
+/* What the slowest open of a playlist's tracks cost, for the journal,
+   told apart: the file, read and turned into rows, against the database
+   pass that names them. The two have nothing in common to cure, hence
+   the split. */
+static struct plload {
+    unsigned long us, file_us, name_us;
+    int tracks, bytes;
+} plload;
 
 void plload_log(int fd)
 {
@@ -293,7 +298,7 @@ void plload_log(int fd)
 
 /* the database's entry under tcs against the n sorted paths hashed in hs:
    each one it is goes to hit() and out of hs; how many */
-int db_match(struct tagcache_search *tcs, struct plhash *hs, int n,
+static int db_match(struct tagcache_search *tcs, struct plhash *hs, int n,
                     const char *(*path)(int), void (*hit)(struct tagcache_search *, int))
 {
     const char *p = db_rel(tcs_buf);
@@ -363,13 +368,13 @@ void psel_start(int k)
 
 /* ---------- a playlist's rows, and its tracks ---------- */
 /* the playlists' first two tracks, keyed by album as their rows will be */
-const char *pl_head_path(int i)
+static const char *pl_head_path(int i)
 {
     const struct item *it = &db_col->items[i >> 1];
     return i & 1 ? it->file2 : it->file;
 }
 
-void pl_head_hit(struct tagcache_search *tcs, int i)
+static void pl_head_hit(struct tagcache_search *tcs, int i)
 {
     struct item *it = &db_col->items[i >> 1];
     if (entry_tag(tcs, tag_album, sub_buf, sizeof(sub_buf)))
@@ -420,7 +425,7 @@ static void pl_order(struct column *c)
 }
 
 /* the order kept: list c's, its row k named file instead, or left out */
-void pl_order_write(const struct column *c, int k, const char *file)
+static void pl_order_write(const struct column *c, int k, const char *file)
 {
     int fd = rb->open(PL_ORDER, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
@@ -439,7 +444,7 @@ void pl_order_write(const struct column *c, int k, const char *file)
 }
 
 /* a playlist made: last in the order, when there is one */
-void pl_order_add(const char *name, const char *ext)
+static void pl_order_add(const char *name, const char *ext)
 {
     int fd = rb->open(PL_ORDER, O_WRONLY | O_APPEND);
     if (fd < 0)
@@ -692,12 +697,13 @@ const char *pl_pretty(struct arena *a, const char *file)
 /* the rows from from on that the screen can show, named at once: the
    list must not open under file names */
 #define PL_NAME_NOW 24
+static void pl_name_now(struct column *c, int from);
 
 /* The pass that names the rest reads the rows themselves, and hashes
    them a slice a frame like it scans a slice a frame: hashing three
    thousand paths is 40 ms, which has no business in a button press when
    the rows on screen are named one by one anyway. */
-void plf_start(struct column *c)
+static void plf_start(struct column *c)
 {
     plf.c = c;
     plf.n = plf.left = 0;
@@ -726,7 +732,7 @@ void pl_dress(struct arena *a, struct item *it)
     it->key = dir_key(it->file);
 }
 
-void pl_name_now(struct column *c, int from)
+static void pl_name_now(struct column *c, int from)
 {
     db_col = c;
     int to = MIN(c->count, from + PL_NAME_NOW);
@@ -826,14 +832,16 @@ bool load_pltracks(struct column *c)
 /* New Playlist; Add to Playlist, in a list's menu; Save as Playlist, in
    Up next's; Rename, Move and Delete, in a playlist's */
 
-void pl_name_path(const char *name, const char *ext, char *buf, size_t n)
+/* the file of a playlist named name.ext */
+static void pl_name_path(const char *name, const char *ext, char *buf, size_t n)
 {
     const char *pd = pl_dir();
     rb->snprintf(buf, n, "%s%s%s.%s", pd, pd[rb->strlen(pd) - 1] == '/' ? "" : "/",
                  name, ext);
 }
 
-bool pl_exists(const char *name)
+/* whether the catalog already holds one named so */
+static bool pl_exists(const char *name)
 {
     char path[MAX_PATH];
     pl_name_path(name, "m3u8", path, sizeof(path));
@@ -859,7 +867,7 @@ int pl_count(void)
 
 /* list c of playlists, at level d, read again: on the one named sel, else
    on the one it was on, else on the same row */
-void pl_reload(struct column *c, int d, const char *sel)
+static void pl_reload(struct column *c, int d, const char *sel)
 {
     static char keep[MAX_PATH];
     int s = c->sel;
@@ -919,7 +927,7 @@ bool pl_trim(const char *s, char *name)
 
 /* the playlist named s made, empty and open to write; its name in name,
    its file in path (MAX_PATH). -1, said, when it can't be. */
-int pl_create(const char *s, char *name, char *path)
+static int pl_create(const char *s, char *name, char *path)
 {
     if (!pl_trim(s, name))
         return -1;
@@ -972,8 +980,8 @@ static struct {
     char src[MAX_PATH];         /* the playlist they are, if one */
 } pick;
 
-const char *pick_at(int i) { return pick.file ? pick.file : pick.t.items[i].file; }
-int pick_n(void) { return pick.file ? 1 : pick.t.count; }
+static const char *pick_at(int i) { return pick.file ? pick.file : pick.t.items[i].file; }
+static int pick_n(void) { return pick.file ? 1 : pick.t.count; }
 
 /* the n tracks of get() at the end of the playlist path, each on a line
    of its own; those it has already are left out, and counted in dup. How
@@ -1056,7 +1064,7 @@ void psel_end(void)
 }
 
 /* a playlist's tracks, their paths alone, in t's memory */
-bool pl_paths(const char *path, struct column *t)
+static bool pl_paths(const char *path, struct column *t)
 {
     struct plreader r;
     struct arena *a = t->ar;
@@ -1273,7 +1281,7 @@ void pl_delete(void)
 struct plscan { int n, len; int32_t ls, run; char pfx[7]; bool in, brk; };
 
 /* the line from s->ls ended at at */
-void pl_scan_end(struct plscan *s, int32_t at)
+static void pl_scan_end(struct plscan *s, int32_t at)
 {
     s->in = s->brk = false;
     if (s->pfx[0] != '#')
@@ -1497,7 +1505,7 @@ void grp_lift(void)
 
 /* dropped: the tracks go where their row is, in the file too; or nothing
    moved. The list is read again either way. */
-void grp_drop(bool keep)
+static void grp_drop(bool keep)
 {
     struct column *c = lift.c;
     int n = psel.moving, q = c->sel, m = c->count - 1;

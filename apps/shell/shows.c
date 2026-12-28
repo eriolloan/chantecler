@@ -112,7 +112,7 @@ int ep_lookup(const char *file, bool *done)
 
 /* the playing episode, home's panel's at once, as the walk would find
    it (ep_show's show and key, from the track's tags) */
-void pod_from_id3(const struct mp3entry *id3)
+static void pod_from_id3(const struct mp3entry *id3)
 {
     pod.any = pod.in_prog = true;
     pod.left_min = (int)((MAX(0, (long)id3->length - (long)id3->elapsed) + 59999) / 60000);
@@ -201,7 +201,7 @@ void book_reload(void)
 /* the playing file's book, home's panel's at once, as the walk would
    find it. The same book's next file takes its time out of the rest;
    another book's rest is the walk's to sum, its file alone until then */
-void bk_from_id3(const struct mp3entry *id3)
+static void bk_from_id3(const struct mp3entry *id3)
 {
     long left = MAX(0, (long)id3->length - (long)id3->elapsed);
     uint32_t key = book_of(id3->path, id3_book_tag(id3), bk.title, sizeof(bk.title));
