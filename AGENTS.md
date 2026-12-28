@@ -87,19 +87,21 @@ fails when:
   on no cycle): `deps.py bless`, in the same commit.
 
 ### What a cut would drop
-`tools/ipod6g/reach.py` says it before the cut is made. It redoes the
-linker's garbage collection on a device build with one section per
-function (`reach.py build` makes `build-reach`), then removes
-references and reports what nothing reaches any more.
+The device build has one section per function, and the linker drops
+what nothing reaches: core code leaves the firmware when its last
+reference is cut, not when its file is. `tools/ipod6g/reach.py` redoes
+that collection on the device build's objects and says what a cut
+would drop, before it is made.
 
-- `reach.py`: the firmware as linked, then after each cut it knows
-  (the plugin table, which nothing reads any more; the arms of the
-  root menu's loop, dead since `shell_screen()` never returns).
+- `reach.py`: the firmware as linked.
+- `reach.py why SYM`: the chain of references that keeps a symbol in.
+  Cut the reference under `HAVE_SHELL`; the linker does the rest.
 - `reach.py without SYM...`: what would leave, by source file, once
-  nothing named these symbols. Run it before taking core code out of
-  the build (DECISIONS.md, 3) and quote its figures in the commit.
-- `reach.py why SYM [CUT]`: the chain of references that keeps a
-  symbol in.
+  nothing named these symbols. Run it before cutting and quote its
+  figures in the commit.
+- `reach.py dead`: the files the linker keeps nothing of. One leaves
+  `SOURCES` only if the simulator still links without it: that build
+  drops nothing, so a dead file another dead function names stays.
 - Its graph must reach exactly the sections the linker kept; it says
   so on every run, or says how far off it is. A figure from a run that
   does not say so is not one.

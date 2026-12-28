@@ -735,11 +735,10 @@ Ordre de travail :
 5. **Refactorisations par vagues**, dans l'ordre d'AUDIT2 §7, chacune
    avec son filet posé avant, mesurée (`reach.py`, `deps.py`) et
    fermée par `check.sh` :
-   1. sortir du build ce qui ne s'exécute plus : ~~les plugins~~
-      (fait le 28/12 : l'installation passe de 20,4 à 6,8 Mo), les
-      bras morts de `root_menu()`, les deux ancres de la table des
-      réglages, la barre d'état à skin, `-ffunction-sections`
-      (au moins 102 Ko de code sur 853) ;
+   1. ~~sortir du build ce qui ne s'exécute plus~~ (fait le 28/12 :
+      plugins, bras de `root_menu()`, ancres de la table des
+      réglages, skins, une section par fonction ; l'installation
+      passe de 20,4 à 6,0 Mo, le firmware de 1 440 à 1 270 Ko) ;
    2. ~~`rb->` → appels directs~~ (fait le 28/12 : 1 286 appels,
       −12,7 Ko de code, `widgets.c` et `grid.c` ne dépendent plus de
       `shell.c`) ;
@@ -759,10 +758,25 @@ construits (DECISIONS.md, 3). Reste de ce côté :
   (363 Ko) que `tools/buildzip.pl` copie depuis l'arbre même sans
   plugin ; `install.sh` l'écarte. Le retirer du zip demande de
   toucher ce script, resté celui de l'amont.
-- **`plugin.c` et sa table restent dans le firmware** : plus rien ne
-  lit la table, mais les bras morts de `root_menu()` nomment encore
-  `plugin_load`. Ils partent ensemble (vague 1 ; `reach.py` : 12,1 Ko
-  pour la table, 19,6 Ko pour les bras).
+- **Ce que le firmware garde encore des anciens écrans**
+  (`reach.py why`) :
+  - l'enregistrement : `HAVE_RECORDING` est défini pour le 6G, et
+    `settings_apply()` applique les réglages de l'encodeur, qui
+    nomment leurs menus (`option_screen`, les listes) ; le fil audio
+    tient `audio_recording_handler` ;
+  - `playlist_resume()`, appelé par la touche lecture d'une
+    télécommande : sa question oui/non et les signets ;
+  - `tagtree_init`, `filetype_init`, `tree_mem_init` au démarrage
+    (`tagtree.c` 5,6 Ko, `filetypes.c` 1,1 Ko) ; la voix par
+    `talk_init` au changement de langue.
+- **18 fichiers dont le firmware ne garde rien restent compilés**
+  (`reach.py dead` : `menu.c`, `onplay.c`, `plugin.c`, `screens.c`,
+  `playlist_viewer.c`…) : le simulateur, qui ne retire rien à
+  l'édition de liens, en a besoin tant que d'autres fonctions mortes
+  les nomment. Les sortir de `SOURCES` demande de garder ces
+  fonctions-là sous `HAVE_SHELL`.
+- **Non mesuré sur l'appareil** : le temps de démarrage gagné à ne
+  plus lire ni analyser le skin de l'écran de lecture.
 - **Les modules incluent encore `plugin.h`** pour les en-têtes du
   cœur qu'il rassemble. Le remplacer par les en-têtes dont chaque
   module se sert demande de régler trois homonymes (`queue.h`, `eq.h`,

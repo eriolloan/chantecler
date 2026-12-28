@@ -17,7 +17,7 @@ so many others.
 
 | Module | Role | Lines | Exports (code + data) | Used by | Uses | In a cycle |
 |---|---|---|---|---|---|---|
-| `shell.c` | The kernel, and what the interface's files share | 3328 | 73 + 75 | 22 | 20 | yes |
+| `shell.c` | The kernel, and what the interface's files share | 3327 | 73 + 75 | 22 | 20 | yes |
 | `widgets.c` | The interface's drawing kit, shared by its screens | 1451 | 56 + 21 | 19 | 0 | no |
 | `scene.c` | The scene graph and the frame | 1309 | 8 + 6 | 13 | 17 | yes |
 | `art.c` | The covers and the thread that loads them | 2265 | 24 + 32 | 12 | 5 | yes |
@@ -88,18 +88,18 @@ and where the sources define it.
 | `art_poke()` | `apps/shell/art.c:1841` | ARCHITECTURE |
 | `art_thread()` | `apps/shell/art.c:1813` | ARCHITECTURE |
 | `art_urgent()` | `apps/shell/art.c:158` | ARCHITECTURE |
-| `batt_watch()` | `apps/shell/shell.c:2627` | ARCHITECTURE |
+| `batt_watch()` | `apps/shell/shell.c:2626` | ARCHITECTURE |
 | `battery_trap()` | `bootloader/ipod-s5l87xx.c:318` | NOTES |
 | `book_watch()` | `apps/shell/shows.c:222` | ARCHITECTURE |
-| `boost()` | `apps/shell/shell.c:109` | ARCHITECTURE |
+| `boost()` | `apps/shell/shell.c:108` | ARCHITECTURE |
 | `button_get()` | `firmware/drivers/button_queue.c:216` | ARCHITECTURE |
 | `CASE()` | `tools/ipod6g/tests/fake.h:71` | AGENTS |
-| `charge_watch()` | `apps/shell/shell.c:2729` | ARCHITECTURE |
+| `charge_watch()` | `apps/shell/shell.c:2728` | ARCHITECTURE |
 | `clk_moving()` | `apps/shell/clock.c:70` | ARCHITECTURE |
-| `col_moving()` | `apps/shell/shell.c:2107` | ARCHITECTURE |
-| `db_blocked()` | `apps/shell/shell.c:940` | AGENTS, ARCHITECTURE |
-| `db_gen_watch()` | `apps/shell/shell.c:2354` | ARCHITECTURE |
-| `db_watch()` | `apps/shell/shell.c:2676` | ARCHITECTURE |
+| `col_moving()` | `apps/shell/shell.c:2106` | ARCHITECTURE |
+| `db_blocked()` | `apps/shell/shell.c:939` | AGENTS, ARCHITECTURE |
+| `db_gen_watch()` | `apps/shell/shell.c:2353` | ARCHITECTURE |
+| `db_watch()` | `apps/shell/shell.c:2675` | ARCHITECTURE |
 | `disk_for_user()` | `apps/shell/art.c:1884` | ARCHITECTURE |
 | `disk_up()` | `apps/shell/art.c:1872` | ARCHITECTURE |
 | `draw_column()` | `apps/shell/rows.c:737` | ARCHITECTURE |
@@ -109,41 +109,42 @@ and where the sources define it.
 | `go()` | `apps/shell/scene.c:103` | ARCHITECTURE |
 | `handle()` | `apps/shell/input.c:1740` | ARCHITECTURE, DECISIONS |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
-| `hide()` | `apps/shell/shell.c:2616` | ARCHITECTURE |
-| `home_watch()` | `apps/shell/shell.c:2333` | ARCHITECTURE |
+| `hide()` | `apps/shell/shell.c:2615` | ARCHITECTURE |
+| `home_watch()` | `apps/shell/shell.c:2332` | ARCHITECTURE |
 | `kb_step()` | `apps/shell/keyboard.c:493` | ARCHITECTURE |
-| `launch_ask()` | `apps/shell/shell.c:1983` | ARCHITECTURE |
-| `launch_cancel()` | `apps/shell/shell.c:1822` | ARCHITECTURE |
-| `launch_fail()` | `apps/shell/shell.c:1889` | ARCHITECTURE |
-| `launch_job()` | `apps/shell/shell.c:1845` | ARCHITECTURE |
-| `launch_run()` | `apps/shell/shell.c:1904` | ARCHITECTURE |
+| `launch_ask()` | `apps/shell/shell.c:1982` | ARCHITECTURE |
+| `launch_cancel()` | `apps/shell/shell.c:1821` | ARCHITECTURE |
+| `launch_fail()` | `apps/shell/shell.c:1888` | ARCHITECTURE |
+| `launch_job()` | `apps/shell/shell.c:1844` | ARCHITECTURE |
+| `launch_run()` | `apps/shell/shell.c:1903` | ARCHITECTURE |
 | `light_step()` | `apps/shell/npdraw.c:99` | ARCHITECTURE |
-| `load_column()` | `apps/shell/shell.c:946` | ARCHITECTURE |
+| `load_column()` | `apps/shell/shell.c:945` | ARCHITECTURE |
 | `load_fonts()` | `apps/shell/widgets.c:151` | ARCHITECTURE |
 | `load_tags()` | `apps/shell/loaders.c:81` | ARCHITECTURE |
-| `makeup_step()` | `apps/shell/shell.c:1461` | ARCHITECTURE |
-| `pend_watch()` | `apps/shell/shell.c:1919` | ARCHITECTURE |
+| `makeup_step()` | `apps/shell/shell.c:1460` | ARCHITECTURE |
+| `pend_watch()` | `apps/shell/shell.c:1918` | ARCHITECTURE |
 | `plf_step()` | `apps/shell/playlists.c:612` | ARCHITECTURE |
 | `pod_watch()` | `apps/shell/shows.c:138` | ARCHITECTURE |
 | `queue_step()` | `apps/shell/queue.c:138` | ARCHITECTURE |
-| `recent_sync()` | `apps/shell/shell.c:644` | ARCHITECTURE, DECISIONS |
+| `recent_sync()` | `apps/shell/shell.c:643` | ARCHITECTURE, DECISIONS |
 | `resume_find()` | `apps/shell/input.c:1350` | ARCHITECTURE |
-| `run()` | `apps/shell/shell.c:2744` | ARCHITECTURE |
+| `root_menu()` | `apps/root_menu.c:966` | ARCHITECTURE |
+| `run()` | `apps/shell/shell.c:2743` | ARCHITECTURE |
 | `scene_capture()` | `apps/shell/scene.c:821` | ARCHITECTURE |
 | `screen_helper_setfont()` | `apps/screen_access.c:58` | AGENTS |
 | `session_end()` | `apps/shell/stats.c:399` | ARCHITECTURE |
 | `session_frame()` | `apps/shell/stats.c:296` | ARCHITECTURE |
-| `setup()` | `apps/shell/shell.c:2524` | ARCHITECTURE |
-| `shell_screen()` | `apps/shell/shell.c:3289` | AGENTS, ARCHITECTURE |
-| `show()` | `apps/shell/shell.c:2588` | ARCHITECTURE |
+| `setup()` | `apps/shell/shell.c:2523` | ARCHITECTURE |
+| `shell_screen()` | `apps/shell/shell.c:3288` | ARCHITECTURE |
+| `show()` | `apps/shell/shell.c:2587` | ARCHITECTURE |
 | `slot()` | `apps/shell/layout.c:287` | ARCHITECTURE |
 | `stor_busy()` | `apps/shell/diskuse.c:128` | ARCHITECTURE |
 | `stor_walk()` | `apps/shell/diskuse.c:281` | ARCHITECTURE |
 | `struct shell_ui` | `apps/shell/shell_internal.h:502` | ARCHITECTURE |
-| `sw_step()` | `apps/shell/shell.c:2441` | ARCHITECTURE |
+| `sw_step()` | `apps/shell/shell.c:2440` | ARCHITECTURE |
 | `text()` | `apps/shell/widgets.c:318` | ARCHITECTURE |
 | `toast_frame()` | `apps/shell/chrome.c:157` | ARCHITECTURE |
-| `update()` | `apps/shell/shell.c:2131` | ARCHITECTURE |
+| `update()` | `apps/shell/shell.c:2130` | ARCHITECTURE |
 | `wd_note()` | `apps/shell/stats.c:364` | ARCHITECTURE |
 | `wd_watch()` | `apps/shell/stats.c:115` | ARCHITECTURE |
 | `wheel_status()` | `firmware/target/arm/ipod/button-clickwheel.c:336` | NOTES |

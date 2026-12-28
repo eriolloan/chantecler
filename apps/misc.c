@@ -1899,6 +1899,9 @@ static int current_activity_top = 0;
 static void push_current_activity_refresh(enum current_activity screen, bool refresh)
 {
     current_activity[current_activity_top++] = screen;
+#ifdef HAVE_SHELL   /* no skin to tell: the interface draws every screen */
+    (void)refresh;
+#else
     FOR_NB_SCREENS(i)
     {
         skinlist_set_cfg(i, NULL);
@@ -1907,11 +1910,15 @@ static void push_current_activity_refresh(enum current_activity screen, bool ref
     }
     if (refresh)
         sb_skin_force_next_update();
+#endif
 }
 
 static void pop_current_activity_refresh(bool refresh)
 {
     current_activity_top--;
+#ifdef HAVE_SHELL
+    (void)refresh;
+#else
     FOR_NB_SCREENS(i)
     {
         skinlist_set_cfg(i, NULL);
@@ -1920,6 +1927,7 @@ static void pop_current_activity_refresh(bool refresh)
     }
     if (refresh)
         sb_skin_force_next_update();
+#endif
 }
 
 void push_current_activity(enum current_activity screen)

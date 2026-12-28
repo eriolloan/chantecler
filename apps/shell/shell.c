@@ -19,10 +19,9 @@
  ****************************************************************************/
 
 /* The interface: home, the library, Now Playing and Settings, on a scene
-   of sliding columns. The root menu loop hands it the screen
-   (shell_screen); it hands it back for the core's own screens (the
-   settings it does not draw) and comes back where it was. No file or
-   plugin browser: the files are the computer's business.
+   of sliding columns. The core hands it the screen once, at boot
+   (shell_screen), and it keeps it. No file or plugin browser: the files
+   are the computer's business.
 
    - Music columns from the real database: Artist / Album / Genre, then
      albums, then tracks (a genre goes straight to its tracks). Columns slide
@@ -3286,7 +3285,7 @@ bool shell_splash_progress(int current, int total, const char *fmt, va_list ap)
     return true;
 }
 
-int shell_screen(bool now_playing)
+void shell_screen(bool now_playing)
 {
     if (!shell_up)
     {

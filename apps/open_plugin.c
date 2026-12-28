@@ -533,7 +533,11 @@ static bool op_entry_read(int fd, int selected_item, off_t data_sz, struct open_
 
 void open_plugin_import(const char *cfg_file)
 {
+#ifdef HAVE_SHELL   /* no plugin is built, this one included */
+    (void)cfg_file;
+#else
     plugin_load(VIEWERS_DIR"/open_plugins.rock", cfg_file);
+#endif
 }
 
 void open_plugin_export(int cfg_fd)

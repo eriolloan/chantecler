@@ -2197,6 +2197,9 @@ fi
     target="IPOD_6G"
     memory=64 # always
     arm926ejscc
+    # one section a function: the linker drops what the interface made
+    # unreachable in the core
+    GCCOPTS="$GCCOPTS -ffunction-sections -fdata-sections"
     tool="$rootdir/tools/scramble -add=ip6g"
     bmp2rb_mono="$rootdir/tools/bmp2rb -f 0"
     bmp2rb_native="$rootdir/tools/bmp2rb -f 4"

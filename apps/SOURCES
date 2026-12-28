@@ -8,7 +8,11 @@ alarm_menu.c
 abrepeat.c
 bookmark.c
 core_keymap.c
+#ifndef HAVE_SHELL
+/* HAVE_SHELL: the files below under this guard are those the interface
+   left with no caller, in this build or the simulator's (reach.py dead) */
 debug_menu.c
+#endif
 filetypes.c
 fileop.c
 #ifdef HAVE_TOUCHSCREEN
@@ -20,7 +24,9 @@ menu.c
 menus/menu_common.c
 menus/display_menu.c
 menus/theme_menu.c
+#ifndef HAVE_SHELL
 menus/plugin_menu.c
+#endif
 #if CONFIG_TUNER
 menus/radio_menu.c
 #endif
@@ -31,7 +37,9 @@ menus/eq_menu.c
 buffering.c
 voice_thread.c
 rbcodec_helpers.c
+#ifndef HAVE_SHELL
 menus/main_menu.c
+#endif
 #ifdef HAVE_SHELL
 shell/shell.c
 shell/widgets.c
@@ -62,15 +70,19 @@ shell/usbscreen.c
 menus/settings_panel.c
 gui/panel.c
 #endif
+#ifndef HAVE_SHELL
 menus/playback_menu.c
+#endif
 menus/playlist_menu.c
 #ifdef HAVE_RECORDING
 menus/recording_menu.c
 #endif
 menus/settings_menu.c
+#ifndef HAVE_SHELL
 menus/sound_menu.c
 #if CONFIG_RTC
 menus/time_menu.c
+#endif
 #endif
 misc.c
 open_plugin.c
@@ -118,7 +130,9 @@ gui/pitchscreen.c
 #ifdef HAVE_QUICKSCREEN
 gui/quickscreen.c
 #endif
+#ifndef HAVE_SHELL
 gui/folder_select.c
+#endif
 #if defined(HAVE_BACKLIGHT) || !defined(HAS_BUTTON_HOLD)
 gui/mask_select.c
 #endif

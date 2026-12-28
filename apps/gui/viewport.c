@@ -65,10 +65,27 @@ struct viewport_stack_item
     bool   enabled;
 };
 
+#ifndef HAVE_SHELL
 static void viewportmanager_redraw(unsigned short id, void* data);
+#endif
 
 static int theme_stack_top[NB_SCREENS]; /* the last item added */
 static struct viewport_stack_item theme_stack[NB_SCREENS][VPSTACK_DEPTH];
+
+#ifdef HAVE_SHELL
+/* The interface draws every screen, and what the core still draws (a
+   prompt, the USB screen before the interface is up) takes the whole
+   one: the core's theme -- its skinned status bar, the area that bar
+   leaves the lists, its backdrop -- is never on. The stack stays for
+   those who push and pop it; nothing is drawn when it moves. */
+static void toggle_theme(enum screen_type screen, bool force)
+{
+    (void)force;
+    screens[screen].backdrop_show(NULL);
+    screens[screen].scroll_stop();
+    send_event(GUI_EVENT_THEME_CHANGED, NULL);
+}
+#else
 static bool is_theme_enabled(enum screen_type screen);
 
 static void evt_toggle(bool enable, unsigned short id,
@@ -174,6 +191,7 @@ static void toggle_theme(enum screen_type screen, bool force)
 #endif
     after_boot[screen] = true;
 }
+#endif /* HAVE_SHELL */
 
 void viewportmanager_theme_enable(enum screen_type screen, bool enable,
                                  struct viewport *viewport)
@@ -196,22 +214,26 @@ void viewportmanager_theme_undo(enum screen_type screen, bool force_redraw)
         panicf("Stack underflow... viewportmanager");
 
     toggle_theme(screen, force_redraw);
+#ifndef HAVE_SHELL
     if (sb_get_persistent_title(screen))
         screens[screen].scroll_stop();
+#endif
 }
 
-
+#ifndef HAVE_SHELL
 static bool is_theme_enabled(enum screen_type screen)
 {
     int top = theme_stack_top[screen];
     return theme_stack[screen][top].enabled;
 }
+#endif
 
 int viewport_get_nb_lines(const struct viewport *vp)
 {
     return vp->height/font_get(vp->font)->height;
 }
 
+#ifndef HAVE_SHELL
 static void viewportmanager_redraw(unsigned short id, void* data)
 {
     (void)id;
@@ -227,6 +249,7 @@ static void viewportmanager_update(unsigned short id, void* data)
         if (skin_is_dirty(i))
             screens[i].update();
 }
+#endif
 
 void viewportmanager_init(void)
 {
@@ -236,7 +259,9 @@ void viewportmanager_init(void)
         /* We always want the theme enabled by default... */
         viewportmanager_theme_enable(i, true, NULL);
     }
+#ifndef HAVE_SHELL
     add_event(GUI_EVENT_ACTIONUPDATE, viewportmanager_update);
+#endif
 }
 
 void viewportmanager_theme_changed(const int which)
@@ -329,7 +354,7 @@ void viewport_set_defaults(struct viewport *vp,
 {
     vp->buffer = NULL; /* use default frame_buffer */
     vp->flags = VP_DEFAULT_FLAGS;
-#if !defined(__PCTOOL__)
+#if !defined(__PCTOOL__) && !defined(HAVE_SHELL)
     struct viewport *sbs_area = NULL;
     if (!is_theme_enabled(screen))
     {

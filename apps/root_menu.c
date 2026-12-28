@@ -77,6 +77,7 @@
 #include "plugin.h"
 #include "disk.h"
 
+#ifndef HAVE_SHELL  /* the screens the root menu led to: root_menu() below */
 struct root_items {
     int (*function)(void* param);
     void* param;
@@ -112,6 +113,7 @@ static void rootmenu_track_changed_callback(unsigned short id, void* param)
     struct mp3entry *id3 = ((struct track_event *)param)->id3;
     strmemccpy(current_track_path, id3->path, MAX_PATH);
 }
+#endif /* !HAVE_SHELL */
 #ifdef HAVE_TAGCACHE
 /* Make the database usable, offering to build it and showing progress.
  * Returns false if it stays unusable (user aborted, or a reboot is due). */
@@ -232,6 +234,7 @@ bool db_ensure_ready(void)
 }
 #endif /* HAVE_TAGCACHE */
 
+#ifndef HAVE_SHELL
 static int browser(void* param)
 {
     int ret_val;
@@ -364,14 +367,6 @@ static int recscrn(void* param)
     return GO_TO_ROOT;
 }
 #endif
-#ifdef HAVE_SHELL
-/* Now Playing is the interface's */
-static int shellnp(void* param)
-{
-    (void)param;
-    return shell_screen(true);
-}
-#else
 static int wpsscrn(void* param)
 {
     int ret_val = GO_TO_PREVIOUS;
@@ -433,7 +428,6 @@ static int wpsscrn(void* param)
 
     return ret_val;
 }
-#endif /* HAVE_SHELL */
 #if CONFIG_TUNER
 static int radio(void* param)
 {
@@ -515,15 +509,9 @@ static const struct root_items items[] = {
 #ifdef HAVE_TAGCACHE
     [GO_TO_DBBROWSER] =     { browser, (void*)GO_TO_DBBROWSER, &tagcache_menu },
 #endif
-#ifdef HAVE_SHELL
-    [GO_TO_WPS] =           { shellnp, NULL, &playback_settings },
-#else
     [GO_TO_WPS] =           { wpsscrn, NULL, &playback_settings },
-#endif
-#ifndef HAVE_SHELL  /* the shell replaces the main menu; it never comes back */
     [GO_TO_MAINMENU] =      { system_panel_screen, NULL,
                                                             &manage_settings },
-#endif
 
 #ifdef HAVE_RECORDING
     [GO_TO_RECSCREEN] =     {  recscrn, NULL, &recording_settings_menu },
@@ -544,6 +532,7 @@ static const struct root_items items[] = {
 
 };
 #define NUM_ITEMS (int)(sizeof(items)/sizeof(*items))
+#endif /* !HAVE_SHELL */
 
 static int item_callback(int action,
                          const struct menu_item_ex *this_item,
@@ -761,7 +750,6 @@ static int get_selection(int last_screen)
     return 0;
 }
 
-#endif
 static inline int load_screen(int screen)
 {
     /* set the global_status.last_screen before entering,
@@ -888,7 +876,6 @@ static int load_plugin_screen(char *key)
     return ret_val;
 }
 
-#ifndef HAVE_SHELL
 static void ignore_back_button_stub(bool ignore)
 {
 #if (CONFIG_PLATFORM&PLATFORM_ANDROID)
@@ -899,7 +886,6 @@ static void ignore_back_button_stub(bool ignore)
 #endif
 }
 
-#endif
 static int root_menu_setup_screens(void)
 {
     int new_screen = next_screen;
@@ -973,11 +959,6 @@ static int root_menu_setup_screens(void)
 #endif
     }
 #endif /*(HAVE_HEADPHONE_DETECTION) || (HAVE_LINEOUT_DETECTION)*/
-#ifdef HAVE_SHELL
-    /* the interface, or its Now Playing */
-    if (new_screen != GO_TO_WPS)
-        new_screen = GO_TO_ROOT;
-#endif
     return new_screen;
 }
 
@@ -994,18 +975,6 @@ void root_menu(void)
     {
         switch (next_screen)
         {
-#ifdef HAVE_SHELL
-            /* the interface stands for the root menu and the System
-               panel, which the file and plugin browsers go back to */
-            case MENU_ATTACHED_USB:
-            case MENU_SELECTED_EXIT:
-            case GO_TO_ROOT:
-            case GO_TO_MAINMENU:
-                last_screen = GO_TO_ROOT;
-                global_status.last_screen = GO_TO_ROOT;
-                next_screen = shell_screen(false);
-                break;
-#else
             case MENU_ATTACHED_USB:
             case MENU_SELECTED_EXIT:
                 /* fall through */
@@ -1024,7 +993,6 @@ void root_menu(void)
                 if (next_screen != GO_TO_PREVIOUS)
                     last_screen = GO_TO_ROOT;
                 break;
-#endif
 #ifdef HAVE_TAGCACHE
             case GO_TO_DBBROWSER:
 #endif
@@ -1111,3 +1079,41 @@ load_next_screen: /* load_screen is inlined */
     }
 
 }
+
+#else /* HAVE_SHELL */
+
+/* The interface stands for every screen the root menu led to, and
+   shell_screen() never returns: all that is left of the menu is which of
+   the interface's two faces the boot shows, its home or its Now Playing.
+   The latter when the settings start there (or in the previous screen,
+   and that was it), a queue is there to resume and, should playback
+   wait for headphones, they are in. */
+void root_menu(void)
+{
+    int screen = global_settings.start_in_screen == 0
+                 ? global_status.last_screen
+                 : global_settings.start_in_screen - 2;
+    bool now_playing = screen == GO_TO_WPS && global_status.resume_index != -1;
+
+#if defined(HAVE_HEADPHONE_DETECTION) || defined(HAVE_LINEOUT_DETECTION)
+    if (now_playing && global_settings.unplug_autoresume)
+    {
+        now_playing = false;
+#ifdef HAVE_HEADPHONE_DETECTION
+        if (headphones_inserted())
+            now_playing = true;
+#endif
+#ifdef HAVE_LINEOUT_DETECTION
+        if (lineout_inserted())
+            now_playing = true;
+#endif
+    }
+#endif
+
+    push_current_activity(ACTIVITY_MAINMENU);
+    global_status.last_screen = now_playing ? GO_TO_WPS : GO_TO_ROOT;
+    if (now_playing)
+        status_save(false);
+    shell_screen(now_playing);
+}
+#endif /* HAVE_SHELL */

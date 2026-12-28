@@ -639,6 +639,61 @@ Le champ **Portée** dit à qui la modification profite :
 - **Limite** : les modules incluent encore `plugin.h`, pour les
   en-têtes du cœur qu'il rassemble.
 
+### Le firmware ne porte plus les écrans que l'interface remplace
+- **Portée** : interface et 6G. `apps/root_menu.c`,
+  `apps/settings_list.c`, `apps/open_plugin.c`, `apps/gui/viewport.c`,
+  `apps/gui/wps.c`, `apps/misc.c`, `apps/main.c`, `apps/settings.c`,
+  `apps/SOURCES`, `apps/shell/shell.[ch]`, `tools/configure`,
+  `tools/ipod6g/reach.py`, `install.sh`.
+- **Constat** (AUDIT2 §2) : l'interface a remplacé les écrans de
+  Rockbox sans les retirer. `shell_screen()` ne rend jamais la main,
+  donc tous les bras de la boucle de `root_menu()` étaient morts ; le
+  reste tenait par des références que rien n'exécute, et l'éditeur de
+  liens gardait tout, faute d'une section par fonction.
+- **Établi avant de couper les skins** (simulateur, sondes retirées
+  ensuite) : à chaque démarrage le cœur fabriquait le skin de la barre
+  d'état et **lisait sur le disque puis analysait `cabbiev2.wps`**, le
+  skin d'un écran de lecture jamais montré ; la barre d'état était
+  dessinée une fois au démarrage et **une fois à chaque retour d'USB
+  ou de l'écran de charge**, dans la même passe que l'interface qui
+  reprenait l'écran.
+- **Correction**, chaque référence coupée sous `HAVE_SHELL` :
+  - `root_menu()` choisit l'accueil ou Now Playing (mêmes conditions
+    qu'avant : écran de départ, file à reprendre, casque branché) et
+    entre dans `shell_screen()`, déclarée sans retour. La table des
+    écrans et ses fonctions ne sont plus compilées ;
+  - table des réglages : le rappel de `start_in` ne nomme plus le
+    navigateur de plugins ; les deux réglages de touche rapide
+    (`context_wps`, `hotkey tree`) sortent de la table — leurs lignes
+    dans un `config.cfg` sont ignorées ;
+  - `open_plugin_import` ne charge plus un plugin qui n'existe plus ;
+  - aucun skin n'est chargé, le thème du cœur n'est jamais actif
+    (`viewport.c`) : ce que le cœur dessine encore prend tout l'écran.
+    La pile d'activités et la pause ne rafraîchissent plus de skin ;
+  - l'iPod se compile avec `-ffunction-sections -fdata-sections` ;
+    l'éditeur de liens retire ce que plus rien n'atteint ;
+  - sept fichiers sans aucun appelant sortent de `SOURCES` (menus du
+    cœur, menu de débogage, choix de dossiers).
+- **Outil** : `reach.py` lit le build de l'iPod lui-même
+  (`build-reach` disparaît) ; ses coupes intégrées, toutes faites,
+  sont retirées ; `reach.py dead` liste les fichiers dont l'éditeur
+  de liens ne garde rien.
+- **Résultat** :
+  - firmware 1 439 896 → 1 269 560 octets (−170 Ko, 12 %) ; code
+    853 188 → 718 200 octets ; bss −75 Ko ;
+  - installation 6,8 → 6,0 Mo (`install.sh` laisse aussi le fichier
+    `rockbox.map` hors de l'appareil : 1,5 Mo avec une section par
+    fonction) ;
+  - build complet de l'iPod : 76 s ;
+  - `check.sh` : onze scénarios sans nouvelle référence.
+- **Non mesuré** : le démarrage gagné sur l'appareil (plus de lecture
+  ni d'analyse de skin) ; l'effet d'une section par fonction sur la
+  vitesse — à lire dans le prochain relevé.
+- **Reste** (BACKLOG.md) : l'enregistrement, `playlist_resume()` et sa
+  question, trois initialisations du démarrage tiennent encore du code
+  des anciens écrans ; 18 fichiers morts restent compilés pour le
+  simulateur.
+
 ### La doc suit le code : carte des modules générée, noms tenus par la porte
 - **Portée** : `tools/ipod6g/docsync.py` (remplace `doccheck.py`),
   `MODULES.md` (nouveau, généré), `deps.py` (colonne Rôle),

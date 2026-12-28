@@ -1,45 +1,36 @@
 #!/usr/bin/env python3
-"""What the firmware would lose if a dead end were cut.
+"""What the firmware would lose if a reference were cut.
 
 The interface replaced Rockbox's screens without removing them, and the
-linker keeps whatever something still names: a table entry, a menu's
-arm. This tool redoes the linker's garbage collection on a device build
-made with one section per function (build-reach), then cuts the
-references a decision would remove and says what is left unreachable:
-the code that decision makes dead, measured before it is taken.
+linker keeps whatever something still names: a setting's callback, a
+menu's arm. The device build has one section per function, so the
+linker already drops what nothing reaches; this tool redoes its garbage
+collection to say why a symbol stays and what would leave with a
+reference: the code a cut makes dead, measured before it is made.
 
-  reach.py build          make or refresh build-reach
-  reach.py                the firmware as linked, then after each cut
-  reach.py files CUT      what leaves, by source file, after CUT
-  reach.py why SYM [CUT]  a chain of references that keeps SYM
-  reach.py without SYM... on top of every cut: what leaves, by source
-                          file, once nothing names these symbols
-
-The cuts, each on top of those before it:
-  table      the plugin table: no plugin is built and the interface
-             calls the core by name, so nothing reads it
-  dispatch   the root menu's screens: shell_screen() never returns, so
-             no arm of root_menu()'s loop but the interface's is taken
+  reach.py                the firmware as linked, by kind of section
+  reach.py why SYM        a chain of references that keeps SYM
+  reach.py without SYM... what leaves, by source file, once nothing
+                          names these symbols
+  reach.py dead           the objects the linker keeps nothing of:
+                          what may leave SOURCES
 
 It trusts nothing it cannot check: the graph it builds from the objects'
 relocations must reproduce the set of sections the linker itself kept
-(the map of build-reach), or it says how far off it is.
+(the map of build-ipod6g), or it says how far off it is.
 
-Exit 0, or 2 when build-reach is not there (reach.py build).
+Exit 0, or 2 when the device build is not there.
 """
 import os
 import re
 import struct
-import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-DEVICE = ROOT / "build-ipod6g"
-BUILD = ROOT / "build-reach"
-CROSS = os.environ.get("CROSS", str(Path.home() / "rbdev/bin/arm-elf-eabi-"))
+BUILD = ROOT / "build-ipod6g"
 
 SHF_WRITE, SHF_ALLOC, SHF_EXEC = 1, 2, 4
 SHT_SYMTAB, SHT_NOBITS, SHT_REL = 2, 8, 9
@@ -98,10 +89,10 @@ class Obj:
 
 
 def load():
-    """every object the link of build-reach read, and the sections it dropped"""
+    """every object the device's link read, and the sections it dropped"""
     mapf = BUILD / "rockbox.map"
     if not mapf.exists():
-        print(f"no {mapf}: reach.py build")
+        print(f"no {mapf}: make the device build first")
         sys.exit(2)
     text = mapf.read_text()
     spec = re.compile(r"(/\S+?\.(?:o|a))(?:\(([^)\s]+)\))?(?=\s|$)", re.M)
@@ -195,28 +186,6 @@ class Graph:
         return out
 
 
-# ---------- the cuts ----------
-
-def cuts(g):
-    """name -> cut(n, off, t), each including those before it"""
-    table = g.node("rockbox_api") or next(
-        (n for n, l in g.label.items() if l.endswith(".rockbox_api")), None)
-    root = next(n for n, l in g.label.items() if l == ".text.root_menu")
-    items = next(n for n, l in g.label.items()
-                 if l.endswith(".items") and g.objs[n[0]].name.endswith("root_menu.o"))
-    live = {g.node(s) for s in ("push_current_activity", "root_menu_setup_screens",
-                                "shell_screen")}
-    live |= {n for n, l in g.label.items() if l in (".text.load_screen", ".text.shellnp")}
-
-    def c_table(n, off, t):
-        return n == table
-
-    def c_dispatch(n, off, t):
-        return c_table(n, off, t) or (n in (root, items) and t not in live and t != items)
-
-    return {"table": c_table, "dispatch": c_dispatch}
-
-
 # ---------- commands ----------
 
 def fmt(tot):
@@ -246,13 +215,6 @@ def report(g):
     print()
     print(f"{'':28} {'text':>9} {'rodata':>9} {'data':>8} {'bss':>10}")
     print(f"{'as linked':28} {fmt(g.total(base))}")
-    prev = set(base)
-    for name, cut in cuts(g).items():
-        now = set(g.reach(cut))
-        print(f"{'after ' + name:28} {fmt(g.total(now))}")
-        gone = g.total(prev - now)
-        print(f"{'  it drops':28} {fmt(gone)}   ({len(prev - now)} sections)")
-        prev = now
 
 
 def find(g, sym):
@@ -266,24 +228,26 @@ def find(g, sym):
 
 
 def without(g, syms):
-    base = cuts(g)["dispatch"]
     dead = {find(g, s) for s in syms}
-    before = set(g.reach(base))
-    after = set(g.reach(lambda n, off, t: t in dead or base(n, off, t)))
+    before = set(g.reach())
+    after = set(g.reach(lambda n, off, t: t in dead))
     for s in syms:
         if find(g, s) not in before:
             print(f"{s}: unreachable already")
     print(f"{'':28} {'text':>9} {'rodata':>9} {'data':>8} {'bss':>10}")
-    print(f"{'after every cut':28} {fmt(g.total(before))}")
+    print(f"{'as linked':28} {fmt(g.total(before))}")
     print(f"{'without these':28} {fmt(g.total(after))}")
     print(f"{'  it drops':28} {fmt(g.total(before - after))}   ({len(before - after)} sections)")
     print()
     by_file(g, before - after, "leaves")
 
 
-def files(g, which):
-    cut = cuts(g)[which]
-    by_file(g, set(g.reach()) - set(g.reach(cut)), "leaves after " + which)
+def dead(g):
+    """the objects of apps/ no section of which the linker kept"""
+    alive = {n[0] for n in g.kept}
+    for i, o in enumerate(g.objs):
+        if i not in alive and o.name.startswith("apps/") and "(" not in o.name:
+            print(re.sub(r"\.o$", ".c", o.name))
 
 
 def by_file(g, gone, title):
@@ -302,11 +266,11 @@ def by_file(g, gone, title):
         print(f"{f:44} {fmt(t)}  {pct:3d}%")
 
 
-def why(g, sym, which=None):
+def why(g, sym):
     n = find(g, sym)
-    via = g.reach(cuts(g)[which]) if which else g.reach()
+    via = g.reach()
     if n not in via:
-        print(f"{sym}: not reachable{' after ' + which if which else ''}")
+        print(f"{sym}: not reachable")
         return 0
     chain = []
     while n is not None:
@@ -317,41 +281,22 @@ def why(g, sym, which=None):
     return 0
 
 
-def build():
-    if not (DEVICE / "Makefile").exists():
-        print(f"no {DEVICE}: the device build is made first")
-        return 2
-    BUILD.mkdir(exist_ok=True)
-    mk = (DEVICE / "Makefile").read_text().replace(DEVICE.name, BUILD.name)
-    mk = re.sub(r"^(export GCCOPTS=.*)$", r"\1 -ffunction-sections -fdata-sections", mk, flags=re.M)
-    (BUILD / "Makefile").write_text(mk)
-    (BUILD / "autoconf.h").write_bytes((DEVICE / "autoconf.h").read_bytes())
-    env = dict(os.environ, PATH=f"{Path(CROSS).parent}:{os.environ['PATH']}")
-    return subprocess.run(["make", f"-j{os.cpu_count() or 4}", str(BUILD / "rockbox.elf")],
-                          cwd=BUILD, env=env, stdout=subprocess.DEVNULL).returncode
-
-
 def main():
     args = sys.argv[1:]
     cmd = args[0] if args else "report"
-    if cmd == "build" and len(args) == 1:
-        return build()
     if cmd == "without" and len(args) > 1:
         without(Graph(*load()), args[1:])
         return 0
-    if cmd not in ("report", "files", "why") or len(args) > 3 \
-            or (cmd == "files" and len(args) != 2) or (cmd == "why" and len(args) < 2):
+    if (cmd, len(args)) not in (("report", 0), ("report", 1), ("dead", 1), ("why", 2)):
         sys.exit(__doc__)
     g = Graph(*load())
     if cmd == "report":
         report(g)
         return 0
-    if args[-1] not in ("table", "dispatch") and (cmd == "files" or len(args) == 3):
-        sys.exit(__doc__)
-    if cmd == "files":
-        files(g, args[1])
+    if cmd == "dead":
+        dead(g)
         return 0
-    return why(g, args[1], args[2] if len(args) == 3 else None)
+    return why(g, args[1])
 
 
 if __name__ == "__main__":

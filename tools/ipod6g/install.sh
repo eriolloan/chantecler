@@ -13,9 +13,11 @@ PART=$(findmnt -n -o SOURCE --target "$MNT")
 DEV=${IPOD_DEV:-/dev/$(lsblk -no pkname "$PART")}
 # no plugin is built, and nothing could launch one: the scripts and
 # levels the zip still carries for them stay off the device, and what
-# earlier installs left goes
-unzip -o -q build-ipod6g/rockbox.zip -d "$MNT/" -x '.rockbox/rocks/*'
-rm -rf "$RB/rocks"
+# earlier installs left goes. So does the linker's map (1.5 MB, of no
+# use there: the build's symbols are kept below, on this computer)
+unzip -o -q build-ipod6g/rockbox.zip -d "$MNT/" \
+    -x '.rockbox/rocks/*' '.rockbox/debug/*'
+rm -rf "$RB/rocks" "$RB/debug"
 mkdir -p "$RB/fonts"
 cp tools/ipod6g/fonts/*.fnt "$RB/fonts/"
 # what the interface left as a plugin; its cover cache carries over

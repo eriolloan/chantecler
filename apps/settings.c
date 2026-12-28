@@ -479,8 +479,10 @@ bool settings_load_config(const char* file, bool apply)
     {
         settings_save();
         settings_apply(true);
+#ifndef HAVE_SHELL
         if (theme_changed)
             settings_apply_skins();
+#endif
     }
     return true;
 }

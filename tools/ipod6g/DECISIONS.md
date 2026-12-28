@@ -30,11 +30,13 @@ code that relies on it — say so in the commit.
    interface no longer bends to stay close to upstream. `firmware/`
    and the codecs (`lib/rbcodec`) stay mergeable: upstream keeps
    fixing drivers and decoders, and those fixes must still apply.
-   Core code the interface has made unreachable **leaves the build
-   (`SOURCES`), not the tree**: a deleted file conflicts at every
-   upstream merge, an uncompiled one does not. Plugins are the first
-   to go: none is built (`tools/configure`), since nothing can launch
-   one.
+   Core code the interface has made unreachable **leaves the
+   firmware, not the tree**: a deleted file conflicts at every
+   upstream merge. The reference that held it is cut under
+   `HAVE_SHELL`, and the linker drops what nothing reaches any more
+   (one section per function); a file leaves `SOURCES` once neither
+   build needs it. No plugin is built (`tools/configure`): nothing can
+   launch one.
 
 ## Input
 

@@ -22,15 +22,15 @@
 
 #include <stdbool.h>
 #include <stdarg.h>
+#include "gcc_extensions.h"
 
 /* The core contract: everything the core calls of the interface. Until
    the interface is up, an entry that can decline does (false, or -1),
    and the core does its own. */
 
-/* The interface, where it was left (home the first time), with Now
-   Playing over it when asked and something plays. Returns the GO_TO_*
-   screen of the root loop it hands over to. */
-int shell_screen(bool now_playing);
+/* The interface, at home, with Now Playing over it when asked and
+   something plays. It keeps the screen: it does not return. */
+void shell_screen(bool now_playing) NORETURN_ATTR;
 
 /* The USB screen, readied before the fonts close: false until the
    interface is up, then the core's is shown. Once acknowledged, show

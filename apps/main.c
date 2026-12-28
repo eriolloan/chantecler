@@ -482,8 +482,10 @@ static void init(void)
     /* Keep the order of this 3 (viewportmanager handles statusbars)
      * Must be done before any code uses the multi-screen API */
     gui_syncstatusbar_init(&statusbars);
+#ifndef HAVE_SHELL  /* no skin is loaded: the interface draws every screen */
     gui_sync_skin_init();
     sb_skin_init();
+#endif
     viewportmanager_init();
 
     storage_init();
@@ -512,7 +514,9 @@ static void init(void)
     playlist_init();
     audio_init();
     talk_announce_voice_invalid(); /* notify user w/ voice prompt if voice file invalid */
+#ifndef HAVE_SHELL
     settings_apply_skins();
+#endif
 
 /* do USB last so prompt (if enabled) can work correctly if USB was inserted with device off,
  * also doesn't hurt that it will display the nice pretty backdrop this way too. */
@@ -629,12 +633,14 @@ static void init(void)
     CHART(">gui_syncstatusbar_init");
     gui_syncstatusbar_init(&statusbars);
     CHART("<gui_syncstatusbar_init");
+#ifndef HAVE_SHELL  /* no skin is loaded: the interface draws every screen */
     CHART(">sb_skin_init");
     sb_skin_init();
     CHART("<sb_skin_init");
     CHART(">gui_sync_wps_init");
     gui_sync_skin_init();
     CHART("<gui_sync_wps_init");
+#endif
     CHART(">viewportmanager_init");
     viewportmanager_init();
     CHART("<viewportmanager_init");
@@ -855,9 +861,11 @@ static void init(void)
     check_bootfile(false); /* remember write time and filesize */
     CHART(">check_bootfile(false)");
 #endif
+#ifndef HAVE_SHELL
     CHART("<settings_apply_skins");
     settings_apply_skins();
     CHART(">settings_apply_skins");
+#endif
 }
 
 #ifdef CPU_PP

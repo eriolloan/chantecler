@@ -153,6 +153,9 @@ void wps_do_action(enum wps_do_action_type action, bool updatewps)
         }
     }
 
+#ifdef HAVE_SHELL   /* none of these screens is ever up, and no skin loaded */
+    (void)updatewps;
+#else
     /* Bugfix only do a skin refresh if in one of the below screens */
     enum current_activity act = get_current_activity();
 
@@ -162,6 +165,7 @@ void wps_do_action(enum wps_do_action_type action, bool updatewps)
 
     if (updatewps && refresh)
         update_non_static();
+#endif
 }
 
 #ifdef HAVE_TOUCHSCREEN

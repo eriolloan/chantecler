@@ -27,14 +27,20 @@ into the core (`apps/SOURCES`) under `HAVE_SHELL`, which only
 the System screen and the WPS (`apps/root_menu.c`), turns the core's
 splashes into toasts (`apps/gui/splash.c`), and redraws the USB screen
 (`apps/gui/usb_screen.c`), the shutdown and the restart prompt
-(`apps/misc.c`). The original WPS, file, database and plugin browsers
-stay compiled but unreachable. No plugin is built: nothing could
-launch one (`plugins="no"` for the 6G in `tools/configure`).
+(`apps/misc.c`). `root_menu()` is one call: it picks home or Now
+Playing and enters `shell_screen()`, which does not return. The
+original WPS, the file, database and plugin browsers, the menus and
+the skin engine are still compiled, but nothing reaches them and the
+linker leaves them out of the firmware (one section per function; see
+AGENTS.md « What a cut would drop »). No skin is loaded and the core's
+theme is never on: what the core still draws takes the whole screen
+(`apps/gui/viewport.c`). No plugin is built: nothing could launch one
+(`plugins="no"` for the 6G in `tools/configure`).
 
 The fork leaves Rockbox where the interface is, and nowhere else
 (DECISIONS.md, 3): `apps/` is the fork's to reshape, `firmware/` and
 the codecs stay mergeable with upstream, and core code the interface
-made unreachable leaves the build, not the tree.
+made unreachable leaves the firmware, not the tree.
 
 The interface calls the core by name, as any core file does. It was
 born a plugin and called through the plugin table (`rb`) until 28/12;
@@ -50,7 +56,7 @@ Everything the core sees of the interface is `apps/shell/shell.h`:
 
 | Entry | Called by | Role |
 |---|---|---|
-| `shell_screen(now_playing)` | `root_menu.c` | the whole interface; returns the `GO_TO_*` screen it hands over to |
+| `shell_screen(now_playing)` | `root_menu.c` | the whole interface; it does not return |
 | `shell_usb_begin/show/stopped/tick/end` | `usb_screen.c` | the USB screen, readied before the fonts close |
 | `shell_splash`, `shell_splash_progress` | `splash.c` | the core's messages as toasts; `false` until the interface is up |
 | `shell_shutdown` | `misc.c` | keep the screen as it is, backlight out |
@@ -295,10 +301,14 @@ A build is clean only with no ` error` and no `warning:` in its
 output. `tools/ipod6g/install.sh` installs the zip on the iPod,
 verifies the copy and ejects (AGENTS.md « Installing on the iPod »).
 
-Neither build makes plugins. A build directory configured before
-28/12 still says `ENABLEDPLUGINS=yes` in its `Makefile`: set it to
-`no` (or re-configure) and delete the directory's `apps/plugins/`,
-whose `.rock` files `make zip` would otherwise still pack. The zip
+Neither build makes plugins, and the device build compiles with
+`-ffunction-sections -fdata-sections`. A build directory configured
+before 28/12 has neither: re-configure it, or set `ENABLEDPLUGINS=no`
+and add the two flags to `GCCOPTS` in its `Makefile`, delete its
+objects and its `apps/plugins/`, whose `.rock` files `make zip` would
+otherwise still pack. After a change to a `SOURCES` file, delete
+`rockbox.elf` (or `rockboxui`): the link is not redone for a file
+that left. The zip
 keeps a `rocks/` of scripts and levels that `tools/buildzip.pl`,
 left as upstream's, copies from the tree; `install.sh` leaves it off
 the device.

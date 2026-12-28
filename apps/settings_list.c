@@ -722,7 +722,7 @@ struct eq_band_setting eq_defaults[EQ_NUM_BANDS] = {
     { EQ_FILTER_HIGH_SHELF, 16000, 7, 0 },
 };
 
-#ifndef __PCTOOL__
+#if !defined(__PCTOOL__) && !defined(HAVE_SHELL)
 #ifdef HAVE_HOTKEY
 static const int tree_hotkey_default = HOTKEY_OFF;
 #endif
@@ -743,6 +743,8 @@ static const int wps_context_menu_default =
 #else
   | HK_CTX_SET(4, HOTKEY_OFF);
 #endif
+#endif /* !__PCTOOL__ && !HAVE_SHELL */
+#ifndef __PCTOOL__
 
 
 static void eq_load_from_cfg(void *setting, char *value, bool new)
@@ -1035,8 +1037,12 @@ static void list_kinetic_set_default(void *setting, void *defaultval)
 
 static void start_in_callback(int var)
 {
+#ifdef HAVE_SHELL   /* no plugin to pick: nothing can start one */
+    (void)var;
+#else
     if (var - 2 == GO_TO_PLUGIN)
         open_plugin_browse(ID2P(LANG_START_SCREEN));
+#endif
 }
 
 /* volume limiter */
@@ -2498,6 +2504,8 @@ const struct settings_list settings[] = {
 #ifdef HAVE_MORSE_INPUT
     OFFON_SETTING(0, morse_input, LANG_MORSE_INPUT, false, "morse input", NULL),
 #endif
+#ifndef HAVE_SHELL  /* the old screens' hot keys: they held those screens in
+                       the firmware through the actions they name */
    CUSTOM_SETTING(0, context_wps,
                   LANG_ONPLAY_MENU_TITLE, /* lang string here is never actually used */
                   &wps_context_menu_default, "context_wps",
@@ -2512,6 +2520,7 @@ const struct settings_list settings[] = {
                   wps_context_menu_is_changed, wps_context_menu_set_default),
 
 #endif /* HAVE_HOTKEY */
+#endif /* !HAVE_SHELL */
 
     INT_SETTING(F_TIME_SETTING, resume_rewind, LANG_RESUME_REWIND, 0,
                 "resume rewind", UNIT_SEC, 0, 60, 5,
