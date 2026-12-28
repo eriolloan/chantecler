@@ -88,13 +88,9 @@ struct epinfo { int state; long len, at, mtime, last; };
 void ep_read(struct tagcache_search *tcs, const char *path,
                     const struct mp3entry *cur, struct epinfo *e);
 
-/* the marks a column's load left: what to write back, played or not */
-#define EP_MARKS 512
-struct epmark { int idx; bool played; };
-extern struct epmark ep_marks[EP_MARKS];
-extern int ep_nmarks;
-/* the mark on a database entry, -1 when none */
-int ep_mark_find(int idx);
+/* a database entry marked played or unplayed: written to the database,
+   and kept as a mark the loads read until a scan takes the write in */
+void ep_mark_set(int idx, bool played);
 
 /* an episode's show, and its key; a show's key, salted apart from an
    album's */
@@ -122,7 +118,10 @@ long book_left(const struct column *c);
 #define SKIP_THRESH 3000
 
 /* ---------- shared ---------- */
-/* a duration as a row shows it; a row's second line */
+/* milliseconds as minutes, rounded up; none under zero */
+static inline long ms_min(long ms) { return (MAX(0, ms) + 59999) / 60000; }
+/* minutes, then a duration in ms, as a row shows them; a row's second line */
+void min_str(char *buf, size_t n, long min);
 void dur_str(char *buf, size_t n, long ms);
 const char *row_sub(const struct column *c, const struct item *it, char *buf, size_t n);
 /* a long, clamped to what an item holds */

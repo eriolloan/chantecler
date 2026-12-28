@@ -85,6 +85,9 @@ struct metrics {
     short prog_h;               /* Now Playing's progress bar */
 };
 extern const struct metrics *met;
+/* where a screen's title and the line under it sit */
+#define TITLE_Y     20
+#define HDR_Y       (met->hdr_y)
 
 /* ---------- fonts ---------- */
 enum { F_TITLE, F_HEAD, F_LIST, F_LISTB, F_SUB, F_CAP, F_HOME, F_ROW2, F_COUNT };
@@ -168,6 +171,9 @@ void fill(int x, int y, int w, int h, unsigned c);
 int text_w(const char *s, int f);
 void text(int x, int y, const char *s, int f, unsigned c);
 void text_a(int x, int y, const char *s, int f, unsigned c, int alpha);
+/* a screen's heading at x: its title and, under it, a muted line cut to
+   w (NULL: none) */
+void heading(int x, int w, const char *title, const char *sub, int alpha);
 void text_right(int xr, int y, const char *s, int f, unsigned c);
 /* a row's cached measure, of the fonts loaded now */
 #define FIT_KEY(k) ((k) + (font_gen & 31) * 1024)

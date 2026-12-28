@@ -271,7 +271,6 @@ static bool legal_handle(long b)
 static void draw_legal(int dx, int alpha)
 {
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
-    text_a(x0, TITLE_Y, str(LANG_LEGAL_NOTICES), F_TITLE, C_FG, alpha);
     char buf[128];
     int d = -1;
     for (int i = 0; i < NLEGAL; i++)
@@ -283,7 +282,7 @@ static void draw_legal(int dx, int alpha)
     else
         snprintf(buf, sizeof(buf), "%s · %d%%", legal_docs[d].name,
                      span > 0 ? legal.top * 100 / span : 100);
-    text_a(x0, HDR_Y, fitted(buf, fit_len(buf, F_SUB, W)), F_SUB, C_MUTED, alpha);
+    heading(x0, W, str(LANG_LEGAL_NOTICES), buf, alpha);
     int y = LEGAL_Y0, lh = LEGAL_LH;
     for (int i = legal.top; i < legal.n && y + lh <= LCD_HEIGHT; i++, y += lh)
     {

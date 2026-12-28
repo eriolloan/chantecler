@@ -418,9 +418,7 @@ export loaders db_rel
 export loaders dur_str
 export loaders entry_book
 export loaders ep_key
-export loaders ep_mark_find
-export loaders ep_marks
-export loaders ep_nmarks
+export loaders ep_mark_set
 export loaders ep_read
 export loaders ep_show
 export loaders ep_untagged
@@ -441,6 +439,7 @@ export loaders load_episodes
 export loaders load_shows
 export loaders load_tags
 export loaders loose_file
+export loaders min_str
 export loaders pod_key
 export loaders row_sub
 export loaders shows_unread
@@ -645,7 +644,6 @@ export shows book_watch
 export shows ep_lookup
 export shows ep_set
 export shows ep_toggle
-export shows ep_write
 export shows pod_live
 export shows pod_reload
 export shows pod_watch
@@ -737,6 +735,7 @@ export widgets fonts
 export widgets fonts_missing
 export widgets group_begin
 export widgets group_end
+export widgets heading
 export widgets isqrt
 export widgets load_fonts
 export widgets met

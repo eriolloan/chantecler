@@ -190,15 +190,28 @@ bool is_episode(const char *path)
    the writes when the disk next idles, reading it back before that gives
    the old state. The marks stand in until the episode plays again. */
 #define EP_MARKS 512    /* a book's files, a show's episodes, all at once */
-struct epmark ep_marks[EP_MARKS];
-int ep_nmarks;
+static struct { int idx; bool played; } ep_marks[EP_MARKS];
+static int ep_nmarks;
 
-int ep_mark_find(int idx)
+/* the mark on a database entry, -1 when none */
+static int ep_mark_find(int idx)
 {
     for (int i = 0; i < MIN(ep_nmarks, EP_MARKS); i++)
         if (ep_marks[i].idx == idx)
             return i;
     return -1;
+}
+
+void ep_mark_set(int idx, bool played)
+{
+    int m = ep_mark_find(idx);
+    if (m < 0)
+        m = ep_nmarks++ % EP_MARKS;
+    ep_marks[m].idx = idx;
+    ep_marks[m].played = played;
+    tagcache_update_numeric(idx, tag_playcount, played);
+    tagcache_update_numeric(idx, tag_lastelapsed, 0);
+    tagcache_update_numeric(idx, tag_lastoffset, 0);
 }
 
 void ep_read(struct tagcache_search *tcs, const char *path,
@@ -595,12 +608,11 @@ bool load_episodes(struct column *c)
             m = snprintf(buf, sizeof(buf), "%s \xc2\xb7 ", sub_buf);
         m = MIN(m, (int)sizeof(buf) - 1);
         if (e.state == EP_PROG)
-            snprintf(buf + m, sizeof(buf) - m, "%ld min left",
-                         (MAX(0, e.len - e.at) + 59999) / 60000);
+            snprintf(buf + m, sizeof(buf) - m, "%ld min left", ms_min(e.len - e.at));
         else if (e.state == EP_DONE)
             snprintf(buf + m, sizeof(buf) - m, "Played");
         else
-            snprintf(buf + m, sizeof(buf) - m, "%ld min", (e.len + 59999) / 60000);
+            snprintf(buf + m, sizeof(buf) - m, "%ld min", ms_min(e.len));
         it->sub = arena_str(a, buf);
         if (!it->name || !it->file || !it->sub)
         {
@@ -705,16 +717,20 @@ uint32_t entry_book(struct tagcache_search *tcs, const char *path,
     return book_of(path, named ? sub_buf : NULL, buf, n);
 }
 
-/* "3 h 22 min", "3 h", "45 min": minutes rounded up */
-void dur_str(char *buf, size_t n, long ms)
+/* "3 h 22 min", "3 h", "45 min" */
+void min_str(char *buf, size_t n, long m)
 {
-    long m = (MAX(0, ms) + 59999) / 60000;
     if (m < 60)
         snprintf(buf, n, "%ld min", m);
     else if (m % 60)
         snprintf(buf, n, "%ld h %ld min", m / 60, m % 60);
     else
         snprintf(buf, n, "%ld h", m / 60);
+}
+
+void dur_str(char *buf, size_t n, long ms)
+{
+    min_str(buf, n, ms_min(ms));
 }
 
 /* under way first, the one heard last on top, then by title */

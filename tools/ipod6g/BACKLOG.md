@@ -748,7 +748,10 @@ Ordre de travail :
       ensembles sortent de `shell.c` ») ;
    4. ~~une table des vues~~ (fait le 28/12 : `views.c`, une ligne
       par vue ; CHANGES.md « Les vues passent par une table ») ;
-   5. les trois redites qui se fusionnent par un paramètre.
+   5. ~~les trois redites qui se fusionnent par un paramètre~~ (fait
+      le 28/12 ; CHANGES.md « Trois redites fusionnées »). Les six
+      autres redites d'AUDIT2 §5 restent : leur fusion demande plus
+      qu'un paramètre.
    Sans scénario aujourd'hui : accueil, Now Playing, fabrication de
    playlists, podcasts et livres, panneaux de
    réglages (hors About et Equalizer), menus contextuels.

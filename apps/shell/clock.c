@@ -299,8 +299,7 @@ static void draw_clock(int dx, int alpha)
         snprintf(t, sizeof(t), "%02d:%02d", h, clk_ok[CI_MIN]);
     snprintf(d, sizeof(d), "%s %d, %d", clk_mon[clk_ok[CI_MON]], clk_ok[CI_DAY],
                  clk_ok[CI_YEAR]);
-    text_a(HOME_X + dx, TITLE_Y, t, F_TITLE, C_FG, alpha);
-    text_a(HOME_X + dx, HDR_Y, d, F_SUB, C_MUTED, alpha);
+    heading(HOME_X + dx, LCD_WIDTH - 2 * HOME_X, t, d, alpha);
 
     int row = tw_at(&tw_row, now);
     for (int i = 0; i < 4; i++)

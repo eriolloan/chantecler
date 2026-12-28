@@ -694,6 +694,35 @@ Le champ **Portée** dit à qui la modification profite :
   des anciens écrans ; 18 fichiers morts restent compilés pour le
   simulateur.
 
+### Trois redites fusionnées
+- **Portée** : interface. `apps/shell/` : `loaders`, `shows`,
+  `input.c`, `rows.c`, `home.c`, `widgets`, et les cinq vues à titre.
+- **Constat** (AUDIT2 §5) : trois blocs recopiés qu'un paramètre
+  suffit à réunir.
+- **Correction** :
+  - **la marque d'un épisode** : les mêmes six lignes dans `ep_set`,
+    `book_mark` et `show_mark` deviennent `ep_mark_set(idx, played)`
+    (`loaders.c`), qui écrit aussi dans la base. Le tableau des
+    marques, son compteur, `ep_mark_find` et `ep_write` ne sont plus
+    exportés ;
+  - **titre et sous-titre d'une vue** : `heading(x, w, titre,
+    sous-titre, alpha)` (`widgets.c`), six appels dans `clock`,
+    `diskuse`, `trackinfo`, `legal` et `eq` (deux) ;
+  - **durées** : `min_str` formate des minutes, `dur_str` des
+    millisecondes par elle ; `fmt_hm` (`rows.c`) disparaît. Les huit
+    arrondis à la minute écrits en ligne passent par `ms_min()`.
+- **Deux écarts visibles**, voulus :
+  - l'autonomie d'About et de Battery dit « 2 h left » là où elle
+    disait « 2 h 0 min left » ;
+  - un sous-titre trop long pour l'écran (Time & Date, Storage,
+    Custom) est coupé par « ... » ; il sortait de l'écran. Aucun
+    n'est assez long aujourd'hui.
+- **Résultat** (`deps.py`) : 563 exports → 562 ; dépendances et
+  paires mutuelles inchangées (220, 51).
+- **Filet** : les treize scénarios sans nouvelle référence ; `about`,
+  `clock`, `storage`, `eq`, `trackinfo` passent par `heading`.
+  Marquer un épisode ou un livre n'a pas de scénario.
+
 ### Les vues passent par une table
 - **Portée** : interface. `apps/shell/views.[ch]` (nouveau),
   `clock`, `diskuse`, `eq`, `trackinfo`, `legal`, `keyboard`,

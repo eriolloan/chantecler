@@ -148,7 +148,7 @@ static void draw_pod(int x0, int dy, int a)
         struct mp3entry *cur = playing_id3();
         int left = pod.left_min;
         if (cur && !strcasecmp(db_rel(cur->path), db_rel(pod.path)))
-            left = (int)((MAX(0, (long)cur->length - (long)cur->elapsed) + 59999) / 60000);
+            left = (int)ms_min((long)cur->length - (long)cur->elapsed);
         snprintf(buf, sizeof(buf), "%d min left", left);
         hp_line(x, y, w, buf, F_SUB, C_MUTED, a);
     }
@@ -380,7 +380,7 @@ static void sw_pod_one(const char *path)
     sw.best = e.last;
     sw.best_mt = e.mtime;
     sw.p.in_prog = e.state == EP_PROG;
-    sw.p.left_min = (int)((MAX(0, e.len - e.at) + 59999) / 60000);
+    sw.p.left_min = (int)ms_min(e.len - e.at);
     strlcpy(sw.p.path, path, sizeof(sw.p.path));
     if (!entry_tag(&sw.tcs, tag_title, sw.p.ep, sizeof(sw.p.ep)))
         strlcpy(sw.p.ep, strrchr(sw.p.path, '/') + 1, sizeof(sw.p.ep));

@@ -61,14 +61,6 @@ void fmt_size(char *buf, size_t n, unsigned long kib)
         snprintf(buf, n, "%lu GB", (t + 5) / 10);
 }
 
-static void fmt_hm(char *buf, size_t n, int min)
-{
-    if (min < 60)
-        snprintf(buf, n, "%d min", min);
-    else
-        snprintf(buf, n, "%d h %d min", min / 60, min % 60);
-}
-
 /* an About row's value, as of this frame */
 const char *info_value(int id, char *buf, size_t n)
 {
@@ -92,7 +84,7 @@ const char *info_value(int id, char *buf, size_t n)
                 snprintf(buf, n, "%d%% · Charging", pct);
             else
             {
-                fmt_hm(a, sizeof(a), battery_time());
+                min_str(a, sizeof(a), battery_time());
                 snprintf(buf, n, "%d%% · %s left", pct, a);
             }
             return buf;

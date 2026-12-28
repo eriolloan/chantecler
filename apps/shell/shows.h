@@ -26,9 +26,8 @@
 
 #include "shell/shell_internal.h"
 
-/* an episode marked played or unplayed, in the database and in the
-   marks the interface keeps until a scan takes them in */
-void ep_write(int idx, bool played);
+/* an episode marked played or unplayed by the user: its mark, the
+   toast, the playing one's resume point, home's panel */
 void ep_set(int idx, const char *file, bool played);
 void ep_toggle(void);
 int ep_lookup(const char *file, bool *done);    /* EP_NEW / EP_PROG / EP_DONE */

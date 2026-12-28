@@ -346,7 +346,7 @@ static void draw_eq_list(int dx, int alpha)
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
     unsigned acc = C_ACCENT;
 
-    text_a(x0, TITLE_Y, "Equalizer", F_TITLE, C_FG, alpha);
+    heading(x0, W, "Equalizer", NULL, alpha);
 
     /* the curve: Catmull-Rom through the bands, 3 px a dB, in 1/64 px;
        its axis the text's colour at 1/8, over what is under it */
@@ -419,10 +419,9 @@ static void draw_eq_custom(int dx, int alpha)
     unsigned soft = mix(C_BG, C_MUTED, 180);
     char s[32];
 
-    text_a(x0, TITLE_Y, "Custom", F_TITLE, C_FG, alpha);
     int g = eq.g[eq.band];
     snprintf(s, sizeof(s), "%s · %s%d dB", eq_hzs[eq.band], g > 0 ? "+" : "", g);
-    text_a(x0, HDR_Y, s, F_SUB, C_MUTED, alpha);
+    heading(x0, LCD_WIDTH - 2 * HOME_X, "Custom", s, alpha);
 
     /* the centre line, the text's colour at 1/8, over what is under it */
     for (int x = 0; x < W; x += 5)

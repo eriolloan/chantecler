@@ -37,8 +37,6 @@
 
 /* ---------- the layout every screen shares ---------- */
 #define HOME_X      24      /* layout.home.x */
-#define TITLE_Y     20
-#define HDR_Y       (met->hdr_y)
 
 /* a segmented control's box sliding from one half to the other: the
    clock's 24h / AM-PM and the restart prompt's buttons */

@@ -209,11 +209,10 @@ static void draw_storage(int dx, int alpha)
     int rad = met->radius ? bh / 2 : 0;
     char a[16], b[16], s[48];
 
-    text_a(HOME_X + dx, TITLE_Y, "Storage", F_TITLE, C_FG, alpha);
     fmt_size(a, sizeof(a), stor.free_kib);
     fmt_size(b, sizeof(b), stor.size_kib);
     snprintf(s, sizeof(s), "%s free of %s", a, b);
-    text_a(HOME_X + dx, HDR_Y, s, F_SUB, C_MUTED, alpha);
+    heading(HOME_X + dx, LCD_WIDTH - 2 * HOME_X, "Storage", s, alpha);
 
     unsigned col[SK_N];
     stor_colors(col);

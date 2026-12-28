@@ -724,12 +724,7 @@ static void book_mark(const struct item *bk_it, bool done)
     {
         if (entry_book(&tcs, tcs_buf, fn_buf, sizeof(fn_buf)) != bk_it->key)
             continue;
-        int m = ep_mark_find(tcs.idx_id);
-        if (m < 0)
-            m = ep_nmarks++ % EP_MARKS;
-        ep_marks[m].idx = tcs.idx_id;
-        ep_marks[m].played = done;
-        ep_write(tcs.idx_id, done);
+        ep_mark_set(tcs.idx_id, done);
     }
     fw_end(&w);
     toast_show(TK_DONE, TI_KIND, done ? "Marked as finished" : "Marked as unfinished", NULL);
@@ -747,12 +742,7 @@ static void show_mark(uint32_t key, bool played)
     {
         if (ep_show(&tcs, tcs_buf, sub_buf, sizeof(sub_buf)) != key)
             continue;
-        int m = ep_mark_find(tcs.idx_id);
-        if (m < 0)
-            m = ep_nmarks++ % EP_MARKS;
-        ep_marks[m].idx = tcs.idx_id;
-        ep_marks[m].played = played;
-        ep_write(tcs.idx_id, played);
+        ep_mark_set(tcs.idx_id, played);
         if (cur && !strcasecmp(db_rel(cur->path), db_rel(tcs_buf)))
             tagtree_mark_played(played ? tcs.idx_id : -1);
     }

@@ -34,13 +34,6 @@
 /* ---------- the shows and the books: what is played, where it stands ---------- */
 
 
-void ep_write(int idx, bool played)
-{
-    tagcache_update_numeric(idx, tag_playcount, played);
-    tagcache_update_numeric(idx, tag_lastelapsed, 0);
-    tagcache_update_numeric(idx, tag_lastoffset, 0);
-}
-
 void pod_reload(void)
 {
     struct column *c = &cols[depth];
@@ -62,12 +55,7 @@ void pod_reload(void)
    core leaves it no resume point when it ends. */
 void ep_set(int idx, const char *file, bool played)
 {
-    int m = ep_mark_find(idx);
-    if (m < 0)
-        m = ep_nmarks++ % EP_MARKS;
-    ep_marks[m].idx = idx;
-    ep_marks[m].played = played;
-    ep_write(idx, played);
+    ep_mark_set(idx, played);
     toast_show(TK_DONE, TI_KIND, played ? "Marked as played" : "Marked as unplayed", NULL);
     struct mp3entry *cur = playing_id3();
     if (cur && !strcasecmp(db_rel(cur->path), db_rel(file)))
@@ -116,7 +104,7 @@ int ep_lookup(const char *file, bool *done)
 static void pod_from_id3(const struct mp3entry *id3)
 {
     pod.any = pod.in_prog = true;
-    pod.left_min = (int)((MAX(0, (long)id3->length - (long)id3->elapsed) + 59999) / 60000);
+    pod.left_min = (int)ms_min((long)id3->length - (long)id3->elapsed);
     strlcpy(pod.path, id3->path, sizeof(pod.path));
     strlcpy(pod.ep, id3->title && id3->title[0] ? id3->title : leaf_name(id3->path),
                 sizeof(pod.ep));
@@ -156,7 +144,7 @@ bool pod_watch(void)
             was_paused = paused;
             if (paused && !strcasecmp(db_rel(now), db_rel(pod.path)))
             {
-                pod.left_min = (int)((left_ms + 59999) / 60000);
+                pod.left_min = (int)ms_min(left_ms);
                 pp_mark();
             }
         }
@@ -167,7 +155,7 @@ bool pod_watch(void)
     if (was_ep && !strcasecmp(db_rel(last), db_rel(pod.path)))
     {
         pod.in_prog = left_ms > 2000;   /* run out: played */
-        pod.left_min = (int)((left_ms + 59999) / 60000);
+        pod.left_min = (int)ms_min(left_ms);
         changed = true;
     }
     if (is_ep)
@@ -317,7 +305,7 @@ bool pod_live(void)
         char buf[96];
         strlcpy(buf, it->sub, m + 1);
         snprintf(buf + m, sizeof(buf) - m, "%ld min left",
-                     (MAX(0, (long)cur->length - (long)cur->elapsed) + 59999) / 60000);
+                     ms_min((long)cur->length - (long)cur->elapsed));
         if (!strcmp(buf, it->sub))
             return true;        /* the bar moved */
         strlcpy(sub, buf, sizeof(sub));

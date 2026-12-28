@@ -278,8 +278,7 @@ static void draw_info(int dx, int alpha)
 {
     int x0 = HOME_X + dx, W = LCD_WIDTH - 2 * HOME_X;
     unsigned fg = mix(C_BG, C_FG, alpha), muted = mix(C_BG, C_MUTED, alpha);
-    text_a(x0, TITLE_Y, info.title, F_TITLE, C_FG, alpha);
-    text_a(x0, HDR_Y, fitted(info.name, fit_len(info.name, F_SUB, W)), F_SUB, C_MUTED, alpha);
+    heading(x0, W, info.title, info.name, alpha);
     /* the rows under the header only, a separator between two */
     int top = INFO_Y0 - INFO_FADE;
     use_clip(0, top, LCD_WIDTH, LCD_HEIGHT - top);

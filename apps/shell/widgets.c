@@ -585,6 +585,13 @@ void text_scaled(const char *s, int f, int x8, int y8, int kx, int ky,
     text_sum_us += NOW_US() - t0;
 }
 
+void heading(int x, int w, const char *title, const char *sub, int alpha)
+{
+    text_a(x, TITLE_Y, title, F_TITLE, C_FG, alpha);
+    if (sub)
+        text_a(x, HDR_Y, fitted(sub, fit_len(sub, F_SUB, w)), F_SUB, C_MUTED, alpha);
+}
+
 /* text() at an opacity, 0..256: what is under the glyphs shows through
    them, where an ink mixed towards C_BG would paint over it */
 void text_a(int x, int y, const char *s, int f, unsigned c, int alpha)
