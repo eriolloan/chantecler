@@ -12,6 +12,25 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
+### Marquer une émission entière gelait l'interface plusieurs secondes
+- **Portée** : générique. `apps/tagcache.c` (`queue_command`).
+- **Constat** (appareil, `frames.txt`) : « Mark All Played » puis
+  « Mark All Unplayed » sur une émission : deux passes de boucle de
+  4 652 et 4 414 ms, tout dans le traitement du bouton.
+- **Cause** : un épisode marqué met trois écritures dans la file de
+  commandes de la base, qui en tient 31. Pleine, `queue_command()` dort
+  jusqu'à ce que le fil de la base la vide, et ce fil ne se réveille
+  qu'une fois par seconde : chaque dizaine d'épisodes au-delà de la
+  première coûtait jusqu'à une seconde, quel que soit le disque. Le fil
+  du son passe par la même file.
+- **Correction** : file pleine, `queue_command()` réveille le fil
+  (`Q_RUN_COMMANDS`) ; l'attente devient le temps des écritures.
+- **Résultat** (simulateur) : scénario `markshow`, une émission de douze
+  épisodes ajoutée au disque de test : 780 ms de gel avant, aucun après.
+  Sur l'appareil, la même émission marquée puis démarquée : 104 ms deux
+  fois dans le traitement du bouton, encore 4 ms au-dessus du seuil de
+  gel.
+
 ### La molette ne perd plus de crans
 - **Portée** : interface et pilote. `apps/shell/shell.c`,
   `firmware/target/arm/ipod/button-clickwheel.c`.

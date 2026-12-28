@@ -1,0 +1,12 @@
+# Mark All Played on a show of twelve episodes: three database writes
+# each, more than its command queue holds. The loop must not wait on
+# the queue: the marks show at once and no pass freezes.
+c "key down" "delay 250" "key return" "delay 500" "key down" "delay 250"
+hold return 0.8
+c "delay 500" "key return" "delay 500"
+shot 01-confirm
+c "key down" "delay 250" "key return" "delay 4000"
+shot 02-shows-marked
+c "key return" "delay 600"
+shot 03-episodes-played
+journal "freezes" ": 0 since boot"

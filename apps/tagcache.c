@@ -299,6 +299,7 @@ enum tagcache_queue {
     Q_IMPORT_CHANGELOG,
     Q_UPDATE,
     Q_REBUILD,
+    Q_RUN_COMMANDS,     /* nothing to do but wake: the loop flushes a full queue */
 
     /* Internal tagcache command queue. */
     CMD_UPDATE_MASTER_HEADER,
@@ -4058,6 +4059,11 @@ static void queue_command(int cmd, long idx_id, int tag, long data)
             logf("queue full during commit, dropping command %d", cmd);
             break;
         }
+
+        /* The thread flushes a full queue when it wakes, once a second
+         * left alone: woken here, the wait is the flush's own time. */
+        if (queue_empty(&tagcache_queue))
+            queue_post(&tagcache_queue, Q_RUN_COMMANDS, 0);
 
         sleep(1);
     }

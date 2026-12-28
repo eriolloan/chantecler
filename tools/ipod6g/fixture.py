@@ -41,6 +41,10 @@ PODCASTS = [
         "Épisode 1 - Le Gardien",      # hyphen: the theme font has no em dash
         "Épisode 2 - La Tempête",
     ]),
+    # more episodes than the database's command queue takes marks for
+    # (three writes each, 31 slots): marking the show fills it
+    ("Ondes du Large", 0x0F766E,
+     ["Marée %d" % i for i in range(1, 13)]),
 ]
 
 PLAYLIST = ("Route de Nuit", [
