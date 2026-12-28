@@ -1255,6 +1255,21 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Un chemin déjà propre se copie, il ne se démonte pas
+- **Portée** : `apps/shell/playlists.c` (`pl_resolve`).
+- **Où en est l'appui** : `file 125,4 ms` (`lines 46,0, paths 52,1,
+  names 0,0`). Les noms ont quitté l'appui comme prévu ; la résolution
+  des chemins est devenue le poste le plus cher.
+- **Ce qu'elle faisait** : quatre passes sur chaque ligne — mesurer,
+  élaguer les blancs, retourner les antislashs, recopier dans un
+  tampon, puis remonter le chemin pas à pas pour replier « . » et
+  « .. ». Or presque toute ligne de presque toute playlist est déjà un
+  chemin depuis la racine, sans pas vide ni « .. » : une seule passe
+  pose maintenant les deux questions, et dans ce cas tout le travail
+  est **une copie**. Les chemins tordus gardent l'ancien trajet.
+- **Vérifié** : les 71 cas couvrent les deux routes (antislash, lettre
+  de lecteur, `..` au-delà de la racine, blancs en fin, `//`).
+
 ### Ouvrir une playlist : ce qui se voit d'abord, le reste par tranches
 - **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`,
   `apps/shell/rows.c`.

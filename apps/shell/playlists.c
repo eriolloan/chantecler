@@ -159,9 +159,29 @@ void pl_resolve(const char *dir, char *line, char *out, int size)
     int n = rb->strlen(line);
     while (n && (line[n - 1] == ' ' || line[n - 1] == '\t'))
         line[--n] = '\0';
+    /* One pass asks the two questions the loops below ask between them:
+       is there a '\' to turn, and is this already a path from the root
+       with no empty, "." or ".." step in it? Nearly every line of nearly
+       every playlist is, and then the whole of the work is one copy --
+       three thousand lines is a button press, so the passes count. */
+    bool plain = line[0] == '/';
     for (char *p = line; *p; p++)
+    {
         if (*p == '\\')
+        {
             *p = '/';
+            plain = false;
+        }
+        else if (*p == '/' && (p[1] == '/' || p[1] == '\0'
+                               || (p[1] == '.' && (p[2] == '/' || p[2] == '\0'
+                                   || (p[2] == '.' && (p[3] == '/' || p[3] == '\0'))))))
+            plain = false;
+    }
+    if (plain && n < size)
+    {
+        rb->memcpy(out, line, n + 1);
+        return;
+    }
     const char *s = line;
     if (((s[0] | 0x20) >= 'a' && (s[0] | 0x20) <= 'z') && s[1] == ':')
         s += 2;
