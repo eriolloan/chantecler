@@ -54,38 +54,40 @@ static void run(void)
     CHECK_INT(ep_mark_get(100), 1);
     CHECK_INT(ep_mark_get(139), 1);
     CHECK(ep_marks_step());
-    CHECK_INT(fake_db_writes, 30);      /* ten marks: what the queue takes */
+    CHECK_INT(fake_db_writes, 31);      /* one a mark: what the queue takes */
     CHECK(ep_marks_step());
-    CHECK_INT(fake_db_writes, 30);      /* full: nothing until its flush */
+    CHECK_INT(fake_db_writes, 31);      /* full: nothing until its flush */
     CHECK(fake_db_wakes > 0);           /* which was asked for */
     CHECK_INT(fake_db_writeouts, 0);    /* marks left: the queue's own flushes */
     drain();
-    CHECK_INT(fake_db_writes, 120);
+    CHECK_INT(fake_db_writes, 40);
     CHECK_INT(fake_db_waits, 0);
     /* the last one handed over: on the disk now, not at its next idle,
        which a reset before then would lose */
     CHECK_INT(fake_db_writeouts, 1);
     CHECK(!ep_marks_step());
-    CHECK_INT(fake_db_writes, 120);     /* written once */
+    CHECK_INT(fake_db_writes, 40);      /* written once */
     CHECK_INT(fake_db_writeouts, 1);    /* asked once */
 
     CASE("marked back before its write left: one write, the last word");
     ep_mark_set(200, true);
     ep_mark_set(200, false);
     drain();
-    CHECK_INT(fake_db_writes, 3);
+    CHECK_INT(fake_db_writes, 1);
     CHECK_INT(fake_db_last[0], 200);
+    CHECK_INT(fake_db_last[2], 0);
     CHECK_INT(ep_mark_get(200), 0);
     ep_mark_set(200, true);             /* and again once written */
     drain();
-    CHECK_INT(fake_db_writes, 6);
+    CHECK_INT(fake_db_writes, 2);
+    CHECK_INT(fake_db_last[2], 1);
 
     CASE("the queue partly taken by others: only what fits");
-    fake_db_queued = FAKE_DB_QUEUE - 4;
+    fake_db_queued = FAKE_DB_QUEUE - 1;
     ep_mark_set(300, true);
     ep_mark_set(301, true);
     CHECK(ep_marks_step());
-    CHECK_INT(fake_db_writes, 3);
+    CHECK_INT(fake_db_writes, 1);
     CHECK_INT(fake_db_waits, 0);
     drain();
 
@@ -94,22 +96,22 @@ static void run(void)
     ep_mark_drop(400);
     CHECK_INT(ep_mark_get(400), -1);
     drain();
-    CHECK_INT(fake_db_writes, 3);
+    CHECK_INT(fake_db_writes, 1);
     CHECK_INT(fake_db_last[0], 400);
     CHECK_INT(ep_mark_get(400), -1);
     ep_mark_set(400, true);             /* marked again: it shows again */
     CHECK_INT(ep_mark_get(400), 1);
     drain();
-    CHECK_INT(fake_db_writes, 6);
+    CHECK_INT(fake_db_writes, 2);
     ep_mark_drop(400);                  /* written already: nothing more leaves */
     CHECK(!ep_marks_step());
-    CHECK_INT(fake_db_writes, 6);
+    CHECK_INT(fake_db_writes, 2);
 
     CASE("the disk or the power going: all of them, none waiting on the database's thread");
     for (int i = 0; i < 40; i++)
         ep_mark_set(500 + i, true);
     ep_marks_flush();
-    CHECK_INT(fake_db_writes, 120);
+    CHECK_INT(fake_db_writes, 40);
     CHECK_INT(fake_db_waits, 0);        /* it may be gone: a host has the cable */
     CHECK(!ep_marks_step());
 
@@ -118,18 +120,18 @@ static void run(void)
     for (int i = 0; i < 40; i++)
         ep_mark_set(600 + i, true);
     ep_marks_flush();
-    CHECK_INT(fake_db_writes, 30);
+    CHECK_INT(fake_db_writes, 31);
     CHECK_INT(fake_db_waits, 0);
     CHECK(ep_marks_step());
     fake_db_commit = false;
     drain();
-    CHECK_INT(fake_db_writes, 120);
+    CHECK_INT(fake_db_writes, 40);
 
     CASE("more marks than are kept: the oldest written, none lost");
     for (int i = 0; i < 600; i++)
         ep_mark_set(1000 + i, true);
     drain();
-    CHECK_INT(fake_db_writes, 1800);
+    CHECK_INT(fake_db_writes, 600);
     CHECK_INT(ep_mark_get(1599), 1);
 }
 

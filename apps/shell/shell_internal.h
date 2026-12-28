@@ -189,6 +189,7 @@ int vol_vis(void);          /* how far it shows, 0..256 */
 extern struct item root_items[ROOT_N];  /* the browser's first level */
 extern const char *soon_ctx, *soon_count;   /* what an empty page says */
 extern bool soon_db;        /* the list waits on the database */
+extern bool soon_ram;       /* on its copy in RAM alone */
 
 
 /* level 1's more: a playlist's tracks, Add Tracks' picks with them */

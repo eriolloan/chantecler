@@ -101,6 +101,8 @@ void sound_log(int fd);
 /* the covers' waits, and the column loads the database made wait */
 extern unsigned long aw_max[2];
 extern int aw_late, db_defers;
+extern int ram_waits;
+extern unsigned long ram_wait_max;
 /* the covers, the grid, the database and the list loads, all at once */
 void art_log(int fd);
 

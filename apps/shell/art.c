@@ -2070,8 +2070,9 @@ void art_log(int fd)
                  ts->deleted_lookups,
                  ts->unready_count, unready[ts->unready_why], ts->unready_tag,
                  ts->unready_rc, ts->ready ? "yes" : "no");
-    fdprintf(fd, "database: %d column loads deferred while it worked\n",
-                 db_defers);
+    fdprintf(fd, "database: %d column loads deferred while it worked; "
+                 "%d section lists waited for the RAM copy, %lu ms at most\n",
+                 db_defers, ram_waits, ram_wait_max / 1000);
     static const char *const rams[] = {
         "none tried", "loaded", "no memory", "read failed" };
     /* the block is the last one given, kept or not since: what it left

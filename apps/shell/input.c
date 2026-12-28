@@ -47,6 +47,7 @@
 #include "shell/eq.h"
 #include "shell/grid.h"
 #include "shell/home.h"
+#include "shell/drive.h"
 #include "shell/input.h"
 #include "shell/keyboard.h"
 #include "shell/langs.h"
@@ -1387,17 +1388,37 @@ void home_refresh(void)
     }
 }
 
+/* the section's list would walk every file of the database on the disk,
+   in the press that opens it, while its copy in RAM is on its way (the
+   first seconds after boot: 367 ms on device, against 44 on the copy).
+   It waits for the copy, as home's own walks do. */
+bool section_waits(int e)
+{
+    return fw_cold(e == H_PODCASTS ? FW_EP : FW_BOOK) && ram_coming();
+}
+
 /* Podcasts' or Audiobooks' list in c, or what stands in for it: the
-   database at work (the list opens once it is done), or none there */
+   database at work or its copy in RAM on its way (the list opens once
+   it is there), or none there */
 void section_list(struct column *c, int e)
 {
+    static unsigned long wait_t0;
+    bool waits = section_waits(e);
+    if (soon_ram && !waits)
+        ram_wait_max = MAX(ram_wait_max, NOW_US() - wait_t0);
+    if (waits && !soon_ram)
+    {
+        ram_waits++;
+        wait_t0 = NOW_US();
+    }
+    soon_ram = waits;
     c->kind = e == H_PODCASTS ? K_SHOWS : K_BOOKS;
     soon_db = false;
-    if (load_column(c))
+    if (!waits && load_column(c))
         return;
     reset_column(c, 0);
     c->kind = K_SOON;
-    if (db_pending())
+    if (waits || db_pending())
     {
         soon_db = true;
         soon_ctx = e == H_PODCASTS ? "All shows" : "All books";
@@ -1444,7 +1465,7 @@ static void home_select(void)
         return;
     struct column *c = &cols[0];
     reset_column(c, 0);
-    soon_db = false;
+    soon_db = soon_ram = false;
     psel.on = false;
     if (addt.on)
     {

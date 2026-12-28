@@ -263,6 +263,9 @@ long tagcache_increase_serial(void);
 bool tagcache_import_changelog(void);
 bool tagcache_create_changelog(struct tagcache_search *tcs);
 void tagcache_update_numeric(int idx_id, int tag, long data);
+/* An entry marked played or not by hand: its play count 1 or 0 and its
+ * resume point cleared, in one queued command and one write of the entry. */
+void tagcache_mark_played(int idx_id, bool played);
 /* Room for n more of those without waiting on the queue's flush; none,
  * and the flush is asked for now rather than at the disk's next idle. */
 bool tagcache_commands_room(int n);

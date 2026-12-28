@@ -53,6 +53,37 @@ Le champ **Portée** dit à qui la modification profite :
   lue : aucune passe au-dessus de 100 ms, 24,5 ms pour l'image la plus
   tardive des deux transitions qui portent le marquage ; les 159
   écritures sont dans l'index relu sur le disque.
+- **Une commande par marque** : compteur de lecture et point de reprise
+  partent dans une seule commande et une seule écriture de l'entrée
+  (`tagcache_mark_played`). Trois écritures laissaient, sous une
+  réinitialisation tombée entre deux, un épisode lu avec son point de
+  reprise ; et la file de la base tient 31 marques au lieu de 10.
+
+### Podcasts ouvert dans les secondes du démarrage gelait 367 ms
+- **Portée** : interface. `apps/shell/input.c`, `apps/shell/shell.c`,
+  `apps/shell/stats.c`.
+- **Constat** : relevé du 28/12, à `up=3s`, 375 ms dans le traitement
+  du bouton qui ouvre Podcasts (`shows 366.9`). La même liste coûte
+  44 ms sur un autre relevé, 3 ms quand le parcours de l'accueil l'a
+  précédée.
+- **Cause** : la liste parcourt tous les fichiers de la base dans la
+  pression qui l'ouvre. Tant que la copie en RAM de la base n'est pas
+  chargée, ce parcours lit le disque, en concurrence avec le démarrage.
+  Que la copie ait manqué à cet instant n'est pas mesuré : c'est
+  l'écart entre 367 et 44 ms qui le fait penser.
+- **Correction** : copie en route (`ram_coming()`), la section ouvre
+  sur son en-tête seul et sa liste arrive quand la copie est là
+  (`section_waits`, le même relais que pour une base en cours de mise
+  à jour). Audiobooks suit la même règle. La liste s'ouvre dès que la
+  copie est là, sans attendre la fin de la mise à jour du démarrage :
+  un premier essai héritait de cette attente-là, 2 s d'en-tête vide
+  sur l'appareil. La ligne d'un gel dit maintenant si la base était sur
+  le disque, et le relevé compte ces attentes et la plus longue.
+- **Résultat** : au simulateur, copie retenue neuf secondes : en-tête
+  seul, puis la liste d'elle-même ; les touches pendant l'attente ne
+  cassent rien. Sur l'appareil, Podcasts ouvert dès l'accueil : aucun
+  gel, une attente de 924 ms dont 403 sous le vol d'entrée, puis la
+  liste chargée en 43,5 ms pendant la mise à jour de la base.
 
 ### La molette ne perd plus de crans
 - **Portée** : interface et pilote. `apps/shell/shell.c`,

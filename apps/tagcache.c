@@ -304,6 +304,7 @@ enum tagcache_queue {
     /* Internal tagcache command queue. */
     CMD_UPDATE_MASTER_HEADER,
     CMD_UPDATE_NUMERIC,
+    CMD_MARK_PLAYED,    /* play count as given, resume point cleared: one write */
 };
 
 struct tagcache_command_entry {
@@ -3945,6 +3946,23 @@ static bool modify_numeric_entry(int masterfd, int idx_id, int tag, long data)
     return write_index(masterfd, idx_id, &idx);
 }
 
+/* A mark's three fields in the entry's one write: a reset between three
+ * writes left an episode played with its resume point still there. */
+static bool mark_played_entry(int masterfd, int idx_id, long playcount)
+{
+    struct index_entry idx;
+
+    if (!tc_stat.ready || !get_index(masterfd, idx_id, &idx, false))
+        return false;
+
+    idx.tag_seek[tag_playcount] = playcount;
+    idx.tag_seek[tag_lastelapsed] = 0;
+    idx.tag_seek[tag_lastoffset] = 0;
+    idx.flag |= FLAG_DIRTYNUM;
+
+    return write_index(masterfd, idx_id, &idx);
+}
+
 static bool command_queue_is_full(void)
 {
     int next;
@@ -3994,6 +4012,11 @@ static void command_queue_sync_callback(void)
             case CMD_UPDATE_NUMERIC:
             {
                 modify_numeric_entry(masterfd, ce->idx_id, ce->tag, ce->data);
+                break;
+            }
+            case CMD_MARK_PLAYED:
+            {
+                mark_played_entry(masterfd, ce->idx_id, ce->data);
                 break;
             }
         }
@@ -4112,14 +4135,14 @@ long tagcache_increase_serial(void)
     return old;
 }
 
-void tagcache_update_numeric(int idx_id, int tag, long data)
+/* The queued write reaches the index only when the storage reports
+   idle, minutes late on a busy drive: a track played moments ago is
+   missing from anything ranked by play data (Recent on the device).
+   Searches read the RAM copy: patch it now, the disk write keeps
+   its own pace. write_index applies the same value again later. */
+static void ram_numeric(int idx_id, int tag, long data)
 {
 #ifdef HAVE_TC_RAMCACHE
-    /* The queued write reaches the index only when the storage reports
-       idle, minutes late on a busy drive: a track played moments ago is
-       missing from anything ranked by play data (Recent on the device).
-       Searches read the RAM copy: patch it now, the disk write keeps
-       its own pace. write_index applies the same value again later. */
     struct ramcache_header *hdr = tcramcache.hdr;
     if (tc_stat.ramcache && hdr && TAGCACHE_IS_NUMERIC(tag)
         && idx_id >= 0 && idx_id < current_tcmh.tch.entry_count)
@@ -4128,8 +4151,23 @@ void tagcache_update_numeric(int idx_id, int tag, long data)
         idx_ram->tag_seek[tag] = data;
         idx_ram->flag |= FLAG_DIRTYNUM;
     }
+#else
+    (void)idx_id; (void)tag; (void)data;
 #endif /* HAVE_TC_RAMCACHE */
+}
+
+void tagcache_update_numeric(int idx_id, int tag, long data)
+{
+    ram_numeric(idx_id, tag, data);
     queue_command(CMD_UPDATE_NUMERIC, idx_id, tag, data);
+}
+
+void tagcache_mark_played(int idx_id, bool played)
+{
+    ram_numeric(idx_id, tag_playcount, played);
+    ram_numeric(idx_id, tag_lastelapsed, 0);
+    ram_numeric(idx_id, tag_lastoffset, 0);
+    queue_command(CMD_MARK_PLAYED, idx_id, 0, played);
 }
 #endif /* !__PCTOOL__ */
 

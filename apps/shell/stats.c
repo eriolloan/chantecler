@@ -164,6 +164,8 @@ void loads_log(int fd)
 }
 
 int db_defers;              /* column loads the database made wait */
+int ram_waits;              /* section lists that waited for its copy in RAM */
+unsigned long ram_wait_max; /* the longest, us */
 /* the drive woken, for the loop [DW_LOOP - 1] and for the user */
 int disk_wakes[2];
 
@@ -228,6 +230,7 @@ static struct wd {
                                    copy, an enter's is rewritten by the next */
     int view, audio;
     bool np, tk, disk, dec;
+    bool db_disk;               /* the database's copy in RAM was not there */
     unsigned long buf_kb;
     struct seg s;               /* the pass cut up; input = handle + steps */
     unsigned long handle_us;    /* the buttons handled, alone */
@@ -514,6 +517,7 @@ void wd_note(unsigned long work_us, unsigned long handle_us,
     w->np = np;
     w->tk = tk;
     w->disk = storage_disk_is_active();
+    w->db_disk = !tagcache_is_in_ram();
     w->woke = !w->disk || wd_disk0 ? 0
               : disk_wakes[0] + disk_wakes[1] != wd_wakes0 ? 2 : 1;
     w->dec = art_decoding;
@@ -652,13 +656,14 @@ void write_log(void)
         struct wd *w = &wds[i];
         if (!w->work_us)
             continue;
-        fdprintf(fd, "up=%lus %lu.%lu ms after \"%s\", view %d%s%s, audio %x, buffer %lu MB%s%s\n",
+        fdprintf(fd, "up=%lus %lu.%lu ms after \"%s\", view %d%s%s, audio %x, buffer %lu MB%s%s%s\n",
                      w->up_s, MS(w->work_us), w->what, w->view,
                      w->np ? ", NP" : "", w->tk ? ", transition" : "",
                      w->audio, w->buf_kb / 1024,
                      w->woke == 2 ? ", drive woken by the loader during the pass"
                      : w->woke ? ", drive woken by the pass" : w->disk ? ", drive on" : "",
-                     w->dec ? ", decoding" : "");
+                     w->dec ? ", decoding" : "",
+                     w->db_disk ? ", database on the disk" : "");
         fdprintf(fd, "    handle %lu.%lu, steps %lu.%lu, update %lu.%lu, clock %lu.%lu, draw %lu.%lu, lcd %lu.%lu, after %lu.%lu",
                      MS(w->handle_us), MS(w->s.input - w->handle_us),
                      MS(w->s.update), MS(w->s.clock),

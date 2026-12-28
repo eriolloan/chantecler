@@ -229,6 +229,11 @@ void tagcache_commands_write(void)
     fake_db_writeouts++;
 }
 
+void tagcache_mark_played(int idx_id, bool played)
+{
+    tagcache_update_numeric(idx_id, tag_playcount, played);
+}
+
 struct tagcache_stat *tagcache_get_stat(void)
 {
     static struct tagcache_stat st;

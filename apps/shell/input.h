@@ -47,6 +47,7 @@ void handle(long btn);
 
 /* what a press ends up doing, called from the loop and from each other */
 void section_list(struct column *c, int e);     /* a home entry's level 0 */
+bool section_waits(int e);      /* its list waits for the database's copy in RAM */
 void home_refresh(void);            /* home's rows, counts and panels again */
 void recent_sync(void);             /* Music > Recent, from the playing track */
 void np_toggle(bool open);          /* Now Playing in or out */

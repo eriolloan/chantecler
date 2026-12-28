@@ -159,6 +159,7 @@ int n_playlists;
 char pod_art_path[MAX_PATH];     /* an episode of the show listed */
 const char *soon_ctx, *soon_count;   /* what an empty page says */
 bool soon_db;    /* Podcasts' or Audiobooks' list waits on the database */
+bool soon_ram;   /* on its copy in RAM alone: the update under way is not waited for */
 
 void *arena_items(struct arena *a, size_t n)
 {
@@ -1393,7 +1394,8 @@ static bool db_watch(unsigned long now)
                 changed = true;
             }
     }
-    if (soon_db && depth == 0 && cols[0].kind == K_SOON && !db_pending())
+    if (soon_db && depth == 0 && cols[0].kind == K_SOON
+        && !section_waits(ui.section) && (soon_ram || !db_pending()))
     {
         reset_column(&cols[0], 0);
         section_list(&cols[0], ui.section);

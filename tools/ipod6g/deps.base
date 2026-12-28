@@ -56,6 +56,7 @@ edge input art
 edge input chrome
 edge input clock
 edge input diskuse
+edge input drive
 edge input eq
 edge input home
 edge input keyboard
@@ -348,6 +349,7 @@ export input np_toggle
 export input qs_eq
 export input qs_page_go
 export input section_list
+export input section_waits
 export input seek_apply
 export input seek_wheel
 export input seek_wind
@@ -642,6 +644,7 @@ export shell shell_up
 export shell soon_count
 export shell soon_ctx
 export shell soon_db
+export shell soon_ram
 export shell start_level
 export shell thumbs_in
 export shell ui
@@ -674,6 +677,8 @@ export stats node_worst_kind
 export stats node_worst_us
 export stats pending_what
 export stats queue_stat
+export stats ram_wait_max
+export stats ram_waits
 export stats resume_us
 export stats seg_cur
 export stats seg_prev

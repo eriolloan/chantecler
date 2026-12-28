@@ -23,15 +23,15 @@
    database takes a write when the disk next idles, and read back before
    that it gives the old state.
    A mark's writes are owed first and leave with the main loop
-   (ep_marks_step): three a mark fill the database's queue in ten, and
-   the eleventh waited on its flush with the button that asked. */
+   (ep_marks_step): the database's queue takes 31, and the next waited
+   on its flush with the button that asked. */
 
 #include "plugin.h"
 #include "tagcache.h"
 #include "shell/marks.h"
 
 #define EP_MARKS 512    /* a book's files, a show's episodes, all at once */
-#define EP_WRITES 3     /* database writes a mark makes */
+#define EP_WRITES 1     /* queued commands a mark makes */
 /* gone: dropped with its write still owed, kept for that alone */
 static struct { int idx; bool played, owed, gone; } ep_marks[EP_MARKS];
 static int ep_nmarks;
@@ -50,9 +50,7 @@ static void ep_mark_write(int m)
     int idx = ep_marks[m].idx;
     ep_marks[m].owed = false;
     ep_owed--;
-    tagcache_update_numeric(idx, tag_playcount, ep_marks[m].played);
-    tagcache_update_numeric(idx, tag_lastelapsed, 0);
-    tagcache_update_numeric(idx, tag_lastoffset, 0);
+    tagcache_mark_played(idx, ep_marks[m].played);
     if (ep_marks[m].gone)
     {
         ep_marks[m].gone = false;
