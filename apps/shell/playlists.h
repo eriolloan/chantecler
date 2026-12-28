@@ -101,8 +101,9 @@ void lift_step(int dir);
 void lift_drop(bool keep);
 
 /* ---------- reading a playlist file ---------- */
-/* a playlist read line by line, buffered */
-struct plreader { int fd, n, at; bool first; char buf[512]; };
+/* a playlist read line by line, through the one buffer the readers share
+   (playlists.c): the interface's thread reads one file at a time */
+struct plreader { int fd, n, at; bool first; };
 void pl_open(struct plreader *r, int fd);
 bool pl_line(struct plreader *r, char *line, int size);
 /* a path as a row shows it: the name, no folder, no extension */

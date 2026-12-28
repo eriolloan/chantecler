@@ -302,6 +302,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   disque allumé, 790 ms disque éteint), les chapitres d'un livre d'un
   seul fichier à sa première ouverture (non mesuré). La ligne `list
   loads` du journal les suit.
+  *28/12 : la cause du prix n'était pas le disque mais la taille des
+  lectures — 512 octets, donc une commande disque par secteur, 1,6 ms
+  pièce d'après le journal. Un tampon de 16 Ko partagé par les lecteurs
+  (`PL_BUF`) les remplace. À confirmer sur l'appareil ; les chapitres
+  d'un livre, eux, ne sont pas touchés.*
 - ~~**Lancer un morceau disque éteint** (23/12) : SELECT sur une piste
   comme premier geste gèle 0,50, 0,53 et 1,08 s. Déduit du code : l'arrêt
   avec son fondu, puis la création de la file, qui écrit sur le disque

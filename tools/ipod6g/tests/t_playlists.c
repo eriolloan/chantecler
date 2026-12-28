@@ -512,6 +512,44 @@ static void t_told(void)
     CHECK_INT(fake_toast.kind, TK_ERROR);
 }
 
+/* ---------- what reading one costs ---------- */
+/* On the device every read is a drive command, 1.6 ms of whatever press
+   asked for it: read 512 bytes at a time, a playlist cost one command a
+   sector -- 412 ms to open a file of a couple thousand tracks, measured.
+   Whole sectors go straight into the buffer given, so the size of the
+   reads is the whole of the fix, and it is pinned here. */
+static void t_reads(void)
+{
+    static char big[256 * 1024];
+    int at = 0;
+    for (int i = 0; i < 2000; i++)
+        at += sprintf(big + at, "/Music/Some Artist/Some Album/%02d a track.mp3\n", i % 100);
+    const char *path = fake_file("big.m3u8", big);
+    int most = 4 + at / 8192;       /* half the block, to leave it room */
+
+    CASE("counting a long playlist's tracks reads it in blocks, not in sectors");
+    int32_t size = 0;
+    int fd = open(path, O_RDONLY);
+    CHECK(fd >= 0);
+    fake_reads = 0;
+    int n = pl_scan(fd, &size);
+    int reads = fake_reads;
+    close(fd);
+    CHECK_INT(n, 2000);
+    CHECK_INT(size, at);
+    CHECK(reads <= most);
+
+    CASE("reading it line by line costs as few");
+    int dup = -1;
+    fake_reads = 0;
+    CHECK_INT(pl_append(path, 0, added_at, &dup), 0);
+    CHECK_INT(dup, 0);
+    CHECK(fake_reads <= most + 1);      /* the last byte, for its break */
+    int end = open(path, O_RDONLY);     /* nothing added, nothing appended */
+    CHECK_INT((int)lseek(end, 0, SEEK_END), at);
+    close(end);
+}
+
 static void run(void)
 {
     fake_dir();
@@ -523,6 +561,7 @@ static void run(void)
     t_names();
     t_append();
     t_told();
+    t_reads();
 }
 
 int main(void)

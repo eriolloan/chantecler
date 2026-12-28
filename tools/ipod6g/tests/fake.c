@@ -73,7 +73,15 @@ int open(const char *path, int flag, ...)
 }
 
 int close(int fd) { return host_close(fd); }
-ssize_t read(int fd, void *buf, size_t n) { return host_read(fd, buf, n); }
+
+/* how many reads the code under test asked for: on the device each one
+   that crosses a sector is a drive command, 1.6 ms of a button press */
+int fake_reads;
+ssize_t read(int fd, void *buf, size_t n)
+{
+    fake_reads++;
+    return host_read(fd, buf, n);
+}
 ssize_t write(int fd, const void *buf, size_t n) { return host_write(fd, buf, n); }
 off_t lseek(int fd, off_t off, int whence) { return host_lseek(fd, off, whence); }
 int remove(const char *path) { return host_remove(path); }

@@ -1255,6 +1255,36 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Une playlist se lit par blocs, plus secteur par secteur
+- **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`,
+  `apps/shell/shell.c`, `tools/ipod6g/tests/{fake.c,fake.h,t_playlists.c}`.
+- **Le gel** : ouvrir une playlist gelait l'appui **412 ms** (relevé du
+  28/12, `handle 412.4` = `playlist tracks 412.2`) ; la liste des
+  playlists, 135 ms. C'était le dernier gel d'appui du journal.
+- **La cause, lue puis chiffrée** : les trois lecteurs de playlists
+  (`pl_line`, `pl_scan`, `pl_copy`) lisaient par **512 octets**, soit
+  un secteur, soit **une commande disque** — et le journal du même
+  relevé dit ce qu'une commande coûte : *drive commands: 12 961, 1.6 ms
+  each on average*. La playlist en cause fait 3 017 titres, quelque
+  200 Ko : 390 commandes, 410 ms. Les chiffres se recoupent.
+- **La correction** : un seul tampon de 16 Ko, partagé par les
+  lecteurs, aligné pour le DMA. `readwrite()` du cœur
+  (`firmware/common/file.c`) écrit les secteurs entiers directement
+  dans le tampon fourni : une commande en porte trente-deux au lieu
+  d'une. Attendu, à confirmer sur l'appareil : 412 → une vingtaine de
+  ms, 135 → une dizaine.
+- **Ce que le tampon partagé suppose** : le thread de l'interface est
+  seul à lire, et jamais deux fichiers à la fois. Vérifié site par
+  site (`pl_order` finit avant que `pl_rows` n'ouvre le sien,
+  `pl_scan` avant que `pl_copy` ne commence) et écrit au-dessus du
+  tampon. Les six `struct plreader` redeviennent des variables de
+  pile : seul leur tampon les forçait à être statiques.
+- **Deux cas de test tiennent le gain** : une playlist de 2 000 titres
+  comptée, puis lue ligne à ligne, demande moins d'une lecture par
+  8 Ko. Les deux virent au rouge quand le bloc revient à 512 octets
+  (essayé). C'est la seule mesure que l'ordinateur peut rendre : le
+  nombre de lectures, pas leur prix.
+
 ### Les playlists se testent sur l'ordinateur
 - **Portée** : outillage et mesure. `tools/ipod6g/tests/run.sh`,
   `tools/ipod6g/tests/fake.c`, `tools/ipod6g/tests/fake.h`,

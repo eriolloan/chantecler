@@ -62,6 +62,19 @@ bool is_playlist(const char *name)
     return ext && (!rb->strcasecmp(ext, ".m3u") || !rb->strcasecmp(ext, ".m3u8"));
 }
 
+/* Every read of a playlist goes through this one buffer, and its size is
+   a bill the drive sends: a read of 512 bytes is one drive command, 1.6
+   ms on the device, so a file of a couple thousand tracks took hundreds
+   of them -- 412 ms held in the press that opened it, measured. Whole
+   sectors go straight into the buffer given (firmware/common/file.c), so
+   one command now carries thirty-two of them.
+
+   The interface's thread is its only user, as it is of the loaders'
+   scratch: no two of these read at once -- pl_order finishes before
+   pl_rows opens a file, pl_scan before pl_copy starts. */
+#define PL_BUF  (16 * 1024)
+static char pl_buf[PL_BUF] STORAGE_ALIGN_ATTR;
+
 /* a playlist's lines as the core indexes them: '\n' and '\r' both end
    one, empty ones are none, the UTF-8 BOM is skipped. Long lines are cut. */
 
@@ -79,12 +92,12 @@ bool pl_line(struct plreader *r, char *line, int size)
     {
         if (r->at >= r->n)
         {
-            r->n = rb->read(r->fd, r->buf, sizeof(r->buf));
+            r->n = rb->read(r->fd, pl_buf, PL_BUF);
             r->at = 0;
             if (r->n <= 0)
                 break;
         }
-        char ch = r->buf[r->at++];
+        char ch = pl_buf[r->at++];
         if (ch == '\n' || ch == '\r')
         {
             if (len)
@@ -289,7 +302,7 @@ static int cmp_plorder(const void *a, const void *b)
 /* the rows in the order kept, by name without one */
 static void pl_order(struct column *c)
 {
-    static struct plreader r;
+    struct plreader r;
     for (int i = 0; i < c->count; i++)
         c->items[i].sort = PL_UNLISTED;
     int fd = rb->open(PL_ORDER, O_RDONLY);
@@ -362,7 +375,7 @@ bool load_playlists(struct column *c)
    '.' + ext. */
 bool pl_rows(struct column *c)
 {
-    static struct plreader r;
+    struct plreader r;
     struct arena *a = c->ar;
     a->items_used = a->str_used = 0;
     c->items = (struct item *)(void *)a->base;
@@ -560,7 +573,7 @@ const char *pl_pretty(struct arena *a, const char *file)
    names them, the file's name standing in for the others */
 bool load_pltracks(struct column *c)
 {
-    static struct plreader r;
+    struct plreader r;
     struct arena *a = c->ar;
     a->items_used = a->str_used = 0;
     c->items = (struct item *)(void *)a->base;
@@ -781,7 +794,7 @@ int pick_n(void) { return pick.file ? 1 : pick.t.count; }
    many went in, -1 when the file can't be written. */
 int pl_append(const char *path, int n, const char *(*get)(int), int *dup)
 {
-    static struct plreader r;
+    struct plreader r;
     char dir[MAX_PATH], ch = '\n';
     int have = 0, added = 0;
     *dup = 0;
@@ -859,7 +872,7 @@ void psel_end(void)
 /* a playlist's tracks, their paths alone, in t's memory */
 bool pl_paths(const char *path, struct column *t)
 {
-    static struct plreader r;
+    struct plreader r;
     struct arena *a = t->ar;
     char dir[MAX_PATH];
     a->items_used = a->str_used = 0;
@@ -1099,18 +1112,17 @@ void pl_scan_end(struct plscan *s, int32_t at)
 
 int pl_scan(int fd, int32_t *size)
 {
-    static char buf[512];
     struct plscan s = { .run = -1 };
     int32_t pos = 0;
     int got;
-    if (rb->read(fd, buf, 3) == 3 && !rb->memcmp(buf, "\xef\xbb\xbf", 3))
+    if (rb->read(fd, pl_buf, 3) == 3 && !rb->memcmp(pl_buf, "\xef\xbb\xbf", 3))
         pos = 3;
     if (rb->lseek(fd, pos, SEEK_SET) != pos)
         return -1;
-    while ((got = rb->read(fd, buf, sizeof(buf))) > 0)
+    while ((got = rb->read(fd, pl_buf, PL_BUF)) > 0)
         for (int i = 0; i < got; i++, pos++)
         {
-            char ch = buf[i];
+            char ch = pl_buf[i];
             if (ch == '\n' || ch == '\r')
             {
                 if (s.in)
@@ -1138,16 +1150,15 @@ int pl_scan(int fd, int32_t *size)
 
 bool pl_copy(int in, int out, int32_t from, int32_t to, bool nl)
 {
-    static char buf[512];
     char last = '\n';
     if (rb->lseek(in, from, SEEK_SET) != from)
         return false;
     while (from < to)
     {
-        int n = rb->read(in, buf, MIN((int32_t)sizeof(buf), to - from));
-        if (n <= 0 || rb->write(out, buf, n) != n)
+        int n = rb->read(in, pl_buf, MIN((int32_t)PL_BUF, to - from));
+        if (n <= 0 || rb->write(out, pl_buf, n) != n)
             return false;
-        last = buf[n - 1];
+        last = pl_buf[n - 1];
         from += n;
     }
     return !nl || last == '\n' || last == '\r' || rb->write(out, "\n", 1) == 1;

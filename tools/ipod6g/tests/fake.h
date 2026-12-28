@@ -39,7 +39,7 @@ void fake_arena_reset(void);
 
 /* ---------- saying what passed ---------- */
 
-extern int fake_fails, fake_cases;
+extern int fake_fails, fake_cases, fake_reads;
 extern const char *fake_case;
 
 #define CASE(name)  do { \

@@ -608,7 +608,7 @@ static bool pq_second(char *path2, const char *path, const char *t)
 /* a queue kept without its second cover: from its control file's tracks */
 static void pq_second_from_file(struct pqinfo *q)
 {
-    static struct plreader r;
+    struct plreader r;
     char line[MAX_PATH + 16];
     int fd = rb->open(PQ_FILE, O_RDONLY);
     if (fd < 0)
