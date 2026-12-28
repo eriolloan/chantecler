@@ -1255,6 +1255,25 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Ce que l'appui ne fait plus : hacher trois mille chemins, lire octet par octet
+- **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`,
+  `tools/ipod6g/tests/fake.c`.
+- **D'où vient ce qui restait** : une fois la base sortie de l'appui,
+  le journal donnait `file 191,5 ms` pour 3 017 titres. Profilé sur
+  l'ordinateur avec le harnais (les proportions valent, pas les ms) :
+  la découpe en lignes, la résolution des chemins, le nom de secours,
+  et **le hachage des 3 017 chemins**, qui ne sert qu'à la passe de
+  nommage.
+- **Le hachage part avec la passe qu'il sert** : `plf` le fait par
+  tranches d'une image, comme il balaie par tranches, et se sert des
+  rangées elles-mêmes plutôt que d'une table remplie au chargement.
+  Les titres à l'écran, eux, sont déjà posés un par un. ~40 ms de
+  moins dans l'appui.
+- **La découpe en lignes marche par mots** (`memchr`) là où elle
+  marchait octet par octet : 830 → 265 µs sur 181 Ko au banc. Un bloc
+  sans `\n` n'est cherché qu'une fois et non à chaque ligne, sans quoi
+  un fichier écrit avec `\r` seul se lirait en temps carré.
+
 ### Ouvrir une playlist : la base quitte l'appui, la liste ne s'efface plus
 - **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`,
   `apps/shell/shell.c`, `apps/shell/shell_internal.h`,

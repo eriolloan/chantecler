@@ -36,6 +36,10 @@
 #include "shell/playlists.h"
 #include "shell/keyboard.h"
 
+/* the host's string.h makes memchr a _Generic macro, which rb->memchr
+   then runs into: the table's member is wanted here, not the macro */
+#undef memchr
+
 /* ---------- playlists ---------- */
 /* the .m3u/.m3u8 files of the core's playlist catalog. A playlist's rows
    are its lines as the core counts them, so that row n plays track n of
@@ -94,6 +98,7 @@ bool pl_line(struct plreader *r, char *line, int size)
         {
             r->n = rb->read(r->fd, pl_buf, PL_BUF);
             r->at = 0;
+            r->no_nl = false;
             if (r->n <= 0)
                 break;
         }
@@ -108,10 +113,17 @@ bool pl_line(struct plreader *r, char *line, int size)
             left -= i;
             if (!left)
                 continue;
-            i = 0;
         }
-        while (i < left && from[i] != '\n' && from[i] != '\r')
-            i++;
+        /* where the line ends: memchr walks words where a loop walked
+           bytes. A block without a '\n' is searched for one once, not
+           once a line, or a file written with '\r' alone would be read
+           in squares. */
+        const char *nl = r->no_nl ? NULL : rb->memchr(from, '\n', left);
+        if (!nl)
+            r->no_nl = true;
+        int seg = nl ? (int)(nl - from) : left;
+        const char *cr = rb->memchr(from, '\r', seg);
+        i = cr ? (int)(cr - from) : seg;
         int take = MIN(i, size - 1 - len);      /* a long line is cut, not kept */
         if (take > 0)
         {
@@ -119,7 +131,7 @@ bool pl_line(struct plreader *r, char *line, int size)
             len += take;
         }
         r->at += i;
-        if (i < left)   /* the break is in this block: the line ends here */
+        if (cr || nl)   /* the break is in this block: the line ends here */
         {
             r->at++;
             break;
@@ -549,6 +561,27 @@ bool plf_step(unsigned long budget_us)
     if (!plf.on)
         return false;
     unsigned long t0 = NOW_US();
+    if (plf.hashing)
+    {
+        const struct column *c = plf.c;
+        while (plf.hashed < c->count && plf.hashed < PL_TRACKS)
+        {
+            const struct item *it = &c->items[plf.hashed++];
+            if (it->file)
+                plf_hs[plf.n++] = (struct plhash){ path_hash(db_rel(it->file)), it->idx };
+            if (!(plf.hashed & 63) && NOW_US() - t0 >= budget_us)
+                return false;
+        }
+        rb->qsort(plf_hs, plf.n, sizeof(plf_hs[0]), cmp_plhash);
+        plf.left = plf.n;
+        plf.hashing = false;
+        if (!plf.n)
+        {
+            plf_stop();
+            return false;
+        }
+        return false;       /* the scan starts on the next slice */
+    }
     if (!plf.searching && !(plf.searching = rb->tagcache_search(&plf.tcs, tag_filename)))
     {
         plf_stop();
@@ -605,29 +638,26 @@ const char *pl_pretty(struct arena *a, const char *file)
    list must not open under file names */
 #define PL_NAME_NOW 24
 
-/* the pass that names the rest, armed on the hashes in pl_hs */
-static void plf_arm(struct column *c, int n)
+/* The pass that names the rest reads the rows themselves, and hashes
+   them a slice a frame like it scans a slice a frame: hashing three
+   thousand paths is 40 ms, which has no business in a button press when
+   the rows on screen are named one by one anyway. */
+void plf_start(struct column *c)
 {
-    rb->memcpy(plf_hs, pl_hs, n * sizeof(pl_hs[0]));
-    rb->qsort(plf_hs, n, sizeof(plf_hs[0]), cmp_plhash);
     plf.c = c;
-    plf.n = plf.left = n;
-    plf.on = true;
+    plf.n = plf.left = 0;
+    plf.hashed = 0;
+    plf.hashing = plf.on = true;
 }
 
 /* the titles a list was owed while the database's copy was out: its rows
    are there and stay where they are, their names alone were missing, so
-   it is not read again -- the hashes are taken from the rows. */
+   it is not read again */
 void pl_name_late(struct column *c)
 {
-    int n = 0;
-    for (int i = 0; i < c->count && i < PL_TRACKS; i++)
-        if (c->items[i].file)
-            pl_hs[n++] = (struct plhash){ path_hash(db_rel(c->items[i].file)),
-                                          c->items[i].idx };
-    if (!n)
+    if (!c->count)
         return;
-    plf_arm(c, n);
+    plf_start(c);
     pl_name_now(c, c->sel);
 }
 
@@ -683,7 +713,6 @@ bool load_pltracks(struct column *c)
         it->name = pl_pretty(a, it->file);
         it->key = dir_key(it->file);
         it->idx = c->count;     /* its place in the file, kept when moved */
-        pl_hs[c->count] = (struct plhash){ path_hash(db_rel(it->file)), c->count };
         c->count++;
     }
     int bytes = (int)rb->lseek(fd, 0, SEEK_CUR);
@@ -710,7 +739,7 @@ bool load_pltracks(struct column *c)
            cheap beside a pass -- and the pass that names the rest goes
            a slice a frame (plf_step), as it already did with the
            database off the disk. */
-        plf_arm(c, c->count);
+        plf_start(c);
         unsigned long t1 = NOW_US();
         pl_name_now(c, 0);
         unsigned long name_us = NOW_US() - t1, us = NOW_US() - t0;

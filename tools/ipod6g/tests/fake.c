@@ -216,6 +216,7 @@ static const struct plugin_api fake_api = {
     .strrchr = strrchr,
     .memcmp = memcmp,
     .memcpy = memcpy,
+    .memchr = memchr,
     .memmove = memmove,
     .memset = memset,
     .qsort = qsort,

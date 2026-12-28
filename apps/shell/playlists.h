@@ -50,12 +50,14 @@ int pl_count(void);
 struct plfind {
     struct column *c;
     struct tagcache_search tcs;
-    int n, left;
-    bool on, searching;
+    int n, left, hashed;
+    bool on, searching, hashing;
 };
 extern struct plfind plf;
 bool plf_step(unsigned long budget_us);
 void plf_stop(void);
+/* the pass started on c: it hashes c's rows, then names them */
+void plf_start(struct column *c);
 
 /* ---------- a path, hashed, against the database ---------- */
 /* a playlist's lines are paths; the database is searched once over all
@@ -116,7 +118,7 @@ void lift_drop(bool keep);
 /* ---------- reading a playlist file ---------- */
 /* a playlist read line by line, through the one buffer the readers share
    (playlists.c): the interface's thread reads one file at a time */
-struct plreader { int fd, n, at; bool first; };
+struct plreader { int fd, n, at; bool first, no_nl; };
 void pl_open(struct plreader *r, int fd);
 bool pl_line(struct plreader *r, char *line, int size);
 /* a path as a row shows it: the name, no folder, no extension */
