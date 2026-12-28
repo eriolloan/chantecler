@@ -84,6 +84,7 @@ void pl_dress(struct arena *a, struct item *it);
 /* c's titles, owed since the database's copy was out, asked for again */
 void pl_name_late(struct column *c);
 /* a line of a playlist, made absolute against its folder */
+const char *pl_keep(struct arena *a, const char *dir, char *line, char *scratch, int size);
 void pl_resolve(const char *dir, char *line, char *out, int size);
 /* a track's folder, keyed as its cover is */
 uint32_t dir_key(const char *path);

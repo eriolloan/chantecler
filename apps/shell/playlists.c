@@ -150,6 +150,38 @@ bool pl_line(struct plreader *r, char *line, int size)
     return len > 0;
 }
 
+/* Is the line already a path from the root, to be taken as it stands?
+   One pass asks what the loops of pl_resolve ask between them: a '\\' to
+   turn, a blank at the end, an empty, "." or ".." step. Nearly every
+   line of nearly every playlist is clean, and three thousand of them
+   are a button press, so the passes over each are what counts. */
+static bool pl_plain(const char *line)
+{
+    if (line[0] != '/')
+        return false;
+    const char *p = line;
+    for (; *p; p++)
+    {
+        if (*p == '\\')
+            return false;
+        if (*p == '/' && (p[1] == '/' || p[1] == '\0'
+                          || (p[1] == '.' && (p[2] == '/' || p[2] == '\0'
+                              || (p[2] == '.' && (p[3] == '/' || p[3] == '\0'))))))
+            return false;
+    }
+    return p == line || (p[-1] != ' ' && p[-1] != '\t');
+}
+
+/* the line resolved and put in the arena, with one copy where the line
+   is already a path from the root -- which is nearly every line */
+const char *pl_keep(struct arena *a, const char *dir, char *line, char *scratch, int size)
+{
+    if (pl_plain(line))
+        return arena_str(a, line);
+    pl_resolve(dir, line, scratch, size);
+    return arena_str(a, scratch);
+}
+
 /* a line as a path from the root, the way the core reads it: '\' made
    '/', trailing blanks and a drive dropped, relative to the playlist's
    folder; "." and ".." folded */
@@ -744,18 +776,19 @@ bool load_pltracks(struct column *c)
         if (tcs_buf[0] == '#')
             continue;
         tk = NOW_US();
-        pl_resolve(dir, tcs_buf, fn_buf, sizeof(fn_buf));
-        res_us += NOW_US() - tk;
         struct item *it = arena_items(a, 1);
-        if (!it)
-            break;
-        rb->memset(it, 0, sizeof(*it));
-        it->file = arena_str(a, fn_buf);
-        if (!it->file)
+        /* a line already a path from the root is kept as it stands: it
+           goes to the arena once, instead of through a buffer first */
+        const char *file = it ? pl_keep(a, dir, tcs_buf, fn_buf, sizeof(fn_buf)) : NULL;
+        if (!file)
         {
-            a->items_used -= sizeof(struct item);
+            if (it)
+                a->items_used -= sizeof(struct item);
             break;
         }
+        rb->memset(it, 0, sizeof(*it));
+        it->file = file;
+        res_us += NOW_US() - tk;
         /* Its file's own name, a pointer into the path just stored: no
            copy, no tidying up, nothing per track that the press pays
            for. The slice pass tidies it and takes its folder's key, the

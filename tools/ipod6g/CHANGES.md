@@ -1255,6 +1255,19 @@ Le champ **Portée** dit à qui la modification profite :
   plus au journal des gels, sa passe de lancement (485 ms) tombe Now
   Playing ouvert.
 
+### Un chemin propre va dans l'arène sans passer par un tampon
+- **Portée** : `apps/shell/playlists.c`, `apps/shell/playlists.h`.
+- **Où en est l'appui** : 412 → **100,9 ms** (`file 97,9` :
+  `lines 44,2, paths 26,4, names 0,0`). La passe d'une seule lecture
+  des lignes a rendu la moitié de `paths`.
+- **Ce qui restait** : un chemin était écrit dans un tampon, puis
+  recopié dans l'arène où il est gardé — deux copies pour une ligne.
+  La question « est-ce déjà un chemin depuis la racine ? » sort de
+  `pl_resolve` (`pl_plain`) ; quand la réponse est oui, `pl_keep`
+  range la ligne dans l'arène directement. Une copie au lieu de deux.
+- **Les chemins tordus gardent les deux** : ils doivent être démontés
+  quelque part, et ce n'est pas eux qui font le nombre.
+
 ### Un chemin déjà propre se copie, il ne se démonte pas
 - **Portée** : `apps/shell/playlists.c` (`pl_resolve`).
 - **Où en est l'appui** : `file 125,4 ms` (`lines 46,0, paths 52,1,
