@@ -584,6 +584,28 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Une playlist réécrite pouvait disparaître
+- **Portée** : interface. `apps/shell/playlists.c`,
+  `tools/ipod6g/tests/t_playlists.c`.
+- **Constat** (sonde du 29/12, par lecture ; non observé) : retirer ou
+  déplacer une piste réécrit la playlist à côté, sous un nom
+  temporaire. `pl_rewrite` supprimait ensuite l'ancien fichier, puis
+  renommait le nouveau. Une coupure entre les deux — SELECT+MENU
+  compris — et la playlist n'existait plus que sous un nom que le
+  catalogue ne lit pas ; un renommage refusé, et il ne restait rien
+  sous le sien.
+- **Cause** : la suppression n'était pas nécessaire. Le renommage du
+  cœur prend une cible qui existe : il donne le nom au nouveau fichier
+  avant de le retirer à l'ancien, dont les données tiennent tant qu'il
+  est ouvert (la playlist en lecture).
+- **Correction** : le renommage seul. S'il échoue, le fichier
+  temporaire est retiré et la playlist est intacte.
+- **Résultat** (hôte) : un renommage refusé laisse la playlist telle
+  qu'elle était et aucun fichier temporaire ; le cas, vu en échec
+  avant la correction (fichier absent). Appareil (29/12) : piste
+  retirée et piste déplacée, y compris dans la playlist en lecture,
+  qui continue ; contenu juste après redémarrage.
+
 ### Extinction pendant un parcours de la base : rien n'était sauvegardé
 - **Portée** : interface. `apps/shell/shell.c` (`shell_shutdown`),
   `apps/shell/input.c` (`handle_event`).

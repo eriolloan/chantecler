@@ -730,10 +730,10 @@ DECISIONS.md (32 à 34).
 
 À faire, chaque point un commit, son filet d'abord :
 
-1. **Les défauts, dans cet ordre** : `pl_rewrite()` (une playlist peut
-   disparaître si l'appareil s'éteint entre la suppression et le
-   renommage ; filet : test hôte, puis appareil playlist en lecture),
-   `q_save_done()` (réussite annoncée sans regarder la fermeture ;
+1. **Les défauts, dans cet ordre** : ~~`pl_rewrite()`~~ (corrigé le
+   29/12 : renommage par-dessus, décision 35 ; le même geste reste
+   dans `pq_play()` et `queue_new()`, consigné), `q_save_done()`
+   (réussite annoncée sans regarder la fermeture ;
    test à écrire), `plf_step()` (titres jamais venus si la base refuse
    la recherche ; le faux de la base doit apprendre à refuser),
    `pl_append()` (doublons dans le lot, lecture non testée ;

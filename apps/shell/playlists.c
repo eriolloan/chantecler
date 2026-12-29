@@ -1358,7 +1358,9 @@ bool pl_copy(int in, int out, int32_t from, int32_t to, bool nl)
 /* the open playlist written again, its tracks in list c's order but row
    drop's, each with its lines; those past the list after them, what is
    around them where it was. The file is replaced: the core plays on from
-   the one it has open, and finds its track again by name when resumed. */
+   the one it has open, and finds its track again by name when resumed.
+   Replaced by the rename alone, which takes the name before the old file
+   loses it: cut anywhere, the playlist is the old one or the new one. */
 bool pl_rewrite(const struct column *c, int drop)
 {
     char tmp[MAX_PATH];
@@ -1384,9 +1386,8 @@ bool pl_rewrite(const struct column *c, int drop)
     if (out >= 0)
         ok = close(out) >= 0 && ok;
     close(in);
-    if (ok)
-        ok = remove(pl_file) >= 0 && rename(tmp, pl_file) >= 0;
-    else if (out >= 0)
+    ok = ok && rename(tmp, pl_file) >= 0;
+    if (!ok && out >= 0)
         remove(tmp);
     return ok;
 }

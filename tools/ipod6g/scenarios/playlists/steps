@@ -1,0 +1,9 @@
+# The list of playlists: each row with its two covers and the count of
+# its tracks. Left and opened again, the count is the one kept from the
+# first listing (playlist_counts.dat), the file not read to its end: the
+# two captures must agree.
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 900"
+shot 01-list
+c "key Escape" "delay 600" "key return" "delay 900"
+shot 02-listed-again

@@ -88,7 +88,11 @@ ssize_t read(int fd, void *buf, size_t n)
 ssize_t write(int fd, const void *buf, size_t n) { return host_write(fd, buf, n); }
 off_t lseek(int fd, off_t off, int whence) { return host_lseek(fd, off, whence); }
 int remove(const char *path) { return host_remove(path); }
-int rename(const char *from, const char *to) { return host_rename(from, to); }
+bool fake_rename_stops;
+int rename(const char *from, const char *to)
+{
+    return fake_rename_stops ? -1 : host_rename(from, to);
+}
 int mkdir(const char *path) { return host_mkdir(path); }
 bool file_exists(const char *path) { return host_exists(path); }
 
@@ -304,6 +308,7 @@ void fake_world_reset(void)
     fake_drive_up = true;
     current_tick = 1000;
     fake_read_ticks = 0;
+    fake_rename_stops = false;
     fake_file_reads = fake_drive_asks = fake_db_passes = fake_db_disk_finds = 0;
     fake_db_queued = fake_db_writes = fake_db_waits = fake_db_wakes = 0;
     fake_db_writeouts = 0;

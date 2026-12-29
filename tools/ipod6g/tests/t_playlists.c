@@ -315,6 +315,14 @@ static void t_rewrite(void)
     snprintf(tmp, sizeof(tmp), "p.m3u8.tmp");
     CHECK(fake_read(tmp) == NULL);
 
+    CASE("rewrite: stopped at its last step, the playlist is still there");
+    fake_file("p.m3u8", three);
+    rows_of(&c, keep, 3);
+    fake_rename_stops = true;
+    CHECK(!pl_rewrite(&c, 1));
+    CHECK_STR(fake_read("p.m3u8"), three);
+    CHECK(fake_read(tmp) == NULL);
+
     CASE("rewrite: a missing file is refused, not made");
     snprintf(pl_file, sizeof(pl_file), "%s/gone.m3u8", fake_dir());
     rows_of(&c, keep, 1);

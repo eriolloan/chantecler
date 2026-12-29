@@ -37,26 +37,24 @@ Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
 constats. Les défauts d'abord, puis les coupes, les plus chères en
 tête. Ce que la sonde a réfuté est au BACKLOG.md, « Sonde du 29/12 ».
 
-### `pl_rewrite()` — l'ancien fichier est supprimé avant que le nouveau prenne son nom
-- **Classe** : défaut (trouvé par la propriété 5 de la sonde B : après
-  une interruption, le fichier est l'ancien ou le nouveau).
-- **Constat** : la fin de `pl_rewrite()` fait `remove()` puis
-  `rename()`. Entre les deux, la playlist n'existe que sous son nom
-  temporaire, que `is_playlist()` ne reconnaît pas : une extinction là
-  (SELECT+MENU compris) et elle a disparu du catalogue, sans rien qui
-  la retrouve. Si le renommage échoue après la suppression, même
-  résultat, et le message dit seulement que le déplacement a échoué.
-- **Vérifié** : lecture de `pl_rewrite()` ; `rbfs_rename()` remplace
-  une cible existante (`is_overwrite`) en créant la nouvelle entrée
-  avant de lâcher l'ancienne : la suppression préalable n'est pas
-  demandée par le cœur.
-- **Remède** : renommer par-dessus, sans `remove()`.
-- **Risque** : le cœur peut tenir ce fichier ouvert (la playlist en
-  lecture) ; `rbfs_rename()` sur une cible ouverte n'a pas été lu
-  jusqu'au bout. Filet : `tools/ipod6g/tests/run.sh playlists` pour
-  le contenu (le faux système de fichiers remplace aussi), puis
-  l'appareil, une playlist réordonnée pendant qu'elle joue.
-- **Sondé** : 29/12, `playlists`.
+### `pq_play()` — la file en place est supprimée avant que l'autre prenne son nom
+- **Classe** : défaut (trouvé en corrigeant `pl_rewrite()`, qui avait
+  le même geste ; hors du module sondé).
+- **Constat** : `pq_play()`, quand la file en place n'est pas gardée,
+  supprime le fichier de contrôle du cœur puis renomme la file
+  précédente à sa place ; `queue_new()` supprime la file précédente
+  puis renomme celle que le cœur vient d'écarter. Une coupure entre
+  les deux gestes, et le fichier supprimé n'a pas de remplaçant.
+  L'enjeu est moindre que pour une playlist : c'est une file, et
+  l'autre moitié de l'échange reste sur le disque.
+- **Vérifié** : `grep -n -B4 'rename(' apps/shell/*.c` ; `rbfs_rename()`
+  remplace une cible existante sans qu'on la supprime.
+- **Remède** : renommer par-dessus, comme `pl_rewrite()` (décision 35).
+- **Risque** : le fichier de contrôle est celui que le cœur tient ;
+  `pq_play()` arrête la lecture avant, à relire avant de couper. Filet :
+  aucun test hôte ne passe par là ; appareil (Up next, reprendre la
+  file précédente, les deux cas de `pq_capture()`).
+- **Sondé** : 29/12, `input`, `shell` (en passant).
 
 ### `q_save_done()` — « Playlist saved » sans regarder si le fichier s'est fermé
 - **Classe** : défaut (et demi-convention : ses deux voisins testent).

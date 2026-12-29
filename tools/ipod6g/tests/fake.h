@@ -54,6 +54,8 @@ extern bool fake_db_commit;     /* a commit holds the database */
 extern bool fake_drive_up;
 /* the clock is the core's current_tick, 10 ms a tick */
 extern int fake_read_ticks;     /* what a read of the playlist's file costs */
+extern bool fake_rename_stops;  /* a rename is refused: what the disk holds
+                                   then is what a power cut there leaves */
 /* what the code under test asked for */
 extern int fake_file_reads;     /* names read from the playlist's file */
 extern int fake_drive_asks;     /* the drive asked for while down */
