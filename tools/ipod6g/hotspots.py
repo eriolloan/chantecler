@@ -73,7 +73,7 @@ TESTS = HERE / "tests"
 
 # module -> the commit that recorded its probe (`git show` it for the report;
 # the account of the day is that probe's CHANGES.md or BACKLOG.md entry).
-PROBED = {}
+PROBED = {"playlists": "077d35bd"}
 
 
 def git(*args):
