@@ -972,7 +972,7 @@ static void qm_open_for(int k)
         if (rating_ok() && k == book_live_at(&bcol, playing_id3()))
             menu_add(&qmcol, MA_RATING, "Rating");
     }
-    else if (k == playlist_get_display_index() - 1)
+    else if (k == queue_row_now())
     {
         if (rating_ok())
             menu_add(&qmcol, MA_RATING, "Rating");

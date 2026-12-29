@@ -268,7 +268,7 @@ struct tagcache_stat *tagcache_get_stat(void)
 
 /* ---------- the queue: the tracks a test says play ---------- */
 const struct fake_track *fake_queue;
-int fake_queue_n;
+int fake_queue_n, fake_queue_at;
 bool fake_drive_up;
 volatile long current_tick;     /* the core's clock, the test's to set */
 int fake_read_ticks;
@@ -282,7 +282,7 @@ int playlist_get_first_index(const struct playlist_info *p)
     return 0;
 }
 
-int playlist_get_display_index(void) { return 1; }
+int playlist_get_display_index(void) { return fake_queue_at + 1; }
 
 /* a name the core does not hold in RAM is a read of the playlist's file:
    counted, and it takes the time the test says */
@@ -322,7 +322,7 @@ void fake_world_reset(void)
 {
     fake_queue = NULL;
     fake_db = NULL;
-    fake_queue_n = fake_db_n = 0;
+    fake_queue_n = fake_db_n = fake_queue_at = 0;
     fake_db_ram = fake_db_commit = false;
     fake_drive_up = true;
     current_tick = 1000;

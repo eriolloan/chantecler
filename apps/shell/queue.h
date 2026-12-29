@@ -42,6 +42,8 @@ int queue_step(unsigned long budget_us);
 /* read the column again, its selection on row sel (-1: the track
    playing). False when there is nothing to list. */
 bool queue_load(int sel);
+/* the row of the track playing; -1 when it is none of them */
+int queue_row_now(void);
 
 void queue_show(bool open);     /* open or close it, with its transition */
 void queue_play(void);          /* play the selected row, and close */

@@ -38,6 +38,16 @@
 struct column qcol;
 struct arena qarena;
 int q_first, q_amount;
+/* A queue of more tracks than there is room for rows (a playlist of
+   3 015, 1 958 rows on the device): the rows are a window on it, q_base
+   tracks in, set around the track playing when Up next opens and kept
+   while it is read again for one of its rows. Row k is still the track
+   q_first + k, q_first counting the window in. Before, the rows were
+   the queue's first: a track past them opened Up next on its last row,
+   under another track's name, nothing after it. The window does not
+   follow the wheel: what is further than half of it from the track
+   playing is out of reach until Up next opens again. */
+static int q_base;
 /* Queue rows are named by the main loop, a few a pass (queue_step), and
    not by the frame that first shows them. A row's file is the playlist's
    to give, and the playlist reads its own file for every track whose
@@ -250,14 +260,22 @@ bool queue_load(int sel)
         c->items = arena_items(&qarena, n);
         memset(c->items, 0, n * sizeof(struct item));
         c->count = n;
-        q_first = playlist_get_first_index(NULL);
-        c->sel = clampi(sel >= 0 ? sel : playlist_get_display_index() - 1, 0, n - 1);
+        int now = playlist_get_display_index() - 1;
+        q_base = clampi(sel >= 0 ? q_base : now - n / 2, 0, q_amount - n);
+        q_first = (playlist_get_first_index(NULL) + q_base) % q_amount;
+        c->sel = clampi(sel >= 0 ? sel : now - q_base, 0, n - 1);
     }
     c->pos = c->sel * 256;
     c->open_row = c->sel;
     tw_set(&c->open_tw, 256);
     c->close_row = -1;
     return true;
+}
+
+int queue_row_now(void)
+{
+    int k = playlist_get_display_index() - 1 - q_base;
+    return !q_book && k >= 0 && k < qcol.count ? k : -1;
 }
 
 void queue_show(bool open)

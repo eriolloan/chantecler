@@ -47,6 +47,7 @@ struct fake_entry { const char *path, *title, *artist; };
 /* none of either until a test sets them: nothing plays, no file is known */
 extern const struct fake_track *fake_queue;
 extern int fake_queue_n;
+extern int fake_queue_at;       /* the one that plays, from 0 */
 extern const struct fake_entry *fake_db;
 extern int fake_db_n;
 extern bool fake_db_ram;        /* the database's copy is in RAM */

@@ -380,8 +380,62 @@ static void t_lift(void)
     CHECK_STR(qcol.items[5].name, "Title 4");
 }
 
+/* a queue of more tracks than there is room for rows: 3 015 of them and
+   1 958 rows on the device, where Up next opened on its last row under
+   another track's name, nothing after it and the wheel held there */
+static void t_window(void)
+{
+    size_t rows40 = 40 * (sizeof(struct item) + 48);
+
+    CASE("more tracks than rows: it opens on the track playing, rows on both sides");
+    world(TRACKS, true);
+    qarena.size = rows40;
+    fake_queue_at = 70;
+    CHECK(queue_load(-1));
+    ui.q_open = true;
+    queue_step(BUDGET);
+    CHECK_INT(qcol.count, 40);
+    CHECK_STR(qcol.items[qcol.sel].file, paths[70]);
+    CHECK(qcol.sel > 0 && qcol.sel < qcol.count - 1);
+    CHECK_STR(qcol.items[qcol.sel + 1].file, paths[71]);
+    CHECK_STR(qcol.items[qcol.sel - 1].file, paths[69]);
+    CHECK_INT(queue_row_now(), qcol.sel);
+
+    CASE("more tracks than rows: read again for a row, the rows stay the same tracks'");
+    world(TRACKS, true);
+    qarena.size = rows40;
+    fake_queue_at = 70;
+    CHECK(queue_load(-1));
+    ui.q_open = true;
+    int row = qcol.sel + 3;
+    CHECK(queue_load(row));
+    queue_step(BUDGET);
+    CHECK_INT(qcol.sel, row);
+    CHECK_STR(qcol.items[row].file, paths[73]);
+
+    CASE("more tracks than rows: the track playing out of them is none of the rows");
+    world(TRACKS, true);
+    qarena.size = rows40;
+    fake_queue_at = 70;
+    CHECK(queue_load(-1));
+    fake_queue_at = 5;          /* the core went back to the queue's head */
+    CHECK_INT(queue_row_now(), -1);
+
+    CASE("room for every track: row k is track k, as it was");
+    world(TRACKS, true);
+    fake_queue_at = 70;
+    CHECK(queue_load(-1));
+    ui.q_open = true;
+    queue_step(BUDGET);
+    CHECK_INT(qcol.count, TRACKS);
+    CHECK_INT(qcol.sel, 70);
+    CHECK_STR(qcol.items[70].file, paths[70]);
+    CHECK_INT(queue_row_now(), 70);
+}
+
 static void run(void)
 {
+    t_window();
     t_ram();
     t_drive();
     t_database();
