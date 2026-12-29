@@ -1757,6 +1757,18 @@ void seek_apply(void)
     ui.seek_hold = 0;
 }
 
+/* PLAY held on Track Info opened from Up next: Now Playing itself, as
+   from Up next and its menu. The info and Up next give way together,
+   the info leaving as it does on MENU. */
+static void info_to_np(void)
+{
+    scene_capture();
+    ui.view = V_NONE;
+    ui.q_open = false;
+    qm_reset();
+    go(TK_VIEW_CLOSE, "info to np");
+}
+
 /* PREV / NEXT held where the bar does not show: Now Playing comes up for
    as long as the key is down, so the wind is not blind, and what was
    there is back as it is let go. Over a list, home or a view it opens;
@@ -2092,6 +2104,7 @@ void handle(long b)
                 if (!playing_id3() && !resume_pending)
                     resume_scan = true;
                 if (!np) np_toggle(true);
+                else if (view_over_np()) info_to_np();
                 else if (playing_id3()) queue_show(!ui.q_open);
             }
             else if (rel)

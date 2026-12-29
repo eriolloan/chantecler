@@ -19,5 +19,11 @@ hold return 0.9
 c "delay 700" "key down" "delay 250" "key down" "delay 250" "key down" "delay 500"
 c "key return" "delay 1000" "key Escape" "delay 1000" "key return" "delay 1200"
 shot 03-info-again
+# PLAY held on that Track Info is Now Playing itself, as from Up next
+# (the info kept the key: nothing happened): the info and Up next give
+# way together.
+hold space 1
+c "delay 1200"
+shot 04-play-held-now-playing 180x92+136+20
 c "key Escape" "delay 900" "key Escape" "delay 700"
 journal "queue: " "; ${QUEUE_PASSES:-0} passes over the database"

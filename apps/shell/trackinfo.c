@@ -269,9 +269,9 @@ static bool info_handle(long b)
         case BUTTON_SELECT:
             return true;
     }
-    /* over Up next, the info keeps the keys but the quick screen's;
-       from the library PLAY, PREV and NEXT stay the playback's */
-    return ui.np_open;
+    /* over Up next, the info keeps the keys but PLAY's and the quick
+       screen's; from the library PLAY, PREV and NEXT stay the playback's */
+    return ui.np_open && base != BUTTON_PLAY;
 }
 
 static void draw_info(int dx, int alpha)

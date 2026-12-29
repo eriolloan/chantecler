@@ -637,6 +637,26 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### PLAY sans effet sous Track Info ouvert depuis Up next
+
+- **Portée** : interface. `apps/shell/trackinfo.c` (`info_handle()`),
+  `apps/shell/input.c` (`info_to_np()`, `handle()`) ;
+  `tools/ipod6g/scenarios/queue/steps`.
+- **Constat** (appareil, 29/12) : Track Info ouvert depuis le menu
+  d'une rangée d'Up next, PLAY maintenu n'ouvrait pas Now Playing, et
+  un appui bref ne mettait pas en pause.
+- **Cause** : par-dessus Up next, Track Info gardait toutes les
+  touches sauf MENU et l'écran rapide.
+- **Correction** : il laisse passer PLAY. Bref : pause ou reprise,
+  comme partout. Maintenu : Now Playing, comme depuis Up next et son
+  menu ; Track Info et Up next s'effacent ensemble, et MENU ne ramène
+  donc pas à Track Info. PREV et NEXT y restent sans effet, comme sous
+  le menu d'où il vient (décision 51).
+- **Résultat** : scénario `queue` prolongé (PLAY maintenu sur Track
+  Info d'Up next : Now Playing), vu en échec sur l'ancien code, où la
+  capture montre encore Track Info. Appareil (29/12) : confirmé par
+  l'utilisateur (PLAY maintenu, PLAY bref, MENU puis SELECT).
+
 ### PREV ou NEXT maintenu hors de Now Playing : il s'affiche le temps de l'appui
 
 - **Portée** : interface. `apps/shell/input.c` (`peek_open()`,
