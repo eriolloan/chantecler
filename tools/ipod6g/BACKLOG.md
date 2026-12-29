@@ -1067,8 +1067,45 @@ depuis le 29/12. Le reste, dans l'ordre où il faut le décider :
    screen, les chips, Time & Date, l'Equalizer, le clavier) : il les
    garde (décision 51). À revoir si le guide veut dire partout sans
    exception.
-5. **Maintenus hors de Now Playing, rien ne montre où l'on est dans
-   la piste** : le saut se fait au relâchement, à l'aveugle.
+5. ~~**Maintenus hors de Now Playing, rien ne montre où l'on est dans
+   la piste**~~ : le saut se faisait au relâchement, à l'aveugle. Fait
+   le 29/12 : Now Playing s'affiche le temps de l'appui (décision 55,
+   scénario `wind`). Appareil (29/12) : confirmé par l'utilisateur.
+
+#### Gel complet du 29/12 : une fois, non reproduit, non expliqué
+
+Pendant les essais du build qui affiche Now Playing sur PREV ou NEXT
+maintenu, avant son commit. Un podcast en lecture, Track Info ouvert
+depuis le menu d'une rangée d'Up next ; le geste : PLAY sur cet
+écran. Ce build est celui d'avant « PLAY sans effet sous Track Info
+ouvert depuis Up next » : Track Info y gardait PLAY pour lui, appui,
+répétitions et relâchement.
+
+- **Vu** : l'écran ne répond plus, la lecture s'arrête, le
+  branchement USB est sans effet ; l'éclairage reste allumé jusqu'à
+  la fin de son délai et se rallume au contact de la molette. Une
+  minute d'attente : l'iPod ne s'éteint pas seul. Sorti par
+  MENU+SELECT.
+- **Ce que cela dit** : le fil de l'éclairage tournait, donc aucun fil
+  ne bouclait sans rendre la main. La boucle de l'interface attendait
+  quelque chose qui ne venait pas, et le son aussi. Pas de panic :
+  `panic.txt` n'a pas de nouvelle entrée. Pas une extinction restée
+  en route non plus : elle éteint l'écran tout de suite, et le cœur
+  coupe le courant vingt secondes après.
+- **Ce qui manque** : le relevé de la session, perdu avec la
+  réinitialisation. `frames.txt` ne couvre que la session d'après.
+- **Cherché, sans résultat** : la session d'après refait les mêmes
+  gestes trois fois sans gel (Track Info d'une liste, PLAY maintenu,
+  PREV ou NEXT maintenu, MENU). Au simulateur, le même enchaînement
+  avec un podcast, Track Info d'Up next compris, et PLAY tenu
+  jusqu'à l'extinction depuis les deux Track Info : rien.
+  L'épisode Opus de l'appareil, avancé jusqu'à sa fin, ramené au
+  début, sauts rapprochés, pause juste après un saut : rien.
+- **Pas exclu** : que le changement en soit la cause.
+- **À faire** : une boucle qui n'a pas fini sa passe depuis quinze
+  secondes écrit où attend chaque fil dans la zone que garde
+  `panic.txt`, lue au démarrage suivant. Décidé le 29/12, pas encore
+  fait.
 
 ### Après le découpage : tenir la structure (28/12)
 

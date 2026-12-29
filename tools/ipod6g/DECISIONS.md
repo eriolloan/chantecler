@@ -330,3 +330,11 @@ code that relies on it — say so in the commit.
     in turn, back to the volume after a delay. Dropped for good by the
     user: the lookup on SELECT, the chips on SELECT held and the
     rating in Up next's menu do the job as they are.
+55. **PREV or NEXT held where the bar does not show brings Now Playing
+    up for as long as the key is down** (`peek_open()`,
+    `peek_close()`): the wind was blind there. Over a list, home or a
+    view, Now Playing opens at the first repeat and closes on the
+    release, the jump made. Under Up next it is there already: Up next
+    steps aside and comes back on the row it was on. Nothing lingers
+    after the release: a screen that stayed a moment would take the
+    next press for itself.

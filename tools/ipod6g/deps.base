@@ -552,6 +552,7 @@ export queue qm_p
 export queue qm_reset
 export queue qm_t0
 export queue qmcol
+export queue queue_back
 export queue queue_load
 export queue queue_play
 export queue queue_row_now

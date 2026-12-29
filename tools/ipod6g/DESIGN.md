@@ -25,7 +25,9 @@ est pas encore est au `BACKLOG.md`, « Le guide des touches ».
   l'on est : NEXT la suivante ; PREV reprend la piste à son début, et
   passe à la précédente au deuxième appui, ou dans les deux premières
   secondes. Maintenus : retour et avance rapides dans la piste, de plus
-  en plus vite.
+  en plus vite. Là où la barre de progression ne se voit pas, Now
+  Playing s'affiche le temps de l'appui, et l'écran d'avant revient au
+  relâchement.
 - **PLAY est à la lecture aussi, selon ce qui est sélectionné.** Une
   lecture en cours, sur n'importe quel écran : pause ou reprise. Rien
   en cours et un élément jouable sélectionné (piste, album, playlist,

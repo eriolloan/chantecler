@@ -290,6 +290,15 @@ void queue_show(bool open)
     go(open ? TK_QUEUE_OPEN : TK_QUEUE_CLOSE, open ? "queue open" : "queue close");
 }
 
+void queue_back(void)
+{
+    if (!queue_load(qcol.sel))
+        return;
+    scene_capture();
+    ui.q_open = true;
+    go(TK_QUEUE_OPEN, "queue back");
+}
+
 void queue_play(void)
 {
     if (q_book)

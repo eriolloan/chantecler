@@ -637,6 +637,39 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### PREV ou NEXT maintenu hors de Now Playing : il s'affiche le temps de l'appui
+
+- **Portée** : interface. `apps/shell/input.c` (`peek_open()`,
+  `peek_close()`, `handle()`), `apps/shell/queue.c` (`queue_back()`),
+  `apps/shell/scene.c` (`seek_cancel()`) ;
+  `tools/ipod6g/scenarios/wind/` (nouveau).
+- **Constat** : PREV ou NEXT maintenu avance ou recule dans la piste
+  sur tous les écrans, mais la barre de progression n'est que dans Now
+  Playing : ailleurs le saut se faisait à l'aveugle.
+- **Correction** (décidée le 29/12) : à l'appui long, Now Playing
+  s'ouvre par-dessus l'écran où l'on est (liste, accueil, réglages,
+  une vue), la barre épaissie et son repère en mouvement ; au
+  relâchement le saut est fait et l'écran d'avant revient. Depuis Up
+  next, qui cache la barre lui aussi, Up next s'écarte le temps de
+  l'appui et revient sur la rangée où il était. Une piste sans durée
+  connue : rien ne s'ouvre, l'appui reste un saut de piste.
+- **Résultat** : scénario `wind` (PREV tenu depuis une liste : Now
+  Playing pendant l'appui, la liste après, la piste revenue à 0:00 ;
+  depuis Up next deux rangées plus bas : Now Playing pendant l'appui,
+  Up next après, sur sa rangée). Sur l'ancien code les deux captures
+  prises pendant l'appui montrent la liste et Up next. Vu au
+  simulateur, sans capture gardée : NEXT tenu depuis l'accueil et
+  depuis Track Info ouvert d'une liste (Now Playing, repère à 0:34 et
+  0:12, puis l'écran d'avant ; la piste à 0:23 après le second).
+  Appareil (29/12) : confirmé par l'utilisateur (une liste, l'accueil,
+  Up next, l'appui bref). Un gel complet pendant ces essais, une
+  fois, non reproduit et non expliqué : BACKLOG.md, « Gel complet du
+  29/12 ».
+- **Ce que cela ne fait pas** : Now Playing ne reste pas un instant
+  après le relâchement. Sous le menu d'Up next, sa rangée soulevée et
+  Track Info ouvert depuis Up next, PREV et NEXT restent sans effet
+  (décision 51).
+
 ### Now Playing ouvert sur Track Info d'une liste restait caché dessous
 
 - **Portée** : interface. `apps/shell/views.c` (`view_over_np()`,

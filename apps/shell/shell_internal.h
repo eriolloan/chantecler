@@ -367,6 +367,9 @@ struct shell_ui {
     /* lookup: the wheel, or a held PREV / NEXT, moves a target position */
     bool seek_on;
     int seek_hold;      /* -1 / 1 while PREV / NEXT is held */
+    /* what a held PREV / NEXT did to show the bar, and undoes as it is
+       let go: Now Playing opened, or Up next set aside */
+    enum { PEEK_NONE, PEEK_NP, PEEK_QUEUE } seek_peek;
     unsigned long seek_wind_t0, seek_wind_at;   /* held since, last moved */
     long seek_ms;
     unsigned long seek_t0;

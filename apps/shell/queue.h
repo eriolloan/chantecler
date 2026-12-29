@@ -46,6 +46,7 @@ bool queue_load(int sel);
 int queue_row_now(void);
 
 void queue_show(bool open);     /* open or close it, with its transition */
+void queue_back(void);          /* open it again on the row it was closed on */
 void queue_play(void);          /* play the selected row, and close */
 
 /* its menu, a column beside the row it is for */

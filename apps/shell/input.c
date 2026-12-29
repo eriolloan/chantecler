@@ -1757,6 +1757,34 @@ void seek_apply(void)
     ui.seek_hold = 0;
 }
 
+/* PREV / NEXT held where the bar does not show: Now Playing comes up for
+   as long as the key is down, so the wind is not blind, and what was
+   there is back as it is let go. Over a list, home or a view it opens;
+   under Up next it is there already, and Up next steps aside. */
+static void peek_open(void)
+{
+    if (!ui.np_open)
+    {
+        np_toggle(true);
+        ui.seek_peek = PEEK_NP;
+    }
+    else if (ui.q_open)
+    {
+        queue_show(false);
+        ui.seek_peek = PEEK_QUEUE;
+    }
+}
+
+static void peek_close(void)
+{
+    int peek = ui.seek_peek;
+    ui.seek_peek = PEEK_NONE;
+    if (peek == PEEK_NP)
+        np_toggle(false);
+    else if (peek == PEEK_QUEUE)
+        queue_back();
+}
+
 /* previous / next in a file of chapters: the chapter's start, or the one
    before it in its first seconds; the file's edges are the track's.
    False when the track skips. */
@@ -2084,6 +2112,15 @@ void handle(long b)
         case BUTTON_LEFT:
         case BUTTON_RIGHT:
         {
+            /* a wind let go: the jump, and what it moved to show the bar
+               put back, whatever became of the track or the screen
+               meanwhile. No tap, even when something else ended it. */
+            if (rel && (ui.seek_hold || ui.seek_peek))
+            {
+                seek_apply();
+                peek_close();
+                break;
+            }
             if (ui.qs_open)
             {
                 if (rel)    /* round the cells, the last one next to the first */
@@ -2100,19 +2137,19 @@ void handle(long b)
             }
             /* on every screen. Tap: the next track, or this one from its
                start, the one before it in its first seconds; hold: wind,
-               jumping on release. Not under Up next's menu or its lifted
-               row, which are about the track playing and its place. */
+               jumping on release, Now Playing shown meanwhile. Not under
+               Up next's menu or its lifted row, which are about the
+               track playing and its place. */
             int dir = base == BUTTON_RIGHT ? 1 : -1;
             struct mp3entry *cur = playing_id3();
             if (!cur || (ui.q_open && (ui.qm_open || lift.c == &qcol)))
                 break;
             if (rep)
             {
-                if (!ui.seek_hold)
+                if (!ui.seek_hold && cur->length)
                 {
+                    peek_open();    /* first: opening drops a lookup */
                     seek_start();
-                    if (!ui.seek_on)
-                        break;
                     ui.seek_hold = dir;
                     ui.seek_wind_t0 = ui.seek_wind_at = NOW_US();
                 }
@@ -2120,22 +2157,17 @@ void handle(long b)
             }
             else if (rel)
             {
-                if (ui.seek_hold)
-                    seek_apply();
+                ui.seek_on = false;
+                if (chapter_skip(dir))
+                    break;
+                if (dir > 0)
+                    audio_next();
+                else if ((long)cur->elapsed < SKIP_THRESH)
+                    audio_prev();
                 else
                 {
-                    ui.seek_on = false;
-                    if (chapter_skip(dir))
-                        break;
-                    if (dir > 0)
-                        audio_next();
-                    else if ((long)cur->elapsed < SKIP_THRESH)
-                        audio_prev();
-                    else
-                    {
-                        audio_pre_ff_rewind();
-                        audio_ff_rewind(0);
-                    }
+                    audio_pre_ff_rewind();
+                    audio_ff_rewind(0);
                 }
             }
             break;

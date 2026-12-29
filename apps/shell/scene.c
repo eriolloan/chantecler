@@ -94,6 +94,8 @@ void seek_cancel(void)
 {
     ui.seek_on = false;
     ui.seek_hold = 0;
+    /* whoever drops the lookup has the screen: nothing to put back */
+    ui.seek_peek = PEEK_NONE;
 }
 
 
