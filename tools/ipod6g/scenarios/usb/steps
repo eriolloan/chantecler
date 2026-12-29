@@ -1,7 +1,20 @@
 # The USB screen, drawn for the core's: connected (title, subtitle, the
 # dock connector), then the host done with the disk (the tick drawn into
 # its ring, title, subtitle). `u` plugs in, `x` is the host ejecting.
+# Plugged in over a view (Time & Date): unplugged, the view is closed
+# with the rest and home has the wheel, which the view had kept.
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 500" "key down" "delay 250" "key down" "delay 250" "key return" "delay 500"
+for i in $(seq 14); do c "key down" "delay 120"; done
+for i in $(seq 5); do c "key up" "delay 300"; done
+c "key return" "delay 1200"
+# the fifo is still playing the way in, and a capture waits ten seconds
+# for its dump: let it catch up before the plug
+sleep 7
 c "key u" "delay 1600"
 shot 01-connected
 c "key x" "delay 1600"
 shot 02-stopped
+c "key u" "delay 3500"
+c "key down" "delay 300" "key down" "delay 900"
+shot 03-home-has-the-wheel 150x240+0+0

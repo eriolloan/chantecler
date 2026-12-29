@@ -1241,7 +1241,16 @@ static void setup(void)
 static void open_home(void)
 {
     depth = 0;
+    /* what was over home, or under it, when the core took the screen is
+       gone with its lists: a view left up kept the buttons under home,
+       and the keyboard came back over it with its answer still owed to
+       a level that is no more */
     ui.np_open = ui.q_open = ui.qs_open = ui.editing = false;
+    ui.view = V_NONE;
+    ui.view_push = ui.np_quick = false;
+    seek_cancel();
+    /* a button held as it was taken was let go on the core's screen */
+    menu_long = play_long = sel_long = ep_press = false;
     lift.c = NULL;
     qm_reset();
     edit_p = 0;

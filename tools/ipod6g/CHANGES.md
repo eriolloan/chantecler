@@ -637,6 +637,32 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Une vue ouverte au branchement USB gardait les boutons sous l'accueil
+
+- **Portée** : interface. `apps/shell/shell.c` (`open_home()`) ;
+  `tools/ipod6g/scenarios/usb/`.
+- **Constat** (sonde du 29/12, vu au simulateur) : Time & Date ouvert,
+  USB branché puis débranché : l'accueil s'affichait, la molette ne
+  bougeait rien, et il fallait un MENU pour « fermer » une vue qu'on
+  ne voyait pas. Avec le clavier de Rename, il revenait par-dessus
+  l'accueil, et sa validation lisait le niveau sous le niveau 0
+  (« Already exists »).
+- **Cause** : au retour de l'hôte ou de l'écran de charge,
+  `open_home()` refermait Now Playing, Up next, le quick screen et le
+  curseur d'un réglage, pas la vue. `handle()` offre chaque bouton à
+  la vue avant l'accueil. Restaient aussi la recherche dans la piste,
+  les chips, et les verrous d'un bouton tenu au branchement, dont le
+  relâchement part sur l'écran du cœur.
+- **Correction** : `open_home()` ferme la vue, les chips et la
+  recherche, et défait les quatre verrous (DECISIONS.md, 43).
+- **Résultat** : scénario `usb` prolongé (Time & Date ouvert avant le
+  branchement ; au retour, deux crans de molette : l'accueil est sur
+  Audiobooks), vu en échec sur l'ancien code. Les deux captures
+  d'avant sont inchangées. Appareil (29/12) : confirmé par
+  l'utilisateur.
+- **Ce que cela ne corrige pas** : le parcours de Storage reste ouvert
+  quand l'écran passe à l'hôte (FINDINGS.md, `stor_pass()`).
+
 ### Après Track Info ouvert depuis Up next, un SELECT se perdait
 
 - **Portée** : interface. `apps/shell/input.c` (`handle()`) ;
