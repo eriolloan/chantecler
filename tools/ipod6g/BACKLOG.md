@@ -741,6 +741,15 @@ reprise puis Up next) laisse deux choses à instruire :
    (ligne `home:` du journal). Chiffrer la réécriture au journal
    d'abord.*
 
+5. **« Couldn't create it » en enregistrant Up next** (vu le 29/12 sur
+   l'appareil) : Save as Playlist, quand Up next est lui-même une
+   playlist, échoue avec ce seul message. Il vient de `pl_create()`,
+   dont l'ouverture du fichier a été refusée ; ni le nom tapé ni la
+   raison ne sont connus. *À instruire : reproduire, lire pourquoi
+   l'ouverture échoue dans ce cas et pas depuis un album, puis dire
+   la raison à l'écran. Ce peut être un défaut et pas seulement un
+   message.*
+
 #### Sonde du 29/12 : `playlists`
 
 Première sonde de simplification (protocole :
