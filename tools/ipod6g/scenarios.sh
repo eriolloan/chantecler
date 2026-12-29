@@ -119,7 +119,11 @@ run_one() {
     [ -d "$SCEN/$name/disk" ] && cp -r "$SCEN/$name/disk/." "$FIX/"
     boot || return 1
     dbsnap || return 1
-    ( set -e; . "$SCEN/$name/steps" ) || rc=1
+    # not `( ... ) || rc=1`, and run_one's caller likewise: left of a
+    # `||`, bash drops `set -e` all the way down, and a check that fails
+    # in the middle of the steps is lost
+    ( set -e; . "$SCEN/$name/steps" )
+    [ $? -eq 0 ] || rc=1
     simq
     for f in "$out"/*.png; do
         b=$(basename "$f")
@@ -149,7 +153,8 @@ run)
     bad=0
     for n in $(names "$@"); do
         [ -f "$SCEN/$n/steps" ] || { echo "$n: no steps"; bad=1; continue; }
-        run_one "$n" || bad=1
+        run_one "$n"
+        [ $? -eq 0 ] || bad=1
     done
     exit $bad
     ;;

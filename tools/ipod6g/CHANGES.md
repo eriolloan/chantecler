@@ -637,6 +637,21 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Scénarios : un contrôle en échec au milieu des étapes ne comptait pas
+
+- **Portée** : outils. `tools/ipod6g/scenarios.sh`.
+- **Constat** : en écrivant le scénario `stall`, ses quatre contrôles
+  affichaient leur échec et les étapes continuaient.
+- **Cause** : `( set -e; . steps ) || rc=1`, dans une fonction
+  elle-même appelée par `run_one … || bad=1`. À gauche d'un `||`,
+  bash ignore `set -e` jusqu'au fond des appels : seul le statut de
+  la dernière commande des étapes comptait. Dans `plgroup`, deux des
+  trois `expect` n'étaient donc pas tenus.
+- **Correction** : les étapes et `run_one` ne sont plus à gauche d'un
+  `||` ; leur statut est lu à la ligne suivante.
+- **Résultat** : une sonde `false` entre deux captures arrête les
+  étapes et fait échouer le scénario, sa référence présente.
+
 ### PLAY sans effet sous Track Info ouvert depuis Up next
 
 - **Portée** : interface. `apps/shell/trackinfo.c` (`info_handle()`),
