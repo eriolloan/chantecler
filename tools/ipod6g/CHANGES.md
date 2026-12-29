@@ -637,6 +637,35 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### PLAY, rien en lecture, lance la rangée sélectionnée
+
+- **Portée** : interface. `apps/shell/input.c` (`play_selected()`,
+  `handle()`) ; `tools/ipod6g/scenarios/playsel/` (nouveau).
+- **Constat** : rien en lecture, un appui bref sur PLAY reprenait la
+  lecture là où elle s'était arrêtée, quelle que soit la rangée
+  sélectionnée. Le guide des touches (DESIGN.md) veut qu'il lance
+  l'élément sélectionné, et ne fasse rien sur ce qui ne se joue pas.
+- **Correction** : hors de Now Playing, PLAY lance la rangée. Une
+  piste, un épisode, un chapitre, la file d'avant de Recent : ce que
+  fait SELECT. Un livre : là où il en était. Un artiste, un album, un
+  genre, une playlist : depuis sa première piste, dans l'ordre de sa
+  liste, Now Playing ouvert dessus ; ses pistes sont chargées dans la
+  mémoire du niveau suivant, sans l'ouvrir. Ailleurs (l'accueil, la
+  liste de Music, une émission, les réglages, un menu, des rangées
+  qu'on coche) : rien. La reprise reste sur la rangée Resume de
+  l'accueil, par SELECT ou PLAY, et sur PLAY dans Now Playing ouvert
+  à vide. Une liste que la base n'a pas pu charger (mise à jour en
+  cours) : un toast « Updating library », rien de lancé.
+- **Résultat** : scénario `playsel` (PLAY sur la liste de Music : elle
+  reste ; sur un album : sa première piste, 1 of 3, à 0:00), vu en
+  échec sur l'ancien chemin. Vu au simulateur, sans capture gardée :
+  un artiste (1 of 4), une playlist, une piste (2 of 3, sa liste
+  depuis elle), l'accueil hors Resume (rien). Appareil (29/12) :
+  confirmé par l'utilisateur (l'accueil, Resume, un album, un artiste,
+  une playlist, un livre).
+- **Ce que cela ne fait pas** : genre et toast de mise à jour n'ont
+  pas été vus, seulement lus ; une émission ne se lance pas.
+
 ### PLAY maintenu éteint à six secondes, plus à trois
 
 - **Portée** : cœur, iPod 6G seulement.

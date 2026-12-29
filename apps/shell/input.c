@@ -719,6 +719,74 @@ static int menu_enqueue(const struct column *c, int k, bool next)
     return n;
 }
 
+/* PLAY with nothing loaded: the selected row is played, when it is
+   something to play. A track as SELECT plays it, its list from there; a
+   book on where it was left; an artist, an album, a genre, a playlist
+   from its first track, its tracks loaded in the next level's memory as
+   opening it would. Home's Resume resumes; anything else is no press. */
+static void play_selected(void)
+{
+    if (ui.home_on)
+    {
+        if (home_ent[hcol.sel] == H_NP)
+            resume_pending = resume_ok || global_status.resume_index >= 0;
+        return;
+    }
+    struct column *c = &cols[depth];
+    if (ui.qs_open || addt.on || psel.on || c->pick || !c->count)
+        return;
+    const struct item *it = &c->items[c->sel];
+    switch (c->kind)
+    {
+        case K_PLTRACKS:
+            if (it->sort == PT_ADD)
+                return;
+            /* fall through */
+        case K_TRACKS:
+        case K_EPISODES:
+        case K_CHAPTERS:
+            enter();
+            return;
+        case K_BOOKS:
+            book_resume();
+            return;
+        case K_PLAYLISTS:
+            if (it->sort == PL_NEW)
+                return;
+            break;
+        case K_ARTISTS:
+        case K_ALBUMS:
+        case K_GENRES:
+            break;
+        default:
+            return;
+    }
+    if (depth >= MAX_LEVELS - 1)
+        return;
+    struct column *n = &cols[depth + 1];
+    bool pl = c->kind == K_PLAYLISTS;
+    reset_column(n, depth + 1);
+    if (pl)
+    {
+        n->kind = K_PLTRACKS;
+        pl_path(it, pl_file, sizeof(pl_file));
+    }
+    else
+    {
+        n->kind = K_TRACKS;
+        cat_filters(c, c->sel, n);
+    }
+    if (!load_column(n) || !n->count || (pl && n->items[0].sort == PT_ADD))
+    {
+        /* deferred while the database has the disk: not loaded, and
+           nobody will read it again for a level that is not open */
+        if (n->stale)
+            toast_show(TK_WAIT, TI_KIND, "Updating library", "Try again in a moment");
+        return;
+    }
+    launch_ask(pl ? LA_PLFILE : LA_LIST, n, false, &n->items[0], 0, 0, 0);
+}
+
 /* a book's files all played, or none: as for an episode, marks stand in
    until the database has taken the writes */
 static void book_mark(const struct item *bk_it, bool done)
@@ -1934,8 +2002,9 @@ void handle(long b)
             break;
         case BUTTON_PLAY:
             /* nothing loaded (after a restart, at a playlist's end): a
-               press starts where playback stopped, as Home's Resume does,
-               once the next frame is out. Held, PLAY only shows Now
+               press plays the selected row, if it is one to play; in Now
+               Playing it starts where playback stopped, as Home's Resume
+               does, once the next frame is out. Held, PLAY only shows Now
                Playing, as everywhere else: the resume waits there, paused,
                for a press. */
             if (rep && !play_long)
@@ -1953,6 +2022,8 @@ void handle(long b)
                     if (audio_status() & AUDIO_STATUS_PAUSE) audio_resume();
                     else audio_pause();
                 }
+                else if (!play_long && !resume_pending && !np)
+                    play_selected();
                 else if (!play_long && !resume_pending)
                     resume_pending = resume_ok
                                      || global_status.resume_index >= 0;

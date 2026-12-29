@@ -1,0 +1,12 @@
+# Nothing playing, PLAY plays the selected row when it is one to play.
+# On Music's own list (Artists, Albums...) it does nothing: the list
+# stays. On an album it starts the album at its first track: Now Playing
+# opens on it; paused at once, its clock says from the start. The
+# captures leave out the bar and the time left, which follow the host.
+c "key return" "delay 600"
+c "key space" "delay 1000"
+shot 01-not-a-row-to-play
+c "key down" "delay 300" "key return" "delay 600"
+c "key space" "delay 800" "key space" "delay 600"
+shot 02-album-first-track 180x92+136+20
+shot 02b-from-its-start 40x16+10+157

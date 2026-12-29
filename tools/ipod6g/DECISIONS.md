@@ -312,3 +312,12 @@ code that relies on it — say so in the commit.
     turns off would not show it, was tried in words and dropped for
     that reason. The power-off stays the core's: it also covers the
     USB and charging screens, and its forced cut if the loop hangs.
+53. **PLAY with nothing loaded plays the selected row**
+    (`play_selected()`), and does nothing on a row that is not one to
+    play. A track, an episode, a chapter: what SELECT does. A book: on
+    where it was left. An artist, an album, a genre, a playlist: from
+    its first track, its tracks loaded in the next level's memory, the
+    level not opened. The resume is no longer any press's: it is
+    home's Resume row, by SELECT or PLAY, and PLAY in Now Playing
+    opened empty. Not while rows are being checked (Add Tracks, a
+    playlist's selection, a pick).

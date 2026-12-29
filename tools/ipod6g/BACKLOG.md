@@ -1055,12 +1055,10 @@ depuis le 29/12. Le reste, dans l'ordre où il faut le décider :
    maintenu ouvre toujours Now Playing (Up next depuis Now Playing)
    dès que l'appui est long, et éteint à six secondes au lieu de
    trois (décision 52). Appareil (29/12) : confirmé par l'utilisateur.
-2. **PLAY bref, rien en lecture, lance l'élément sélectionné** (piste,
-   album, playlist, artiste), et ne fait rien sur un élément qui ne se
-   joue pas. Aujourd'hui il reprend la lecture là où elle s'était
-   arrêtée, quel que soit l'élément. Un album ou un artiste lancé
-   ainsi demande ce que Play Next sait déjà faire : ses pistes dans
-   l'ordre de sa liste.
+2. ~~**PLAY bref, rien en lecture, lance l'élément sélectionné**~~
+   (piste, album, playlist, artiste), et ne fait rien sur un élément
+   qui ne se joue pas. Fait le 29/12 (décision 53, scénario
+   `playsel`). Appareil (29/12) : confirmé par l'utilisateur.
 3. **Dans Now Playing, SELECT fait tourner les sous-modes de la
    molette** : progression, note, lecture aléatoire, puis retour au
    volume après un délai. Aujourd'hui SELECT ouvre la recherche
