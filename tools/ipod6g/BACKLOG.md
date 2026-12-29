@@ -748,7 +748,9 @@ reprise puis Up next) laisse deux choses à instruire :
    raison ne sont connus. *À instruire : reproduire, lire pourquoi
    l'ouverture échoue dans ce cas et pas depuis un album, puis dire
    la raison à l'écran. Ce peut être un défaut et pas seulement un
-   message.*
+   message.* **Non reproduit le jour même** : toutes les créations
+   refaites de la même façon ont réussi. Laissé là ; à rouvrir si
+   ça revient.
 
 #### Sonde du 29/12 : `playlists`
 
