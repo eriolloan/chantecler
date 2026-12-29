@@ -718,6 +718,7 @@ export usbscreen upd_later_taken
 export views view_draw
 export views view_handle
 export views view_moving
+export views view_over_np
 export views views_step
 export widgets angle_cw
 export widgets big_font_files

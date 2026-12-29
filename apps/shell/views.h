@@ -31,7 +31,7 @@
 #include <stdbool.h>
 
 /* what a view keeps the buttons over: under the rest, it gets none */
-#define VO_NP       1   /* Now Playing */
+#define VO_NP       1   /* Now Playing, when it was opened over it */
 #define VO_QS       2   /* the quick screen */
 
 /* what a view's pass tells the main loop */
@@ -52,6 +52,9 @@ struct view {
     unsigned char over;     /* VO_* */
 };
 
+/* the view up is a screen over Now Playing, not a view under its sheet:
+   the keyboard, and Track Info when Up next opened it */
+bool view_over_np(void);
 /* a button to the view up, if it has the buttons there; false: none
    took it */
 bool view_handle(long b);

@@ -228,6 +228,7 @@ void info_open(const struct column *c, int k)
     else
         info_track(c->items[k].file);
     ui.view = V_INFO;
+    ui.info_np = ui.np_open;
     go(TK_VIEW_OPEN, "info open");
 }
 

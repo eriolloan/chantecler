@@ -637,6 +637,32 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Now Playing ouvert sur Track Info d'une liste restait caché dessous
+
+- **Portée** : interface. `apps/shell/views.c` (`view_over_np()`,
+  `view_handle()`), `apps/shell/scene.c` (`scene_build()`),
+  `apps/shell/trackinfo.c` (`info_open()`), `apps/shell/input.c`
+  (`np_toggle()`) ; `tools/ipod6g/scenarios/trackinfo/steps`.
+- **Constat** : Track Info ouvert depuis le menu d'une rangée de
+  liste, PLAY maintenu : rien ne changeait à l'écran. MENU quittait
+  alors Track Info pour Now Playing, pas pour le menu d'où il venait.
+  Vu au simulateur en préparant le changement ci-dessus, qui ouvre Now
+  Playing de la même façon.
+- **Cause** : « Track Info et Now Playing ouverts » voulait dire
+  « Track Info ouvert depuis Up next », un écran par-dessus Now
+  Playing qui garde les touches. Ouvert depuis une liste, puis Now
+  Playing par-dessus, il était pris pour l'autre.
+- **Correction** : Track Info retient s'il a été ouvert par-dessus Now
+  Playing (`ui.info_np`). Sinon c'est une vue comme les autres : Now
+  Playing s'ouvre par-dessus, prend les touches, et MENU rend Track
+  Info tel qu'il était. La pochette ne revole plus vers la liste quand
+  Now Playing se referme sur une vue.
+- **Résultat** : scénario `trackinfo` (PLAY maintenu : Now Playing ;
+  MENU : Track Info, défilé comme avant) ; sur l'ancien code la
+  première capture montre Track Info et la seconde Now Playing.
+  Scénario `queue` inchangé (Track Info depuis Up next). Appareil
+  (29/12) : confirmé par l'utilisateur.
+
 ### PLAY sur une émission ou sur In Progress reprend son épisode en cours
 
 - **Portée** : interface. `apps/shell/input.c` (`play_selected()`,

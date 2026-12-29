@@ -254,7 +254,7 @@ static int scene_build(struct node *out)
 
     /* the keyboard is a screen over anything, Now Playing too; so is a
        track's info opened from Up next */
-    if (ui.view == V_KB || (ui.view == V_INFO && ui.np_open))
+    if (view_over_np())
     {
         /* keyed by the view: a view replacing another (the quick
            screen's Equalizer over Track Info) must not pair with it */

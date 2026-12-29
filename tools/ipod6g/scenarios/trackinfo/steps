@@ -9,3 +9,11 @@ shot 01-track-info
 for i in $(seq 4); do c "key down" "delay 150"; done
 c "delay 500"
 shot 02-scrolled
+# Now Playing opens over it as over any view (it stayed hidden under it,
+# and MENU then left the info for Now Playing): PLAY held shows it, MENU
+# gives the info back as it was.
+hold space 1
+c "delay 1200"
+shot 03-now-playing-over-it 180x92+136+20
+c "key Escape" "delay 1200"
+shot 04-info-back

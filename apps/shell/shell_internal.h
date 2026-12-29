@@ -339,12 +339,12 @@ enum { V_NONE, V_CLOCK, V_STORAGE, V_EQ, V_INFO, V_KB, V_LEGAL };
 
 /* screens and overlays; input precedence, highest first: a lifted row
    or the keyboard (each takes every button, never both up) > full views
-   (clock, storage, EQ, info, legal; Track Info keeps its keys over Now
-   Playing, all but MENU; views.h, VO_*) > quick screen > Now
-   Playing (queue > chips > seek > volume) > home > a panel slider
-   (editing) > the browser's list. handle() offers each button down this
-   order; a handler may decline and let it fall through. Owned by the
-   main loop; the covers' thread never writes it. */
+   (clock, storage, EQ, info, legal; Track Info opened from Up next
+   keeps its keys over Now Playing, all but MENU; views.h,
+   VO_*) > quick screen > Now Playing (queue > chips > seek > volume) >
+   home > a panel slider (editing) > the browser's list. handle() offers
+   each button down this order; a handler may decline and let it fall
+   through. Owned by the main loop; the covers' thread never writes it. */
 struct shell_ui {
     bool home_on;       /* home is the screen, target state */
     int section;        /* what the browser shows (H_*) */
@@ -352,6 +352,10 @@ struct shell_ui {
     /* the view last opened is a page that pushes the screen out, not a
        panel over it: Track Info's; its close plays the same way */
     bool view_push;
+    /* Track Info was opened from Up next: a screen over Now Playing.
+       Opened from a list it is a view like the others, under the sheet
+       when Now Playing opens over it. */
+    bool info_np;
     bool np_open;       /* Now Playing, target state */
     bool np_quick;      /* the chips take the wheel */
     int np_chip;

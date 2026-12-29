@@ -40,10 +40,16 @@ static const struct view *const views[] = {
     [V_LEGAL]   = &legal_view,
 };
 
+bool view_over_np(void)
+{
+    const struct view *v = views[ui.view];
+    return v && (v->over & VO_NP) && (ui.view != V_INFO || ui.info_np);
+}
+
 bool view_handle(long b)
 {
     const struct view *v = views[ui.view];
-    if (!v || (ui.np_open && !(v->over & VO_NP)) || (ui.qs_open && !(v->over & VO_QS)))
+    if (!v || (ui.np_open && !view_over_np()) || (ui.qs_open && !(v->over & VO_QS)))
         return false;
     return v->handle(b);
 }

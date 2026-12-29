@@ -1380,7 +1380,7 @@ void np_toggle(bool open)
        backwards, with no sheet. Otherwise the sheet slides down and
        wipes the cover on its way. */
     ui.art_fly = art_fly_ok();
-    bool fly = !open && !ui.home_on && (art_at(depth) || ui.art_fly);
+    bool fly = !open && !ui.home_on && !ui.view && (art_at(depth) || ui.art_fly);
     ui.art_rides = !open && !fly;
     /* the capture blends the transition under way: it comes before go() */
     scene_capture();
