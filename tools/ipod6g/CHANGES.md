@@ -12,6 +12,27 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
+### Modifier une grande playlist gelait une seconde
+
+- **Portée** : `apps/shell/playlists.c` (`pl_rewrite()`),
+  `tools/ipod6g/tests/t_playlists.c`.
+- **Constat** : 1 071 et 981 ms dans l'appui, une piste retirée puis
+  une autre déplacée dans une playlist de 3 017 pistes (226 Ko).
+- **Cause** : la réécriture copiait piste par piste — un
+  positionnement, une lecture et une écriture de quelques dizaines
+  d'octets pour chacune.
+- **Correction** : les pistes qui se suivent dans le fichier comme
+  dans la liste partent en une seule copie. Une piste retirée ou
+  déplacée laisse trois ou quatre suites.
+- **Résultat** : test hôte, 2 000 pistes, une retirée puis une
+  déplacée : une poignée de lectures (les deux cas vus en échec
+  avant). Appareil (29/12), même playlist, retraits et déplacements,
+  en lecture aussi : contenu juste, et le pire gel de la session est
+  de 381 ms. Cinq gels de 333 à 381 ms restent ; le journal ne nomme
+  pas leur geste, et il porte aussi 313,8 ms pour la reprise de
+  l'accueil lisant la playlist : **la part de la réécriture dans ce
+  reste n'est pas chiffrée**.
+
 ### La liste des playlists lisait chaque fichier jusqu'au bout
 - **Portée** : interface. `apps/shell/playlists.c` ;
   `tools/ipod6g/scenarios/playlists/` (nouveau) ;

@@ -556,6 +556,38 @@ static void t_reads(void)
     int end = open(path, O_RDONLY);     /* nothing added, nothing appended */
     CHECK_INT((int)lseek(end, 0, SEEK_END), at);
     close(end);
+
+    /* a track taken out or moved leaves the file in a few long runs:
+       copied track by track, 3 017 of them held a press for a second */
+    CASE("writing it again with a track out costs as few, twice over");
+    static struct item rows[2000];
+    struct column c;
+    memset(&c, 0, sizeof(c));
+    memset(rows, 0, sizeof(rows));
+    for (int i = 0; i < 2000; i++)
+        rows[i].idx = i;
+    c.items = rows;
+    c.count = 2000;
+    strlcpy(pl_file, path, sizeof(pl_file));
+    int line = at / 2000;
+    fake_reads = 0;
+    CHECK(pl_rewrite(&c, 1000));
+    CHECK(fake_reads <= 2 * most + 4);
+    end = open(path, O_RDONLY);
+    CHECK_INT((int)lseek(end, 0, SEEK_END), at - line);
+    close(end);
+
+    CASE("and with a track moved");
+    rows[0].idx = 1500;
+    for (int i = 1; i < 1999; i++)
+        rows[i].idx = i - 1 + (i > 1500);
+    c.count = 1999;
+    fake_reads = 0;
+    CHECK(pl_rewrite(&c, -1));
+    CHECK(fake_reads <= 2 * most + 6);
+    const char *now = fake_read("big.m3u8");
+    CHECK(now && !strncmp(now, big + 1501 * line, line));
+    CHECK(now && !strncmp(now + line, big, line));
 }
 
 /* ---------- the list of playlists: a count under every name ---------- */

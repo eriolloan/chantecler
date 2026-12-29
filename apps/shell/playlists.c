@@ -1437,7 +1437,13 @@ bool pl_copy(int in, int out, int32_t from, int32_t to, bool nl)
    around them where it was. The file is replaced: the core plays on from
    the one it has open, and finds its track again by name when resumed.
    Replaced by the rename alone, which takes the name before the old file
-   loses it: cut anywhere, the playlist is the old one or the new one. */
+   loses it: cut anywhere, the playlist is the old one or the new one.
+
+   Tracks that follow one another in the file as in the list are copied
+   as one run: a track out or moved leaves three or four of them, where
+   a copy track by track is a seek, a read and a write for each -- a
+   second in the press for 3 017, measured. A run ends as its last track
+   does, so the break owed to a last line without one is still given. */
 bool pl_rewrite(const struct column *c, int drop)
 {
     char tmp[MAX_PATH];
@@ -1453,13 +1459,22 @@ bool pl_rewrite(const struct column *c, int drop)
         out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
         ok = out >= 0 && pl_copy(in, out, 0, pl_hs[0].h, false);
     }
-    for (int j = 0; ok && j < n; j++)
+    int32_t from = 0, to = 0;
+    for (int j = 0; ok && j <= n; j++)
     {
-        int t = j < c->count ? c->items[j].idx : j;
-        ok = j == drop || (drop == DROP_SEL && psel_has(j))
-             || pl_copy(in, out, pl_hs[t].h, pl_hs[t].i, true);
+        /* past the tracks, what follows the last of them */
+        int t = j == n ? n - 1 : j < c->count ? c->items[j].idx : j;
+        int32_t h = j == n ? pl_hs[t].i : (int32_t)pl_hs[t].h;
+        if (j < n && (j == drop || (drop == DROP_SEL && psel_has(j))))
+            continue;
+        if (h != to)
+        {
+            ok = pl_copy(in, out, from, to, true);
+            from = h;
+        }
+        to = j == n ? size : pl_hs[t].i;
     }
-    ok = ok && pl_copy(in, out, pl_hs[n - 1].i, size, true);
+    ok = ok && pl_copy(in, out, from, to, true);
     if (out >= 0)
         ok = close(out) >= 0 && ok;
     close(in);

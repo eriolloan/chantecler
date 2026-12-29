@@ -731,8 +731,15 @@ reprise puis Up next) laisse deux choses à instruire :
    positionnement, une lecture et une écriture de quelques dizaines
    d'octets pour chacune (`pl_copy()`), là où l'ouverture lit par
    blocs de 16 Ko. Pas de mesure d'avant le renommage par-dessus.
-   *À instruire : chiffrer la réécriture au journal, puis copier par
-   étendues contiguës.*
+   *29/12, fait : copie par suites contiguës. Relevé suivant, même
+   playlist : pire gel 381 ms, cinq entre 333 et 381 ms (trois dans
+   la liste au repos, deux à un retour). Reste à instruire : ces
+   gels ne sont pas attribués. Deux candidats — ce que l'appui fait
+   encore autour de la réécriture (le fichier parcouru pour ses
+   étendues, copié, puis relu pour la liste, 88 ms à lui seul), et
+   la reprise de l'accueil, qui a mis 313,8 ms à lire la playlist
+   (ligne `home:` du journal). Chiffrer la réécriture au journal
+   d'abord.*
 
 #### Sonde du 29/12 : `playlists`
 

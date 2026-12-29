@@ -26,7 +26,7 @@ so many others.
 | `input.c` | What a button does | 2008 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
 | `chrome.c` | The status bar, the title and header, the database's bar in it, and the toasts | 268 | 18 + 0 | 10 | 7 | yes |
-| `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1656 | 44 + 5 | 9 | 8 | yes |
+| `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1671 | 44 + 5 | 9 | 8 | yes |
 | `rows.c` | Rows and the column that stacks them | 909 | 8 + 2 | 9 | 15 | yes |
 | `home.c` | The home screen: its menu and the panel beside it | 590 | 8 + 8 | 8 | 15 | yes |
 | `layout.c` | The scene's geometry: what each level shows and where it sits | 435 | 21 + 2 | 7 | 6 | yes |
@@ -165,7 +165,7 @@ and where the sources define it.
 | `pl_plain()` | `apps/shell/playlists.c:155` | FINDINGS |
 | `pl_reload()` | `apps/shell/playlists.c:944` | FINDINGS |
 | `pl_resolve()` | `apps/shell/playlists.c:185` | FINDINGS |
-| `pl_rewrite()` | `apps/shell/playlists.c:1441` | FINDINGS |
+| `pl_rewrite()` | `apps/shell/playlists.c:1447` | FINDINGS |
 | `pl_rows()` | `apps/shell/playlists.c:536` | FINDINGS |
 | `pl_sync()` | `apps/shell/playlists.c:967` | FINDINGS |
 | `plf_hit()` | `apps/shell/playlists.c:682` | FINDINGS |
@@ -177,7 +177,7 @@ and where the sources define it.
 | `pq_capture()` | `apps/shell/shell.c:302` | FINDINGS |
 | `pq_play()` | `apps/shell/input.c:77` | FINDINGS |
 | `prow_setting()` | `apps/shell/prefs.c:300` | ARCHITECTURE |
-| `q_save_done()` | `apps/shell/playlists.c:1640` | FINDINGS |
+| `q_save_done()` | `apps/shell/playlists.c:1655` | FINDINGS |
 | `qm_open_for()` | `apps/shell/input.c:966` | FINDINGS |
 | `queue_new()` | `apps/shell/shell.c:379` | FINDINGS |
 | `queue_step()` | `apps/shell/queue.c:140` | ARCHITECTURE |
