@@ -35,9 +35,10 @@ est pas encore est au `BACKLOG.md`, « Le guide des touches ».
   secondes, l'iPod s'éteint.
 - **La molette est le seul contrôle qui change de rôle.** Dans les
   menus et les listes elle fait défiler, jamais le volume. Dans Now
-  Playing elle règle le volume ; SELECT fait tourner les sous-modes
-  (progression, note, lecture aléatoire), où elle déplace ou note, et
-  le volume revient après un délai sans geste.
+  Playing elle règle le volume ; SELECT ouvre la recherche dans la
+  piste, où elle déplace, et SELECT maintenu les chips (Shuffle,
+  Repeat, Speed), où elle change la valeur. La note se donne dans le
+  menu d'Up next.
 
 Un écran qui donne à PREV et NEXT un sens à lui les garde (le quick
 screen, Time & Date, l'Equalizer, le clavier).

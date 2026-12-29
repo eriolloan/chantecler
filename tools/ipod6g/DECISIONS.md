@@ -325,3 +325,8 @@ code that relies on it — say so in the commit.
     home's Resume row, by SELECT or PLAY, and PLAY in Now Playing
     opened empty. Not while rows are being checked (Add Tracks, a
     playlist's selection, a pick).
+54. **SELECT in Now Playing does not turn the wheel through
+    sub-modes.** The keys guide asked for progress, rating, shuffle
+    in turn, back to the volume after a delay. Dropped for good by the
+    user: the lookup on SELECT, the chips on SELECT held and the
+    rating in Up next's menu do the job as they are.

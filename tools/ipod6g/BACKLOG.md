@@ -1059,12 +1059,10 @@ depuis le 29/12. Le reste, dans l'ordre où il faut le décider :
    (piste, album, playlist, artiste), et ne fait rien sur un élément
    qui ne se joue pas. Fait le 29/12 (décision 53, scénario
    `playsel`). Appareil (29/12) : confirmé par l'utilisateur.
-3. **Dans Now Playing, SELECT fait tourner les sous-modes de la
-   molette** : progression, note, lecture aléatoire, puis retour au
-   volume après un délai. Aujourd'hui SELECT ouvre la recherche
-   (molette, SELECT pour sauter, MENU pour annuler, le délai applique),
-   SELECT maintenu ouvre les chips (shuffle, repeat, vitesse), et la
-   note est dans le menu d'Up next.
+3. ~~**Dans Now Playing, SELECT fait tourner les sous-modes de la
+   molette**~~ (progression, note, lecture aléatoire). Écarté
+   définitivement le 29/12 : la recherche, les chips et la note du
+   menu d'Up next conviennent tels quels (décision 54).
 4. **PREV et NEXT sous un écran qui leur donne un sens** (le quick
    screen, les chips, Time & Date, l'Equalizer, le clavier) : il les
    garde (décision 51). À revoir si le guide veut dire partout sans
