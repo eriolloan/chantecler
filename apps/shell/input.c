@@ -420,8 +420,13 @@ static void at_group(const struct column *c, int k, int d, bool on)
         return;
     if (!on)
     {
+        /* a row that holds part of its tracks: only those checked */
         for (int i = 0; i < t.count; i++)
-            at_drop(at_find(t.items[i].file));
+        {
+            int j = at_find(t.items[i].file);
+            if (j >= 0)
+                at_drop(j);
+        }
         at_pack();
         return;
     }

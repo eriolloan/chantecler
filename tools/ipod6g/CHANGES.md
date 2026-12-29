@@ -637,6 +637,25 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Décocher une rangée à moitié cochée abîmait la liste d'Add Tracks
+
+- **Portée** : interface. `apps/shell/input.c` (`at_group()`) ;
+  `tools/ipod6g/scenarios/tristate/`.
+- **Constat** (sonde du 29/12, vu au simulateur) : dans Add Tracks,
+  Deselect sur un artiste dont un seul album est coché : la première
+  rangée de la liste devenait « Chroniques d ».
+- **Cause** : `at_group()` retirait chaque piste de la rangée par
+  `at_drop()` sur ce que rend `at_find()`, soit -1 pour une piste non
+  cochée : une écriture juste sous la sélection, dans la fin de la
+  mémoire du niveau 1, où sont les chaînes de sa liste. Quatre octets
+  par piste non cochée sur l'appareil.
+- **Correction** : seules les pistes trouvées sont retirées, comme le
+  fait `at_check()`.
+- **Résultat** : scénario `tristate` prolongé (un album coché, retour
+  aux artistes, Deselect sur l'artiste, le haut de la liste), vu en
+  échec sur l'ancien code ; les cinq captures d'avant sont inchangées.
+  Appareil (29/12) : confirmé par l'utilisateur.
+
 ### Un scénario pour le groupe déplacé et l'ajout à une playlist
 
 - **Portée** : outillage, et interface sans changement de

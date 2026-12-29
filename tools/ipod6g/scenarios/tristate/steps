@@ -5,6 +5,19 @@ c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250" "key retu
 hold return 0.8
 c "delay 500" "key return" "delay 600"
 shot 01-add-root
+# A row that holds part of its tracks, unchecked whole: only its checked
+# tracks leave the selection, and the list keeps its names (the first
+# row lost the end of its own to a write below the selection).
+c "key return" "delay 500" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 500"
+hold return 0.8
+c "delay 400" "key return" "delay 400"
+c "key Escape" "delay 500"
+hold return 0.8
+c "delay 500" "key down" "delay 300" "key return" "delay 700"
+c "key up" "delay 250" "key up" "delay 700"
+shot 01b-part-unchecked
+c "key Escape" "delay 500"
 c "key return" "delay 500" "key down" "delay 250" "key down" "delay 250"
 c "key return" "delay 500"
 hold return 0.8
