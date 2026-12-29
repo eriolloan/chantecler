@@ -128,3 +128,25 @@ code that relies on it — say so in the commit.
     RAM has no setting in the interface, and every budget was
     measured with it loaded: a fresh install must not read the
     database from the disk where the measured device does not.
+
+## Playlists
+
+32. **A rewrite copies what it does not own, and ends what it moves.**
+    `pl_rewrite()` carries every line that is not a track — comments,
+    the BOM, the tracks past `PL_TRACKS` — byte for byte and in place;
+    a track's lines travel with it (`pl_scan()`). The one byte it adds
+    is a line break after a track that had none (`pl_copy()`), since
+    that track may no longer be last; it is `\n` whatever the file
+    used.
+33. **Two hash tables, because two passes overlap.** `pl_hs` is the
+    interface thread's scratch — a catalog's covers, an append's
+    duplicates, a rewrite's spans, the queue's naming — free again
+    once its caller returns. The pass that names a playlist's rows a
+    slice a frame (`plf_step()`) lives across frames and keeps its
+    own: a track moved while it runs rewrites the file through
+    `pl_hs`.
+34. **What only the host test calls is its seam, not debris**:
+    `pl_resolve()`, `pl_scan()`, `pl_copy()`, `pl_rewrite()`,
+    `pl_name_ok()` and `pl_trim()` are exported for
+    `t_playlists.c`. And `pl_trim()` never sees a blank name: the
+    keyboard confirms only once `kb_has_text()`.

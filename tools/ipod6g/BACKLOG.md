@@ -718,6 +718,78 @@ reprise puis Up next) laisse deux choses à instruire :
    image dessinée en 32 ms, dont 26 de pochette (nœud `cover` 28,9),
    pour un budget de 23. *À instruire.*
 
+#### Sonde du 29/12 : `playlists`
+
+Première sonde de simplification (protocole :
+`.agents/skills/chantecler-simplify/SKILL.md`). Trois agents — la
+revue de suppression en deux moitiés, un concepteur qui n'a pas vu le
+code — puis l'intégration, qui a relu chaque constat contre
+`playlists.c` et ses appelants. Aucun code changé. Dix-sept constats
+sont dans [FINDINGS.md](FINDINGS.md) ; trois règles découvertes dans
+DECISIONS.md (32 à 34).
+
+À faire, chaque point un commit, son filet d'abord :
+
+1. **Les défauts, dans cet ordre** : `pl_rewrite()` (une playlist peut
+   disparaître si l'appareil s'éteint entre la suppression et le
+   renommage ; filet : test hôte, puis appareil playlist en lecture),
+   `q_save_done()` (réussite annoncée sans regarder la fermeture ;
+   test à écrire), `plf_step()` (titres jamais venus si la base refuse
+   la recherche ; le faux de la base doit apprendre à refuser),
+   `pl_append()` (doublons dans le lot, lecture non testée ;
+   `t_append()`).
+2. **Le compte de pistes de la liste des playlists** (`pl_rows()`,
+   99,5 ms) : *décision de l'utilisateur* — le retirer, ou le garder
+   en cache. Un scénario de la liste d'abord : aucun n'y passe.
+3. **Les menus retraits** de FINDINGS.md (« `PL_TRACKS` »), `pl_open()`
+   et `plf_start()` : un commit, `tools/ipod6g/tests/run.sh playlists`.
+4. **Les redites** (`pl_resolve()`, `pl_name_path()`, `pl_paths()`,
+   `pl_name_now()`, `pl_count()`) : une par commit.
+5. **`plload_log()` et `dir_key()` ensemble** : l'un défait la
+   dépendance d'`art` envers `playlists`, l'autre la refait.
+6. **Sans filet aujourd'hui** : l'ajout à une playlist (`pick_open()`),
+   le déplacement d'un groupe (`grp_lift()`), la liste des playlists.
+   Aucun scénario ; le test hôte ne passe pas par ces trois-là.
+
+Écarté à la vérification, pour ne pas le rechercher :
+
+- La conséquence annoncée pour `plf_start()` (lignes restées sous
+  leur nom de fichier) : les entrées déjà parcourues ont nommé leurs
+  lignes. Le constat reste, en P3.
+- Les contrôles de `lseek()` dans `pl_scan()` et `pl_copy()` : une
+  faute du disque est un état ordinaire.
+- Les bornes de `psel_has()` et `psel_set()` : inatteignables, mais
+  elles gardent un tableau d'un kilo-octet pour une comparaison.
+- `pl_hs` et la table de `plf_step()` ne font pas doublon (décision
+  33). `lift_start()`, `pl_copy()`, `pl_rewrite()`, `db_pass()` : leurs
+  paramètres varient tous.
+- `plf_step()` et son budget passé par un seul appelant : la forme est
+  celle de `queue_step()`, que son test fait varier. Une possibilité
+  non testée, pas une généralité de trop.
+- Six exports sans autre appelant que le test hôte : c'est sa couture
+  (décision 34).
+- `q_save_done()` laissée dans `playlists` malgré `qm_reset()` : la
+  déplacer exporte `pl_create()`, un symbole de plus pour une arête de
+  moins.
+- `n_playlists` reste dans `shell.c` : chez son seul lecteur, il
+  fermerait deux cycles.
+- Le prologue d'arène répété par quatre chargeurs : AUDIT2 §5 l'a déjà
+  jugé faible.
+- `plf_row()` et son repli : ni prouvé mort ni prouvé vivant quand
+  `lift_step()` permute les lignes pendant la passe. Question ouverte.
+
+Les quinze propriétés du concepteur, contre le code : violées — 2
+(le catalogue relit tout), 5 (`pl_rewrite()`), 9 (`pl_append()`) ;
+violées par choix, et connues — 6 et 7 (le catalogue, une playlist
+ouverte, une réécriture se font dans l'appui, disque éteint compris :
+ce sont les gels mesurés plus haut) ; 3 en partie (décision 32) ;
+tenues — 1, 4, 8, 10 à 15, dont 8 par la discipline des appelants
+(ARCHITECTURE.md §3) et 12 par `menu_confirm()`. Son dessin (un
+fichier d'accompagnement pour les comptes et les clés de pochettes,
+une table d'offsets, un seul travail en cours) n'est pas repris : il
+suppose des lectures par tranches que le reste de l'interface ne
+fait pas pour ses listes.
+
 ### Après le découpage : tenir la structure (28/12)
 
 Le découpage a séparé les fichiers, pas les dépendances. Mesuré sur

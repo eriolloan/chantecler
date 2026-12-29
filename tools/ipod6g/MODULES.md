@@ -97,6 +97,8 @@ and where the sources define it.
 
 | Name | Defined at | Named in |
 |---|---|---|
+| `addt_close()` | `apps/shell/input.c:438` | FINDINGS |
+| `art_log()` | `apps/shell/art.c:2018` | FINDINGS |
 | `art_poke()` | `apps/shell/art.c:1826` | ARCHITECTURE |
 | `art_thread()` | `apps/shell/art.c:1798` | ARCHITECTURE |
 | `art_urgent()` | `apps/shell/art.c:165` | ARCHITECTURE |
@@ -107,10 +109,14 @@ and where the sources define it.
 | `button_get()` | `firmware/drivers/button_queue.c:216` | ARCHITECTURE |
 | `CASE()` | `tools/ipod6g/tests/fake.h:80` | AGENTS |
 | `charge_watch()` | `apps/shell/shell.c:1422` | ARCHITECTURE |
+| `close()` | `tools/ipod6g/tests/fake.c:78` | FINDINGS |
 | `col_moving()` | `apps/shell/shell.c:1092` | ARCHITECTURE |
-| `db_blocked()` | `apps/shell/shell.c:548` | AGENTS, ARCHITECTURE |
+| `col_place()` | `apps/shell/shell.c:1028` | FINDINGS |
+| `db_blocked()` | `apps/shell/shell.c:548` | AGENTS, ARCHITECTURE, FINDINGS |
 | `db_gen_watch()` | `apps/shell/shell.c:1171` | ARCHITECTURE |
-| `db_watch()` | `apps/shell/shell.c:1368` | ARCHITECTURE |
+| `db_match()` | `apps/shell/playlists.c:298` | FINDINGS |
+| `db_watch()` | `apps/shell/shell.c:1368` | ARCHITECTURE, FINDINGS |
+| `dir_key()` | `apps/shell/playlists.c:248` | FINDINGS |
 | `disk_for_user()` | `apps/shell/drive.c:73` | ARCHITECTURE |
 | `disk_up()` | `apps/shell/drive.c:61` | ARCHITECTURE |
 | `draw_column()` | `apps/shell/rows.c:732` | ARCHITECTURE |
@@ -120,10 +126,12 @@ and where the sources define it.
 | `go()` | `apps/shell/scene.c:100` | ARCHITECTURE |
 | `handle()` | `apps/shell/input.c:1720` | ARCHITECTURE, DECISIONS |
 | `handle_event()` | `apps/shell/input.c:1683` | ARCHITECTURE |
-| `header_for()` | `apps/shell/shell.c:717` | ARCHITECTURE |
+| `header_for()` | `apps/shell/shell.c:717` | ARCHITECTURE, FINDINGS |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
 | `hide()` | `apps/shell/shell.c:1308` | ARCHITECTURE |
+| `home_scan()` | `apps/shell/home.c:435` | FINDINGS |
 | `home_watch()` | `apps/shell/home.c:453` | ARCHITECTURE |
+| `is_playlist()` | `apps/shell/playlists.c:60` | FINDINGS |
 | `kb_pass()` | `apps/shell/keyboard.c:583` | ARCHITECTURE |
 | `launch_ask()` | `apps/shell/launch.c:271` | ARCHITECTURE |
 | `launch_cancel()` | `apps/shell/launch.c:112` | ARCHITECTURE |
@@ -131,21 +139,56 @@ and where the sources define it.
 | `launch_job()` | `apps/shell/launch.c:135` | ARCHITECTURE |
 | `launch_run()` | `apps/shell/launch.c:192` | ARCHITECTURE |
 | `light_step()` | `apps/shell/npdraw.c:101` | ARCHITECTURE |
-| `load_column()` | `apps/shell/shell.c:554` | ARCHITECTURE |
+| `list_thumb()` | `apps/shell/rows.c:648` | FINDINGS |
+| `load_column()` | `apps/shell/shell.c:554` | ARCHITECTURE, FINDINGS |
 | `load_fonts()` | `apps/shell/widgets.c:151` | ARCHITECTURE |
+| `load_keep()` | `apps/shell/shell.c:1039` | FINDINGS |
 | `load_note()` | `apps/shell/stats.c:147` | ARCHITECTURE |
+| `load_pltracks()` | `apps/shell/playlists.c:753` | FINDINGS |
 | `load_tags()` | `apps/shell/loaders.c:82` | ARCHITECTURE |
+| `loads_log()` | `apps/shell/stats.c:156` | FINDINGS |
 | `makeup_step()` | `apps/shell/shell.c:1006` | ARCHITECTURE |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
+| `path_hash()` | `apps/shell/playlists.c:259` | FINDINGS |
 | `pend_watch()` | `apps/shell/launch.c:207` | ARCHITECTURE |
-| `plf_step()` | `apps/shell/playlists.c:613` | ARCHITECTURE |
-| `plf_stop()` | `apps/shell/playlists.c:581` | ARCHITECTURE |
+| `pick_open()` | `apps/shell/playlists.c:1099` | FINDINGS |
+| `pl_append()` | `apps/shell/playlists.c:986` | FINDINGS |
+| `pl_count()` | `apps/shell/playlists.c:851` | FINDINGS |
+| `pl_create()` | `apps/shell/playlists.c:927` | FINDINGS |
+| `pl_keep()` | `apps/shell/playlists.c:174` | FINDINGS |
+| `pl_line()` | `apps/shell/playlists.c:89` | FINDINGS |
+| `pl_name_late()` | `apps/shell/playlists.c:714` | FINDINGS |
+| `pl_name_now()` | `apps/shell/playlists.c:732` | FINDINGS |
+| `pl_name_path()` | `apps/shell/playlists.c:833` | FINDINGS |
+| `pl_open()` | `apps/shell/playlists.c:82` | FINDINGS |
+| `pl_path()` | `apps/shell/shell.c:1083` | FINDINGS |
+| `pl_paths()` | `apps/shell/playlists.c:1064` | FINDINGS |
+| `pl_plain()` | `apps/shell/playlists.c:155` | FINDINGS |
+| `pl_reload()` | `apps/shell/playlists.c:867` | FINDINGS |
+| `pl_resolve()` | `apps/shell/playlists.c:185` | FINDINGS |
+| `pl_rewrite()` | `apps/shell/playlists.c:1362` | FINDINGS |
+| `pl_rows()` | `apps/shell/playlists.c:474` | FINDINGS |
+| `pl_sync()` | `apps/shell/playlists.c:890` | FINDINGS |
+| `plf_hit()` | `apps/shell/playlists.c:605` | FINDINGS |
+| `plf_start()` | `apps/shell/playlists.c:703` | FINDINGS |
+| `plf_step()` | `apps/shell/playlists.c:613` | ARCHITECTURE, FINDINGS |
+| `plf_stop()` | `apps/shell/playlists.c:581` | ARCHITECTURE, FINDINGS |
+| `plload_log()` | `apps/shell/playlists.c:286` | FINDINGS |
 | `pod_watch()` | `apps/shell/shows.c:128` | ARCHITECTURE |
 | `prow_setting()` | `apps/shell/prefs.c:300` | ARCHITECTURE |
+| `q_save_done()` | `apps/shell/playlists.c:1562` | FINDINGS |
+| `qm_open_for()` | `apps/shell/input.c:966` | FINDINGS |
 | `queue_step()` | `apps/shell/queue.c:140` | ARCHITECTURE |
-| `recent_sync()` | `apps/shell/shell.c:275` | ARCHITECTURE, DECISIONS |
+| `queue_title()` | `apps/shell/queue.c:112` | FINDINGS |
+| `rbfs_rename()` | `firmware/common/file.c:1010` | FINDINGS |
+| `recent_sync()` | `apps/shell/shell.c:275` | ARCHITECTURE, DECISIONS, FINDINGS |
+| `remove()` | `tools/ipod6g/tests/fake.c:90` | FINDINGS |
+| `rename()` | `tools/ipod6g/tests/fake.c:91` | FINDINGS |
 | `resume_find()` | `apps/shell/launch.c:390` | ARCHITECTURE |
+| `review_fill()` | `apps/shell/addtracks.c:136` | FINDINGS |
 | `root_menu()` | `apps/root_menu.c:966` | ARCHITECTURE |
+| `row_cover_of()` | `apps/shell/scene.c:144` | FINDINGS |
+| `row_fit()` | `apps/shell/rows.c:105` | FINDINGS |
 | `run()` | `apps/shell/shell.c:1437` | ARCHITECTURE |
 | `scene_capture()` | `apps/shell/scene.c:818` | ARCHITECTURE |
 | `screen_helper_setfont()` | `apps/screen_access.c:58` | AGENTS |
@@ -159,13 +202,23 @@ and where the sources define it.
 | `snd_arm()` | `apps/shell/stats.c:94` | ARCHITECTURE |
 | `snd_heard()` | `apps/shell/stats.c:115` | ARCHITECTURE |
 | `snd_start()` | `apps/shell/launch.c:41` | ARCHITECTURE |
+| `sound_log()` | `apps/shell/stats.c:71` | FINDINGS |
 | `stor_pass()` | `apps/shell/diskuse.c:274` | ARCHITECTURE |
+| `struct plload` | `apps/shell/playlists.c:281` | FINDINGS |
+| `struct plreader` | `apps/shell/playlists.h:107` | FINDINGS |
+| `struct plscan` | `apps/shell/playlists.c:1278` | FINDINGS |
 | `struct shell_ui` | `apps/shell/shell_internal.h:351` | ARCHITECTURE |
 | `struct view` | `apps/shell/views.h:43` | ARCHITECTURE |
 | `sw_step()` | `apps/shell/home.c:517` | ARCHITECTURE |
 | `sw_stop()` | `apps/shell/home.c:343` | ARCHITECTURE |
+| `t_append()` | `tools/ipod6g/tests/t_playlists.c:414` | FINDINGS |
+| `t_reads()` | `tools/ipod6g/tests/t_playlists.c:521` | FINDINGS |
+| `t_resolve()` | `tools/ipod6g/tests/t_playlists.c:46` | FINDINGS |
+| `t_told()` | `tools/ipod6g/tests/t_playlists.c:488` | FINDINGS |
+| `tagcache_search()` | `tools/ipod6g/tests/fake.c:151` | FINDINGS |
 | `text()` | `apps/shell/widgets.c:318` | ARCHITECTURE |
 | `toast_frame()` | `apps/shell/chrome.c:159` | ARCHITECTURE |
+| `track_key()` | `apps/shell/art.c:213` | FINDINGS |
 | `update()` | `apps/shell/shell.c:1116` | ARCHITECTURE |
 | `view_draw()` | `apps/shell/views.c:51` | ARCHITECTURE |
 | `view_handle()` | `apps/shell/views.c:43` | ARCHITECTURE |
@@ -174,4 +227,4 @@ and where the sources define it.
 | `wd_note()` | `apps/shell/stats.c:501` | ARCHITECTURE |
 | `wd_watch()` | `apps/shell/stats.c:252` | ARCHITECTURE |
 | `wheel_status()` | `firmware/target/arm/ipod/button-clickwheel.c:336` | NOTES |
-| `write_log()` | `apps/shell/stats.c:585` | ARCHITECTURE |
+| `write_log()` | `apps/shell/stats.c:585` | ARCHITECTURE, FINDINGS |

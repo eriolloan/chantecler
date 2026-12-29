@@ -228,15 +228,27 @@ A finding whose cut has no net yet is still a finding. Its row says so under
 
 ## The trial pass on `playlists` (29/12)
 
-Three agents: probe A split by class (1, 2, 5 — 3, 4, 6), and one blind designer.
-The pass stopped before its integration: no row, no `PROBED` line. What it taught
-about the protocol, which is why it is kept here:
+Three agents: probe A split by class (1, 2, 5 — 3, 4, 6), and one blind designer;
+the integration came a session later, from the reports alone. Seventeen rows in
+FINDINGS.md, the account in BACKLOG.md. What it taught about the protocol, which
+is why it is kept here:
 
 - **The best finds of the deletion review were not deletions.** Four of its
   eleven class-1-2-5 findings were reported as defects: a search adopted while
   already open, a failed read taken for a newline, a file's close never tested
-  before « saved », a field left uninitialized and saved by an ordering. None was
-  verified by an integrator. Hence the rule above.
+  before « saved », a field left uninitialized and saved by an ordering. Hence
+  the rule above.
+- **The integrator verifies, and the verification moves things.** The finding
+  rated worst (P1) kept its fact and lost its consequence: read against the
+  code, it harmed nothing. Checking it found the defect next to it, which no
+  agent had reported. A confidence under 0.8 is a request to read the code.
+- **The worst defect came from a property, not from a review.** « After an
+  interruption the file is the old one or the new one » took minutes to check
+  and was false: the old file is removed before the new one takes its name.
+  Neither half of probe A, reading the same lines, had seen it.
+- **Reports must outlive the session that asked for them.** `agent://` stopped
+  answering once the spawning session moved on; the reports were read from its
+  directory on disk. Have each agent's report written to a `local://` file.
 - **About twenty candidates were refuted with their evidence**, and a refutation
   is a result: write it, or the next probe pays for it again.
 - **Two reviewers split by class find the same thing twice** (three constants
@@ -246,9 +258,10 @@ about the protocol, which is why it is kept here:
   under another name. A row names the rows it depends on.
 - **A parameter only a test varies is an untested affordance, not generality** —
   the sibling of « a name with no caller is a question ».
-- **The designer's properties are the part to check the code against**: fifteen
-  of them. Its twenty-three assumptions are the index of what the pack did not
-  say.
+- **The designer's properties are the part to check the code against**: of
+  fifteen, three were broken, two broken by choice, one held in part. Its
+  design was not taken up; its twenty-three assumptions are the index of what
+  the pack did not say.
 
 ## Anti-patterns
 
