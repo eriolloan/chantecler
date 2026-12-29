@@ -33,34 +33,9 @@ Forme d'un constat :
 
 ## Constats ouverts
 
+Aucun pour l'instant.
+
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
-constats, dont quinze traités depuis et sortis d'ici, avec celui
-trouvé en passant dans `pq_play()`. Restent les deux qui n'ont pas de
-filet. Ce que la sonde a réfuté, et ce que l'application a écarté, est
-au BACKLOG.md, « Sonde du 29/12 ».
-
-### `psel` — « les pistes déplacées d'un bloc » s'épelle dans deux modules
-- **Classe** : 6 et 3.
-- **Constat** : `list_thumb()` et `row_cover_of()` portent la même
-  condition sur `lift` et `psel`, l'une pour dessiner la pile,
-  l'autre pour ne pas faire voler une pochette. `scene` ne prend rien
-  d'autre à `playlists`.
-- **Vérifié** : `grep -n 'psel.moving' apps/shell/*.c` ;
-  `tools/ipod6g/deps.py why scene playlists` (d'après la sonde).
-- **Remède** : un prédicat exporté par `playlists`.
-- **Risque** : un export de plus, à bénir. Filet : aucun scénario ne
-  déplace un groupe ; en écrire un d'abord.
-- **Sondé** : 29/12, `playlists`.
-
-### `pl_reload()` — « relire la colonne, retrouver la ligne », deux fois ici
-- **Classe** : 6 (redite d'AUDIT2 §5, ancres précisées).
-- **Constat** : `pl_reload()` et la branche des pistes de `pl_sync()`
-  font les cinq pas de `load_keep()` et de `recent_sync()` : garder
-  l'identité, `load_column()`, chercher, `col_place()`,
-  `header_for()`. Seul le critère diffère.
-- **Vérifié** : lecture de `pl_reload()` et `pl_sync()` ; les deux
-  autres d'après la sonde.
-- **Remède** : `load_keep()` prend le critère.
-- **Risque** : `pl_sync()` éteint `psel` avant de relire, ce qui doit
-  rester de son côté. Filet : `t_told()` ; quatre modules touchés.
-- **Sondé** : 29/12, `playlists`.
+constats et celui trouvé en passant dans `pq_play()`, tous traités ou
+écartés depuis. Ce que la sonde a réfuté, et ce que l'application a
+écarté, est au BACKLOG.md, « Sonde du 29/12 ».

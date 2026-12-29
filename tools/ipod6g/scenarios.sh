@@ -4,7 +4,8 @@
 # pixel for pixel. A scenario is a directory under tools/ipod6g/scenarios/:
 # `steps`, a shell fragment run with sim.sh's helpers (c, k, hold, shot)
 # and `journal` below, and `ref/`, the blessed captures. One that needs
-# settings other than a fresh install's carries them in `config.cfg`.
+# settings other than a fresh install's carries them in `config.cfg`,
+# files besides the fixture's in `disk/`, laid over it before the boot.
 #
 #   scenarios.sh run [NAME...]    play and compare; exit 1 on any mismatch
 #   scenarios.sh bless [NAME...]  adopt the last run's captures as references
@@ -115,6 +116,7 @@ run_one() {
     mkdir -p "$out"
     prepare
     [ -f "$SCEN/$name/config.cfg" ] && cp "$SCEN/$name/config.cfg" "$FIX/.rockbox/config.cfg"
+    [ -d "$SCEN/$name/disk" ] && cp -r "$SCEN/$name/disk/." "$FIX/"
     boot || return 1
     dbsnap || return 1
     ( set -e; . "$SCEN/$name/steps" ) || rc=1

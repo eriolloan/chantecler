@@ -637,6 +637,30 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Un scénario pour le groupe déplacé et l'ajout à une playlist
+
+- **Portée** : outillage, et interface sans changement de
+  comportement. `tools/ipod6g/scenarios/plgroup/` (nouveau),
+  `tools/ipod6g/scenarios.sh`, `apps/shell/playlists.c`
+  (`grp_row()`), `rows.c`, `scene.c`, `tools/ipod6g/deps.base`.
+- **Constat** : ni le déplacement de plusieurs pistes d'un bloc ni
+  l'ajout à une playlist n'avaient de filet : aucun scénario, et le
+  test hôte ne passe pas par là. Le dernier constat ouvert de la
+  sonde attendait ce filet : la condition « cette rangée tient lieu
+  du groupe déplacé » était écrite dans `rows.c` et dans `scene.c`.
+- **Correction** : le scénario `plgroup` coche deux pistes d'une
+  playlist de six, les déplace de trois rangs, puis ajoute une piste
+  à l'autre playlist ; il juge cinq captures et le contenu des deux
+  fichiers. Sa playlist vient d'un dossier `disk/`, posé sur le
+  disque du scénario avant le démarrage (nouveau dans
+  `scenarios.sh`). La condition devient `grp_row()`, exportée par
+  `playlists` (export béni).
+- **Résultat** : scénario vu en échec sur une faute volontaire (la
+  réécriture du fichier sautée : trois captures et les deux fichiers
+  refusés), stable sur quatre lancements, identique après
+  `grp_row()`. Appareil (29/12) : confirmé par l'utilisateur (groupe
+  déplacé, posé, annulé ; piste seule).
+
 ### Up next sur une file plus longue que ses rangées
 
 - **Portée** : interface. `apps/shell/queue.c` (`queue_load()`,

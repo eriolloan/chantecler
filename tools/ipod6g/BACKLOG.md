@@ -838,13 +838,23 @@ DECISIONS.md (32 à 34).
    appelle `dir_key()`, et la mesure voit maintenant l'ouverture faite
    la base occupée. La dépendance d'`art` envers `playlists` reste :
    voir plus bas.
-6. **Sans filet aujourd'hui** : l'ajout à une playlist (`pick_open()`),
-   le déplacement d'un groupe (`grp_lift()`). Aucun scénario ; le test
-   hôte ne passe pas par ces deux-là. Les deux constats restés ouverts
-   dans FINDINGS.md (`psel`, `pl_reload()`) attendent ce filet.
+6. ~~**Sans filet**~~ : l'ajout à une playlist (`pick_open()`) et le
+   déplacement d'un groupe (`grp_lift()`) ont leur scénario depuis le
+   29/12, `plgroup` (pixels, et le contenu des deux fichiers). Derrière
+   lui, « la rangée qui tient lieu du groupe déplacé » ne s'écrit plus
+   qu'une fois : `grp_row()`.
+
+La sonde de `playlists` est close : plus aucun constat ouvert.
 
 Écarté en appliquant, pour ne pas le refaire :
 
+- `load_keep()` prenant le critère de `pl_reload()`, de `pl_sync()` et
+  de `recent_sync()` : lu le 29/12, non fait. Les quatre partagent
+  trois lignes (`load_column()`, la recherche, `col_place()`) ; ce qui
+  diffère est l'identité gardée avant la relecture — un nom, un
+  fichier et une position, une clé, un rang de Recent — et son test.
+  Un prédicat et son contexte par appelant pèsent plus que les trois
+  lignes rendues.
 - Défaire la dépendance d'`art` envers `playlists` : essayé le 29/12.
   `dir_key()` dans `art.c` et l'appel de `plload_log()` dans
   `loads_log()` retirent une paire mutuelle et ajoutent deux arêtes

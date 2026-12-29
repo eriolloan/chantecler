@@ -661,7 +661,7 @@ static void list_thumb(const struct row *r, const struct row_part *p, int x, int
         fill(x + THUMB_S / 2 - 1, ty + THUMB_S / 2 - 7, 2, 14, on);
     }
     else if (c->kind == K_PLAYLISTS || rc_prev(c, r->k)
-             || (c == lift.c && psel.moving && r->k == c->sel))    /* the tracks moved as one */
+             || grp_row(c, r->k))
     {
         int ty = y + (h - THUMB_S - STACK_DH) / 2;
         if (it->file2)

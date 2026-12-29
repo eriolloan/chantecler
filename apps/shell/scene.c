@@ -145,7 +145,7 @@ static bool row_cover_of(const struct column *c, int k, uint32_t *key, uint32_t 
 {
     const struct item *it = &c->items[k];
     if (!thumbs_in(c) || !it->file || c->kind == K_PLAYLISTS
-        || rc_prev(c, k) || ip_row(c, k) || (c == lift.c && psel.moving && k == c->sel))
+        || rc_prev(c, k) || ip_row(c, k) || grp_row(c, k))
         return false;
     *key = it->key;
     *ukey = 0;

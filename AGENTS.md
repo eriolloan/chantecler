@@ -213,7 +213,10 @@ touch the screens; after a *wanted* change of look, re-bless
   scenarios judge pixels; budgets (`verdict.sh`) judge device logs only.
 - A scenario runs on a fresh install's settings. A `config.cfg` in its
   directory replaces them: `queue-disk` turns off the database's copy
-  in RAM, which a fresh install keeps, as the device does.
+  in RAM, which a fresh install keeps, as the device does. A `disk/`
+  directory is laid over the fixture before the boot: `plgroup` brings
+  its six-track playlist that way. `steps` may also judge what the
+  interface wrote on that disk (a playlist's file), never a duration.
 - `journal PREFIX PATTERN`, as a scenario's last step, plugs the host
   in and requires the frame log's line starting with PREFIX to match:
   for which path the code took where two paths draw the same screen.

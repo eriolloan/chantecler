@@ -94,6 +94,7 @@ struct psel {
 };
 extern struct psel psel;
 bool psel_has(int k);
+bool grp_row(const struct column *c, int k);
 void psel_set(int k, bool on);
 void psel_start(int k);
 void psel_end(void);

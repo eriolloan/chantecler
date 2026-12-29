@@ -26,7 +26,7 @@ so many others.
 | `input.c` | What a button does | 2008 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
 | `chrome.c` | The status bar, the title and header, the database's bar in it, and the toasts | 268 | 18 + 0 | 10 | 7 | yes |
-| `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1676 | 45 + 5 | 9 | 8 | yes |
+| `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1683 | 46 + 5 | 9 | 8 | yes |
 | `rows.c` | Rows and the column that stacks them | 909 | 8 + 2 | 9 | 15 | yes |
 | `home.c` | The home screen: its menu and the panel beside it | 590 | 8 + 8 | 8 | 15 | yes |
 | `layout.c` | The scene's geometry: what each level shows and where it sits | 435 | 21 + 2 | 7 | 6 | yes |
@@ -49,7 +49,7 @@ so many others.
 | `usbscreen.c` | The full-screen states the interface draws with the browser out of the way | 756 | 10 + 0 | 2 | 4 | yes |
 | `langs.c` | The language screen | 129 | 2 + 0 | 1 | 3 | yes |
 
-31 modules, 571 exports, 225 dependencies, 51 mutual pairs; largest tangle: 29 modules; 0 exports with no user outside their file.
+31 modules, 572 exports, 225 dependencies, 51 mutual pairs; largest tangle: 29 modules; 0 exports with no user outside their file.
 
 ## Who uses whom
 
@@ -80,8 +80,8 @@ In brackets, how many of the other module's symbols it uses;
 | `playlists.c` | `shell.c` (16), `loaders.c` (6), `art.c` (2), `scene.c` (2), `chrome.c` (1), `input.c` (1), `keyboard.c` (1), `queue.c` (1) |
 | `prefs.c` | `rows.c` (2), `npdraw.c` (1), `shell.c` (1) |
 | `queue.c` | `playlists.c` (8), `loaders.c` (5), `shell.c` (5), `scene.c` (3), `drive.c` (2), `launch.c` (1), `npdraw.c` (1), `stats.c` (1), `widgets.c` (1) |
-| `rows.c` | `widgets.c` (31), `shell.c` (17), `addtracks.c` (5), `loaders.c` (5), `prefs.c` (4), `layout.c` (3), `playlists.c` (3), `art.c` (2), `queue.c` (2), `eq.c` (1), `genres.c` (1), `home.c` (1), `npdraw.c` (1), `scene.c` (1), `stats.c` (1) |
-| `scene.c` | `widgets.c` (21), `layout.c` (15), `shell.c` (13), `chrome.c` (8), `launch.c` (8), `npdraw.c` (7), `home.c` (6), `art.c` (5), `stats.c` (5), `loaders.c` (4), `rows.c` (4), `addtracks.c` (1), `playlists.c` (1), `views.c` (1) |
+| `rows.c` | `widgets.c` (31), `shell.c` (17), `addtracks.c` (5), `loaders.c` (5), `playlists.c` (4), `prefs.c` (4), `layout.c` (3), `art.c` (2), `queue.c` (2), `eq.c` (1), `genres.c` (1), `home.c` (1), `npdraw.c` (1), `scene.c` (1), `stats.c` (1) |
+| `scene.c` | `widgets.c` (21), `layout.c` (15), `shell.c` (12), `chrome.c` (8), `launch.c` (8), `npdraw.c` (7), `home.c` (6), `art.c` (5), `stats.c` (5), `loaders.c` (4), `rows.c` (4), `addtracks.c` (1), `playlists.c` (1), `views.c` (1) |
 | `shell.c` | `widgets.c` (36), `stats.c` (24), `art.c` (20), `launch.c` (16), `loaders.c` (16), `chrome.c` (10), `playlists.c` (10), `input.c` (9), `home.c` (8), `queue.c` (8), `layout.c` (7), `scene.c` (7), `prefs.c` (6), `npdraw.c` (4), `shows.c` (4), `grid.c` (3), `usbscreen.c` (3), `drive.c` (2), `marks.c` (2), `views.c` (2), `addtracks.c` (1), `rows.c` (1) |
 | `shows.c` | `loaders.c` (16), `shell.c` (7), `home.c` (3), `art.c` (2), `chrome.c` (1), `input.c` (1), `marks.c` (1), `npdraw.c` (1) |
 | `stats.c` | `art.c` (3), `widgets.c` (3), `npdraw.c` (1), `scene.c` (1) |
@@ -108,7 +108,6 @@ and where the sources define it.
 | `CASE()` | `tools/ipod6g/tests/fake.h:85` | AGENTS |
 | `charge_watch()` | `apps/shell/shell.c:1415` | ARCHITECTURE |
 | `col_moving()` | `apps/shell/shell.c:1085` | ARCHITECTURE |
-| `col_place()` | `apps/shell/shell.c:1029` | FINDINGS |
 | `db_blocked()` | `apps/shell/shell.c:549` | AGENTS, ARCHITECTURE |
 | `db_gen_watch()` | `apps/shell/shell.c:1164` | ARCHITECTURE |
 | `db_watch()` | `apps/shell/shell.c:1361` | ARCHITECTURE |
@@ -121,7 +120,7 @@ and where the sources define it.
 | `go()` | `apps/shell/scene.c:100` | ARCHITECTURE |
 | `handle()` | `apps/shell/input.c:1720` | ARCHITECTURE, DECISIONS |
 | `handle_event()` | `apps/shell/input.c:1683` | ARCHITECTURE |
-| `header_for()` | `apps/shell/shell.c:718` | ARCHITECTURE, FINDINGS |
+| `header_for()` | `apps/shell/shell.c:718` | ARCHITECTURE |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
 | `hide()` | `apps/shell/shell.c:1301` | ARCHITECTURE |
 | `home_watch()` | `apps/shell/home.c:453` | ARCHITECTURE |
@@ -132,27 +131,22 @@ and where the sources define it.
 | `launch_job()` | `apps/shell/launch.c:135` | ARCHITECTURE |
 | `launch_run()` | `apps/shell/launch.c:192` | ARCHITECTURE |
 | `light_step()` | `apps/shell/npdraw.c:101` | ARCHITECTURE |
-| `list_thumb()` | `apps/shell/rows.c:648` | FINDINGS |
-| `load_column()` | `apps/shell/shell.c:555` | ARCHITECTURE, FINDINGS |
+| `load_column()` | `apps/shell/shell.c:555` | ARCHITECTURE |
 | `load_fonts()` | `apps/shell/widgets.c:151` | ARCHITECTURE |
-| `load_keep()` | `apps/shell/shell.c:1040` | FINDINGS |
 | `load_note()` | `apps/shell/stats.c:147` | ARCHITECTURE |
 | `load_tags()` | `apps/shell/loaders.c:82` | ARCHITECTURE |
 | `makeup_step()` | `apps/shell/shell.c:1007` | ARCHITECTURE |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
 | `pend_watch()` | `apps/shell/launch.c:207` | ARCHITECTURE |
-| `pl_reload()` | `apps/shell/playlists.c:945` | FINDINGS |
-| `pl_sync()` | `apps/shell/playlists.c:968` | FINDINGS |
-| `plf_step()` | `apps/shell/playlists.c:688` | ARCHITECTURE |
-| `plf_stop()` | `apps/shell/playlists.c:658` | ARCHITECTURE |
+| `plf_step()` | `apps/shell/playlists.c:695` | ARCHITECTURE |
+| `plf_stop()` | `apps/shell/playlists.c:665` | ARCHITECTURE |
 | `pod_watch()` | `apps/shell/shows.c:128` | ARCHITECTURE |
 | `pq_play()` | `apps/shell/input.c:77` | FINDINGS |
 | `prow_setting()` | `apps/shell/prefs.c:300` | ARCHITECTURE |
 | `queue_step()` | `apps/shell/queue.c:149` | ARCHITECTURE |
-| `recent_sync()` | `apps/shell/shell.c:275` | ARCHITECTURE, DECISIONS, FINDINGS |
+| `recent_sync()` | `apps/shell/shell.c:275` | ARCHITECTURE, DECISIONS |
 | `resume_find()` | `apps/shell/launch.c:390` | ARCHITECTURE |
 | `root_menu()` | `apps/root_menu.c:966` | ARCHITECTURE |
-| `row_cover_of()` | `apps/shell/scene.c:144` | FINDINGS |
 | `run()` | `apps/shell/shell.c:1430` | ARCHITECTURE |
 | `scene_capture()` | `apps/shell/scene.c:818` | ARCHITECTURE |
 | `screen_helper_setfont()` | `apps/screen_access.c:58` | AGENTS |
@@ -171,7 +165,6 @@ and where the sources define it.
 | `struct view` | `apps/shell/views.h:43` | ARCHITECTURE |
 | `sw_step()` | `apps/shell/home.c:517` | ARCHITECTURE |
 | `sw_stop()` | `apps/shell/home.c:343` | ARCHITECTURE |
-| `t_told()` | `tools/ipod6g/tests/t_playlists.c:596` | FINDINGS |
 | `text()` | `apps/shell/widgets.c:318` | ARCHITECTURE |
 | `toast_frame()` | `apps/shell/chrome.c:159` | ARCHITECTURE |
 | `update()` | `apps/shell/shell.c:1109` | ARCHITECTURE |

@@ -475,6 +475,7 @@ export playlists db_col
 export playlists db_pass
 export playlists dir_key
 export playlists grp_lift
+export playlists grp_row
 export playlists lift_drop
 export playlists lift_start
 export playlists lift_step

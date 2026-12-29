@@ -340,6 +340,13 @@ void db_pass(int n, const char *(*path)(int), void (*hit)(struct tagcache_search
 /* ---------- a playlist's tracks, checked by the row ---------- */
 struct psel psel;
 
+/* row k of c stands for the tracks moved as one: drawn as a pile, and
+   no single cover of it flies */
+bool grp_row(const struct column *c, int k)
+{
+    return c == lift.c && psel.moving && k == c->sel;
+}
+
 bool psel_has(int k)
 {
     return k < PL_TRACKS && (psel.bits[k >> 3] >> (k & 7) & 1);

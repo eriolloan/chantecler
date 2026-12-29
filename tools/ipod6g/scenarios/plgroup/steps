@@ -1,0 +1,34 @@
+# A playlist's tracks moved as one, then a track added to another
+# playlist: the two paths of `playlists` no host test goes through
+# (grp_lift(), pick_open()). Two rows checked and Move: the pile under
+# « Moving 2 tracks », carried three rows down and dropped; the file
+# must hold the new order. Then a row's Add to Playlist: the playlists
+# to pick from, and the other playlist's file one line longer.
+# `disk/` brings the six-track playlist.
+titles() { sed 's|.*/[0-9]* ||; s|\.mp3$||' "$FIX/Playlists/$1.m3u8" | paste -sd, ; }
+expect() {
+    [ "$(titles "$1")" = "$2" ] && return 0
+    echo "  $1: wanted \"$2\", the file holds \"$(titles "$1")\""
+    return 1
+}
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 900" "key return" "delay 900"
+hold return 1
+c "delay 600" "key return" "delay 600"
+c "key down" "delay 300" "key return" "delay 400"
+hold return 1
+c "delay 600" "key down" "delay 200" "key down" "delay 200" "key return" "delay 900"
+shot 01-lifted
+c "key down" "delay 300" "key down" "delay 300" "key down" "delay 300" "delay 500"
+shot 02-carried
+c "key return" "delay 900"
+shot 03-dropped
+expect "Grand Tour" "Sarabande,Dernier Tram,Terre,Oscillateur,Brouillard,Minuit Vingt"
+hold return 1
+c "delay 600" "key down" "delay 200" "key down" "delay 200" "key down" "delay 200"
+c "key return" "delay 900"
+shot 04-pick
+c "key return" "delay 1200"
+shot 05-added
+expect "Route de Nuit" "La Jetée,Phase Deux,Nocturne,Oscillateur"
+expect "Grand Tour" "Sarabande,Dernier Tram,Terre,Oscillateur,Brouillard,Minuit Vingt"
