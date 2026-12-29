@@ -42,7 +42,8 @@ ROOT = HERE.parent.parent
 MODULES = HERE / "MODULES.md"
 DOCS = [ROOT / "AGENTS.md",
         *sorted(p for p in HERE.glob("*.md") if p != MODULES)]
-LIVING = {"AGENTS.md", "ARCHITECTURE.md", "DECISIONS.md", "DESIGN.md", "NOTES.md"}
+LIVING = {"AGENTS.md", "ARCHITECTURE.md", "DECISIONS.md", "DESIGN.md", "NOTES.md",
+          "FINDINGS.md"}
 # where a function is looked for, past the interface's own files
 CODE = ["apps", "firmware", "lib", "bootloader", "tools/ipod6g"]
 NOT_OURS = {"export_shape"}                     # another program's names

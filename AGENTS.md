@@ -15,6 +15,9 @@ The interface is a custom shell, the modules under `apps/shell/`.
 - `tools/ipod6g/DECISIONS.md`: the rules that still constrain the
   code, one entry each. Changing one means changing the code with it.
 - `tools/ipod6g/BACKLOG.md`: what is left to do.
+- `tools/ipod6g/FINDINGS.md`: what a simplification probe found and
+  nobody has cut yet, one entry each. A corrected entry leaves the
+  file with the commit that corrects it.
 - `tools/ipod6g/CHANGES.md`: the change log, one entry per change.
 - `tools/ipod6g/DESIGN.md`, `tools/ipod6g/NOTES.md`: interface decisions
   and measurements.
@@ -257,6 +260,29 @@ the device log is `/run/media/$USER/IPOD/.rockbox/frames.txt`.
 
 BACKLOG.md: strike the item through (`~~…~~` + « Corrigé le … »), then
 « Confirmé sur l'appareil le … ».
+
+## Simplification probes
+No gate can say "this could be simpler": every one of them judges the
+code against itself. `.agents/skills/chantecler-simplify/SKILL.md` is
+the protocol that makes the comparison observable — the deletion
+review, and the re-derivation of a module from its requirements by an
+agent forbidden to read the code. Both are read-only passes: they
+leave FINDINGS.md rows, BACKLOG items and DECISIONS entries, never a
+change to the code.
+
+`tools/ipod6g/hotspots.py` ranks the modules by churn × size, shows
+beside it how entangled each one is (from `deps.base`), and carries the
+ledger of what was probed and how stale that probe is. It is an
+instrument, not a gate: `check.sh` does not run it.
+
+    tools/ipod6g/hotspots.py                  # modules, worst first
+    tools/ipod6g/hotspots.py coupled          # the most entangled first
+    tools/ipod6g/hotspots.py since 2026-12-28 # fair to what came out of shell.c
+    tools/ipod6g/hotspots.py tools/ipod6g     # the tooling, file by path
+
+A probe finds; it does not cut. A cut made on a finding is its own
+commit, with its net named first (the skill, « From a finding to a
+cut »).
 
 ## Contributing (agents)
 The hard rules; ARCHITECTURE.md explains each one.
