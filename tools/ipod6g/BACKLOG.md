@@ -935,9 +935,13 @@ Reproduit au simulateur, sans toucher au code :
 
 À faire, chaque point un commit, son filet d'abord :
 
-1. **Les quatre défauts vus** : `at_group()` derrière `tristate`
+1. ~~**Les quatre défauts vus** : `at_group()` derrière `tristate`
    prolongé ; `open_home()` derrière `usb` prolongé ; `qm_act()`
-   derrière `queue` prolongé ; PREV et NEXT après ta décision.
+   derrière `queue` prolongé ; PREV et NEXT après ta décision.~~
+   Corrigé le 29/12, chacun derrière son scénario vu en échec sur
+   l'ancien code ; PREV et NEXT changent de piste partout (décision
+   51, scénario `skip`). Appareil (29/12) : confirmé par
+   l'utilisateur.
 2. **Les défauts lus, à prouver sur l'appareil** : `hero_load()` (la
    garde du premier son), `load_column()` et `show_mark()` pendant un
    commit, `menu_enqueue()` sur une liste différée, `stor_pass()`.

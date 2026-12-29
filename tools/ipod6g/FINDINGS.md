@@ -33,12 +33,12 @@ Forme d'un constat :
 
 ## Constats ouverts
 
-Sondes B du 29/12 sur `input`, `art` et `shell` : vingt constats, par
-module puis par gravité. « Vu au simulateur » veut dire reproduit sur
-le disque des scénarios, sans toucher au code ; « lu » veut dire établi
-par la lecture seule. Le compte rendu, les propriétés des trois
-concepteurs et ce qui a été réfuté sont au BACKLOG.md, « Sondes B du
-29/12 ».
+Sondes B du 29/12 sur `input`, `art` et `shell` : vingt constats, dont
+seize restent, par module puis par gravité. Les quatre reproduits au
+simulateur sont corrigés (CHANGES.md, les quatre entrées du 29/12) ;
+ceux qui restent sont établis par la lecture seule. Le compte rendu,
+les propriétés des trois concepteurs et ce qui a été réfuté sont au
+BACKLOG.md, « Sondes B du 29/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
 constats et celui trouvé en passant dans `pq_play()`, tous traités ou
@@ -46,61 +46,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 écarté, est au BACKLOG.md, « Sonde du 29/12 ».
 
 ## `input`
-
-### `at_group()` — décocher une rangée à moitié cochée écrit hors de la sélection
-- **Classe** : défaut
-- **Constat** : dans Add Tracks, Deselect sur un artiste, un album ou
-  un genre dont une partie seulement des pistes est cochée appelle
-  `at_drop()` avec ce que rend `at_find()`, soit -1 pour chaque piste
-  non cochée. `at_drop()` écrit alors juste sous `addt.e`, dans la fin
-  de la mémoire du niveau 1, où sont les chaînes de sa liste. Le menu
-  propose Deselect exprès pour cette rangée. `at_check()` a le test qui
-  manque ici.
-- **Vérifié** : vu au simulateur. Un album coché, retour aux artistes
-  (marque partielle), Deselect sur l'artiste : la première rangée de
-  la liste devient « Chroniques d » au lieu de « Chroniques du Phare ».
-  Huit octets sur l'ordinateur, quatre sur l'appareil.
-- **Remède** : ne retirer que les pistes trouvées, comme `at_check()`.
-- **Risque** : aucun à corriger. Filet : le scénario `tristate`
-  prolongé d'un Deselect partiel et d'une capture du haut de la liste,
-  vu en échec d'abord.
-- **Sondé** : 29/12, `input`
-
-### `qm_act()` — l'appui qui ouvre Track Info laisse le verrou de SELECT armé
-- **Classe** : défaut
-- **Constat** : le menu d'Up next agit à l'appui, puis arme `sel_long`
-  pour que le relâchement ne fasse rien. Quand la rangée ouvre un autre
-  écran (Track Info, Save as Playlist), c'est lui qui reçoit le
-  relâchement : `info_handle()` et `kb_handle()` le gardent, et le
-  verrou reste. Au retour, le premier SELECT ne fait que le défaire.
-- **Vérifié** : vu au simulateur pour Track Info (Up next, menu, Track
-  Info, MENU, SELECT : rien ; SELECT encore : Track Info s'ouvre). Lu
-  pour le clavier, et pour Now Playing, qui teste le même verrou.
-- **Remède** : défaire le verrou là où l'écran change (décision 39).
-- **Risque** : faible. Sans filet : Up next et son menu n'ont de
-  scénario que pour l'ouverture ; le prolonger de ce geste.
-- **Sondé** : 29/12, `input`
-
-### `handle()` — PREV et NEXT ne font rien hors de Now Playing
-- **Classe** : défaut, à arbitrer
-- **Constat** : la branche de PREV et NEXT s'arrête dès que Now
-  Playing n'est pas l'écran, ou qu'Up next le couvre. Sur l'accueil,
-  dans la bibliothèque et dans Up next, les deux boutons sont morts.
-  CHANGES.md, « Comportements changés à la demande », promet des
-  touches « avec le même sens sur tous les écrans », et le commit du
-  10/12 le tenait par les actions du cœur, que l'interface a
-  remplacées depuis. PLAY, lui, agit partout. Dans la même famille :
-  un appui long sur PLAY, le quick screen ouvert, ouvre Now Playing ou
-  Up next sous la bande.
-- **Vérifié** : vu au simulateur (une piste en lecture, retour à la
-  liste, NEXT : toujours « 1 of 4 » ; NEXT dans Now Playing : « 2 of
-  4 »).
-- **Remède** : à décider. Soit la piste change partout, et c'est une
-  branche à remonter ; soit la règle est « dans Now Playing
-  seulement », et c'est une entrée de DECISIONS.md.
-- **Risque** : un changement de piste par un pouce qui traîne sur la
-  molette, hors de Now Playing. Filet : un scénario.
-- **Sondé** : 29/12, `input`
 
 ### `menu_enqueue()` — une liste différée est prise pour une liste chargée
 - **Classe** : défaut
@@ -180,7 +125,8 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   pas) ; le menu d'Up next et sa note ont leur rang dans le code, pas
   dans le commentaire ; une rangée d'Up next soulevée laisse passer
   PLAY, qui referme Up next et abandonne le déplacement, là où
-  `pl_move_handle()` garde tout.
+  `pl_move_handle()` garde tout ; un appui long sur PLAY, le quick
+  screen ouvert, ouvre Now Playing ou Up next sous la bande.
 - **Vérifié** : lu, bouton par bouton.
 - **Remède** : aucun dessin d'ensemble (décision 40). Le commentaire
   mis d'accord avec le code, et les deux écarts qui se voient
@@ -278,28 +224,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 - **Sondé** : 29/12, `art`
 
 ## `shell`
-
-### `open_home()` — ce qui reste ouvert quand l'hôte rend l'écran
-- **Classe** : défaut
-- **Constat** : au retour de l'USB ou de l'écran de charge,
-  `open_home()` referme Now Playing, Up next, le quick screen et le
-  curseur d'un réglage, pas la vue (`ui.view`). `handle()` offre
-  chaque bouton à la vue avant l'accueil, et `scene_build()` dessine
-  l'accueil — sauf pour le clavier, qu'il redessine par-dessus. Restent
-  aussi les quatre verrous des appuis longs, la recherche dans la
-  piste, les chips, et le parcours de Storage. Seule la sélection
-  d'Add Tracks est rattrapée, dans `home_select()`.
-- **Vérifié** : vu au simulateur, deux fois. Time & Date ouvert, USB
-  branché puis débranché : l'accueil s'affiche, la molette ne bouge
-  rien, MENU « ferme » une vue qu'on ne voit pas, puis la molette
-  répond. Rename ouvert, même geste : le clavier revient sur
-  l'accueil, et valider appelle `pl_rename_done()`, qui lit le niveau
-  sous le niveau 0 (« Already exists »).
-- **Remède** : que `open_home()` ferme tout ce qui se pose sur
-  l'accueil (décision 43), le clavier et son rappel compris.
-- **Risque** : faible. Filet : le scénario `usb` prolongé (une vue
-  ouverte au branchement, la molette au retour), vu en échec d'abord.
-- **Sondé** : 29/12, `shell`
 
 ### `stor_pass()` — le parcours de Storage échappe à trois règles
 - **Classe** : défaut
