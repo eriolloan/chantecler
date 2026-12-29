@@ -34,7 +34,7 @@ Forme d'un constat :
 ## Constats ouverts
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
-constats, dont deux corrigés depuis et sortis d'ici. Les défauts
+constats, dont huit corrigés depuis et sortis d'ici. Les défauts
 d'abord, puis les coupes, les plus chères en tête. Ce que la sonde a
 réfuté est au BACKLOG.md, « Sonde du 29/12 ».
 
@@ -56,115 +56,6 @@ réfuté est au BACKLOG.md, « Sonde du 29/12 ».
   aucun test hôte ne passe par là ; appareil (Up next, reprendre la
   file précédente, les deux cas de `pq_capture()`).
 - **Sondé** : 29/12, `input`, `shell` (en passant).
-
-### `q_save_done()` — « Playlist saved » sans regarder si le fichier s'est fermé
-- **Classe** : défaut (et demi-convention : ses deux voisins testent).
-- **Constat** : `q_save_done()` écrit Up next ligne à ligne, ferme
-  sans lire le résultat et annonce la réussite. `pl_append()` et
-  `pl_rewrite()` rendent l'échec de `close()`. Disque plein ou en
-  faute : une playlist tronquée est dite sauvée.
-- **Vérifié** : lecture des trois fonctions.
-- **Remède** : tester la fermeture, dire l'échec par le toast d'erreur
-  de `pl_create()`, supprimer le fichier incomplet.
-- **Risque** : aucun de structure. Filet : un cas dans
-  `tools/ipod6g/tests/t_playlists.c` dont le faux `close()` échoue, vu
-  en échec d'abord ; `q_save_done()` n'a aucun test aujourd'hui.
-- **Sondé** : 29/12, `playlists`.
-
-### `plf_step()` — une recherche refusée finit la passe sans rien devoir
-- **Classe** : défaut (trouvé en vérifiant le constat sur
-  `plf_start()` ; confiance 0,6).
-- **Constat** : `load_pltracks()` lance la passe quand `db_blocked()`
-  est faux, mais la recherche ne s'ouvre qu'une ou plusieurs images
-  plus tard, le hachage fait. Si `tagcache_search()` refuse alors —
-  elle refuse dès qu'un commit a commencé ou que la base n'est pas
-  prête —, `plf_step()` appelle `plf_stop()` et rien ne marque la
-  colonne `stale` : `db_watch()` ne rappellera pas `pl_name_late()`.
-  Les lignes hors des vingt-quatre de `pl_name_now()` gardent leur nom
-  de fichier jusqu'à ce que la liste soit rouverte.
-- **Vérifié** : lecture de `plf_step()`, `load_column()`,
-  `db_watch()`, et de la garde en tête de `tagcache_search()`.
-  [INFÉRENCE] sur la fréquence : la fenêtre est celle du hachage,
-  quelques images ; non observé sur l'appareil.
-- **Remède** : au refus, marquer la colonne comme `load_column()` le
-  fait (les titres sont dus), au lieu d'abandonner.
-- **Risque** : `db_cols_wait` est privé à `shell.c` ; le remède ajoute
-  un passage entre les deux modules. Filet : le faux
-  `tagcache_search()` de `tools/ipod6g/tests/fake.c` ne sait pas
-  refuser ; l'y apprendre, test vu en échec, avant la correction.
-- **Sondé** : 29/12, `playlists`.
-
-### `pl_append()` — un doublon se juge au hachage seul, et pas dans le lot ajouté
-- **Classe** : défaut (propriété 9 de la sonde B : après un ajout,
-  aucun chemin en double) ; deux petits, une seule fonction.
-- **Constat** : (a) une piste est dite « déjà là » si son `path_hash()`
-  est dans le fichier ; `db_match()` confirme par le chemin, pas
-  `pl_append()` : une collision écarte en silence une piste absente.
-  (b) Les pistes ajoutées ne sont comparées qu'au fichier, pas entre
-  elles : une playlist qui porte deux fois un chemin, versée dans une
-  autre, l'y met deux fois. (c) La lecture du dernier octet n'est pas
-  testée : si elle échoue, le fichier est pris pour terminé par un
-  saut de ligne, et le premier chemin ajouté se colle à la dernière
-  ligne.
-- **Vérifié** : lecture de `pl_append()` et de `db_match()` ;
-  `t_append()` couvre le doublon contre le fichier, pas les trois cas.
-- **Remède** : (b) verser chaque chemin écrit dans la table ; (c)
-  rendre -1 si la lecture échoue ; (a) reste un choix : garder les
-  chemins coûte la mémoire que le hachage évite.
-- **Risque** : (a) à 3 000 pistes contre 1 000 ajoutées, de l'ordre
-  d'une chance sur mille par ajout [INFÉRENCE, calcul]. Filet :
-  `t_append()`, un cas par lettre, vu en échec.
-- **Sondé** : 29/12, `playlists`.
-
-### `pl_name_now()` — le seul pilote qui renomme une ligne sans oublier sa coupe
-- **Classe** : défaut, passager (classe 6 à l'origine).
-- **Constat** : `plf_hit()`, `queue_title()` et `review_fill()`
-  remettent `fit_w` et `sfit_w` à zéro quand la base nomme une ligne ;
-  `pl_name_now()` non. Appelé par `pl_name_late()` sur des lignes déjà
-  dessinées sous leur nom de fichier, il laisse `row_fit()` couper le
-  titre à la longueur de l'ancien nom, jusqu'à ce que la passe par
-  tranches repasse sur la ligne et la nomme une seconde fois (la
-  chaîne est alors deux fois dans l'arène).
-- **Vérifié** : `grep -n 'fit_w = ' apps/shell/*.c` ; lecture de
-  `row_fit()` et de `pl_name_late()`. Non observé à l'écran.
-- **Remède** : un seul pas « chercher, nommer, oublier la coupe » pour
-  `pl_name_now()` et `queue_title()` (c'est la redite d'AUDIT2 §5,
-  « trois façons de nommer une ligne de piste », avec son écart).
-- **Risque** : faible. Filet : `tools/ipod6g/tests/run.sh playlists
-  queue`, un cas qui lit `fit_w` après `pl_name_late()`, vu en échec.
-- **Sondé** : 29/12, `playlists`.
-
-### `pl_open()` — un champ de `struct plreader` n'est pas initialisé
-- **Classe** : défaut latent (garantie tenue par un ordre d'écriture).
-- **Constat** : `pl_open()` pose quatre des cinq champs ; `no_nl`
-  part avec ce que la pile contenait. Ce qui sauve : `pl_line()`
-  commence par remplir son tampon, et cette branche remet le champ à
-  faux avant sa première lecture.
-- **Vérifié** : lecture des deux fonctions ; les six lecteurs
-  déclarent la structure sur la pile.
-- **Remède** : un initialiseur désigné dans `pl_open()`.
-- **Risque** : aucun ; même comportement. Filet : `t_reads()`.
-- **Sondé** : 29/12, `playlists`.
-
-### `plf_start()` — adopte une recherche encore ouverte
-- **Classe** : 5 à l'envers (la garde qu'une règle écrite demande
-  manque sur un chemin) ; rabaissé de P1 à P3 à la vérification.
-- **Constat** : `plf_start()` ne touche ni `plf.searching` ni la
-  recherche ; `pl_name_late()` l'appelle sans `plf_stop()`. L'état ne
-  s'atteint que si `db_blocked()` change entre son test dans
-  `load_pltracks()` et celui qui suit dans `load_column()`, soit
-  pendant `pl_name_now()` : non établi. Et la conséquence annoncée par
-  la sonde (lignes restées sous leur nom de fichier) ne tient pas :
-  les entrées déjà parcourues ont nommé leurs lignes, qui ne sont pas
-  relues. Reste une règle d'ARCHITECTURE.md §3 tenue par la discipline
-  de chaque appelant.
-- **Vérifié** : `grep -n 'plf_start\|plf_stop' apps/shell/*.c` ;
-  lecture de `plf_step()` et `plf_hit()`.
-- **Remède** : `plf_stop()` en tête de `plf_start()`.
-- **Risque** : aucun connu. Filet : `tools/ipod6g/tests/run.sh
-  playlists`, puis l'appareil (une playlist ouverte pendant une mise
-  à jour de la base).
-- **Sondé** : 29/12, `playlists`.
 
 ### `plload_log()` — une mesure qui ne voit pas le cas lent, et la seule raison d'une dépendance
 - **Classe** : 2 et 3.

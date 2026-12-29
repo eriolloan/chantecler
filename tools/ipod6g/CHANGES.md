@@ -637,6 +637,37 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Quatre défauts des playlists trouvés par la sonde
+
+- **Portée** : interface. `apps/shell/playlists.c`,
+  `apps/shell/queue.c`, `tools/ipod6g/tests/` (`t_playlists.c`,
+  `fake.c`).
+- **Constat** : (1) Up next enregistré en playlist était dit
+  « Playlist saved » sans que l'écriture ni la fermeture soient
+  regardées. (2) Une playlist ouverte pendant un commit de la base,
+  la copie en RAM : la recherche est refusée, la passe qui nomme les
+  lignes abandonnait, et les titres au-delà des vingt-quatre premiers
+  ne venaient plus avant que la liste soit rouverte. (3) Un ajout à
+  une playlist dont le dernier octet ne se lit pas la prenait pour
+  terminée par un saut de ligne : le premier chemin se collait à la
+  dernière ligne. (4) Une ligne renommée après coup par la base
+  gardait la coupe de son ancien nom.
+- **Cause** : (1) `q_save_done()` ne lisait aucun retour. (2)
+  `plf_step()` arrêtait la passe à tout refus, et `db_blocked()`, faux
+  tant que la copie est en RAM, ne marquait pas la liste pour plus
+  tard. (3) `pl_append()` ne testait pas sa lecture. (4)
+  `pl_name_now()` était le seul appelant de `pltrack_hit()` à ne pas
+  remettre les largeurs à zéro.
+- **Correction** : (1) échec dit, fichier incomplet retiré, le clavier
+  reste. (2) la passe attend la fin du commit, et seulement d'un
+  commit (décision 38). (3) -1, rien d'écrit. (4) `pltrack_hit()` le
+  fait pour tous. Avec eux : `pl_open()` initialise toute sa
+  structure, `plf_start()` ferme une recherche restée ouverte.
+- **Résultat** : test hôte, un cas par défaut, chacun vu en échec
+  avant ; le faux de la base refuse maintenant une recherche pendant
+  un commit, comme la vraie. Aucun de ces échecs ne se provoque sur
+  l'appareil : il n'y confirme que l'absence de régression.
+
 ### Une playlist réécrite pouvait disparaître
 - **Portée** : interface. `apps/shell/playlists.c`,
   `tools/ipod6g/tests/t_playlists.c`.

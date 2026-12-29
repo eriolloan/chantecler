@@ -166,3 +166,16 @@ code that relies on it — say so in the commit.
     without it. What the key cannot see is a file rewritten to the
     same size within the two seconds of a FAT date; the interface's
     own writes change the size or keep the count.
+37. **A track added is « already there » by its path's hash, against
+    the file alone.** `pl_append()` keeps no paths, only `path_hash()`
+    of each line: a collision leaves a track out and says it was
+    there — about one chance in a thousand for a thousand tracks into
+    three thousand. And the tracks added are not compared with one
+    another: a playlist that holds a track twice, poured into another,
+    is poured as written. `t_playlists.c` pins both.
+38. **A refused search is waited out only if a commit refused it.**
+    `plf_step()` keeps its pass on while `commit_step` says a commit
+    holds the database — with the copy in RAM nothing else would ask
+    for the titles again — and gives up on any other refusal: a
+    database that is not there never comes, and the loop must not
+    wake a hundred times a second for it.

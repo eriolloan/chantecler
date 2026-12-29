@@ -26,11 +26,11 @@ so many others.
 | `input.c` | What a button does | 2008 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
 | `chrome.c` | The status bar, the title and header, the database's bar in it, and the toasts | 268 | 18 + 0 | 10 | 7 | yes |
-| `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1671 | 44 + 5 | 9 | 8 | yes |
+| `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1687 | 44 + 5 | 9 | 8 | yes |
 | `rows.c` | Rows and the column that stacks them | 909 | 8 + 2 | 9 | 15 | yes |
 | `home.c` | The home screen: its menu and the panel beside it | 590 | 8 + 8 | 8 | 15 | yes |
 | `layout.c` | The scene's geometry: what each level shows and where it sits | 435 | 21 + 2 | 7 | 6 | yes |
-| `queue.c` | Up next, over Now Playing | 305 | 5 + 13 | 7 | 9 | yes |
+| `queue.c` | Up next, over Now Playing | 304 | 5 + 13 | 7 | 9 | yes |
 | `addtracks.c` | Add Tracks' store: the tracks checked for a playlist | 183 | 11 + 1 | 6 | 3 | yes |
 | `launch.c` | A press that plays | 426 | 16 + 11 | 6 | 10 | yes |
 | `drive.c` | The drive's power, as the interface asks for it | 124 | 4 + 0 | 5 | 2 | yes |
@@ -107,16 +107,15 @@ and where the sources define it.
 | `book_watch()` | `apps/shell/shows.c:212` | ARCHITECTURE |
 | `boost()` | `apps/shell/shell.c:108` | ARCHITECTURE |
 | `button_get()` | `firmware/drivers/button_queue.c:216` | ARCHITECTURE |
-| `CASE()` | `tools/ipod6g/tests/fake.h:82` | AGENTS |
+| `CASE()` | `tools/ipod6g/tests/fake.h:84` | AGENTS |
 | `charge_watch()` | `apps/shell/shell.c:1422` | ARCHITECTURE |
-| `close()` | `tools/ipod6g/tests/fake.c:80` | FINDINGS |
 | `col_moving()` | `apps/shell/shell.c:1092` | ARCHITECTURE |
 | `col_place()` | `apps/shell/shell.c:1028` | FINDINGS |
 | `db_blocked()` | `apps/shell/shell.c:548` | AGENTS, ARCHITECTURE, FINDINGS |
 | `db_gen_watch()` | `apps/shell/shell.c:1171` | ARCHITECTURE |
-| `db_match()` | `apps/shell/playlists.c:298` | FINDINGS |
-| `db_watch()` | `apps/shell/shell.c:1368` | ARCHITECTURE, FINDINGS |
-| `dir_key()` | `apps/shell/playlists.c:248` | FINDINGS |
+| `db_match()` | `apps/shell/playlists.c:296` | FINDINGS |
+| `db_watch()` | `apps/shell/shell.c:1368` | ARCHITECTURE |
+| `dir_key()` | `apps/shell/playlists.c:246` | FINDINGS |
 | `disk_for_user()` | `apps/shell/drive.c:73` | ARCHITECTURE |
 | `disk_up()` | `apps/shell/drive.c:61` | ARCHITECTURE |
 | `draw_column()` | `apps/shell/rows.c:732` | ARCHITECTURE |
@@ -143,52 +142,40 @@ and where the sources define it.
 | `load_fonts()` | `apps/shell/widgets.c:151` | ARCHITECTURE |
 | `load_keep()` | `apps/shell/shell.c:1039` | FINDINGS |
 | `load_note()` | `apps/shell/stats.c:147` | ARCHITECTURE |
-| `load_pltracks()` | `apps/shell/playlists.c:830` | FINDINGS |
+| `load_pltracks()` | `apps/shell/playlists.c:834` | FINDINGS |
 | `load_tags()` | `apps/shell/loaders.c:82` | ARCHITECTURE |
 | `loads_log()` | `apps/shell/stats.c:156` | FINDINGS |
 | `makeup_step()` | `apps/shell/shell.c:1006` | ARCHITECTURE |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
-| `path_hash()` | `apps/shell/playlists.c:259` | FINDINGS |
 | `pend_watch()` | `apps/shell/launch.c:207` | ARCHITECTURE |
-| `pick_open()` | `apps/shell/playlists.c:1176` | FINDINGS |
-| `pl_append()` | `apps/shell/playlists.c:1063` | FINDINGS |
-| `pl_count()` | `apps/shell/playlists.c:928` | FINDINGS |
-| `pl_create()` | `apps/shell/playlists.c:1004` | FINDINGS |
-| `pl_keep()` | `apps/shell/playlists.c:174` | FINDINGS |
-| `pl_line()` | `apps/shell/playlists.c:89` | FINDINGS |
-| `pl_name_late()` | `apps/shell/playlists.c:791` | FINDINGS |
-| `pl_name_now()` | `apps/shell/playlists.c:809` | FINDINGS |
-| `pl_name_path()` | `apps/shell/playlists.c:910` | FINDINGS |
-| `pl_open()` | `apps/shell/playlists.c:82` | FINDINGS |
+| `pick_open()` | `apps/shell/playlists.c:1184` | FINDINGS |
+| `pl_append()` | `apps/shell/playlists.c:1067` | FINDINGS |
+| `pl_count()` | `apps/shell/playlists.c:932` | FINDINGS |
+| `pl_keep()` | `apps/shell/playlists.c:172` | FINDINGS |
+| `pl_name_path()` | `apps/shell/playlists.c:914` | FINDINGS |
 | `pl_path()` | `apps/shell/shell.c:1083` | FINDINGS |
-| `pl_paths()` | `apps/shell/playlists.c:1141` | FINDINGS |
-| `pl_plain()` | `apps/shell/playlists.c:155` | FINDINGS |
-| `pl_reload()` | `apps/shell/playlists.c:944` | FINDINGS |
-| `pl_resolve()` | `apps/shell/playlists.c:185` | FINDINGS |
-| `pl_rewrite()` | `apps/shell/playlists.c:1447` | FINDINGS |
-| `pl_rows()` | `apps/shell/playlists.c:536` | FINDINGS |
-| `pl_sync()` | `apps/shell/playlists.c:967` | FINDINGS |
-| `plf_hit()` | `apps/shell/playlists.c:682` | FINDINGS |
-| `plf_start()` | `apps/shell/playlists.c:780` | FINDINGS |
-| `plf_step()` | `apps/shell/playlists.c:690` | ARCHITECTURE, FINDINGS |
-| `plf_stop()` | `apps/shell/playlists.c:658` | ARCHITECTURE, FINDINGS |
-| `plload_log()` | `apps/shell/playlists.c:286` | FINDINGS |
+| `pl_paths()` | `apps/shell/playlists.c:1149` | FINDINGS |
+| `pl_plain()` | `apps/shell/playlists.c:153` | FINDINGS |
+| `pl_reload()` | `apps/shell/playlists.c:948` | FINDINGS |
+| `pl_resolve()` | `apps/shell/playlists.c:183` | FINDINGS |
+| `pl_rewrite()` | `apps/shell/playlists.c:1455` | FINDINGS |
+| `pl_rows()` | `apps/shell/playlists.c:534` | FINDINGS |
+| `pl_sync()` | `apps/shell/playlists.c:971` | FINDINGS |
+| `plf_step()` | `apps/shell/playlists.c:687` | ARCHITECTURE |
+| `plf_stop()` | `apps/shell/playlists.c:657` | ARCHITECTURE |
+| `plload_log()` | `apps/shell/playlists.c:284` | FINDINGS |
 | `pod_watch()` | `apps/shell/shows.c:128` | ARCHITECTURE |
 | `pq_capture()` | `apps/shell/shell.c:302` | FINDINGS |
 | `pq_play()` | `apps/shell/input.c:77` | FINDINGS |
 | `prow_setting()` | `apps/shell/prefs.c:300` | ARCHITECTURE |
-| `q_save_done()` | `apps/shell/playlists.c:1655` | FINDINGS |
 | `qm_open_for()` | `apps/shell/input.c:966` | FINDINGS |
 | `queue_new()` | `apps/shell/shell.c:379` | FINDINGS |
-| `queue_step()` | `apps/shell/queue.c:140` | ARCHITECTURE |
-| `queue_title()` | `apps/shell/queue.c:112` | FINDINGS |
+| `queue_step()` | `apps/shell/queue.c:139` | ARCHITECTURE |
 | `rbfs_rename()` | `firmware/common/file.c:1010` | FINDINGS |
 | `recent_sync()` | `apps/shell/shell.c:275` | ARCHITECTURE, DECISIONS, FINDINGS |
 | `resume_find()` | `apps/shell/launch.c:390` | ARCHITECTURE |
-| `review_fill()` | `apps/shell/addtracks.c:136` | FINDINGS |
 | `root_menu()` | `apps/root_menu.c:966` | ARCHITECTURE |
 | `row_cover_of()` | `apps/shell/scene.c:144` | FINDINGS |
-| `row_fit()` | `apps/shell/rows.c:105` | FINDINGS |
 | `run()` | `apps/shell/shell.c:1437` | ARCHITECTURE |
 | `scene_capture()` | `apps/shell/scene.c:818` | ARCHITECTURE |
 | `screen_helper_setfont()` | `apps/screen_access.c:58` | AGENTS |
@@ -204,18 +191,14 @@ and where the sources define it.
 | `snd_start()` | `apps/shell/launch.c:41` | ARCHITECTURE |
 | `sound_log()` | `apps/shell/stats.c:71` | FINDINGS |
 | `stor_pass()` | `apps/shell/diskuse.c:274` | ARCHITECTURE |
-| `struct plload` | `apps/shell/playlists.c:281` | FINDINGS |
-| `struct plreader` | `apps/shell/playlists.h:107` | FINDINGS |
-| `struct plscan` | `apps/shell/playlists.c:1355` | FINDINGS |
+| `struct plload` | `apps/shell/playlists.c:279` | FINDINGS |
+| `struct plscan` | `apps/shell/playlists.c:1363` | FINDINGS |
 | `struct shell_ui` | `apps/shell/shell_internal.h:351` | ARCHITECTURE |
 | `struct view` | `apps/shell/views.h:43` | ARCHITECTURE |
 | `sw_step()` | `apps/shell/home.c:517` | ARCHITECTURE |
 | `sw_stop()` | `apps/shell/home.c:343` | ARCHITECTURE |
-| `t_append()` | `tools/ipod6g/tests/t_playlists.c:422` | FINDINGS |
-| `t_reads()` | `tools/ipod6g/tests/t_playlists.c:529` | FINDINGS |
 | `t_resolve()` | `tools/ipod6g/tests/t_playlists.c:46` | FINDINGS |
-| `t_told()` | `tools/ipod6g/tests/t_playlists.c:496` | FINDINGS |
-| `tagcache_search()` | `tools/ipod6g/tests/fake.c:164` | FINDINGS |
+| `t_told()` | `tools/ipod6g/tests/t_playlists.c:596` | FINDINGS |
 | `text()` | `apps/shell/widgets.c:318` | ARCHITECTURE |
 | `toast_frame()` | `apps/shell/chrome.c:159` | ARCHITECTURE |
 | `track_key()` | `apps/shell/art.c:213` | FINDINGS |

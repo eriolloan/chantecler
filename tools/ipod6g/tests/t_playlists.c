@@ -473,8 +473,10 @@ static void t_append(void)
     /* the pass that finds duplicates reads the file once, before any of
        the batch is written: two of the same track in one batch both go
        in. Adding an album, an artist or a genre cannot produce that --
-       the database lists a track once -- so it stays as it is, written
-       down here so a change is a decision and not a surprise. */
+       the database lists a track once. A playlist poured into another
+       can, when it holds a track twice: it was written so, and is
+       poured so. Written down here so a change is a decision and not a
+       surprise. */
     CASE("append: the same track twice in one batch goes in twice");
     path = fake_file("p.m3u8", "");
     added[0] = "/Music/a.mp3";
@@ -489,6 +491,104 @@ static void t_append(void)
     added[0] = "/Music/a.mp3";
     CHECK_INT(pl_append(gone, 1, added_at, &dup), -1);
     CHECK(fake_read("gone.m3u8") == NULL);
+
+    /* whether the file ends on a break is read off its last byte: not
+       knowing, a break was taken for granted, and the first track
+       added went on the end of the last line */
+    CASE("append: the last byte not read, nothing is added");
+    path = fake_file("p.m3u8", "/Music/a.mp3");
+    added[0] = "/Music/b.mp3";
+    fake_reads = 0;
+    CHECK_INT(pl_append(path, 1, added_at, &dup), 1);
+    int reads = fake_reads;     /* the last of them is that byte's */
+    path = fake_file("p.m3u8", "/Music/a.mp3");
+    fake_read_stops = reads;
+    CHECK_INT(pl_append(path, 1, added_at, &dup), -1);
+    CHECK_STR(fake_read("p.m3u8"), "/Music/a.mp3");
+    fake_read_stops = 0;
+}
+
+/* ---------- Up next saved as a playlist ---------- */
+
+static void t_save(void)
+{
+    static const struct fake_track q[] = {
+        { "/Music/a.mp3", true }, { "/Music/b.mp3", true },
+    };
+    fake_dir();
+    strlcpy((char *)global_settings.playlist_catalog_dir, fake_dir(),
+            sizeof(global_settings.playlist_catalog_dir));
+
+    CASE("save: Up next, a line a track, and said");
+    fake_queue = q;
+    fake_queue_n = 2;
+    CHECK(q_save_done("Trip"));
+    CHECK_STR(fake_read("Trip.m3u8"), "/Music/a.mp3\n/Music/b.mp3\n");
+    CHECK_STR(fake_toast.title, "Playlist saved");
+
+    CASE("save: the file not closed, it is not said saved, nor left half");
+    fake_queue = q;
+    fake_queue_n = 2;
+    fake_close_fails = true;
+    CHECK(!q_save_done("Trip 2"));
+    fake_close_fails = false;
+    CHECK(fake_read("Trip 2.m3u8") == NULL);
+    CHECK_INT(fake_toast.kind, TK_ERROR);
+}
+
+/* ---------- a list's titles, come after its rows ---------- */
+
+#define LATE 40
+static char late_mem[32 * 1024];
+static char late_path[LATE][32], late_title[LATE][16];
+static struct fake_entry late_db[LATE];
+static struct item late_rows[LATE];
+
+static void t_late(void)
+{
+    static struct arena ar;
+    struct column c;
+    ar = (struct arena){ .base = late_mem, .size = sizeof(late_mem) };
+    memset(&c, 0, sizeof(c));
+    memset(late_rows, 0, sizeof(late_rows));
+    for (int i = 0; i < LATE; i++)
+    {
+        snprintf(late_path[i], sizeof(late_path[i]), "/Music/%02d file.mp3", i);
+        snprintf(late_title[i], sizeof(late_title[i]), "Title %d", i);
+        late_db[i] = (struct fake_entry){ late_path[i], late_title[i], "Band" };
+        /* drawn already, under its file's name, and cut to fit */
+        late_rows[i] = (struct item){ .file = late_path[i], .name = late_path[i],
+                                      .idx = i, .fit_w = 77, .sfit_w = 77 };
+    }
+    c.kind = K_PLTRACKS;
+    c.ar = &ar;
+    c.items = late_rows;
+    c.count = LATE;
+
+    CASE("late: a row named again is not cut where its old name was");
+    fake_db = late_db;
+    fake_db_n = LATE;
+    fake_db_ram = true;
+    pl_name_late(&c);
+    CHECK_STR(late_rows[0].name, "Title 0");
+    CHECK_INT(late_rows[0].fit_w, 0);
+    CHECK_INT(late_rows[0].sfit_w, 0);
+
+    /* the copy in RAM, a commit under way: nothing says the database is
+       out, and the search is refused for as long as the commit lasts */
+    CASE("late: the search refused for a commit, the rest is named after it");
+    fake_db = late_db;
+    fake_db_n = LATE;
+    fake_db_ram = fake_db_commit = true;
+    for (int i = 0; i < 5; i++)
+        plf_step(1000000);
+    CHECK_STR(late_rows[LATE - 1].name, "file");
+    fake_db_commit = false;
+    for (int i = 0; i < 5 && plf.on; i++)
+        plf_step(1000000);
+    CHECK(!plf.on);
+    CHECK_STR(late_rows[LATE - 1].name, "Title 39");
+    plf_stop();
 }
 
 /* ---------- what the user is told ---------- */
@@ -689,6 +789,8 @@ static void run(void)
     t_pretty();
     t_names();
     t_append();
+    t_save();
+    t_late();
     t_told();
     t_reads();
 }

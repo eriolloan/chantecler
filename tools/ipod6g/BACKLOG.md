@@ -755,20 +755,19 @@ DECISIONS.md (32 à 34).
 
 1. **Les défauts, dans cet ordre** : ~~`pl_rewrite()`~~ (corrigé le
    29/12 : renommage par-dessus, décision 35 ; le même geste reste
-   dans `pq_play()` et `queue_new()`, consigné), `q_save_done()`
-   (réussite annoncée sans regarder la fermeture ;
-   test à écrire), `plf_step()` (titres jamais venus si la base refuse
-   la recherche ; le faux de la base doit apprendre à refuser),
-   `pl_append()` (doublons dans le lot, lecture non testée ;
-   `t_append()`).
+   dans `pq_play()` et `queue_new()`, consigné), ~~`q_save_done()`,
+   `plf_step()`, `pl_append()`, `pl_name_now()`~~ (corrigés le 29/12,
+   chacun derrière un cas de `t_playlists.c` vu en échec ; les
+   doublons de `pl_append()` restent un choix, décision 37).
 2. ~~**Le compte de pistes de la liste des playlists** (`pl_rows()`,
    99,5 ms)~~ : gardé, en cache par taille et date du fichier
    (décision de l'utilisateur, 29/12 ; décision 36), derrière le
    scénario `playlists`.
-3. **Les menus retraits** de FINDINGS.md (« `PL_TRACKS` »), `pl_open()`
-   et `plf_start()` : un commit, `tools/ipod6g/tests/run.sh playlists`.
+3. **Les menus retraits** de FINDINGS.md (« `PL_TRACKS` ») : un
+   commit, `tools/ipod6g/tests/run.sh playlists`. (`pl_open()` et
+   `plf_start()` : faits le 29/12.)
 4. **Les redites** (`pl_resolve()`, `pl_name_path()`, `pl_paths()`,
-   `pl_name_now()`, `pl_count()`) : une par commit.
+   `pl_count()`) : une par commit.
 5. **`plload_log()` et `dir_key()` ensemble** : l'un défait la
    dépendance d'`art` envers `playlists`, l'autre la refait.
 6. **Sans filet aujourd'hui** : l'ajout à une playlist (`pick_open()`),

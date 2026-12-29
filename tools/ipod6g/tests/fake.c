@@ -77,14 +77,21 @@ int open(const char *path, int flag, ...)
     return host_open(path, flag, mode);
 }
 
-int close(int fd) { return host_close(fd); }
+bool fake_close_fails;
+int close(int fd)
+{
+    int rc = host_close(fd);
+    return fake_close_fails ? -1 : rc;
+}
 
 /* how many reads the code under test asked for: on the device each one
    that crosses a sector is a drive command, 1.6 ms of a button press */
-int fake_reads;
+int fake_reads, fake_read_stops;
 ssize_t read(int fd, void *buf, size_t n)
 {
     fake_reads++;
+    if (fake_read_stops && !--fake_read_stops)
+        return -1;
     return host_read(fd, buf, n);
 }
 ssize_t write(int fd, const void *buf, size_t n) { return host_write(fd, buf, n); }
@@ -160,10 +167,13 @@ int fake_db_n;
 bool fake_db_ram, fake_db_commit;
 int fake_db_passes, fake_db_disk_finds;
 
-/* a search over every path: position is the entry it stands before */
+/* a search over every path: position is the entry it stands before.
+   Refused, as the real one refuses, while a commit holds the database. */
 bool tagcache_search(struct tagcache_search *tcs, int tag)
 {
     memset(tcs, 0, sizeof(*tcs));
+    if (fake_db_commit)
+        return false;
     tcs->valid = true;
     tcs->idx_id = -1;
     if (tag == tag_filename)
@@ -317,7 +327,8 @@ void fake_world_reset(void)
     fake_drive_up = true;
     current_tick = 1000;
     fake_read_ticks = 0;
-    fake_rename_stops = false;
+    fake_rename_stops = fake_close_fails = false;
+    fake_read_stops = 0;
     fake_file_reads = fake_drive_asks = fake_db_passes = fake_db_disk_finds = 0;
     fake_db_queued = fake_db_writes = fake_db_waits = fake_db_wakes = 0;
     fake_db_writeouts = 0;

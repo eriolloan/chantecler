@@ -81,9 +81,7 @@ static char pl_buf[PL_BUF] STORAGE_ALIGN_ATTR;
 
 void pl_open(struct plreader *r, int fd)
 {
-    r->fd = fd;
-    r->n = r->at = 0;
-    r->first = true;
+    *r = (struct plreader){ .fd = fd, .first = true };
 }
 
 bool pl_line(struct plreader *r, char *line, int size)
@@ -633,6 +631,7 @@ void pltrack_hit(struct tagcache_search *tcs, int i)
 {
     struct item *it = &db_col->items[i];
     struct arena *a = db_col->ar;
+    it->fit_w = it->sfit_w = 0;     /* drawn under its file's name, maybe */
     if (entry_tag(tcs, tag_title, sub_buf, sizeof(sub_buf)))
         it->name = arena_str(a, sub_buf) ?: it->name;
     if (entry_tag(tcs, tag_artist, sub_buf, sizeof(sub_buf)))
@@ -681,9 +680,7 @@ static const char *plf_path(int i) { return plf.c->items[plf_row(i)].file; }
 
 static void plf_hit(struct tagcache_search *tcs, int i)
 {
-    int k = plf_row(i);
-    pltrack_hit(tcs, k);
-    plf.c->items[k].fit_w = plf.c->items[k].sfit_w = 0;
+    pltrack_hit(tcs, plf_row(i));
 }
 
 /* the pass on for budget_us at most; true when rows were named */
@@ -718,7 +715,13 @@ bool plf_step(unsigned long budget_us)
     }
     if (!plf.searching && !(plf.searching = tagcache_search(&plf.tcs, tag_filename)))
     {
-        plf_stop();
+        /* refused for a commit, which ends: the titles are owed still,
+           and with the copy in RAM nothing else will ask for them again
+           (db_blocked() is false all along). Refused for good, a
+           database that is not there: nothing to wait for. */
+        const struct tagcache_stat *st = tagcache_get_stat();
+        if (!st || st->commit_step <= 0)
+            plf_stop();
         return false;
     }
     int left = plf.left;
@@ -779,6 +782,7 @@ static void pl_name_now(struct column *c, int from);
    the rows on screen are named one by one anyway. */
 static void plf_start(struct column *c)
 {
+    plf_stop();     /* a search open for another list is not this one's */
     plf.c = c;
     plf.n = plf.left = 0;
     plf.hashed = 0;
@@ -1083,7 +1087,11 @@ int pl_append(const char *path, int n, const char *(*get)(int), int *dup)
     if (lseek(fd, 0, SEEK_END) > 0)
     {
         lseek(fd, -1, SEEK_END);
-        read(fd, &ch, 1);
+        if (read(fd, &ch, 1) != 1)      /* not knowing how it ends, */
+        {                               /* nothing is put after it */
+            close(fd);
+            return -1;
+        }
         lseek(fd, 0, SEEK_END);
     }
     if (ch != '\n' && ch != '\r')
@@ -1651,7 +1659,8 @@ bool pl_move_handle(long b)
     return true;
 }
 
-/* Up next, as it plays, in a new playlist named s; its menu done */
+/* Up next, as it plays, in a new playlist named s; its menu done. Not
+   all of it written, the file goes and the keyboard stays. */
 bool q_save_done(const char *s)
 {
     char name[KB_MAX + 1], path[MAX_PATH];
@@ -1660,10 +1669,17 @@ bool q_save_done(const char *s)
         return false;
     struct playlist_track_info info;
     int amount = playlist_amount(), first = playlist_get_first_index(NULL);
-    for (int i = 0; i < amount; i++)
+    bool ok = true;
+    for (int i = 0; ok && i < amount; i++)
         if (playlist_get_track_info(NULL, (first + i) % amount, &info) >= 0)
-            fdprintf(fd, "%s\n", info.filename);
-    close(fd);
+            ok = fdprintf(fd, "%s\n", info.filename) == (int)strlen(info.filename) + 1;
+    ok = close(fd) >= 0 && ok;
+    if (!ok)
+    {
+        remove(path);
+        toast_show(TK_ERROR, TI_KIND, "Couldn't save it", NULL);
+        return false;
+    }
     toast_show(TK_DONE, TI_KIND, "Playlist saved", name);
     qm_reset();
     pl_sync(NULL, NULL);

@@ -56,6 +56,8 @@ extern bool fake_drive_up;
 extern int fake_read_ticks;     /* what a read of the playlist's file costs */
 extern bool fake_rename_stops;  /* a rename is refused: what the disk holds
                                    then is what a power cut there leaves */
+extern bool fake_close_fails;   /* a close says the file did not make it */
+extern int fake_read_stops;     /* the read that many from now fails */
 /* what the code under test asked for */
 extern int fake_file_reads;     /* names read from the playlist's file */
 extern int fake_drive_asks;     /* the drive asked for while down */

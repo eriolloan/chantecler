@@ -119,7 +119,6 @@ static void queue_title(struct column *c, int k)
     db_col = c;
     pltrack_hit(&tcs, k);
     tagcache_search_finish(&tcs);
-    it->fit_w = it->sfit_w = 0;     /* drawn under its file's name, maybe */
     it->sort = QD_DONE;
 }
 
