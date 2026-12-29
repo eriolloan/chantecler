@@ -263,6 +263,43 @@ is why it is kept here:
   design was not taken up; its twenty-three assumptions are the index of what
   the pack did not say.
 
+## The three probes B on `input`, `art`, `shell` (29/12)
+
+Nine agents, three per module — one writes the pack, one designs from it,
+one confronts the design with the code — and the integrator. Twenty rows in
+FINDINGS.md, twelve DECISIONS entries, the account in BACKLOG.md. What it
+added to the protocol:
+
+- **The pack can be written by an agent that never opens the code**, from
+  the documents and the sentences of the module's header quoted in its task.
+  Ask it for a second file: where each line comes from, what it believes and
+  found no document for, and where two documents disagree. That file is
+  yield: four false sentences left the living documents that day.
+- **A third role, the confrontation.** A reviewer reads design, pack and code
+  and answers every assumption and every property — holds and by what
+  mechanism, holds by accident, broken by choice with its record, broken and
+  unrecorded — anchored on symbols, with a confidence. Hand it the questions
+  the integrator already has. « Holds by accident » is where the DECISIONS
+  entries came from.
+- **A defect read is a hypothesis; the simulator makes it a fact without
+  touching the code.** Four were replayed through the fifo on the scenarios'
+  disk before their row was written, and the keys pressed are the first
+  draft of the scenario that will guard the fix. A row says « vu au
+  simulateur » or « lu ».
+- **The integrator's reading still moves things.** Of the claims rated under
+  0.8, three were refuted (their reason is in the account); one rated 0.9
+  was the worst defect of the pass.
+- **The designer's assumptions found what its properties did not**: « every
+  button acts on release » led to the latch that leaks, « a tail no screen
+  owns » to the two buttons dead outside Now Playing.
+- **Two designers who never met and place the same thing elsewhere** (the
+  previous queue, by the kernel's and by the press handler's) are a stronger
+  witness than one.
+- **A kernel is probed for what it must not hold.** Its loop cannot be
+  re-derived blind without the pack giving the loop away: state the
+  obligations of a pass without their order, and read the answer's « NOT
+  held » list first.
+
 ## Anti-patterns
 
 - Handing the designer the code, the module list or the audits: the counterfactual

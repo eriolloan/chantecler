@@ -33,9 +33,378 @@ Forme d'un constat :
 
 ## Constats ouverts
 
-Aucun pour l'instant.
+Sondes B du 29/12 sur `input`, `art` et `shell` : vingt constats, par
+module puis par gravité. « Vu au simulateur » veut dire reproduit sur
+le disque des scénarios, sans toucher au code ; « lu » veut dire établi
+par la lecture seule. Le compte rendu, les propriétés des trois
+concepteurs et ce qui a été réfuté sont au BACKLOG.md, « Sondes B du
+29/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
 constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 écartés depuis. Ce que la sonde a réfuté, et ce que l'application a
 écarté, est au BACKLOG.md, « Sonde du 29/12 ».
+
+## `input`
+
+### `at_group()` — décocher une rangée à moitié cochée écrit hors de la sélection
+- **Classe** : défaut
+- **Constat** : dans Add Tracks, Deselect sur un artiste, un album ou
+  un genre dont une partie seulement des pistes est cochée appelle
+  `at_drop()` avec ce que rend `at_find()`, soit -1 pour chaque piste
+  non cochée. `at_drop()` écrit alors juste sous `addt.e`, dans la fin
+  de la mémoire du niveau 1, où sont les chaînes de sa liste. Le menu
+  propose Deselect exprès pour cette rangée. `at_check()` a le test qui
+  manque ici.
+- **Vérifié** : vu au simulateur. Un album coché, retour aux artistes
+  (marque partielle), Deselect sur l'artiste : la première rangée de
+  la liste devient « Chroniques d » au lieu de « Chroniques du Phare ».
+  Huit octets sur l'ordinateur, quatre sur l'appareil.
+- **Remède** : ne retirer que les pistes trouvées, comme `at_check()`.
+- **Risque** : aucun à corriger. Filet : le scénario `tristate`
+  prolongé d'un Deselect partiel et d'une capture du haut de la liste,
+  vu en échec d'abord.
+- **Sondé** : 29/12, `input`
+
+### `qm_act()` — l'appui qui ouvre Track Info laisse le verrou de SELECT armé
+- **Classe** : défaut
+- **Constat** : le menu d'Up next agit à l'appui, puis arme `sel_long`
+  pour que le relâchement ne fasse rien. Quand la rangée ouvre un autre
+  écran (Track Info, Save as Playlist), c'est lui qui reçoit le
+  relâchement : `info_handle()` et `kb_handle()` le gardent, et le
+  verrou reste. Au retour, le premier SELECT ne fait que le défaire.
+- **Vérifié** : vu au simulateur pour Track Info (Up next, menu, Track
+  Info, MENU, SELECT : rien ; SELECT encore : Track Info s'ouvre). Lu
+  pour le clavier, et pour Now Playing, qui teste le même verrou.
+- **Remède** : défaire le verrou là où l'écran change (décision 39).
+- **Risque** : faible. Sans filet : Up next et son menu n'ont de
+  scénario que pour l'ouverture ; le prolonger de ce geste.
+- **Sondé** : 29/12, `input`
+
+### `handle()` — PREV et NEXT ne font rien hors de Now Playing
+- **Classe** : défaut, à arbitrer
+- **Constat** : la branche de PREV et NEXT s'arrête dès que Now
+  Playing n'est pas l'écran, ou qu'Up next le couvre. Sur l'accueil,
+  dans la bibliothèque et dans Up next, les deux boutons sont morts.
+  CHANGES.md, « Comportements changés à la demande », promet des
+  touches « avec le même sens sur tous les écrans », et le commit du
+  10/12 le tenait par les actions du cœur, que l'interface a
+  remplacées depuis. PLAY, lui, agit partout. Dans la même famille :
+  un appui long sur PLAY, le quick screen ouvert, ouvre Now Playing ou
+  Up next sous la bande.
+- **Vérifié** : vu au simulateur (une piste en lecture, retour à la
+  liste, NEXT : toujours « 1 of 4 » ; NEXT dans Now Playing : « 2 of
+  4 »).
+- **Remède** : à décider. Soit la piste change partout, et c'est une
+  branche à remonter ; soit la règle est « dans Now Playing
+  seulement », et c'est une entrée de DECISIONS.md.
+- **Risque** : un changement de piste par un pouce qui traîne sur la
+  molette, hors de Now Playing. Filet : un scénario.
+- **Sondé** : 29/12, `input`
+
+### `menu_enqueue()` — une liste différée est prise pour une liste chargée
+- **Classe** : défaut
+- **Constat** : pendant que la base tient le disque, `load_column()`
+  rend vrai pour une liste qu'il n'a pas chargée : zéro rangée, à
+  relire par `db_watch()`. `menu_enqueue()` et `at_group()` chargent
+  dans une colonne à eux, que `db_watch()` ne voit pas, et ne
+  regardent que ce vrai. Play Next ou Queue sur un album, Select sur
+  un artiste : rien n'est ajouté, aucun toast, le menu se referme.
+- **Vérifié** : lu. Non reproduit : il faut un commit en cours, la
+  copie en RAM sortie.
+- **Remède** : que les deux appelants refusent une colonne `stale`, et
+  le disent.
+- **Risque** : faible. Filet : un cas de test hôte le jour où
+  `input.c` en a un ; sinon l'appareil, pendant une mise à jour.
+- **Sondé** : 29/12, `input`
+
+### `pq_play()` — l'échange des files a trois fenêtres et un nom que personne ne relit
+- **Classe** : défaut
+- **Constat** : l'échange est trois renommages puis `pq_write()`.
+  Coupé après le premier, la file en cours n'existe plus que sous
+  `PQ_TMP`, que rien d'autre ne lit, ni au démarrage ni ailleurs.
+  Coupé après le deuxième, « Previous Queue » disparaît (`pq_read()`
+  ne trouve plus son fichier). Coupé avant `pq_write()`, la fiche
+  décrit l'autre file. La fiche elle-même s'écrit en place, hors de la
+  décision 35. Et si `pq_write()` échoue, les files sont déjà
+  échangées et la lecture arrêtée : « Can't start playback », sans
+  transition. Le tout se fait dans l'appui, `recent_sync()` compris.
+- **Vérifié** : lu ; `PQ_TMP` n'a que deux mentions dans `apps/`,
+  dans la même expression.
+- **Remède** : reprendre `PQ_TMP` au prochain `pq_read()` quand le
+  fichier de la file manque ; écrire la fiche à côté et la renommer.
+- **Risque** : les fenêtres sont de quelques millisecondes ; ce qui
+  s'y perd est une file. Sans filet : ni `input.c` ni `shell.c` n'ont
+  de test hôte, alors que c'est l'espèce que `t_playlists.c` couvre
+  (voir `load_recent()` plus bas).
+- **Sondé** : 29/12, `input`
+
+### `show_mark()` — un parcours de la base dans l'appui, sans garde
+- **Classe** : défaut
+- **Constat** : Mark All Played et, par `book_mark()`, Mark Finished
+  parcourent tous les fichiers de la base dans l'appui. `fw_begin()`
+  ne regarde ni `db_blocked()` ni le disque. La copie en RAM sortie,
+  c'est le parcours sur la carte que la décision 22 interdit à la
+  boucle ; pendant le commit lui-même la recherche est refusée et le
+  geste ne fait rien, sans le dire.
+- **Vérifié** : lu. La mesure connue (104 ms, CHANGES.md, « Marquer
+  une émission entière… ») est faite la copie présente.
+- **Remède** : refuser, et le dire par un toast, tant que
+  `db_blocked()`.
+- **Risque** : faible. Filet : l'appareil, pendant une mise à jour.
+- **Sondé** : 29/12, `input`
+
+### `home_refresh()` — la reprise relue dans l'appui qui ramène à l'accueil
+- **Classe** : défaut
+- **Constat** : `home_refresh()` appelle `resume_find()` quand rien ne
+  joue, depuis MENU à la racine et depuis la fermeture de Now Playing
+  sur l'accueil. `np_resume_open()`, deux fonctions plus haut, dit
+  pourquoi il ne le fait pas : la lecture de la carte gèlerait
+  l'appui (308 ms, CHANGES.md, « L'appui sur PLAY gelait l'écran… »).
+  `resume_find()` ne garde sa réponse que si elle était bonne : une
+  reprise qui ne se lit pas est relue à chaque retour.
+- **Vérifié** : lu. Même famille que le gel de 4,7 s au démarrage
+  (BACKLOG.md, « La reprise au démarrage pendant l'indexation »).
+- **Remède** : la voie de `np_resume_open()` : après l'image, la
+  transition finie.
+- **Risque** : la rangée Resume apparaît une image plus tard. Filet :
+  l'appareil, le relevé.
+- **Sondé** : 29/12, `input`
+
+### `np_select()` — la préséance est écrite six fois, et les six ne disent pas la même chose
+- **Classe** : sonde B
+- **Constat** : l'ordre est au-dessus de `struct shell_ui`, puis une
+  fois par bouton dans `handle()`, puis encore dans `np_select()`.
+  Les écarts : MENU met le curseur d'un réglage avant l'accueil, la
+  molette et SELECT après (sans effet tant que les deux ne coexistent
+  pas) ; le menu d'Up next et sa note ont leur rang dans le code, pas
+  dans le commentaire ; une rangée d'Up next soulevée laisse passer
+  PLAY, qui referme Up next et abandonne le déplacement, là où
+  `pl_move_handle()` garde tout.
+- **Vérifié** : lu, bouton par bouton.
+- **Remède** : aucun dessin d'ensemble (décision 40). Le commentaire
+  mis d'accord avec le code, et les deux écarts qui se voient
+  corrigés chacun pour lui.
+- **Risque** : tout changement d'ordre se voit sur l'appareil. Sans
+  filet : ni l'accueil ni Now Playing n'ont de scénario.
+- **Sondé** : 29/12, `input`
+
+### `menu_confirm()` — six gestes faits de deux façons
+- **Classe** : demi-convention
+- **Constat** : demander deux fois s'écrit par `menu_confirm()` et à
+  la main dans `pq_select()`, `qm_act()` et `panel_select()` ;
+  annuler une recherche par `seek_cancel()` et, sur MENU, par une
+  affectation qui laisse `ui.seek_hold` ; refermer un menu par
+  `start_level()` et, pour Switch Queues et Chapters, par un `depth`
+  décrémenté que rien ne suit si `pq_play()` sort tôt ; marquer un
+  épisode par `ep_toggle()` ou `ep_set()` ; Add to Playlist par
+  `pick_open()` ou en réécrivant le menu d'Up next ; la rangée du
+  menu relue au moment d'agir (`menu_act()`) ou gardée à l'ouverture
+  (`qm_open_for()`).
+- **Vérifié** : lu.
+- **Remède** : les deux premiers et le troisième sont des fusions
+  d'une ligne ; les autres tiennent à ce qu'Up next n'est pas un
+  niveau de la bibliothèque, et restent.
+- **Risque** : nul pour les trois fusions.
+- **Sondé** : 29/12, `input`
+
+### `ep_press` — trois verrous du noyau que seul `input.c` touche
+- **Classe** : indirection
+- **Constat** : `play_long`, `sel_long` et `ep_press` sont définis
+  dans `shell.c` et ne sont lus et écrits que par `input.c` ; leur
+  commentaire les dit « à `handle()`, dans `shell.c` ». `menu_long`,
+  que cinq vues lisent, doit rester. Du même ordre : `input.h`
+  déclare `recent_sync()`, `pq_read()`, `pq_write()` et
+  `pq_capture()`, que `shell.c` définit, et dit de `handle()` qu'elle
+  rend faux quand rien ne prend l'appui, alors qu'elle ne rend rien.
+- **Vérifié** : `deps.py why input shell` ; `grep` des quatre noms.
+- **Remède** : les trois verrous en `static` dans `input.c` (trois
+  exports de moins, aucune arête de plus) ; les quatre déclarations
+  là où sont leurs fonctions.
+- **Risque** : nul ; `check.sh` le dit.
+- **Sondé** : 29/12, `input`
+
+## `art`
+
+### `hero_load()` — la pochette plein écran se décode sans attendre le premier son
+- **Classe** : défaut
+- **Constat** : `art_job()` sert la pochette de l'accueil par
+  `hero_load()`, qui n'attend que l'écran immobile. La garde du
+  premier son (`ui.art_hold`) n'est lue que par `art_can()` et par la
+  branche de la piste en cours, onze lignes plus bas, dont le
+  commentaire dit ce que coûte ce décodage quand il croise un départ
+  depuis le silence : le son 1,5 à 2 s en retard, le panneau nu.
+  L'accueil affiché sur une piste dont la pochette n'est pas encore
+  dans le cache plein format, pendant qu'une lecture démarre : le
+  décodage part.
+- **Vérifié** : lu. Fenêtre étroite (il faut être revenu à l'accueil
+  avant le premier son).
+- **Remède** : la même garde que la branche voisine.
+- **Risque** : faible. Filet : l'appareil, la ligne du relevé qui
+  nomme le travail du chargeur.
+- **Sondé** : 29/12, `art`
+
+### `db_gen_watch()` — l'état de la base est défini chez les pochettes, qui ne s'en servent pas
+- **Classe** : sonde B
+- **Constat** : `db_updating`, `db_checked`, `db_regens`,
+  `db_gen_seen`, `lib_asked` et `lib_scans` sont définis dans `art.c`
+  et exportés par `art.h`. Seul `db_gen_watch()`, dans `shell.c`, les
+  écrit, sur la boucle ; `art.c` n'en lit que deux, pour deux lignes
+  du relevé (`art_log()`). L'en-tête d'`art.c` et CHANGES.md (vague
+  G2) disent que le fil des pochettes veille sur la base : il ne le
+  fait pas.
+- **Vérifié** : lu ; `deps.py why` pour `home`, `chrome`, `input` et
+  `shell` envers `art`.
+- **Remède** : les six mots là où ils sont écrits. Leurs lecteurs
+  dépendent déjà de `shell.c` : six exports changent de module,
+  aucune arête ne s'ajoute.
+- **Risque** : nul ; `deps.py bless` dans le même commit.
+- **Sondé** : 29/12, `art`
+
+### `art_load()` — quatre restes du cache
+- **Classe** : demi-convention
+- **Constat** : une case de la RAM reçoit ses pixels de deux façons :
+  la lecture du cache efface d'abord la clé, le décodage copie sur la
+  case d'une autre clé et ne la renomme qu'après (décision 46). Une
+  lecture qui échoue retire la pochette pour la session mais laisse
+  son entrée sur le disque : elle échouera pareil à la suivante.
+  `art_exit()` laisse `art_tid`, et le fil arrêté passe encore pour
+  celui qui réveillera le disque. `hg_bag_want` a trois écrivains et
+  le fil l'efface à la fin d'une marche qui rend la main : une
+  demande levée entre-temps se perd.
+- **Vérifié** : lu. Aucun des quatre n'a d'effet établi.
+- **Remède** : chacun une ligne.
+- **Risque** : nul.
+- **Sondé** : 29/12, `art`
+
+## `shell`
+
+### `open_home()` — ce qui reste ouvert quand l'hôte rend l'écran
+- **Classe** : défaut
+- **Constat** : au retour de l'USB ou de l'écran de charge,
+  `open_home()` referme Now Playing, Up next, le quick screen et le
+  curseur d'un réglage, pas la vue (`ui.view`). `handle()` offre
+  chaque bouton à la vue avant l'accueil, et `scene_build()` dessine
+  l'accueil — sauf pour le clavier, qu'il redessine par-dessus. Restent
+  aussi les quatre verrous des appuis longs, la recherche dans la
+  piste, les chips, et le parcours de Storage. Seule la sélection
+  d'Add Tracks est rattrapée, dans `home_select()`.
+- **Vérifié** : vu au simulateur, deux fois. Time & Date ouvert, USB
+  branché puis débranché : l'accueil s'affiche, la molette ne bouge
+  rien, MENU « ferme » une vue qu'on ne voit pas, puis la molette
+  répond. Rename ouvert, même geste : le clavier revient sur
+  l'accueil, et valider appelle `pl_rename_done()`, qui lit le niveau
+  sous le niveau 0 (« Already exists »).
+- **Remède** : que `open_home()` ferme tout ce qui se pose sur
+  l'accueil (décision 43), le clavier et son rappel compris.
+- **Risque** : faible. Filet : le scénario `usb` prolongé (une vue
+  ouverte au branchement, la molette au retour), vu en échec d'abord.
+- **Sondé** : 29/12, `shell`
+
+### `stor_pass()` — le parcours de Storage échappe à trois règles
+- **Classe** : défaut
+- **Constat** : ses répertoires restent ouverts quand l'écran passe à
+  l'hôte ou que le cœur s'éteint : les trois endroits qui ferment
+  n'appellent que `plf_stop()` et `sw_stop()`, et `stor_stop()` ne
+  l'est que par la vue. `stor_step()` lit des répertoires sans
+  `disk_up()`. Et `VS_BUSY` fait tourner la boucle sans attente alors
+  que rien n'est à dessiner : la passe ne rend la main que si la
+  lecture le fait.
+- **Vérifié** : lu. Le scénario `storage` (pixels) ne voit rien de
+  cela.
+- **Remède** : fermer le parcours avec les deux autres (voir `run()`
+  plus bas) ; le reste à mesurer d'abord.
+- **Risque** : le parcours touche le disque : l'appareil seul répond.
+- **Sondé** : 29/12, `shell`
+
+### `load_column()` — pendant un commit, ouvrir une émission ne fait rien
+- **Classe** : défaut
+- **Constat** : les niveaux des podcasts et des livres ne sont pas
+  différés (décision 48). Pendant le commit, leur recherche est
+  refusée : zéro rangée, mais sans la marque qui les ferait relire, et
+  l'appui s'arrête avant d'ouvrir le niveau. Il faut appuyer de
+  nouveau une fois le commit fini.
+- **Vérifié** : lu.
+- **Remède** : la marque `stale`, et le niveau ouvert vide comme pour
+  la bibliothèque.
+- **Risque** : faible. Filet : l'appareil, pendant une mise à jour.
+- **Sondé** : 29/12, `shell`
+
+### `queue_new()` — le fil des pochettes écrit l'état de l'interface
+- **Classe** : défaut
+- **Constat** : le corps d'un lancement tourne sur le fil des
+  pochettes et passe par `queue_new()`. De là : `snd_start()` écrit
+  `ui.art_hold`, contre le commentaire de `struct shell_ui` ; et
+  `pq_capture()`, quand rien ne joue, appelle `resume_find()`, qui
+  remplit la piste de reprise à travers des lectures du disque
+  pendant que la boucle la dessine. Ce qui tient : `resume_ok` est mis
+  à faux d'abord et à vrai à la fin, et un bouton autre que la molette
+  attend la fin du lancement. Le même chemin peut faire dessiner un
+  toast du cœur depuis ce fil (`toast_still()`).
+- **Vérifié** : lu.
+- **Remède** : relever la file précédente sur la boucle, à l'appui,
+  avant de confier le lancement.
+- **Risque** : celui du lancement : l'appareil, le relevé.
+- **Sondé** : 29/12, `shell`
+
+### `snd_start()` — la garde du premier son vit ce que vit sa mesure
+- **Classe** : sonde B
+- **Constat** : `ui.art_hold` est levée avec la mesure du départ et ne
+  retombe que par `snd_armed()` ou `snd_expired()`, deux questions
+  posées à la mesure. La garde est sortie du fichier de la mesure
+  (CHANGES.md, « La mesure dans son fichier, la garde du son hors de
+  la mesure »), pas de son état : un départ qui ne sonne jamais
+  retient les décodages trente secondes, la durée de vie d'un relevé.
+- **Vérifié** : lu.
+- **Remède** : que la garde ait sa propre échéance.
+- **Risque** : faible. Filet : l'appareil.
+- **Sondé** : 29/12, `shell`
+
+### `load_recent()` — Recent et la file précédente tiennent dans le noyau
+- **Classe** : sonde B
+- **Constat** : `load_recent()`, `recent_sync()`, `pq_capture()`,
+  `pq_read()`, `pq_write()` et `queue_new()` font environ 300 lignes
+  de `shell.c`, déclarées pour partie par `input.h` ; l'échange est
+  dans `input.c`. Les deux concepteurs, celui du noyau et celui des
+  appuis, les ont mis ailleurs sans se connaître : avec la file. Ce
+  sont des renommages et des fiches sur le disque, l'espèce que le
+  test hôte couvre pour les playlists, et aucun test ne les compile.
+- **Vérifié** : lu ; `deps.py why` pour `input` et `launch` envers
+  `shell`.
+- **Remède** : les réunir, `pq_play()` compris, dans le module de la
+  file, qui a un test hôte. Plus d'un commit : BACKLOG.md, « Sondes B
+  du 29/12 ».
+- **Risque** : une arête nouvelle vers les clés des pochettes, que
+  `deps.py check` refusera sans raison donnée. Filet : le test hôte,
+  écrit d'abord.
+- **Sondé** : 29/12, `shell`
+
+### `run()` — fermer avant de céder l'écran s'écrit trois fois, et il en manque un
+- **Classe** : demi-convention
+- **Constat** : `plf_stop()` puis `sw_stop()` sont écrits à trois
+  endroits (`handle_event()`, `shell_shutdown()`, `shell_screen()`),
+  et chaque travail étalé sur plusieurs passes est nommé à la main
+  dans `run()` (décision 49). Le parcours de Storage n'est fermé à
+  aucun des trois.
+- **Vérifié** : lu.
+- **Remède** : une fonction pour les trois endroits, qui ferme aussi
+  Storage.
+- **Risque** : nul pour la fusion.
+- **Sondé** : 29/12, `shell`
+
+### `shell_screen()` — une branche morte, et trois petits écarts du contrat
+- **Classe** : code mort
+- **Constat** : `shell_screen()` n'est appelée qu'une fois et ne rend
+  pas la main : sa branche pour l'interface déjà levée ne s'exécute
+  jamais. `shell_up` est posé avant la première image, si bien qu'un
+  message du cœur à cet instant se dessine sur le logo. `shell.h` dit
+  que `shell_splash()` décline tant que l'interface n'est pas levée,
+  alors qu'elle écrit sous le logo depuis `shell_boot()`. Et un
+  message minuté du cœur pendant l'écran USB part dans
+  `toast_show()`, que personne ne dessine avant que tout soit effacé.
+- **Vérifié** : lu ; `reach.py why load_recent` donne la seule chaîne
+  d'appel, par `shell_screen()`.
+- **Remède** : la branche retirée, le commentaire de `shell.h` mis
+  d'accord.
+- **Risque** : nul.
+- **Sondé** : 29/12, `shell`

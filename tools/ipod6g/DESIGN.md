@@ -23,11 +23,12 @@ Une action d'un menu contextuel qui efface des données de l'utilisateur
 sur le disque (un fichier, une ligne d'une playlist) est demandée deux
 fois : le menu se change en deux lignes, **Cancel**, sélectionnée, puis
 l'action en toutes lettres (« Delete Playlist », « Remove from Playlist »).
-MENU ou Cancel ramène à la liste sans rien faire.
+MENU ou Cancel ramène à la liste sans rien faire. Remove dans Up next se
+demande de la même façon depuis le 19/12 : la file d'attente n'est pas un
+fichier, mais rien ne la refait.
 
-Pas de confirmation pour ce qui se refait en un geste : Remove dans Up next
-(la file d'attente n'est pas un fichier), Mark Played, Move (MENU annule
-pendant le déplacement).
+Pas de confirmation pour ce qui se refait en un geste : Mark Played, Move
+(MENU annule pendant le déplacement).
 
 Raison : sur l'iPod, un clic ou un glissement du pouce sur la molette part
 facilement, et il n'y a pas d'annulation après coup.

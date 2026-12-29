@@ -12,6 +12,10 @@ code that relies on it — say so in the commit.
 - [Database and files](#database-and-files)
 - [Measurement and tooling](#measurement-and-tooling)
 - [Defaults changed](#defaults-changed)
+- [Playlists](#playlists)
+- [Presses and screens](#presses-and-screens)
+- [Covers and their thread](#covers-and-their-thread)
+- [The kernel](#the-kernel)
 
 ## Place in Rockbox
 
@@ -182,3 +186,106 @@ code that relies on it — say so in the commit.
     for the titles again — and gives up on any other refusal: a
     database that is not there never comes, and the loop must not
     wake a hundred times a second for it.
+
+## Presses and screens
+
+39. **A long press is a button's first repeat, and a latch voids the
+    release that follows it.** `handle()` is given the core's raw
+    presses, repeats and releases; nothing times a press. MENU, PLAY,
+    PREV and NEXT act on release. SELECT acts on release where a held
+    SELECT means something (the lists of `menu_on()`, Now Playing) and
+    on the press everywhere else (home, a panel's row, a menu's row),
+    where there is no long press to wait out. `menu_long`,
+    `play_long`, `sel_long` and `ep_press` are what make the release
+    after a long press, or after a press another screen took, do
+    nothing. So a handler that acts on the press and changes the
+    screen leaves a release with nobody to clear its latch: clear it
+    there.
+40. **A press is offered button by button; no value names the screen
+    on top.** The order is written above `struct shell_ui` and applied
+    by `handle()` once for the wheel and once for each button. One
+    « screen on top » value was planned twice and never made
+    (CHANGES.md, vague G6): a screen declines some buttons and keeps
+    others — a view lets a held MENU through to the quick screen,
+    Track Info keeps PLAY only over Now Playing. Up next's menu
+    (`ui.qm_open`) and its rating (`ui.rate_edit`) sit in those chains
+    between a lifted row of Up next and its rows. The cost is that the
+    chains are kept in step by hand: a screen added is added to each.
+41. **Rows move one a detent; values take the wheel's acceleration.**
+    `move_sel()` ignores what `wheel_notches()` says and the quick
+    screens, the chips, a slider and the lookup use it: a selection
+    must land on the row meant, a value has a range to cross.
+42. **Only a queue of music is kept as the previous queue.**
+    `pq_capture()` refuses a podcast's or a book's: where they stood is
+    already in the database, and taking the previous queue back over
+    one of them drops it.
+43. **After a host or the charging screen the interface opens at home,
+    not where it was** (`open_home()`): the library may have changed
+    under every level's rows. It is the one exception to DESIGN.md's
+    « closing a view returns to the screen before it », and it obliges
+    `open_home()` to put away everything that was over or under home.
+
+## Covers and their thread
+
+44. **What the covers thread runs, in this order, each job to its
+    end** (`art_job()`): the drive's wake, a launch's body, the grid's
+    file at start, home's full-size cover read back, the covers on
+    screen, that full-size cover decoded, the thumbnails on screen,
+    the grid (its album walk, a tile), the grid's and the panels'
+    files written back, the covers' sources checked, the playing
+    track's cover, an artist's covers and the thumbnails ahead, then
+    the full-size covers filled while nothing is pressed. All of it is
+    disk or database work that must not sit on the loop, which is why
+    it is there and not only the decodes. A job is never interrupted:
+    `art_exit()` waits for the one in hand, and so does a cover the
+    screen wants (BACKLOG.md, « un décodage qui cède la main »). It
+    never writes `struct shell_ui` nor a column.
+45. **Three holds on a decode, and not every path under each.** The
+    screen still for `T_ART_HOLD` (`art_can()`, `art_check()`,
+    `hero_load()`); `HX_IDLE` since the last press (the source checks,
+    the filling, the playing track's cover); the pressed track heard
+    (`ui.art_hold`: `art_can()` and the playing track's cover). A
+    cover already in the cache is read through all three. A database
+    commit holds nothing back.
+46. **Between the two threads, what is larger than a word is safe
+    only because nothing yields in the middle.** The index
+    (`idx_set()` moves it while `art_get()` searches it), a request
+    (`struct artwant`, copied by a job before its first read), a
+    decoded cover copied into a slot ahead of `art_publish()`, the
+    panels' snapshot. Several words have two writers besides (the
+    slots' last use, the grid's pool and bag, the requests' flags).
+    What holds all of it: `draw_frame()` never yields, a memory copy
+    never yields, and a job copies what it was asked before it touches
+    the disk. A yield put inside one of those shows one album's cover
+    under another's key.
+47. **The covers' cache is repaired at start, not written in one
+    piece.** `art_store()` syncs a cover's pixels before `idx_put()`
+    names them, and `art_open()` drops every entry whose place a later
+    one took: a reset leaves pixels nobody names, never a key on
+    another's pixels. The grid's and the panels' files are rewritten
+    in place, outside decision 35: each is only a saving, and its
+    reader refuses a short file.
+
+## The kernel
+
+48. **Podcasts', books' and playlists' levels are not held back while
+    the database works** (`load_column()`). A playlist's rows are its
+    file's lines; the shows, episodes, books and chapters come from a
+    walk kept in RAM once made (`fw_begin()`), free while the database
+    keeps its size. Cold, the walk reads the card in the press (about
+    a second at boot, accepted: BACKLOG.md, « La reprise au démarrage
+    pendant l'indexation »), and `section_waits()` spares it only at
+    home's entry.
+49. **Work that spans passes is named in `run()`, in four places**:
+    what makes the pass poll, what shortens its wait, the step itself,
+    and what closes it before the core blocks (`plf_stop()`,
+    `sw_stop()`, at three sites). Only the views go through a table.
+    Each step has its own budget and they add up in one pass
+    (playlist names, Up next's rows, the storage walk, the panels'
+    walk).
+50. **A level has its own memory, cut once at start** (`setup()`), and
+    the borrowings are by rule: a group's tracks are loaded in the
+    next level's (`at_group()`) or in the menu's own
+    (`menu_enqueue()`), Up next's Add to Playlist lists in the last
+    level's, Add Tracks takes its store off the end of level 1's. A
+    list that does not fit is cut and its header counts what fit.

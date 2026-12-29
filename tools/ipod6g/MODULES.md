@@ -97,33 +97,51 @@ and where the sources define it.
 
 | Name | Defined at | Named in |
 |---|---|---|
+| `art_can()` | `apps/shell/art.c:1514` | FINDINGS |
+| `art_exit()` | `apps/shell/art.c:1997` | FINDINGS |
+| `art_job()` | `apps/shell/art.c:1658` | FINDINGS |
+| `art_load()` | `apps/shell/art.c:796` | FINDINGS |
+| `art_log()` | `apps/shell/art.c:2011` | FINDINGS |
 | `art_poke()` | `apps/shell/art.c:1819` | ARCHITECTURE |
 | `art_thread()` | `apps/shell/art.c:1791` | ARCHITECTURE |
 | `art_urgent()` | `apps/shell/art.c:165` | ARCHITECTURE |
+| `at_check()` | `apps/shell/input.c:137` | FINDINGS |
+| `at_drop()` | `apps/shell/addtracks.c:109` | FINDINGS |
+| `at_find()` | `apps/shell/addtracks.c:36` | FINDINGS |
+| `at_group()` | `apps/shell/input.c:412` | FINDINGS |
 | `batt_watch()` | `apps/shell/shell.c:1312` | ARCHITECTURE |
 | `battery_trap()` | `bootloader/ipod-s5l87xx.c:318` | NOTES |
+| `book_mark()` | `apps/shell/input.c:719` | FINDINGS |
 | `book_watch()` | `apps/shell/shows.c:212` | ARCHITECTURE |
 | `boost()` | `apps/shell/shell.c:108` | ARCHITECTURE |
 | `button_get()` | `firmware/drivers/button_queue.c:216` | ARCHITECTURE |
 | `CASE()` | `tools/ipod6g/tests/fake.h:85` | AGENTS |
 | `charge_watch()` | `apps/shell/shell.c:1415` | ARCHITECTURE |
 | `col_moving()` | `apps/shell/shell.c:1085` | ARCHITECTURE |
-| `db_blocked()` | `apps/shell/shell.c:549` | AGENTS, ARCHITECTURE |
-| `db_gen_watch()` | `apps/shell/shell.c:1164` | ARCHITECTURE |
-| `db_watch()` | `apps/shell/shell.c:1361` | ARCHITECTURE |
+| `db_blocked()` | `apps/shell/shell.c:549` | AGENTS, ARCHITECTURE, FINDINGS |
+| `db_gen_watch()` | `apps/shell/shell.c:1164` | ARCHITECTURE, FINDINGS |
+| `db_watch()` | `apps/shell/shell.c:1361` | ARCHITECTURE, FINDINGS |
 | `disk_for_user()` | `apps/shell/drive.c:73` | ARCHITECTURE |
-| `disk_up()` | `apps/shell/drive.c:61` | ARCHITECTURE |
+| `disk_up()` | `apps/shell/drive.c:61` | ARCHITECTURE, FINDINGS |
 | `draw_column()` | `apps/shell/rows.c:732` | ARCHITECTURE |
 | `draw_frame()` | `apps/shell/scene.c:1220` | ARCHITECTURE |
 | `ep_marks_step()` | `apps/shell/marks.c:99` | ARCHITECTURE |
+| `ep_set()` | `apps/shell/shows.c:57` | FINDINGS |
+| `ep_toggle()` | `apps/shell/shows.c:69` | FINDINGS |
 | `fill()` | `apps/shell/widgets.c:280` | ARCHITECTURE |
+| `fw_begin()` | `apps/shell/loaders.c:254` | FINDINGS |
 | `go()` | `apps/shell/scene.c:100` | ARCHITECTURE |
-| `handle()` | `apps/shell/input.c:1720` | ARCHITECTURE, DECISIONS |
-| `handle_event()` | `apps/shell/input.c:1683` | ARCHITECTURE |
+| `handle()` | `apps/shell/input.c:1720` | ARCHITECTURE, DECISIONS, FINDINGS |
+| `handle_event()` | `apps/shell/input.c:1683` | ARCHITECTURE, FINDINGS |
 | `header_for()` | `apps/shell/shell.c:718` | ARCHITECTURE |
+| `hero_load()` | `apps/shell/art.c:1016` | FINDINGS |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
 | `hide()` | `apps/shell/shell.c:1301` | ARCHITECTURE |
+| `home_refresh()` | `apps/shell/input.c:1362` | FINDINGS |
+| `home_select()` | `apps/shell/input.c:1454` | FINDINGS |
 | `home_watch()` | `apps/shell/home.c:453` | ARCHITECTURE |
+| `info_handle()` | `apps/shell/trackinfo.c:245` | FINDINGS |
+| `kb_handle()` | `apps/shell/keyboard.c:447` | FINDINGS |
 | `kb_pass()` | `apps/shell/keyboard.c:583` | ARCHITECTURE |
 | `launch_ask()` | `apps/shell/launch.c:271` | ARCHITECTURE |
 | `launch_cancel()` | `apps/shell/launch.c:112` | ARCHITECTURE |
@@ -131,42 +149,72 @@ and where the sources define it.
 | `launch_job()` | `apps/shell/launch.c:135` | ARCHITECTURE |
 | `launch_run()` | `apps/shell/launch.c:192` | ARCHITECTURE |
 | `light_step()` | `apps/shell/npdraw.c:101` | ARCHITECTURE |
-| `load_column()` | `apps/shell/shell.c:555` | ARCHITECTURE |
+| `load_column()` | `apps/shell/shell.c:555` | ARCHITECTURE, FINDINGS |
 | `load_fonts()` | `apps/shell/widgets.c:151` | ARCHITECTURE |
 | `load_note()` | `apps/shell/stats.c:147` | ARCHITECTURE |
+| `load_recent()` | `apps/shell/shell.c:466` | FINDINGS |
 | `load_tags()` | `apps/shell/loaders.c:82` | ARCHITECTURE |
 | `makeup_step()` | `apps/shell/shell.c:1007` | ARCHITECTURE |
+| `menu_act()` | `apps/shell/input.c:756` | FINDINGS |
+| `menu_confirm()` | `apps/shell/input.c:393` | FINDINGS |
+| `menu_enqueue()` | `apps/shell/input.c:677` | FINDINGS |
+| `np_resume_open()` | `apps/shell/input.c:1346` | FINDINGS |
+| `np_select()` | `apps/shell/input.c:1663` | FINDINGS |
+| `open_home()` | `apps/shell/shell.c:1241` | FINDINGS |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
+| `panel_select()` | `apps/shell/input.c:1127` | FINDINGS |
 | `pend_watch()` | `apps/shell/launch.c:207` | ARCHITECTURE |
+| `pick_open()` | `apps/shell/playlists.c:1179` | FINDINGS |
+| `pl_move_handle()` | `apps/shell/playlists.c:1621` | FINDINGS |
+| `pl_rename_done()` | `apps/shell/playlists.c:1297` | FINDINGS |
 | `plf_step()` | `apps/shell/playlists.c:695` | ARCHITECTURE |
-| `plf_stop()` | `apps/shell/playlists.c:665` | ARCHITECTURE |
+| `plf_stop()` | `apps/shell/playlists.c:665` | ARCHITECTURE, FINDINGS |
 | `pod_watch()` | `apps/shell/shows.c:128` | ARCHITECTURE |
+| `pq_capture()` | `apps/shell/shell.c:302` | FINDINGS |
 | `pq_play()` | `apps/shell/input.c:77` | FINDINGS |
+| `pq_read()` | `apps/shell/shell.c:359` | FINDINGS |
+| `pq_select()` | `apps/shell/input.c:119` | FINDINGS |
+| `pq_write()` | `apps/shell/shell.c:349` | FINDINGS |
 | `prow_setting()` | `apps/shell/prefs.c:300` | ARCHITECTURE |
+| `qm_act()` | `apps/shell/input.c:1019` | FINDINGS |
+| `qm_open_for()` | `apps/shell/input.c:966` | FINDINGS |
+| `queue_new()` | `apps/shell/shell.c:379` | FINDINGS |
 | `queue_step()` | `apps/shell/queue.c:149` | ARCHITECTURE |
-| `recent_sync()` | `apps/shell/shell.c:275` | ARCHITECTURE, DECISIONS |
-| `resume_find()` | `apps/shell/launch.c:390` | ARCHITECTURE |
+| `recent_sync()` | `apps/shell/shell.c:275` | ARCHITECTURE, DECISIONS, FINDINGS |
+| `resume_find()` | `apps/shell/launch.c:390` | ARCHITECTURE, FINDINGS |
 | `root_menu()` | `apps/root_menu.c:966` | ARCHITECTURE |
-| `run()` | `apps/shell/shell.c:1430` | ARCHITECTURE |
+| `run()` | `apps/shell/shell.c:1430` | ARCHITECTURE, DECISIONS, FINDINGS |
+| `scene_build()` | `apps/shell/scene.c:249` | FINDINGS |
 | `scene_capture()` | `apps/shell/scene.c:818` | ARCHITECTURE |
 | `screen_helper_setfont()` | `apps/screen_access.c:58` | AGENTS |
+| `seek_cancel()` | `apps/shell/scene.c:93` | FINDINGS |
 | `session_end()` | `apps/shell/stats.c:537` | ARCHITECTURE |
 | `session_frame()` | `apps/shell/stats.c:433` | ARCHITECTURE |
-| `setup()` | `apps/shell/shell.c:1212` | ARCHITECTURE |
-| `shell_screen()` | `apps/shell/shell.c:1978` | ARCHITECTURE |
-| `shell_shutdown()` | `apps/shell/shell.c:1876` | ARCHITECTURE |
+| `setup()` | `apps/shell/shell.c:1212` | ARCHITECTURE, DECISIONS |
+| `shell_boot()` | `apps/shell/shell.c:1285` | FINDINGS |
+| `shell_screen()` | `apps/shell/shell.c:1978` | ARCHITECTURE, FINDINGS |
+| `shell_shutdown()` | `apps/shell/shell.c:1876` | ARCHITECTURE, FINDINGS |
+| `shell_splash()` | `apps/shell/shell.c:1926` | FINDINGS |
 | `show()` | `apps/shell/shell.c:1273` | ARCHITECTURE |
+| `show_mark()` | `apps/shell/input.c:736` | FINDINGS |
 | `slot()` | `apps/shell/layout.c:289` | ARCHITECTURE |
 | `snd_arm()` | `apps/shell/stats.c:94` | ARCHITECTURE |
+| `snd_armed()` | `apps/shell/stats.c:104` | FINDINGS |
+| `snd_expired()` | `apps/shell/stats.c:107` | FINDINGS |
 | `snd_heard()` | `apps/shell/stats.c:115` | ARCHITECTURE |
-| `snd_start()` | `apps/shell/launch.c:41` | ARCHITECTURE |
-| `stor_pass()` | `apps/shell/diskuse.c:274` | ARCHITECTURE |
-| `struct shell_ui` | `apps/shell/shell_internal.h:348` | ARCHITECTURE |
+| `snd_start()` | `apps/shell/launch.c:41` | ARCHITECTURE, FINDINGS |
+| `start_level()` | `apps/shell/shell.c:952` | FINDINGS |
+| `stor_pass()` | `apps/shell/diskuse.c:274` | ARCHITECTURE, FINDINGS |
+| `stor_step()` | `apps/shell/diskuse.c:80` | FINDINGS |
+| `stor_stop()` | `apps/shell/diskuse.c:59` | FINDINGS |
+| `struct shell_ui` | `apps/shell/shell_internal.h:348` | ARCHITECTURE, FINDINGS |
 | `struct view` | `apps/shell/views.h:43` | ARCHITECTURE |
 | `sw_step()` | `apps/shell/home.c:517` | ARCHITECTURE |
-| `sw_stop()` | `apps/shell/home.c:343` | ARCHITECTURE |
+| `sw_stop()` | `apps/shell/home.c:343` | ARCHITECTURE, FINDINGS |
 | `text()` | `apps/shell/widgets.c:318` | ARCHITECTURE |
 | `toast_frame()` | `apps/shell/chrome.c:159` | ARCHITECTURE |
+| `toast_show()` | `apps/shell/chrome.c:141` | FINDINGS |
+| `toast_still()` | `apps/shell/shell.c:1810` | FINDINGS |
 | `update()` | `apps/shell/shell.c:1109` | ARCHITECTURE |
 | `view_draw()` | `apps/shell/views.c:51` | ARCHITECTURE |
 | `view_handle()` | `apps/shell/views.c:43` | ARCHITECTURE |

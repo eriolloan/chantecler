@@ -291,10 +291,11 @@ cut »).
 The hard rules; ARCHITECTURE.md explains each one.
 
 - **Concurrency**: only the main loop reads the button queue. The
-  covers thread decodes, wakes the disk and runs the launch body —
-  nothing else, and it never touches interface state. Nothing on the
-  loop waits on the disk while `db_blocked()`; long walks run in
-  budgeted slices (`stor_step`, `plf_step`), never to completion.
+  covers thread decodes, wakes the disk, runs the launch body and
+  the jobs DECISIONS.md, 44 lists — nothing else, and it never writes
+  interface state. Nothing on the loop waits on the disk while
+  `db_blocked()`; long walks run in budgeted slices (`stor_step`,
+  `plf_step`), never to completion.
 - **Core calls** are direct, by the function's name. `plugin.h`
   gathers most core headers; a file includes the one it lacks. Never
   through the plugin table: `apps/plugin.h` and `plugin.c` are

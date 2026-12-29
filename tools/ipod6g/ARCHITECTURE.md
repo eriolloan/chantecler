@@ -84,18 +84,20 @@ two of them:
   `PRIORITY_BACKGROUND` (20), lifted to 16 by `art_urgent()` while a
   cover the user is looking at is missing. It decodes covers, wakes
   the disk, and runs the launch's heavy half (`launch_job()`) so the
-  loop never blocks on the disk.
+  loop never blocks on the disk; what is left of its time goes to
+  the disk work of home's grid and panels (DECISIONS.md, 44).
 
 Rules, each learned the hard way:
 
-- **Only the main loop reads the button queue.** A second reader eats
-  the wheel's events; the 15 s freeze fixed in « browsing while the
-  database works no longer freezes the loop » (CHANGES.md) came from
-  exactly this.
-- **The covers thread never touches interface state**; it fills its
+- **Only the main loop's thread reads the button queue.** A second
+  reader eats the wheel's events: the core's wait for a commit was
+  one (CHANGES.md, « Lancer pendant un commit de la base : plus qu'un
+  lecteur de boutons »). The screens drawn for the core (the restart
+  prompt, the charge, Rebuild Library) have a loop of their own, on
+  that thread, while `run()` is out or inside `handle()`.
+- **The covers thread never writes interface state**; it fills its
   own slots and posts arrivals (`art_arrival`), the loop picks them
-  up. What runs there: decoding, disk wake, the launch body. Nothing
-  else.
+  up. What runs there, and in what order: DECISIONS.md, 44.
 - **Nothing on the loop may wait on the disk while the database works.**
   `db_blocked()` says the database owns the disk (RAM copy leaving,
   indexer committing); a library column is then left `stale` and
@@ -256,10 +258,10 @@ What the graph says, and what follows from it:
   `np_open`, `q_open`, `qs_open`, `qm_open`, `editing`, `seek_on`,
   `np_quick`, `rate_edit` — and of three kept with their own state:
   Add Tracks (`addt.on`), the rows checked (`psel.on`), a lifted row
-  (`lift`). The precedence between them is written once, above the
-  struct, and `handle()` follows it. Still the riskiest state machine
-  of the interface: when adding a screen, read that comment and
-  search every field you bypass.
+  (`lift`). The precedence between them is written above the struct,
+  and `handle()` applies it once per button (DECISIONS.md, 40). Still
+  the riskiest state machine of the interface: when adding a screen,
+  read that comment and search every field you bypass.
 - **A transition** is `ui.tk_on`, `ui.tkind` and `ui.tk_t0`. A screen
   calls `scene_capture()` before it changes anything, then `go()`.
 - **Columns**: `cols[0..depth]` is the navigation path, each level's
@@ -275,7 +277,10 @@ What the graph says, and what follows from it:
   it.
 - **Across the two threads** nothing is locked: the covers thread
   writes its own slots, counts arrivals in `art_arrival`, and moves
-  `launch.phase`; each is a single-word write with one owner.
+  `launch.phase`; each of those is a single-word write with one
+  owner. The covers' index, a request and the grid's pool are more
+  than a word or have two writers, and hold because nothing yields
+  in the middle (DECISIONS.md, 46).
 - **Settings** live in the core's `global_settings` (9 `shell_*`
   entries in `settings_list.c`); interface-only state (played marks,
   playlist order) is files under `.rockbox/`.

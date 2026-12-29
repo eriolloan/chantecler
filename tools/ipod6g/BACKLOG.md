@@ -909,6 +909,139 @@ une table d'offsets, un seul travail en cours) n'est pas repris : il
 suppose des lectures par tranches que le reste de l'interface ne
 fait pas pour ses listes.
 
+#### Sondes B du 29/12 : `input`, `art`, `shell`
+
+Trois re-dérivations à l'aveugle, dans cet ordre, lues à
+`96a7ba8d72`. Pour chaque module : un dossier d'exigences tiré des
+seuls documents, un concepteur qui n'a eu que lui, puis un relecteur
+qui a confronté son dessin au code, propriété par propriété ;
+l'intégration a relu contre le code ce qui comptait et rejoué au
+simulateur ce qui pouvait l'être. Aucun code changé. Vingt constats
+dans [FINDINGS.md](FINDINGS.md), douze règles découvertes dans
+DECISIONS.md (39 à 50), et quatre phrases fausses corrigées dans les
+documents qui décrivent le code.
+
+Reproduit au simulateur, sans toucher au code :
+
+- Deselect sur une rangée à moitié cochée d'Add Tracks abîme la liste
+  (`at_group()`).
+- Time & Date ouvert au branchement USB : au retour l'accueil
+  s'affiche et la vue garde la molette. Le clavier ouvert au
+  branchement revient par-dessus l'accueil, et sa validation lit un
+  niveau qui n'existe plus (`open_home()`).
+- Après Track Info ouvert depuis le menu d'Up next, le premier SELECT
+  est perdu (`qm_act()`).
+- NEXT hors de Now Playing ne change pas de piste (`handle()`).
+
+À faire, chaque point un commit, son filet d'abord :
+
+1. **Les quatre défauts vus** : `at_group()` derrière `tristate`
+   prolongé ; `open_home()` derrière `usb` prolongé ; `qm_act()`
+   derrière `queue` prolongé ; PREV et NEXT après ta décision.
+2. **Les défauts lus, à prouver sur l'appareil** : `hero_load()` (la
+   garde du premier son), `load_column()` et `show_mark()` pendant un
+   commit, `menu_enqueue()` sur une liste différée, `stor_pass()`.
+3. **La file précédente** : `pq_play()` et ses fenêtres, puis
+   `load_recent()` et les siens hors du noyau, vers le module de la
+   file. D'abord le test hôte de l'échange : `t_queue.c` compile déjà
+   `queue.c`, et les renommages coupés en route sont son espèce.
+   Coût connu : une arête de `queue` vers `art` pour les clés des
+   pochettes, à justifier dans le commit ou à éviter en passant la clé
+   en paramètre.
+4. **Le fil des pochettes hors de l'état de l'interface**
+   (`queue_new()`), avec la garde du premier son rendue indépendante
+   de la mesure (`snd_start()`).
+5. **Les retraits sans risque** : trois verrous en `static`, les six
+   mots de la base chez celui qui les écrit (`db_gen_watch()`), la
+   branche morte de `shell_screen()`, les trois fermetures en une
+   (`run()`), les fusions d'une ligne de `menu_confirm()`.
+6. **`home_refresh()`** : la reprise après l'image.
+
+Les propriétés des trois concepteurs, contre le code :
+
+- `input`, vingt-deux. Tenues : 4, 8, 9, 12, 17 à 21. Tenues par
+  accident : 10 (personne ne restaure la liste sous un menu, elle
+  n'est simplement pas écrite), 14 (hors des fenêtres de
+  `pq_play()`). Violées : 1 et 3 (la préséance, le déplacement dans
+  Up next), 2 (le verrou), 5 (ce qu'un appui lit, en grande partie
+  connu et mesuré), 7 (les colonnes d'appoint), 11 (latent), 13, 16
+  (l'échange relit Recent dans l'appui), 22 en partie. Par choix : 15
+  (une file de podcast n'est pas gardée). Sans objet : 6.
+- `art`, vingt. Tenues : 12, 20. Par accident : 1, 3, 17 (décision
+  46). Violées : 2 (plusieurs mots ont deux écrivains), 4 et 6
+  (`hero_load()`), 19 (c'est le fil qui règle sa priorité, pas la
+  boucle ; sans effet). Par choix et connues : 5 (un travail ne
+  s'interrompt pas), 14, 18. En partie : 7, 8, 9, 11, 13, 15, 16.
+  Sans objet : 10 (il n'y a ni fichier par pochette ni somme de
+  contrôle : décision 47).
+- `shell`, vingt et une. Tenues : 7, 12, 16, 19, 21. Par accident :
+  8, 11, 14, 17. Par choix : 1 (les écrans dessinés pour le cœur ont
+  leur boucle), 2 (les attentes sous le logo), 5. Violées : 3
+  (`queue_new()`), 9 et 15 (`stor_pass()`), 10 (quatre budgets
+  s'additionnent : 8 + 5 + 8 + 8 ms), 13 (Add Tracks, par choix
+  commenté), 18 (connu : des passes sans poste), 20 (`snd_start()`).
+  En partie : 4, 6.
+
+Ce que les trois dessins disent, et qui n'est pas repris :
+
+- **Un propriétaire par bouton, de l'appui au relâchement** (`input`)
+  remplacerait les quatre verrous. C'est le remède de fond du verrou
+  qui fuit ; il touche toutes les branches de `handle()`, sans filet
+  tant que l'accueil et Now Playing n'ont pas de scénario.
+- **Une table des parties** avec ses crochets (pas, échéance, ce qui
+  bouge, fermer avant de céder) à la place des noms dans `run()`
+  (`shell`). Les vues l'ont déjà ; l'étendre déplace des appels sans
+  en retirer (décision 49), sauf pour la fermeture, qui est le
+  constat.
+- **Une seule arène en pile** pour le chemin (`shell`) : les emprunts
+  entre niveaux la rendent plus chère que les parts fixes (décision
+  50).
+- **Un fichier par pochette, avec sa somme** (`art`) : le cache se
+  répare au démarrage par un autre moyen (décision 47).
+- **Le fil qui abandonne un décodage** pour une lecture du cache
+  (`art`) : déjà au BACKLOG (« un décodage qui cède la main »).
+
+Écarté à la vérification, pour ne pas le rechercher :
+
+- Deux cases de la grille pour une même tuile au démarrage : tant que
+  le fichier de la grille se lit, le sac est vide et rien d'autre ne
+  demande de case.
+- `addt_close()` qui garerait une colonne dont la mémoire est
+  réécrite : MENU au niveau 1 remonte d'un niveau, il ne ferme pas
+  Add Tracks ; au niveau du menu de sortie, les rangées sont un
+  tableau fixe.
+- Une recherche laissée en marche au branchement qui tiendrait le
+  processeur accéléré : rien ne joue après l'USB, et elle s'arrête
+  d'elle-même à la première passe.
+- Un bouton en file derrière l'événement USB : l'écran USB vide la
+  file avant de rendre la main.
+- Up next relu sous son menu quand la piste change : rien ne le
+  relit, la rangée gardée à l'ouverture reste la bonne.
+- Les réductions de pochettes faites sans accélérer le processeur
+  (`box_scale()` pour la vignette et la tuile) : une piste de mesure,
+  pas un constat.
+- `art.c` qui connaît les panneaux de l'accueil pour les sauver : la
+  dépendance resterait pour `sw_busy()`.
+- Les titres des niveaux (`header_base()`, 170 lignes) et la
+  géométrie des rangées hors du noyau : chacun ajouterait des arêtes
+  vers trois ou quatre modules d'un coup.
+
+Ce que les dossiers n'ont pas pu dire, faute de document — l'index
+de ce qui reste à écrire : ce que font PLAY, PREV et NEXT hors de Now
+Playing ; quel bouton pose une rangée soulevée ; les entrées de
+l'accueil et quand Resume s'affiche ; ce qui revient à l'écran après
+l'USB ; la taille de la pochette de Now Playing (112 px, pas 240) ;
+le plafond et l'éviction du cache des pochettes ; l'ordre de service
+du fil (écrit depuis : décision 44) ; ce que « levée » veut dire pour
+le contrat du cœur ; les veilles de la batterie et du chargeur.
+
+Corrigé dans les documents : ARCHITECTURE.md §3 (ce que le fil des
+pochettes fait tourner ; le gel de 15 s n'était pas un second lecteur
+de boutons) et §6 (la préséance n'est pas écrite une fois ; tout
+n'est pas un mot à un seul écrivain entre les deux fils), AGENTS.md
+(même phrase sur le fil), DESIGN.md (Remove dans Up next se demande
+depuis le 19/12, la règle disait encore le contraire).
+
 ### Après le découpage : tenir la structure (28/12)
 
 Le découpage a séparé les fichiers, pas les dépendances. Mesuré sur
