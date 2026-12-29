@@ -155,7 +155,10 @@ code that relies on it — say so in the commit.
     core gives the name to the new file before the old one loses it
     (`rbfs_rename()`), so a cut anywhere — SELECT+MENU included —
     leaves the old playlist or the new one. Removing first left a
-    moment with neither, and a failed rename with nothing.
+    moment with neither, and a failed rename with nothing. The queues
+    are swapped the same way (`pq_play()`, `queue_new()`), the core's
+    control file included: a file renamed over while open keeps its
+    data until its last handle closes, as one removed does.
 36. **A playlist's count of tracks is kept, keyed by its file's size
     and date.** The list says « N tracks » under every name, which
     only the end of a file knows. `pl_rows()` keeps each count with

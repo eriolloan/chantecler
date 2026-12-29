@@ -83,9 +83,10 @@ static void pq_play(void)
     if (audio_status())
         audio_stop();
     bool ok;
+    /* each rename over what holds the name, never a remove first: cut
+       between the two, the file removed had nothing in its place */
     if (keep)
     {
-        remove(PQ_TMP);
         ok = rename(PLAYLIST_CONTROL_FILE, PQ_TMP) == 0
              && rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0
              && rename(PQ_TMP, PQ_FILE) == 0
@@ -93,7 +94,6 @@ static void pq_play(void)
     }
     else
     {
-        remove(PLAYLIST_CONTROL_FILE);
         ok = rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0;
         remove(PQ_INFO);
     }

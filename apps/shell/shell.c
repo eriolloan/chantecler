@@ -388,7 +388,8 @@ int queue_new(const char *dir, const char *file)
     int r = playlist_create(dir, file);
     if (r != -1 && keep && file_exists(PLAYLIST_CONTROL_FILE ".old"))
     {
-        remove(PQ_FILE);
+        /* over the previous one, which goes as the name is taken: cut
+           before, it is still there */
         if (rename(PLAYLIST_CONTROL_FILE ".old", PQ_FILE) == 0)
             pq_write(&q);
         recent_stale = true;
