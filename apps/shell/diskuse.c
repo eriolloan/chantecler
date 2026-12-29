@@ -152,7 +152,8 @@ static void stor_close(void)
     go(TK_VIEW_CLOSE, "storage close");
 }
 
-/* nothing to set: a short MENU leaves, the rest is held off the list */
+/* nothing to set: a short MENU leaves, the wheel and SELECT are held off
+   the list; PLAY, PREV and NEXT stay the playback's */
 static bool stor_handle(long b)
 {
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
@@ -166,8 +167,6 @@ static bool stor_handle(long b)
         case BUTTON_SCROLL_FWD:
         case BUTTON_SCROLL_BACK:
         case BUTTON_SELECT:
-        case BUTTON_LEFT:
-        case BUTTON_RIGHT:
             return true;
     }
     return false;

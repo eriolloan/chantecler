@@ -16,6 +16,7 @@ code that relies on it — say so in the commit.
 - [Presses and screens](#presses-and-screens)
 - [Covers and their thread](#covers-and-their-thread)
 - [The kernel](#the-kernel)
+- [Keys](#keys)
 
 ## Place in Rockbox
 
@@ -289,3 +290,17 @@ code that relies on it — say so in the commit.
     (`menu_enqueue()`), Up next's Add to Playlist lists in the last
     level's, Add Tracks takes its store off the end of level 1's. A
     list that does not fit is cut and its header counts what fit.
+
+## Keys
+
+51. **PREV and NEXT are the playback's on every screen**, as PLAY is
+    (DESIGN.md, « Les touches »). A tap of NEXT is the next track; a
+    tap of PREV the track from its start, and the one before it within
+    its first `SKIP_THRESH`, a chapter of a book the same
+    (`chapter_skip()`); held, they wind and jump on release. The
+    interface had kept them to Now Playing when it replaced the core's
+    screens, which had them everywhere. A screen that gives them a
+    meaning of its own keeps them — the quick screen and the chips
+    (their focus), Time & Date, the Equalizer, the keyboard, a lifted
+    row — and Up next's menu holds them off: its rows are about the
+    track playing and its place.

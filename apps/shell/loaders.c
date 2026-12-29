@@ -607,8 +607,6 @@ bool load_episodes(struct column *c)
    embedded or in a .cue beside it, as playback reads them. Chapters and
    books are under way, waiting or played as episodes are. */
 
-#define SKIP_THRESH 3000    /* ms into a chapter, a skip back restarts it */
-
 /* the chapters of the book playing or last started, which Now Playing
    names and skips between */
 struct column bcol;

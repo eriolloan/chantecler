@@ -637,6 +637,41 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### PREV et NEXT changent de piste sur tous les écrans
+
+- **Portée** : interface. `apps/shell/input.c` (`handle()`),
+  `trackinfo.c`, `diskuse.c`, `legal.c`, `loaders.h` ;
+  `tools/ipod6g/scenarios/skip/` (nouveau).
+- **Constat** (sonde du 29/12, vu au simulateur) : hors de Now
+  Playing, PREV et NEXT ne faisaient rien. La règle du 10/12, « le
+  même sens sur tous les écrans », tenait par les actions du cœur ;
+  l'interface, en remplaçant ses écrans, n'avait gardé les deux
+  boutons que dans Now Playing. Et PREV y passait toujours à la piste
+  d'avant, sans jamais reprendre celle en cours.
+- **Décision** (29/12, DESIGN.md, « Les touches ») : PREV et NEXT sont
+  à la lecture partout. NEXT : la piste suivante. PREV : la piste à
+  son début ; la précédente au deuxième appui ou dans les deux
+  premières secondes. Maintenus : retour et avance rapides, le saut
+  au relâchement.
+- **Correction** : la branche de PREV et NEXT ne demande plus Now
+  Playing. Elle reste fermée sous le menu d'Up next et sous sa rangée
+  soulevée, qui parlent de la piste en cours et de sa place. PREV
+  bref reprend la piste au-delà de `SKIP_THRESH`, ramené de trois
+  secondes à deux pour les pistes comme pour les chapitres. Storage,
+  Legal Notices et Track Info ouvert depuis la bibliothèque laissent
+  passer les deux boutons ; le quick screen, les chips, Time & Date,
+  l'Equalizer et le clavier, qui leur donnent un sens, les gardent.
+- **Résultat** : scénario `skip`, cinq captures (la liste gardée
+  après NEXT ; la piste suivante ; PREV après trois secondes, même
+  piste à 0:00 ; PREV encore, la précédente), vu en échec sur l'ancien
+  code. Maintenu hors de Now Playing : vu au simulateur (NEXT tenu
+  1,5 s sur la liste, la piste à 0:14), sans capture, la position
+  suivant l'ordinateur. Appareil (29/12) : confirmé par l'utilisateur.
+- **Ce que cela ne fait pas** : le reste du guide des touches (PLAY
+  selon l'élément sélectionné, l'extinction par PLAY maintenu, les
+  sous-modes de la molette dans Now Playing) : BACKLOG.md, « Le guide
+  des touches ».
+
 ### Une vue ouverte au branchement USB gardait les boutons sous l'accueil
 
 - **Portée** : interface. `apps/shell/shell.c` (`open_home()`) ;

@@ -15,6 +15,31 @@ que si deux usages réels s'opposent.
 Même liste, même ligne sélectionnée, même défilement. Un menu, le clavier,
 une question se referment sans rien laisser derrière eux.
 
+## Les touches
+
+Le guide auquel l'interface doit coller (décidé le 29/12). Ce qui n'y
+est pas encore est au `BACKLOG.md`, « Le guide des touches ».
+
+- **PREV et NEXT sont à la lecture, sur tous les écrans.** Un appui
+  bref change de piste dans la file en cours sans quitter l'écran où
+  l'on est : NEXT la suivante ; PREV reprend la piste à son début, et
+  passe à la précédente au deuxième appui, ou dans les deux premières
+  secondes. Maintenus : retour et avance rapides dans la piste, de plus
+  en plus vite.
+- **PLAY est à la lecture aussi, selon ce qui est sélectionné.** Une
+  lecture en cours, sur n'importe quel écran : pause ou reprise. Rien
+  en cours et un élément jouable sélectionné (piste, album, playlist,
+  artiste) : il est lancé. Rien en cours, élément non jouable : sans
+  effet. Maintenu deux secondes : extinction.
+- **La molette est le seul contrôle qui change de rôle.** Dans les
+  menus et les listes elle fait défiler, jamais le volume. Dans Now
+  Playing elle règle le volume ; SELECT fait tourner les sous-modes
+  (progression, note, lecture aléatoire), où elle déplace ou note, et
+  le volume revient après un délai sans geste.
+
+Un écran qui donne à PREV et NEXT un sens à lui les garde (le quick
+screen, Time & Date, l'Equalizer, le clavier).
+
 ## Libellés en anglais, écrits en dur
 
 ## Confirmer ce qui ne se défait pas

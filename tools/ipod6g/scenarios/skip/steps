@@ -1,0 +1,23 @@
+# PREV and NEXT change the track from any screen, without leaving it.
+# NEXT: the next track. PREV: the track from its start, and the one
+# before it within its first two seconds. Now Playing, opened after
+# each, says which track it is; paused, its clock says from where. The
+# captures leave out the bar and the time left, which follow the host.
+c "key return" "delay 500" "key return" "delay 500"
+c "key down" "delay 300" "key return" "delay 600" "key return" "delay 600"
+c "key return" "delay 1200" "key Escape" "delay 1000"
+c "key Right" "delay 1200"
+shot 01-list-kept
+hold space 1
+c "delay 1500"
+shot 02-next 180x92+136+20
+c "key Escape" "delay 3500"
+c "key Left" "delay 300" "key space" "delay 600"
+hold space 1
+c "delay 1500"
+shot 03-restarted 180x92+136+20
+shot 03b-from-its-start 40x16+10+157
+c "key Escape" "delay 800" "key Left" "delay 1000"
+hold space 1
+c "delay 1500"
+shot 04-previous 180x92+136+20

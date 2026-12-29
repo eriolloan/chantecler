@@ -1042,6 +1042,35 @@ n'est pas un mot à un seul écrivain entre les deux fils), AGENTS.md
 (même phrase sur le fil), DESIGN.md (Remove dans Up next se demande
 depuis le 19/12, la règle disait encore le contraire).
 
+#### Le guide des touches (29/12) : ce qui n'y est pas encore
+
+Le guide est dans DESIGN.md, « Les touches ». PREV et NEXT le suivent
+depuis le 29/12. Le reste, dans l'ordre où il faut le décider :
+
+1. **PLAY maintenu deux secondes éteint.** Aujourd'hui PLAY maintenu
+   ouvre Now Playing, et Up next depuis Now Playing : ce sont les
+   seuls gestes qui y mènent depuis une liste. *À décider d'abord :
+   par quoi on ouvre alors Now Playing et Up next (l'entrée de
+   l'accueil et MENU sur l'accueil existent ; rien pour Up next).*
+2. **PLAY bref, rien en lecture, lance l'élément sélectionné** (piste,
+   album, playlist, artiste), et ne fait rien sur un élément qui ne se
+   joue pas. Aujourd'hui il reprend la lecture là où elle s'était
+   arrêtée, quel que soit l'élément. Un album ou un artiste lancé
+   ainsi demande ce que Play Next sait déjà faire : ses pistes dans
+   l'ordre de sa liste.
+3. **Dans Now Playing, SELECT fait tourner les sous-modes de la
+   molette** : progression, note, lecture aléatoire, puis retour au
+   volume après un délai. Aujourd'hui SELECT ouvre la recherche
+   (molette, SELECT pour sauter, MENU pour annuler, le délai applique),
+   SELECT maintenu ouvre les chips (shuffle, repeat, vitesse), et la
+   note est dans le menu d'Up next.
+4. **PREV et NEXT sous un écran qui leur donne un sens** (le quick
+   screen, les chips, Time & Date, l'Equalizer, le clavier) : il les
+   garde (décision 51). À revoir si le guide veut dire partout sans
+   exception.
+5. **Maintenus hors de Now Playing, rien ne montre où l'on est dans
+   la piste** : le saut se fait au relâchement, à l'aveugle.
+
 ### Après le découpage : tenir la structure (28/12)
 
 Le découpage a séparé les fichiers, pas les dépendances. Mesuré sur

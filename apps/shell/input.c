@@ -1976,9 +1976,13 @@ void handle(long b)
                               % np_nchips();
                 break;
             }
-            /* tap: previous / next track; hold: wind, jumping on release */
+            /* on every screen. Tap: the next track, or this one from its
+               start, the one before it in its first seconds; hold: wind,
+               jumping on release. Not under Up next's menu or its lifted
+               row, which are about the track playing and its place. */
             int dir = base == BUTTON_RIGHT ? 1 : -1;
-            if (!np || ui.q_open || !playing_id3())
+            struct mp3entry *cur = playing_id3();
+            if (!cur || (ui.q_open && (ui.qm_open || lift.c == &qcol)))
                 break;
             if (rep)
             {
@@ -1999,10 +2003,16 @@ void handle(long b)
                 else
                 {
                     ui.seek_on = false;
-                    if (!chapter_skip(dir))
+                    if (chapter_skip(dir))
+                        break;
+                    if (dir > 0)
+                        audio_next();
+                    else if ((long)cur->elapsed < SKIP_THRESH)
+                        audio_prev();
+                    else
                     {
-                        if (dir > 0) audio_next();
-                        else audio_prev();
+                        audio_pre_ff_rewind();
+                        audio_ff_rewind(0);
                     }
                 }
             }

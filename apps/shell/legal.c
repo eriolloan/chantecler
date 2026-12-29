@@ -260,8 +260,6 @@ static bool legal_handle(long b)
             }
             return true;
         case BUTTON_SELECT:
-        case BUTTON_LEFT:
-        case BUTTON_RIGHT:
             return true;
     }
     return false;

@@ -110,8 +110,9 @@ void bcol_copy(const struct column *s);
 int chapter_at(const struct column *c, const struct mp3entry *cur, long el);
 int book_live_at(struct column *c, const struct mp3entry *cur);
 long book_left(const struct column *c);
-/* ms into a chapter, a skip back restarts it rather than leaving */
-#define SKIP_THRESH 3000
+/* ms into a track or a chapter, a skip back restarts it rather than
+   leaving */
+#define SKIP_THRESH 2000
 
 /* ---------- shared ---------- */
 /* milliseconds as minutes, rounded up; none under zero */

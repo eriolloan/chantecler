@@ -266,11 +266,10 @@ static bool info_handle(long b)
             }
             return true;
         case BUTTON_SELECT:
-        case BUTTON_LEFT:
-        case BUTTON_RIGHT:
             return true;
     }
-    /* over Up next, the info keeps the keys but the quick screen's */
+    /* over Up next, the info keeps the keys but the quick screen's;
+       from the library PLAY, PREV and NEXT stay the playback's */
     return ui.np_open;
 }
 
