@@ -41,15 +41,26 @@
 /* the .m3u/.m3u8 files of the core's playlist catalog. A playlist's rows
    are its lines as the core counts them, so that row n plays track n of
    the file the core loads; the database names those it has. */
-#define PT_ADD      (-1)    /* an empty playlist's only row's sort: Add Tracks */
-#define PL_TRACKS 8192      /* the most listed; the file plays whole */
-#define PL_NEW      (-1)    /* the playlists' first row's sort: New Playlist */
 char pl_file[MAX_PATH];      /* the playlist whose tracks are listed */
 
 const char *pl_dir(void)
 {
     const char *d = global_settings.playlist_catalog_dir;
     return d[0] ? d : "/Playlists";
+}
+
+/* the file of a playlist named name.ext */
+static void pl_name_path(const char *name, const char *ext, char *buf, size_t n)
+{
+    const char *pd = pl_dir();
+    snprintf(buf, n, "%s%s%s.%s", pd, pd[strlen(pd) - 1] == '/' ? "" : "/",
+                 name, ext);
+}
+
+/* and of the one a row stands for: its name, a NUL, the extension */
+void pl_path(const struct item *it, char *buf, size_t n)
+{
+    pl_name_path(it->name, it->name + strlen(it->name) + 1, buf, n);
 }
 
 /* their order, once one was moved: their files' names, one a line. Those
@@ -146,10 +157,10 @@ bool pl_line(struct plreader *r, char *line, int size)
 }
 
 /* Is the line already a path from the root, to be taken as it stands?
-   One pass asks what the loops of pl_resolve ask between them: a '\\' to
-   turn, a blank at the end, an empty, "." or ".." step. Nearly every
-   line of nearly every playlist is clean, and three thousand of them
-   are a button press, so the passes over each are what counts. */
+   One pass asks what the loops of pl_resolve would ask between them: a
+   '\\' to turn, a blank at the end, an empty, "." or ".." step. Nearly
+   every line of nearly every playlist is clean, and three thousand of
+   them are a button press, so the passes over each are what counts. */
 static bool pl_plain(const char *line)
 {
     if (line[0] != '/')
@@ -164,51 +175,36 @@ static bool pl_plain(const char *line)
                               || (p[2] == '.' && (p[3] == '/' || p[3] == '\0'))))))
             return false;
     }
-    return p == line || (p[-1] != ' ' && p[-1] != '\t');
+    return p[-1] != ' ' && p[-1] != '\t';
 }
 
 /* the line resolved and put in the arena, with one copy where the line
    is already a path from the root -- which is nearly every line */
-static const char *pl_keep(struct arena *a, const char *dir, char *line, char *scratch, int size)
+static const char *pl_keep(struct arena *a, const char *dir, char *line, char *scratch)
 {
     if (pl_plain(line))
         return arena_str(a, line);
-    pl_resolve(dir, line, scratch, size);
+    pl_resolve(dir, line, scratch);
     return arena_str(a, scratch);
 }
 
 /* a line as a path from the root, the way the core reads it: '\' made
    '/', trailing blanks and a drive dropped, relative to the playlist's
-   folder; "." and ".." folded */
-void pl_resolve(const char *dir, char *line, char *out, int size)
+   folder; "." and ".." folded. In out, of MAX_PATH. */
+void pl_resolve(const char *dir, char *line, char *out)
 {
     char tmp[MAX_PATH];
     int n = strlen(line);
     while (n && (line[n - 1] == ' ' || line[n - 1] == '\t'))
         line[--n] = '\0';
-    /* One pass asks the two questions the loops below ask between them:
-       is there a '\' to turn, and is this already a path from the root
-       with no empty, "." or ".." step in it? Nearly every line of nearly
-       every playlist is, and then the whole of the work is one copy --
-       three thousand lines is a button press, so the passes count. */
-    bool plain = line[0] == '/';
-    for (char *p = line; *p; p++)
-    {
-        if (*p == '\\')
-        {
-            *p = '/';
-            plain = false;
-        }
-        else if (*p == '/' && (p[1] == '/' || p[1] == '\0'
-                               || (p[1] == '.' && (p[2] == '/' || p[2] == '\0'
-                                   || (p[2] == '.' && (p[3] == '/' || p[3] == '\0'))))))
-            plain = false;
-    }
-    if (plain && n < size)
+    if (n < MAX_PATH && pl_plain(line))
     {
         memcpy(out, line, n + 1);
         return;
     }
+    for (char *p = line; *p; p++)
+        if (*p == '\\')
+            *p = '/';
     const char *s = line;
     if (((s[0] | 0x20) >= 'a' && (s[0] | 0x20) <= 'z') && s[1] == ':')
         s += 2;
@@ -228,7 +224,7 @@ void pl_resolve(const char *dir, char *line, char *out, int size)
         if (l == 2 && p[0] == '.' && p[1] == '.')
             while (o > 0 && out[--o] != '/')
                 ;
-        else if (l && !(l == 1 && p[0] == '.') && o + 1 + l < size)
+        else if (l && !(l == 1 && p[0] == '.') && o + 1 + l < MAX_PATH)
         {
             out[o++] = '/';
             memcpy(out + o, p, l);
@@ -242,7 +238,7 @@ void pl_resolve(const char *dir, char *line, char *out, int size)
 }
 
 /* a track's cover without its album's name: its folder's, as Now
-   Playing keys an untagged one */
+   Playing keys an untagged one (track_key) */
 uint32_t dir_key(const char *path)
 {
     char dir[MAX_PATH];
@@ -272,6 +268,21 @@ static int cmp_plhash(const void *a, const void *b)
     return x->h < y->h ? -1 : x->h > y->h;
 }
 
+/* the first of the n sorted in hs whose hash is not below h */
+static int plhash_lo(const struct plhash *hs, int n, uint32_t h)
+{
+    int lo = 0, hi = n;
+    while (lo < hi)
+    {
+        int mid = (lo + hi) / 2;
+        if (hs[mid].h < h)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
 /* What the slowest open of a playlist's tracks cost, for the journal,
    told apart: the file, read and turned into rows, against the database
    pass that names them. The two have nothing in common to cure, hence
@@ -298,16 +309,8 @@ static int db_match(struct tagcache_search *tcs, struct plhash *hs, int n,
 {
     const char *p = db_rel(tcs_buf);
     uint32_t h = path_hash(p);
-    int lo = 0, hi = n, got = 0;
-    while (lo < hi)
-    {
-        int mid = (lo + hi) / 2;
-        if (hs[mid].h < h)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    for (int j = lo; j < n && hs[j].h == h; j++)
+    int got = 0;
+    for (int j = plhash_lo(hs, n, h); j < n && hs[j].h == h; j++)
     {
         int i = hs[j].i;
         if (i < 0 || strcasecmp(db_rel(path(i)), p))
@@ -510,8 +513,6 @@ static struct plcount *pl_kept_at(int i, uint32_t name)
     return &pl_kept[i];
 }
 
-bool pl_rows(struct column *c);
-
 /* New Playlist, then the catalog's playlists */
 bool load_playlists(struct column *c)
 {
@@ -567,10 +568,10 @@ bool pl_rows(struct column *c)
                             ? pl_kept_at(c->count, path_hash(name)) : NULL;
         bool known = k && k->n >= 0 && k->size == (uint32_t)info.size
                      && k->mtime == (uint32_t)info.mtime;
-        snprintf(fn_buf, sizeof(fn_buf), "%s%s%s", pd,
-                     pd[strlen(pd) - 1] == '/' ? "" : "/", name);
-        *strrchr(name, '.') = '\0';
+        char *ext = strrchr(name, '.');
+        *ext++ = '\0';
         it->name = name;
+        pl_name_path(name, ext, fn_buf, sizeof(fn_buf));
         int n = 0;
         int fd = open(fn_buf, O_RDONLY);
         if (fd >= 0)
@@ -584,7 +585,7 @@ bool pl_rows(struct column *c)
                     continue;
                 if (n++ < 2)
                 {
-                    pl_resolve(sub_buf, tcs_buf, fn_buf, sizeof(fn_buf));
+                    pl_resolve(sub_buf, tcs_buf, fn_buf);
                     const char *f = arena_str(a, fn_buf);
                     *(n == 1 ? &it->file : &it->file2) = f;
                     *(n == 1 ? &it->key : &it->key2) = f ? dir_key(f) : 0;
@@ -854,7 +855,7 @@ bool load_pltracks(struct column *c)
         struct item *it = arena_items(a, 1);
         /* a line already a path from the root is kept as it stands: it
            goes to the arena once, instead of through a buffer first */
-        const char *file = it ? pl_keep(a, dir, tcs_buf, fn_buf, sizeof(fn_buf)) : NULL;
+        const char *file = it ? pl_keep(a, dir, tcs_buf, fn_buf) : NULL;
         if (!file)
         {
             if (it)
@@ -887,7 +888,8 @@ bool load_pltracks(struct column *c)
         c->count = 1;
         return true;
     }
-    if (c->count && !db_blocked())
+    unsigned long nm_us = 0;
+    if (!db_blocked())
     {
         /* The pass that names every row walks the whole database once,
            103 ms of a button press for 4308 entries, and the screen
@@ -899,24 +901,19 @@ bool load_pltracks(struct column *c)
         plf_start(c);
         unsigned long t1 = NOW_US();
         pl_name_now(c, 0);
-        unsigned long nm_us = NOW_US() - t1, us = NOW_US() - t0;
-        if (us > plload.us)
-            plload = (struct plload){ us, file_us, nm_us, c->count, bytes };
+        nm_us = NOW_US() - t1;
     }
-    return c->count > 0;
+    /* the database out, nothing is named and the file is all of it:
+       that open is measured too, it is the one on a drive at work */
+    unsigned long us = NOW_US() - t0;
+    if (us > plload.us)
+        plload = (struct plload){ us, file_us, nm_us, c->count, bytes };
+    return true;
 }
 
 /* ---------- making playlists ---------- */
 /* New Playlist; Add to Playlist, in a list's menu; Save as Playlist, in
    Up next's; Rename, Move and Delete, in a playlist's */
-
-/* the file of a playlist named name.ext */
-static void pl_name_path(const char *name, const char *ext, char *buf, size_t n)
-{
-    const char *pd = pl_dir();
-    snprintf(buf, n, "%s%s%s.%s", pd, pd[strlen(pd) - 1] == '/' ? "" : "/",
-                 name, ext);
-}
 
 /* whether the catalog already holds one named so */
 static bool pl_exists(const char *name)
@@ -1080,7 +1077,7 @@ int pl_append(const char *path, int n, const char *(*get)(int), int *dup)
     {
         if (tcs_buf[0] == '#')
             continue;
-        pl_resolve(dir, tcs_buf, fn_buf, sizeof(fn_buf));
+        pl_resolve(dir, tcs_buf, fn_buf);
         pl_hs[have++].h = path_hash(db_rel(fn_buf));
     }
     qsort(pl_hs, have, sizeof(pl_hs[0]), cmp_plhash);
@@ -1100,15 +1097,7 @@ int pl_append(const char *path, int n, const char *(*get)(int), int *dup)
     {
         const char *f = get(i);
         uint32_t h = path_hash(db_rel(f));
-        int lo = 0, hi = have;
-        while (lo < hi)
-        {
-            int mid = (lo + hi) / 2;
-            if (pl_hs[mid].h < h)
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
+        int lo = plhash_lo(pl_hs, have, h);
         if (lo < have && pl_hs[lo].h == h)
             (*dup)++;
         else
@@ -1164,17 +1153,16 @@ static bool pl_paths(const char *path, struct column *t)
     {
         if (tcs_buf[0] == '#')
             continue;
-        pl_resolve(dir, tcs_buf, fn_buf, sizeof(fn_buf));
         struct item *it = arena_items(a, 1);
-        if (!it)
-            break;
-        memset(it, 0, sizeof(*it));
-        it->file = arena_str(a, fn_buf);
-        if (!it->file)
+        const char *file = it ? pl_keep(a, dir, tcs_buf, fn_buf) : NULL;
+        if (!file)
         {
-            a->items_used -= sizeof(struct item);
+            if (it)
+                a->items_used -= sizeof(struct item);
             break;
         }
+        memset(it, 0, sizeof(*it));
+        it->file = file;
         t->count++;
     }
     close(fd);
@@ -1375,8 +1363,9 @@ static void pl_scan_end(struct plscan *s, int32_t at)
             s->brk = true;
         }
         s->n++;
-        s->run = -1;
     }
+    else if (s->n)      /* a later track's start where the one before ended */
+        return;
     else if (s->len == 7 && !strncasecmp(s->pfx, "#EXTINF", 7))
     {
         if (s->run < 0)

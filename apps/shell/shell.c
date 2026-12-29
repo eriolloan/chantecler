@@ -1080,14 +1080,6 @@ void cat_filters(const struct column *c, int k, struct column *n)
     }
 }
 
-/* a playlist's file, from its row: the name, a NUL, the extension */
-void pl_path(const struct item *it, char *buf, size_t n)
-{
-    const char *pd = pl_dir();
-    snprintf(buf, n, "%s%s%s.%s", pd, pd[strlen(pd) - 1] == '/' ? "" : "/",
-                 it->name, it->name + strlen(it->name) + 1);
-}
-
 
 /* ---------- per-frame update ---------- */
 bool col_moving(const struct column *c)

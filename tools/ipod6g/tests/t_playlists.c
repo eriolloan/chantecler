@@ -39,7 +39,7 @@ static const char *resolved(const char *dir, const char *line)
 {
     static char in[MAX_PATH], out[MAX_PATH];
     strcpy(in, line);
-    pl_resolve(dir, in, out, sizeof(out));
+    pl_resolve(dir, in, out);
     return out;
 }
 

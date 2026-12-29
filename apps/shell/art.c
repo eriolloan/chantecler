@@ -214,14 +214,7 @@ uint32_t track_key(const struct mp3entry *id3)
 {
     uint32_t k = album_key(id3->album,
                            id3->albumartist ?: id3->artist);
-    if (k || !id3->path[0])
-        return k;
-    char dir[MAX_PATH];
-    strlcpy(dir, id3->path, sizeof(dir));
-    char *sl = strrchr(dir, '/');
-    if (sl)
-        *sl = '\0';
-    return name_key(dir) ^ 0x80000000u;
+    return k || !id3->path[0] ? k : dir_key(id3->path);
 }
 
 static int idx_find(uint32_t key)

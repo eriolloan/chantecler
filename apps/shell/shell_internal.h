@@ -264,9 +264,6 @@ void reset_column(struct column *n, int level);
 void header_for(int d);
 /* a column's selection placed at s, its row opened */
 void col_place(struct column *c, int s);
-/* the file of the playlist a row stands for */
-void pl_path(const struct item *it, char *buf, size_t n);
-
 /* a column's rows read, by its kind; where its selection sits */
 bool load_column(struct column *c);
 /* a new queue, as the core makes it (a playlist's file, or empty), the

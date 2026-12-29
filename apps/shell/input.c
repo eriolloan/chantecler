@@ -984,7 +984,7 @@ static void qm_open_for(int k)
     /* into a playlist there is: they are listed in the last level's
        memory, which only a menu of the browser's fourth list has */
     if (!q_book && k < qcol.count && qcol.items[k].file && !is_episode(qcol.items[k].file)
-        && depth < MAX_LEVELS - 1 && pl_count())
+        && depth < MAX_LEVELS - 1 && n_playlists)
         menu_add(&qmcol, MA_QADDPL, "Add to Playlist");
     if (k < qcol.count && qcol.items[k].file)
         menu_add(&qmcol, MA_INFO, q_book ? "Chapter Info" : "Track Info");

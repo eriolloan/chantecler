@@ -752,6 +752,58 @@ reprise puis Up next) laisse deux choses à instruire :
    refaites de la même façon ont réussi. Laissé là ; à rouvrir si
    ça revient.
 
+6. **Le scénario `storage` est instable** (vu le 29/12) : sur le même
+   binaire, `01-kinds` passe trois fois et diffère trois fois, de 19
+   pixels à 9 niveaux sur 255 au plus, répartis sur les deux lignes.
+   Déduit : un fondu pas tout à fait fini quand la capture tombe, le
+   parcours du disque dépendant de la charge de l'hôte. Depuis quand,
+   non établi : la porte complète n'avait pas tourné depuis le matin.
+   *À instruire : attendre la fin du parcours plutôt que trois
+   secondes.*
+
+7. **Up next gèle sur une piste d'une très longue playlist** (vu le
+   29/12 sur l'appareil, une fois, build des redites d'avant leur
+   commit) :
+   une piste lancée « au milieu » d'une playlist de 3 015 pistes, Up
+   next demandé — l'écran figé plusieurs secondes, le son continuant ;
+   puis la ligne sélectionnée seule, nommée, sans pochette, rien
+   autour ; les titres des autres bien plus tard ; aucune pochette en
+   deux minutes ; la molette sans effet sur la liste, mais le
+   rétro-éclairage répond ; le câble USB sans effet. Réinitialisation
+   matérielle : le journal de la session est perdu.
+   - **Reproduit au simulateur, en partie** : une file de plus de
+     pistes qu'Up next n'a de rangées ouvrait sur sa dernière rangée,
+     sous le nom d'une autre piste, rien après, la molette butant là.
+     Corrigé (CHANGES.md, « Up next sur une file plus longue que ses
+     rangées »). Ne joue que si la piste était au-delà de la 1 958e
+     environ (capacité déduite de celle du simulateur, 1 501 rangées),
+     et n'explique ni le gel, ni l'absence de pochettes, ni l'USB.
+   - **Non reproduit** : le gel. Cinq lancements au simulateur (file
+     gardée ou non, copie RAM ou non, piste avant et après la limite) :
+     aucun gel, lignes nommées, pochettes là. Le simulateur n'a ni
+     priorités ni attente du disque.
+   - **Lu, sans conclure** : des pistes sans pochette sous leur nom
+     veulent dire que la base ne répondait pas (`queue_step()` n'a pas
+     demandé leurs titres) ; son fil est aussi de ceux qui doivent
+     répondre au câble. Un redémarrage précédait de peu (étape 4 de la
+     vérification) : copie RAM pas encore chargée, cache des dossiers
+     en construction, premier remplissage du tampon audio. Aucun des
+     changements du jour n'est sur ce chemin d'après la lecture, sauf
+     `queue_new()` (renommage par-dessus) ; rien ne le désigne.
+   - *À instruire : le refaire deux fois, juste après un démarrage
+     puis deux minutes après ; noter le numéro de la piste (« N of
+     3015 ») ; au gel, brancher le câble et attendre deux minutes
+     avant toute réinitialisation, le journal ne s'écrivant qu'au
+     branchement. S'il faut encore réinitialiser : écrire la ligne
+     d'un gel au moment où il finit, pas au branchement.*
+   - **Refait le 29/12, sans gel** (`frames-1229w.txt`, build de la
+     fenêtre d'Up next) : cinq ouvertures d'Up next, aucune au-dessus
+     de 100 ms. Sur quelles pistes, le relevé ne le dit pas, et le
+     délai depuis le démarrage n'a pas été noté. Cause du gel
+     toujours inconnue ; laissé là, à rouvrir s'il revient.
+   - **Vu dans ce relevé** : entrer dans la playlist de 3 014 pistes
+     gèle 114 et 111 ms, dont 90,7 à lire le fichier dans l'appui.
+
 #### Sonde du 29/12 : `playlists`
 
 Première sonde de simplification (protocole :
@@ -765,8 +817,8 @@ DECISIONS.md (32 à 34).
 À faire, chaque point un commit, son filet d'abord :
 
 1. **Les défauts, dans cet ordre** : ~~`pl_rewrite()`~~ (corrigé le
-   29/12 : renommage par-dessus, décision 35 ; le même geste reste
-   dans `pq_play()` et `queue_new()`, consigné), ~~`q_save_done()`,
+   29/12 : renommage par-dessus, décision 35 ; le même geste dans
+   `pq_play()` et `queue_new()`, corrigé de même), ~~`q_save_done()`,
    `plf_step()`, `pl_append()`, `pl_name_now()`~~ (corrigés le 29/12,
    chacun derrière un cas de `t_playlists.c` vu en échec ; les
    doublons de `pl_append()` restent un choix, décision 37).
@@ -774,16 +826,39 @@ DECISIONS.md (32 à 34).
    99,5 ms)~~ : gardé, en cache par taille et date du fichier
    (décision de l'utilisateur, 29/12 ; décision 36), derrière le
    scénario `playlists`.
-3. **Les menus retraits** de FINDINGS.md (« `PL_TRACKS` ») : un
-   commit, `tools/ipod6g/tests/run.sh playlists`. (`pl_open()` et
-   `plf_start()` : faits le 29/12.)
-4. **Les redites** (`pl_resolve()`, `pl_name_path()`, `pl_paths()`,
-   `pl_count()`) : une par commit.
-5. **`plload_log()` et `dir_key()` ensemble** : l'un défait la
-   dépendance d'`art` envers `playlists`, l'autre la refait.
+3. ~~**Les menus retraits**~~ : faits le 29/12 (constantes définies
+   deux fois, déclaration en double, borne basse écrite deux fois,
+   `run` de `pl_scan()`), avec `pl_open()` et `plf_start()`.
+4. ~~**Les redites**~~ : faites le 29/12. `pl_resolve()` demande à
+   `pl_plain()` et perd son paramètre ; `pl_path()` rejoint
+   `pl_name_path()` dans `playlists.c`, `pl_rows()` l'appelle ;
+   `pl_paths()` passe par `pl_keep()` ; `qm_open_for()` lit
+   `n_playlists`.
+5. ~~**`plload_log()` et `dir_key()` ensemble**~~ : `track_key()`
+   appelle `dir_key()`, et la mesure voit maintenant l'ouverture faite
+   la base occupée. La dépendance d'`art` envers `playlists` reste :
+   voir plus bas.
 6. **Sans filet aujourd'hui** : l'ajout à une playlist (`pick_open()`),
    le déplacement d'un groupe (`grp_lift()`). Aucun scénario ; le test
-   hôte ne passe pas par ces deux-là.
+   hôte ne passe pas par ces deux-là. Les deux constats restés ouverts
+   dans FINDINGS.md (`psel`, `pl_reload()`) attendent ce filet.
+
+Écarté en appliquant, pour ne pas le refaire :
+
+- Défaire la dépendance d'`art` envers `playlists` : essayé le 29/12.
+  `dir_key()` dans `art.c` et l'appel de `plload_log()` dans
+  `loads_log()` retirent une paire mutuelle et ajoutent deux arêtes
+  sur un cycle (`queue` vers `art`, `stats` vers `playlists`) :
+  `deps.py check` le refuse, à raison. Défait.
+- Sortir `loads_log()` et `sound_log()` d'`art_log()` : leur place
+  dans le journal est voulue (CHANGES.md, vague G2), et `art` garde
+  `stats` pour six autres symboles.
+- `addt_close()` recompte encore par `pl_count()` : le prendre à la
+  colonne suppose la ligne New Playlist, que `load_playlists()` omet
+  quand la mémoire manque.
+- Les deux tampons statiques de 260 octets (`pick`, `pl_reload()`) :
+  en variable locale ils pèsent sur la pile au-dessus de
+  `load_column()`, pour 520 octets de RAM rendus.
 
 Écarté à la vérification, pour ne pas le rechercher :
 

@@ -31,6 +31,8 @@
 
 /* the playlist whose tracks are listed */
 extern char pl_file[MAX_PATH];
+/* the file of the playlist a row stands for */
+void pl_path(const struct item *it, char *buf, size_t n);
 
 /* ---------- the catalog ---------- */
 /* where the core keeps the playlists */
@@ -70,8 +72,9 @@ void plload_log(int fd);
 void pl_dress(struct arena *a, struct item *it);
 /* c's titles, owed since the database's copy was out, asked for again */
 void pl_name_late(struct column *c);
-/* a line of a playlist, made absolute against its folder */
-void pl_resolve(const char *dir, char *line, char *out, int size);
+/* a line of a playlist, made absolute against its folder: out is of
+   MAX_PATH */
+void pl_resolve(const char *dir, char *line, char *out);
 /* a track's folder, keyed as its cover is */
 uint32_t dir_key(const char *path);
 /* the column a database pass is naming */

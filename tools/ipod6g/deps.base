@@ -498,6 +498,7 @@ export playlists pl_name_ok
 export playlists pl_new_name
 export playlists pl_new_open
 export playlists pl_open
+export playlists pl_path
 export playlists pl_pretty
 export playlists pl_rename_open
 export playlists pl_resolve
@@ -552,6 +553,7 @@ export queue qm_t0
 export queue qmcol
 export queue queue_load
 export queue queue_play
+export queue queue_row_now
 export queue queue_show
 export queue queue_step
 export rows draw_column
@@ -610,7 +612,6 @@ export shell makeup_to
 export shell menu_items
 export shell menu_long
 export shell n_playlists
-export shell pl_path
 export shell play_long
 export shell pod_art_path
 export shell pq_capture

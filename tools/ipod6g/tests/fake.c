@@ -433,12 +433,6 @@ void start_level(int d, const char *how) { (void)d; (void)how; }
 void reset_column(struct column *c, int d) { (void)c; (void)d; }
 void header_for(int d) { (void)d; }
 void col_place(struct column *c, int s) { (void)c; (void)s; }
-void pl_path(const struct item *it, char *buf, size_t n)
-{
-    (void)it;
-    if (n)
-        buf[0] = '\0';
-}
 void scene_capture(void) {}
 void tick(void) {}
 void kb_open(const char *title, const char *text, bool presel,

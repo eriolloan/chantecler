@@ -637,6 +637,85 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Up next sur une file plus longue que ses rangées
+
+- **Portée** : interface. `apps/shell/queue.c` (`queue_load()`,
+  `queue_row_now()`), `apps/shell/input.c`,
+  `tools/ipod6g/tests/t_queue.c`.
+- **Constat** : la piste 1 801 d'une playlist de 3 015 lancée, Up
+  next s'ouvrait sur sa dernière rangée, sous le nom d'une autre
+  piste (la 1 501e au simulateur), sans rien après, et la molette n'y
+  descendait pas. L'en-tête, lui, disait juste « 1801 of 3015 ».
+- **Cause** : Up next a autant de rangées que sa mémoire en tient
+  (1 501 au simulateur ; environ 1 958 sur l'appareil, déduit), et
+  elles étaient les premières pistes de la file. Au-delà, la
+  sélection était ramenée à la dernière.
+- **Correction** : les rangées sont une fenêtre sur la file, posée
+  autour de la piste en cours à l'ouverture et gardée quand la liste
+  est relue pour une de ses rangées (retrait, déplacement). Le menu
+  d'une rangée reconnaît la piste en cours par `queue_row_now()`.
+- **Résultat** : test hôte, quatre cas, dont trois vus en échec
+  avant. Simulateur : piste 1 801 de 3 015, Up next ouvre sur elle,
+  des rangées des deux côtés, la molette descend. **Limite** : la
+  fenêtre ne suit pas la molette — à plus d'une demi-fenêtre de la
+  piste en cours, il faut rouvrir Up next. Appareil (29/12,
+  `frames-1229w.txt`) : confirmé par l'utilisateur ; cinq ouvertures
+  d'Up next, 39 à 43 im/s sauf une à 20 (un intervalle de 67,7 ms, le
+  codec à 61 % du processeur), 171 rangées lues dans le fichier de la
+  playlist, 47,0 ms la plus lente.
+- **Ce que cela ne corrige pas** : le gel vu sur l'appareil
+  (BACKLOG.md, « Laissé le 29/12 », point 7).
+
+### Les redites des playlists que la sonde a trouvées
+
+- **Portée** : interface, sans changement de comportement voulu.
+  `apps/shell/playlists.c`, `playlists.h`, `shell.c`,
+  `shell_internal.h`, `art.c`, `input.c`, `tools/ipod6g/tests/`,
+  `tools/ipod6g/deps.base`.
+- **Constat** : la sonde du 29/12 (FINDINGS.md) avait laissé dix
+  redites et poids morts dans `playlists`.
+- **Correction** : `pl_resolve()` ne refait plus le balayage de
+  `pl_plain()`, elle le lui demande, et perd un paramètre qui valait
+  toujours `MAX_PATH`. Le chemin d'une playlist ne se compose plus
+  qu'à un endroit : `pl_path()` quitte `shell.c` pour `playlists.c`
+  (export déplacé, béni dans `deps.base`), `pl_rows()` l'emprunte.
+  `pl_paths()` garde ses lignes par `pl_keep()`, comme
+  `load_pltracks()`. `track_key()` appelle `dir_key()` au lieu de la
+  récrire. La recherche de borne basse n'est écrite qu'une fois. Le
+  menu d'Up next lit `n_playlists` au lieu de parcourir le dossier
+  des playlists dans l'appui. Trois constantes et une déclaration en
+  double sortent. La mesure « playlist opened » compte aussi
+  l'ouverture faite la base occupée, qu'elle ne voyait pas.
+- **Résultat** : 31 lignes de moins. Tests hôte verts sans retouche
+  (`t_resolve()` couvre la résolution, douze cas la réécriture) ;
+  scénarios identiques au pixel près, sauf `storage`, instable d'un
+  lancement à l'autre sur le même binaire (BACKLOG.md). Appareil
+  (29/12) : confirmé par l'utilisateur. Les deux gels du relevé (114
+  et 111 ms) sont l'entrée dans la playlist de 3 014 pistes, dont
+  90,7 ms de lecture du fichier : mesure d'avant 99,5 ms, donc pas
+  une régression.
+- **Non fait, et pourquoi** : BACKLOG.md, « Écarté en appliquant ».
+
+### Les files échangées sans moment où l'une manque
+
+- **Portée** : interface. `apps/shell/input.c` (`pq_play()`),
+  `apps/shell/shell.c` (`queue_new()`).
+- **Constat** : reprendre la file précédente supprimait le fichier de
+  contrôle du cœur avant de renommer l'autre à sa place ; faire une
+  nouvelle file supprimait la précédente avant de renommer celle que
+  le cœur venait d'écarter. Une coupure entre les deux gestes, et le
+  fichier supprimé n'avait pas de remplaçant.
+- **Cause** : le même geste que `pl_rewrite()`, trouvé en la
+  corrigeant.
+- **Correction** : renommage par-dessus (décision 35). Le fichier de
+  contrôle, que le cœur tient ouvert, garde ses données jusqu'à sa
+  dernière poignée, comme quand il était supprimé (`rbfs_rename()`,
+  lu).
+- **Résultat** : scénarios `queue` et `queue-disk` identiques. Aucun
+  test hôte ne passe par là. Appareil (29/12) : confirmé par
+  l'utilisateur (file précédente reprise, dans les deux sens, et
+  après redémarrage).
+
 ### Quatre défauts des playlists trouvés par la sonde
 
 - **Portée** : interface. `apps/shell/playlists.c`,
