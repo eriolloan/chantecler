@@ -558,9 +558,98 @@ static void t_reads(void)
     close(end);
 }
 
+/* ---------- the list of playlists: a count under every name ---------- */
+/* The count is known only at the end of a file; it is kept with the
+   size and the date the file had, so that listing reads no further than
+   the second track. What must hold: the count shown is the file's, each
+   time, whatever was kept. */
+
+static char cat_mem[48 * 1024];
+static struct arena cat_ar;
+static struct column cat;
+
+/* the catalog listed; the row called name, NULL without one */
+static const struct item *listed(const char *name)
+{
+    cat_ar = (struct arena){ .base = cat_mem, .size = sizeof(cat_mem) };
+    memset(&cat, 0, sizeof(cat));
+    cat.ar = &cat_ar;
+    pl_rows(&cat);
+    for (int i = 0; i < cat.count; i++)
+        if (!strcmp(cat.items[i].name, name))
+            return &cat.items[i];
+    return NULL;
+}
+
+static const char *count_of(const char *name)
+{
+    const struct item *it = listed(name);
+    return it ? it->sub : NULL;
+}
+
+static void t_catalog(void)
+{
+    strlcpy((char *)global_settings.playlist_catalog_dir, fake_dir(),
+            sizeof(global_settings.playlist_catalog_dir));
+
+    CASE("catalog: each playlist says how many tracks it holds");
+    fake_file("one.m3u8", "/a.mp3\n");
+    fake_file("two.m3u", "#EXTM3U\n/a.mp3\n#EXTINF:2,B\n/b.mp3\n");
+    fake_file("none.m3u8", "");
+    fake_file("notes.txt", "/a.mp3\n");
+    CHECK_STR(count_of("one"), "1 track");
+    CHECK_STR(count_of("two"), "2 tracks");
+    CHECK_STR(count_of("none"), "0 tracks");
+    CHECK(listed("notes") == NULL);
+    CHECK_INT(cat.count, 3);
+
+    CASE("catalog: listed again, a long playlist is not read to its end");
+    static char big[128 * 1024];
+    int at = 0;
+    for (int i = 0; i < 2000; i++)
+        at += sprintf(big + at, "/Music/Some Artist/Some Album/%02d.mp3\n", i % 100);
+    fake_dir();
+    fake_file("long.m3u8", big);
+    CHECK_STR(count_of("long"), "2000 tracks");
+    fake_reads = 0;
+    const struct item *row = listed("long");
+    CHECK(fake_reads <= 2);
+    CHECK_STR(row->sub, "2000 tracks");
+    CHECK_STR(row->file, "/Music/Some Artist/Some Album/00.mp3");
+    CHECK_STR(row->file2, "/Music/Some Artist/Some Album/01.mp3");
+
+    CASE("catalog: a track added, the count follows");
+    fake_dir();
+    fake_file("grows.m3u8", "/a.mp3\n/b.mp3\n");
+    CHECK_STR(count_of("grows"), "2 tracks");
+    fake_file("grows.m3u8", "/a.mp3\n/b.mp3\n/c.mp3\n");
+    CHECK_STR(count_of("grows"), "3 tracks");
+
+    CASE("catalog: the same size at another date is another file");
+    fake_dir();
+    fake_file("same.m3u8", "/a.mp3\n/b.mp3\n");
+    fake_dated("same.m3u8", 1700000000);
+    CHECK_STR(count_of("same"), "2 tracks");
+    fake_file("same.m3u8", "/abcdefgh.mp3\n");
+    fake_dated("same.m3u8", 1700000100);
+    CHECK_STR(count_of("same"), "1 track");
+
+    CASE("catalog: another playlist of that size and date is not taken for it");
+    fake_dir();
+    fake_file("gone.m3u8", "/a.mp3\n/b.mp3\n");
+    fake_dated("gone.m3u8", 1700000000);
+    CHECK_STR(count_of("gone"), "2 tracks");
+    remove(fake_file("gone.m3u8", ""));
+    fake_file("came.m3u8", "/abcdefgh.mp3\n");
+    fake_dated("came.m3u8", 1700000000);
+    CHECK_STR(count_of("came"), "1 track");
+    CHECK_INT(cat.count, 1);
+}
+
 static void run(void)
 {
     fake_dir();
+    t_catalog();
     t_resolve();
     t_scan();
     t_copy();

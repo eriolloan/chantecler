@@ -34,8 +34,9 @@ Forme d'un constat :
 ## Constats ouverts
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
-constats. Les défauts d'abord, puis les coupes, les plus chères en
-tête. Ce que la sonde a réfuté est au BACKLOG.md, « Sonde du 29/12 ».
+constats, dont deux corrigés depuis et sortis d'ici. Les défauts
+d'abord, puis les coupes, les plus chères en tête. Ce que la sonde a
+réfuté est au BACKLOG.md, « Sonde du 29/12 ».
 
 ### `pq_play()` — la file en place est supprimée avant que l'autre prenne son nom
 - **Classe** : défaut (trouvé en corrigeant `pl_rewrite()`, qui avait
@@ -163,23 +164,6 @@ tête. Ce que la sonde a réfuté est au BACKLOG.md, « Sonde du 29/12 ».
 - **Risque** : aucun connu. Filet : `tools/ipod6g/tests/run.sh
   playlists`, puis l'appareil (une playlist ouverte pendant une mise
   à jour de la base).
-- **Sondé** : 29/12, `playlists`.
-
-### `pl_rows()` — chaque fichier lu jusqu'au bout pour écrire « N tracks »
-- **Classe** : 2, et sonde B (propriété 2 : lister le catalogue
-  n'ouvre aucun fichier inchangé).
-- **Constat** : la boucle de `pl_rows()` prend les deux premiers
-  chemins pour les pochettes, puis lit jusqu'à la fin pour le seul
-  sous-titre. C'est le pire appui restant du BACKLOG.md (99,5 ms).
-- **Vérifié** : lecture ; `n` n'a pas d'autre lecteur.
-- **Remède** : deux, à choisir par l'utilisateur. Couper le compte
-  (la lecture s'arrête au deuxième chemin ; la ligne perd sa seconde
-  ligne, donc sa géométrie change). Ou le garder et le mettre en
-  cache par taille et date du fichier, ce que la sonde B dessine : un
-  fichier de plus à tenir.
-- **Risque** : aucun des scénarios ne passe par la liste des
-  playlists. Filet : en écrire un d'abord, puis l'appareil pour le
-  temps.
 - **Sondé** : 29/12, `playlists`.
 
 ### `plload_log()` — une mesure qui ne voit pas le cas lent, et la seule raison d'une dépendance

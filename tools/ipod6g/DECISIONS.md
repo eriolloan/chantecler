@@ -150,3 +150,19 @@ code that relies on it — say so in the commit.
     `pl_name_ok()` and `pl_trim()` are exported for
     `t_playlists.c`. And `pl_trim()` never sees a blank name: the
     keyboard confirms only once `kb_has_text()`.
+35. **A file is replaced by renaming over it, never removed first.**
+    `pl_rewrite()` writes beside the playlist and renames onto it: the
+    core gives the name to the new file before the old one loses it
+    (`rbfs_rename()`), so a cut anywhere — SELECT+MENU included —
+    leaves the old playlist or the new one. Removing first left a
+    moment with neither, and a failed rename with nothing.
+36. **A playlist's count of tracks is kept, keyed by its file's size
+    and date.** The list says « N tracks » under every name, which
+    only the end of a file knows. `pl_rows()` keeps each count with
+    the size and the date the directory gave (`struct plcount`), reads
+    a file that still has both no further than its second track, and
+    counts again any that has not. `playlist_counts.dat` carries the
+    table over a restart and is only a saving: nothing is wrong
+    without it. What the key cannot see is a file rewritten to the
+    same size within the two seconds of a FAT date; the interface's
+    own writes change the size or keep the count.

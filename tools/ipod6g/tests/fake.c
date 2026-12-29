@@ -56,6 +56,8 @@ int host_remove(const char *path);
 int host_rename(const char *from, const char *to);
 int host_mkdir(const char *path);
 int host_exists(const char *path);
+int host_dirinfo(void *d, const char *name, long *size, long *mtime);
+int host_dated(const char *path, long t);
 void *host_opendir(const char *path);
 int host_closedir(void *d);
 const char *host_readdir(void *d);
@@ -107,6 +109,13 @@ struct dirent *readdir(DIR *d)
         return NULL;
     strlcpy(e.d_name, name, sizeof(e.d_name));
     return &e;
+}
+
+struct dirinfo dir_get_info(DIR *d, struct dirent *e)
+{
+    long size = 0, mtime = 0;
+    host_dirinfo(d, e->d_name, &size, &mtime);
+    return (struct dirinfo){ .size = size, .mtime = mtime };
 }
 
 size_t strlcpy(char *dst, const char *src, size_t n)
@@ -501,6 +510,13 @@ const char *fake_file(const char *name, const char *text)
     fwrite(text, 1, strlen(text), f);
     fclose(f);
     return fake_path;
+}
+
+void fake_dated(const char *name, long t)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", fake_root, name);
+    host_dated(path, t);
 }
 
 const char *fake_read(const char *name)

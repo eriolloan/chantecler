@@ -119,6 +119,9 @@ extern const char *fake_case;
 const char *fake_dir(void);
 /* name written with text, under fake_dir(); the whole path returned */
 const char *fake_file(const char *name, const char *text);
+/* that file given the date t: the host's clock gives two files written
+   in one test the same one */
+void fake_dated(const char *name, long t);
 /* what is in name now, up to 64 KB, NUL-terminated */
 const char *fake_read(const char *name);
 

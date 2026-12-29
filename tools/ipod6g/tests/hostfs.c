@@ -51,6 +51,24 @@ int host_rmdir(const char *path) { return rmdir(path); }
 
 int host_exists(const char *path) { return access(path, F_OK) == 0; }
 
+/* the size and the date of the entry `name` of an open folder */
+int host_dirinfo(void *d, const char *name, long *size, long *mtime)
+{
+    struct stat st;
+    if (fstatat(dirfd((DIR *)d), name, &st, 0) != 0)
+        return -1;
+    *size = (long)st.st_size;
+    *mtime = (long)st.st_mtime;
+    return 0;
+}
+
+/* a file given the date t */
+int host_dated(const char *path, long t)
+{
+    struct timespec ts[2] = { { t, 0 }, { t, 0 } };
+    return utimensat(AT_FDCWD, path, ts, 0);
+}
+
 void *host_opendir(const char *path) { return opendir(path); }
 int host_closedir(void *d) { return closedir((DIR *)d); }
 

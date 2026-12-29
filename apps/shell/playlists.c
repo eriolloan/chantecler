@@ -71,8 +71,8 @@ static bool is_playlist(const char *name)
    one command now carries thirty-two of them.
 
    The interface's thread is its only user, as it is of the loaders'
-   scratch: no two of these read at once -- pl_order finishes before
-   pl_rows opens a file, pl_scan before pl_copy starts. */
+   scratch: no two of these read at once -- pl_rows closes its last file
+   before pl_order starts, pl_scan ends before pl_copy starts. */
 #define PL_BUF  (16 * 1024)
 static char pl_buf[PL_BUF] STORAGE_ALIGN_ATTR;
 
@@ -450,6 +450,68 @@ static void pl_order_add(const char *name, const char *ext)
     close(fd);
 }
 
+/* How many tracks a playlist holds is known only at the end of its file,
+   and the list of playlists says it under every name: reading them all
+   to the end was the longest press left -- 99.5 ms for five files, one
+   of 226 KB, measured. So a count is kept with the size and the date
+   its file had when it was counted, and a file that still has both is
+   read no further than its second track, for the covers. PL_COUNTS
+   carries them over a restart and is never more than a saving: lost or
+   cut short, the files are counted again.
+
+   The table follows the listing row for row, so that what is past the
+   last row afterwards names playlists that are gone. */
+#define PL_COUNTS   ROCKBOX_DIR "/playlist_counts.dat"
+#define PL_KEPT     64      /* the playlists past these are counted each time */
+struct plcount { uint32_t name, size, mtime; int32_t n; };
+static struct plcount pl_kept[PL_KEPT];
+static int pl_nkept = -1;       /* -1: PL_COUNTS not read yet */
+
+static void pl_counts_load(void)
+{
+    pl_nkept = 0;
+    int fd = open(PL_COUNTS, O_RDONLY);
+    if (fd < 0)
+        return;
+    int n = read(fd, pl_kept, sizeof(pl_kept));
+    close(fd);
+    if (n > 0)
+        pl_nkept = n / sizeof(struct plcount);
+}
+
+static void pl_counts_save(void)
+{
+    int fd = open(PL_COUNTS, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return;
+    write(fd, pl_kept, pl_nkept * sizeof(struct plcount));
+    close(fd);
+}
+
+/* row i's place in the table, holding what was kept under that name, or
+   a count of -1 with none; i is at most one past the rows placed */
+static struct plcount *pl_kept_at(int i, uint32_t name)
+{
+    struct plcount was = pl_kept[i];
+    int j = i;
+    while (j < pl_nkept && pl_kept[j].name != name)
+        j++;
+    if (j < pl_nkept)
+    {
+        pl_kept[i] = pl_kept[j];
+        pl_kept[j] = was;
+    }
+    else
+    {
+        if (i < pl_nkept && pl_nkept < PL_KEPT)
+            pl_kept[pl_nkept] = was;    /* its own row may yet come */
+        if (pl_nkept < PL_KEPT)
+            pl_nkept++;
+        pl_kept[i] = (struct plcount){ name, 0, 0, -1 };
+    }
+    return &pl_kept[i];
+}
+
 bool pl_rows(struct column *c);
 
 /* New Playlist, then the catalog's playlists */
@@ -483,6 +545,10 @@ bool pl_rows(struct column *c)
     DIR *dir = opendir(pd);
     if (!dir)
         return false;
+    if (pl_nkept < 0)
+        pl_counts_load();
+    bool counted = false;
+    char buf[32];
     struct dirent *de;
     while ((de = readdir(dir)))
     {
@@ -498,19 +564,15 @@ bool pl_rows(struct column *c)
             a->items_used -= sizeof(struct item);
             break;
         }
+        struct dirinfo info = dir_get_info(dir, de);
+        struct plcount *k = c->count < PL_KEPT
+                            ? pl_kept_at(c->count, path_hash(name)) : NULL;
+        bool known = k && k->n >= 0 && k->size == (uint32_t)info.size
+                     && k->mtime == (uint32_t)info.mtime;
+        snprintf(fn_buf, sizeof(fn_buf), "%s%s%s", pd,
+                     pd[strlen(pd) - 1] == '/' ? "" : "/", name);
         *strrchr(name, '.') = '\0';
         it->name = name;
-        c->count++;
-    }
-    closedir(dir);
-    pl_order(c);
-    char buf[32];
-    for (int i = 0; i < c->count; i++)
-    {
-        struct item *it = &c->items[i];
-        const char *ext = it->name + strlen(it->name) + 1;
-        snprintf(fn_buf, sizeof(fn_buf), "%s%s%s.%s", pd,
-                     pd[strlen(pd) - 1] == '/' ? "" : "/", it->name, ext);
         int n = 0;
         int fd = open(fn_buf, O_RDONLY);
         if (fd >= 0)
@@ -518,7 +580,7 @@ bool pl_rows(struct column *c)
             strlcpy(sub_buf, fn_buf, sizeof(sub_buf));
             *strrchr(sub_buf, '/') = '\0';
             pl_open(&r, fd);
-            while (pl_line(&r, tcs_buf, sizeof(tcs_buf)))
+            while (!(known && n == 2) && pl_line(&r, tcs_buf, sizeof(tcs_buf)))
             {
                 if (tcs_buf[0] == '#')
                     continue;
@@ -531,10 +593,25 @@ bool pl_rows(struct column *c)
                 }
             }
             close(fd);
+            if (known)
+                n = k->n;
+            else if (k)
+            {
+                *k = (struct plcount){ k->name, info.size, info.mtime, n };
+                counted = true;
+            }
         }
         snprintf(buf, sizeof(buf), "%d track%s", n, n == 1 ? "" : "s");
         it->sub = arena_str(a, buf);
+        c->count++;
     }
+    closedir(dir);
+    if (counted || pl_nkept != MIN(c->count, PL_KEPT))
+    {
+        pl_nkept = MIN(c->count, PL_KEPT);
+        pl_counts_save();
+    }
+    pl_order(c);
     int nh = 0;
     for (int i = 0; i < c->count && nh + 2 <= PL_TRACKS; i++)
     {

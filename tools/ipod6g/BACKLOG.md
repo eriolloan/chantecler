@@ -738,9 +738,10 @@ DECISIONS.md (32 à 34).
    la recherche ; le faux de la base doit apprendre à refuser),
    `pl_append()` (doublons dans le lot, lecture non testée ;
    `t_append()`).
-2. **Le compte de pistes de la liste des playlists** (`pl_rows()`,
-   99,5 ms) : *décision de l'utilisateur* — le retirer, ou le garder
-   en cache. Un scénario de la liste d'abord : aucun n'y passe.
+2. ~~**Le compte de pistes de la liste des playlists** (`pl_rows()`,
+   99,5 ms)~~ : gardé, en cache par taille et date du fichier
+   (décision de l'utilisateur, 29/12 ; décision 36), derrière le
+   scénario `playlists`.
 3. **Les menus retraits** de FINDINGS.md (« `PL_TRACKS` »), `pl_open()`
    et `plf_start()` : un commit, `tools/ipod6g/tests/run.sh playlists`.
 4. **Les redites** (`pl_resolve()`, `pl_name_path()`, `pl_paths()`,
@@ -748,8 +749,8 @@ DECISIONS.md (32 à 34).
 5. **`plload_log()` et `dir_key()` ensemble** : l'un défait la
    dépendance d'`art` envers `playlists`, l'autre la refait.
 6. **Sans filet aujourd'hui** : l'ajout à une playlist (`pick_open()`),
-   le déplacement d'un groupe (`grp_lift()`), la liste des playlists.
-   Aucun scénario ; le test hôte ne passe pas par ces trois-là.
+   le déplacement d'un groupe (`grp_lift()`). Aucun scénario ; le test
+   hôte ne passe pas par ces deux-là.
 
 Écarté à la vérification, pour ne pas le rechercher :
 

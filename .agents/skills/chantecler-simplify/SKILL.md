@@ -148,7 +148,7 @@ If the mechanism is incidental, that is a finding, and it belongs in DECISIONS.m
 
 0. **Expect a thin pack, and say so.** This tree has no document per module: a
    module's contract is one sentence in its header, three modules of thirty-one
-   have a host test, and fourteen scenarios cover the screens. A designer handed that
+   have a host test, and fifteen scenarios cover the screens. A designer handed that
    will assume much, and on a module nobody wrote about the first yield of probe B
    is DECISIONS entries and header sentences, not deletions. That is the probe
    working. It is also why step 4 comes before step 3.

@@ -12,6 +12,35 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
+### La liste des playlists lisait chaque fichier jusqu'au bout
+- **Portée** : interface. `apps/shell/playlists.c` ;
+  `tools/ipod6g/scenarios/playlists/` (nouveau) ;
+  `tools/ipod6g/tests/t_playlists.c`.
+- **Constat** (appareil, `frames.txt`, puis sonde du 29/12) : ouvrir
+  Playlists, 99,5 ms, le pire appui restant. Cinq fichiers, dont un
+  de 226 Ko.
+- **Cause** : la liste écrit « N tracks » sous chaque nom, et seul le
+  bout d'un fichier dit combien il a de pistes. `pl_rows` prenait les
+  deux premiers chemins pour les pochettes, puis lisait tout le reste
+  pour ce seul nombre.
+- **Correction** : le compte est gardé, avec la taille et la date que
+  le fichier avait (`struct plcount`, 64 playlists, 1 Ko) ; un fichier
+  qui a toujours les deux n'est lu que jusqu'à sa deuxième piste, un
+  autre est recompté. `.rockbox/playlist_counts.dat` porte la table
+  d'un démarrage à l'autre ; perdu, tout est recompté une fois. Le
+  dossier se lit maintenant en une passe, fichier par fichier.
+- **Résultat** (hôte) : relistée, une playlist de 2 000 pistes coûte
+  une lecture au lieu de sept ; le compte suit un fichier qui change
+  de taille, de date, ou de nom (quatre cas, chacun vu en échec sur la
+  faute qu'il garde). Simulateur : la liste, ouverte deux fois, au
+  pixel près ce qu'elle était. Appareil (29/12) : comptes justes à
+  chaque ouverture, après redémarrage, et après une piste retirée ;
+  les cinq comptes sont dans `playlist_counts.dat`. Le relevé ne garde
+  que la plus lente des cinq ouvertures, 103,8 ms : le retour dans la
+  liste après une piste retirée du fichier de 226 Ko, recompté puis
+  la table écrite. **L'ouverture sans rien à recompter n'est pas
+  chiffrée** ; aucune n'a passé 100 ms.
+
 ### Une tuile qui se retourne divisait à chaque pixel
 - **Portée** : interface. `apps/shell/grid.c`.
 - **Constat** (appareil, consigné au `BACKLOG.md`) : une image de 78 ms pendant
