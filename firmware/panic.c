@@ -53,12 +53,18 @@ static char panic_buf[128];
 static struct
 {
     uint32_t magic, len, sum;
-    char text[2048];
-} precord __attribute__((section(".noinit")));
+    char text[4096 - 12];
+} precord
+#if (CONFIG_PLATFORM & PLATFORM_NATIVE)
+    __attribute__((section(".noinit")))
+#endif
+    ;
 
 /* the first failure of a start is the one to read: a later one, met while
    drawing it, adds its lines after */
 static bool record_open;
+/* a note is in the record, not taken yet: a failure's lines go after it */
+static bool record_noted;
 
 static uint32_t record_sum(void)
 {
@@ -73,8 +79,17 @@ void panic_record_begin(void)
     if (record_open)
         return;
     record_open = true;
+    if (record_noted)
+        return;
     precord.magic = 0;
     precord.len = 0;
+}
+
+static void record_seal(void)
+{
+    precord.sum = record_sum();
+    precord.magic = PANIC_RECORD_MAGIC;
+    commit_dcache_range(&precord, sizeof(precord));
 }
 
 static void record_line(const char *s)
@@ -85,9 +100,17 @@ static void record_line(const char *s)
     precord.len += n;
     if (precord.len < sizeof(precord.text))
         precord.text[precord.len++] = '\n';
-    precord.sum = record_sum();
-    precord.magic = PANIC_RECORD_MAGIC;
-    commit_dcache_range(&precord, sizeof(precord));
+    record_seal();
+}
+
+void panic_record_note(const char *text, size_t len)
+{
+    if (record_open)
+        return;
+    precord.len = MIN(len, sizeof(precord.text));
+    memcpy(precord.text, text, precord.len);
+    record_seal();
+    record_noted = true;
 }
 
 size_t panic_record_take(const char **text)
@@ -95,6 +118,7 @@ size_t panic_record_take(const char **text)
     bool ok = precord.magic == PANIC_RECORD_MAGIC
               && precord.len <= sizeof(precord.text) && precord.sum == record_sum();
     precord.magic = 0;
+    record_noted = false;
     *text = precord.text;
     return ok ? precord.len : 0;
 }

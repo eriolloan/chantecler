@@ -25,6 +25,7 @@
      down <name>            the two halves of a long press
      up <name>
      delay <ms>             a pause, in the stream's order
+     stall <ms>             the button queue's reader kept from it that long
      quit                   shut the simulator down
 
    Key names are SDL's own (`Keypad_5`, `Down`, `Return`, `Escape`, `F1`),
@@ -37,6 +38,7 @@
    keyboard. */
 
 #include <stdio.h>
+#include "config.h"
 #include "ctrl-sdl.h"
 
 const char *sim_ctrl_path = NULL;
@@ -64,6 +66,10 @@ static int ctrl_fd = -1;
    (uisimulator/common/powermgmt-sim.c) and clock (target/hosted/rtc.c) */
 extern void sim_battery_pin(int pct, int charge);
 extern int sim_clock_pin;
+#ifdef HAVE_PANIC_RECORD
+/* The one behind `stall`, owned by the stall record (kernel/stall.c) */
+extern volatile int sim_stall_ms;
+#endif
 
 static void ctrl_key(SDL_Keycode key, bool pressed)
 {
@@ -115,6 +121,17 @@ static void ctrl_line(char *line)
         }
         SDL_Delay(atoi(arg));
     }
+#ifdef HAVE_PANIC_RECORD
+    else if (!strcmp(cmd, "stall"))
+    {
+        if (!arg)
+        {
+            printf("ctrl: stall needs a duration\n");
+            return;
+        }
+        sim_stall_ms = atoi(arg);
+    }
+#endif
     else if (!strcmp(cmd, "batt"))
     {
         if (!arg)

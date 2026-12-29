@@ -34,8 +34,12 @@ void panic_putsf(int x, unsigned *line, const char *fmt, ...) ATTRIBUTE_PRINTF(3
 #ifdef HAVE_PANIC_RECORD
 /* an exception's screen starts a record of its own */
 void panic_record_begin(void);
-/* the record a panic or an exception left before this start, once:
-   its length, 0 if none */
+/* what is worth reading later with nothing failing yet (a stall, stall.h):
+   the record holds it alone, from an interrupt handler too, and a
+   failure after it adds its lines. Not once a failure has the record. */
+void panic_record_note(const char *text, size_t len);
+/* the record left before this start, or noted since, once: its length,
+   0 if none */
 size_t panic_record_take(const char **text);
 #else
 static inline void panic_record_begin(void) {}

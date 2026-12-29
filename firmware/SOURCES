@@ -2372,6 +2372,9 @@ target/hosted/sdl/thread-sdl.c
 kernel/thread.c
 #endif
 kernel/thread-common.c
+#ifdef HAVE_PANIC_RECORD
+kernel/stall.c
+#endif
 kernel/tick.c
 #ifdef INCLUDE_TIMEOUT_API
 kernel/timeout.c

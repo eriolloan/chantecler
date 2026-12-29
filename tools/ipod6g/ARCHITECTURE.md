@@ -95,6 +95,12 @@ Rules, each learned the hard way:
   lecteur de boutons »). The screens drawn for the core (the restart
   prompt, the charge, Rebuild Library) have a loop of their own, on
   that thread, while `run()` is out or inside `handle()`.
+- **That thread is watched through the queue it reads**
+  (`stall_keys()`, in `button_get_w_tmo()`): fifteen seconds away
+  from it, outside a wait for a key, and where every thread stands
+  is noted for `panic.txt` (`stall_tick()`; DECISIONS.md, 56). A loop
+  on that thread reads the queue, as those screens do, or it writes
+  a record.
 - **The covers thread never writes interface state**; it fills its
   own slots and posts arrivals (`art_arrival`), the loop picks them
   up. What runs there, and in what order: DECISIONS.md, 44.
@@ -310,6 +316,13 @@ moves counters with it (AUDIT.md §4.4).
 - On the device the log is `/run/media/$USER/IPOD/.rockbox/frames.txt`;
   in the simulator, the `u` key (USB plug) writes
   `simdisk/.rockbox/frames.txt`.
+- **`panic.txt`**, beside it, is what `frames.txt` cannot be: what a
+  session that ended badly left. An entry is a panic's or an
+  exception's screen, found at the next start, or a stall's note:
+  one line a thread, its state, the object it waits on and the return
+  addresses on its stack (`firmware/kernel/stall.c` says how to read
+  a line). `tools/ipod6g/stalls.py` names the addresses from the
+  symbols `install.sh` keeps of every build it installs.
 
 ## 8. Building
 
@@ -356,7 +369,9 @@ The simulator runs headless (SDL `offscreen`), driven through a
 control fifo (`--ctrl`, `firmware/target/hosted/sdl/ctrl-sdl.c`).
 Fifo commands: `key|down|up NAME [ms]`, `delay MS`, `quit`,
 `batt PCT [charge]|auto`, `clock HH:MM|auto` (the last two pin the
-simulated battery and clock for reproducible captures). `sim.sh`
+simulated battery and clock for reproducible captures), `stall MS`
+(the loop kept from the button queue that long: the stall record's
+scenario). `sim.sh`
 wraps it; `scenarios.sh` plays pixel-compared scenarios on an
 invented library (AGENTS.md « Scenarios »). A scenario runs on a
 fresh install's settings unless it carries its own; a fresh install

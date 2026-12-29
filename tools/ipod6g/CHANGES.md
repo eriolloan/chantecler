@@ -637,6 +637,53 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Gel de l'interface : où attend chaque fil, gardé pour le démarrage suivant
+
+- **Portée** : cœur et interface. `firmware/kernel/stall.c` et
+  `firmware/export/stall.h` (nouveaux), `firmware/panic.c`
+  (`panic_record_note()`), `firmware/drivers/button_queue.c`
+  (`button_get_w_tmo()`), `firmware/drivers/button.c`
+  (`button_tick()`), `apps/misc.c` (`panic_record_save()`),
+  `apps/main.c`, `apps/shell/shell.c` (`stall_save()`,
+  `shell_screen()`) ; `firmware/target/hosted/sdl/ctrl-sdl.c`
+  (`stall`), `tools/ipod6g/stalls.py`, scénario `stall`.
+- **Constat** : le gel du 29/12 n'a rien laissé à lire (BACKLOG.md,
+  « Gel complet du 29/12 »). Pas de panic, donc rien dans
+  `panic.txt` ; et `frames.txt` s'écrit au branchement, que
+  l'interface gelée n'a pas vu.
+- **Correction** : le fil de l'interface lit la file des touches à
+  chaque passe, quelle que soit la boucle où il se trouve. Quinze
+  secondes sans y revenir, hors d'une attente de touche, et
+  l'interruption d'horloge note où en est chaque fil : son état,
+  l'objet sur lequel il attend et qui le détient, et les adresses de
+  retour trouvées sur sa pile. La note va dans la zone qui garde
+  déjà l'écran d'un panic (4 Ko au lieu de 2), que le démarrage
+  suivant verse dans `panic.txt`. Rien ne panique et rien ne
+  redémarre : si la boucle revient, c'est elle qui verse la note,
+  avec la durée du gel. Un panic qui suit un gel s'ajoute après la
+  note. La veille commence quand l'interface est en place : les
+  attentes du démarrage n'en sont pas.
+- **Lire une note** : `tools/ipod6g/stalls.py` nomme les adresses
+  (fonction, fichier, ligne) avec les symboles qu'`install.sh` garde
+  de chaque build.
+- **Ce que cela ne voit pas** : une boucle qui lit ses touches et
+  n'en fait rien ; un gel plus court que quinze secondes ; un gel
+  coupé par l'extinction, qui efface la mémoire.
+- **Résultat** : scénario `stall` (la commande `stall` de la file de
+  contrôle tient la boucle loin de ses touches) : cinq secondes ne
+  laissent rien ; dix-sept laissent dans `panic.txt` l'en-tête, le
+  fil principal endormi et un fil bloqué sur sa file, puis une touche
+  répond. Vu en échec avec le seuil à trente secondes (rien d'écrit)
+  et à trois (une note pour cinq secondes). Le simulateur n'a ni les
+  piles ni la mémoire gardée : la lecture des piles et la survie à
+  MENU+SELECT ne se voient que sur l'appareil. Appareil (30/12), sur
+  un build d'essai à deux gels volontaires : un `sleep` de quarante
+  secondes et une boucle serrée de vingt-cinq sont notés et versés
+  au retour de la boucle ; un gel coupé par MENU+SELECT se retrouve
+  au démarrage suivant. `stalls.py` y lit `sleep` appelé par
+  `legal_open` pour l'un, le fil principal arrêté dans `stor_enter`
+  pour l'autre, et chaque autre fil dans son attente.
+
 ### Scénarios : un contrôle en échec au milieu des étapes ne comptait pas
 
 - **Portée** : outils. `tools/ipod6g/scenarios.sh`.

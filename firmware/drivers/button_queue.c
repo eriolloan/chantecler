@@ -21,6 +21,7 @@
 #include "system.h"
 #include "kernel.h"
 #include "button.h"
+#include "stall.h"
 #ifdef HAVE_SDL
 #include "SDL.h"
 #if SDL_MAJOR_VERSION > 1
@@ -203,7 +204,10 @@ void button_clear_pressed(void)
 long button_get_w_tmo(int ticks)
 {
     struct queue_event ev;
+    /* the stall record's watch: here for a key, and back from the wait */
+    stall_keys(true);
     button_queue_wait(&ev, ticks);
+    stall_keys(false);
 
     if (ev.id == SYS_TIMEOUT)
         ev.id = BUTTON_NONE;

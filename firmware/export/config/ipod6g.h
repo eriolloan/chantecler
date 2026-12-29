@@ -146,13 +146,17 @@
 /* Define this if you have a software controlled poweroff */
 #define HAVE_SW_POWEROFF
 
-#if !defined(BOOTLOADER) && !defined(SIMULATOR)
+#ifndef BOOTLOADER
 /* what a panic's screen said is written to /.rockbox/panic.txt at the
-   next start */
+   next start, and where the threads stood when the interface stalled
+   (stall.h). The simulator keeps nothing through a restart: it has the
+   record for a stall that ends. */
 #define HAVE_PANIC_RECORD
+#ifndef SIMULATOR
 /* the scheduler counts the time each thread has the CPU, for the
    interface's frame log */
 #define HAVE_THREAD_CPU_TIME
+#endif
 #endif
 
 /* Buffer for plugins and codecs. */

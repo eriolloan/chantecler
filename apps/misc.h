@@ -126,6 +126,12 @@ bool settings_parseline(char* line, char** name, char** value);
 long default_event_handler_ex(long event, void (*callback)(void *), void *parameter);
 long default_event_handler(long event);
 bool list_stop_handler(void);
+#ifdef HAVE_PANIC_RECORD
+/* the record a panic, an exception or a stall left (panic.h), added to
+   /.rockbox/panic.txt for reading over USB, under a line that starts
+   with `found` and ends with the day and time; nothing if there is none */
+void panic_record_save(const char *found);
+#endif
 void car_adapter_mode_init(void) INIT_ATTR;
 void validate_start_directory_init(void) INIT_ATTR;
 /* Unicode byte order mark sequences and lengths */

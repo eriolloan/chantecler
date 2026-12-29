@@ -247,6 +247,21 @@ The user plugs the iPod in whenever they like; the install starts on its
 own and the iPod comes out ejected, ready to test. While it is mounted,
 the device log is `/run/media/$USER/IPOD/.rockbox/frames.txt`.
 
+## A panic or a freeze on the device
+`/.rockbox/panic.txt` on the iPod holds what a session that ended
+badly left: a panic's screen, or, when the interface answered nothing
+for fifteen seconds, where every thread stood (`*STALL*`), written at
+the next start, after MENU+SELECT too. Read it with the build's
+symbols, which `install.sh` keeps:
+
+    tools/ipod6g/stalls.py              # the last entry, addresses named
+    tools/ipod6g/stalls.py -n 2         # the one before
+
+A build is named by its commit and day: two builds of the same
+uncommitted tree share a name, and the symbols kept are the last
+one's. Before installing a second build of the day over one under
+test, copy `build-ipod6g/rockbox.elf` aside and give it with `--elf`.
+
 ## Change cycle
 1. New interface: Penpot mockup first (below).
 2. Code, simulator, shots, then `tools/ipod6g/check.sh`.

@@ -338,3 +338,15 @@ code that relies on it — say so in the commit.
     steps aside and comes back on the row it was on. Nothing lingers
     after the release: a screen that stayed a moment would take the
     next press for itself.
+56. **A stall is noted, never ended.** The interface's thread kept
+    from the button queue for fifteen seconds, outside a wait for a
+    key, answers nothing: where every thread stands goes to the record
+    a panic's screen is kept in (`stall_tick()`, `panic_record_note()`),
+    for `panic.txt` at the next start or when the loop comes back
+    (`stall_save()`). No panic and no reset: a long job that ends must
+    not cost the session, and a record costs nothing. What it asks of
+    the code: every loop on that thread reads the button queue
+    (`button_get_w_tmo()`) at least that often or waits in it, and a
+    second reader of the queue would hide a stall as well as eat the
+    wheel. The watch starts in `shell_screen()`: the boot's waits are
+    not stalls.

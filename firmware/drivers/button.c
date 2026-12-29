@@ -32,6 +32,7 @@
 #include "serial.h"
 #include "power.h"
 #include "powermgmt.h"
+#include "stall.h"
 #if defined(HAVE_SDL)
 #include <SDL.h>
 #if (SDL_MAJOR_VERSION > 1)
@@ -198,6 +199,8 @@ static bool filter_first_remote_keypress_enabled(int button, int data)
 
 static void button_tick(void)
 {
+    stall_tick();   /* the keys' reader, watched from the tick that fills them */
+
     static int count = 0;
     static int repeat_speed = REPEAT_INTERVAL_START;
 #ifdef HAVE_SW_POWEROFF

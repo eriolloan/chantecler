@@ -1,0 +1,28 @@
+# The stall record (firmware/kernel/stall.c). The loop kept from the
+# button queue for five seconds leaves no record. Kept from it for
+# seventeen, where every thread stood is noted at the fifteenth, and
+# the loop, back, adds the note to panic.txt: the header, the main
+# thread asleep (the simulator's `stall` is a sleep), a thread blocked
+# on its queue. Then a key is answered: the loop is back for good.
+f=$FIX/.rockbox/panic.txt
+want() {
+    grep -Eq "$1" "$f" 2>/dev/null && return 0
+    echo "  panic.txt: no line matches \"$1\"; it holds:"
+    sed 's/^/    /' "$f" 2>/dev/null
+    return 1
+}
+c "stall 5000"
+sleep 7
+if [ -e "$f" ]; then
+    echo "  a record for five seconds away from the keys:"
+    sed 's/^/    /' "$f"
+    false
+fi
+c "stall 17000"
+sleep 20
+want '^--- a stall of [0-9]+ s, over at [0-9-]+ [0-9:]+$'
+want '^\*STALL\* \(.+\) no key read for 15 s, up [0-9]+ s$'
+want '^main S$'
+want '^audio B @[0-9a-f]{8}$'
+c "key down" "delay 400"
+shot 01-loop-back 160x240+0+0

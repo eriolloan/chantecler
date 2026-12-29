@@ -1101,11 +1101,19 @@ répétitions et relâchement.
   jusqu'à l'extinction depuis les deux Track Info : rien.
   L'épisode Opus de l'appareil, avancé jusqu'à sa fin, ramené au
   début, sauts rapprochés, pause juste après un saut : rien.
+- **Relu** : sur ce build, PLAY sous ce Track Info n'atteignait rien
+  dans l'interface. Hors d'elle, une seule chose l'écoute : le cœur
+  demande l'extinction quand PLAY reste tenu six secondes. Ce que
+  l'utilisateur a vu ne ressemble pas à une extinction en route, et
+  rien dans le code lu ne dit ce qui aurait pu la retenir avant
+  qu'elle éteigne l'écran.
 - **Pas exclu** : que le changement en soit la cause.
-- **À faire** : une boucle qui n'a pas fini sa passe depuis quinze
-  secondes écrit où attend chaque fil dans la zone que garde
-  `panic.txt`, lue au démarrage suivant. Décidé le 29/12, pas encore
-  fait.
+- **S'il revient** : l'interface restée quinze secondes sans lire ses
+  touches, où attend chaque fil est noté et se retrouve dans
+  `panic.txt` au démarrage suivant, MENU+SELECT compris (CHANGES.md,
+  « Gel de l'interface : où attend chaque fil »). Attendre quinze
+  secondes avant de réinitialiser, puis `tools/ipod6g/stalls.py`.
+  Fait le 29/12. Appareil (30/12) : vu sur des gels volontaires.
 
 ### Après le découpage : tenir la structure (28/12)
 

@@ -50,6 +50,7 @@ SECTIONS
         *(.glue_7)
         *(.glue_7t)
         . = ALIGN(0x4);
+        _textend = .;
     } > DRAM
 
     .rodata :

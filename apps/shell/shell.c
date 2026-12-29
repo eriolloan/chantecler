@@ -91,6 +91,8 @@
 #include "pcmbuf.h"
 #include "mv.h"
 #include "timefuncs.h"
+#include "misc.h"
+#include "stall.h"
 #include "fixedpoint.h"
 #include "bitmaps/usb_dock.h"
 #include "boot_art.h"
@@ -1435,6 +1437,17 @@ static bool charge_watch(void)
     return true;
 }
 
+/* a stall the loop came out of (stall.h): its record to panic.txt now, a
+   power-off would lose it */
+static void stall_save(void)
+{
+    int s = stall_over();
+    if (!s)
+        return;
+    char found[48];
+    snprintf(found, sizeof(found), "a stall of %d s, over at", s);
+    panic_record_save(found);
+}
 
 static void run(void)
 {
@@ -1536,6 +1549,7 @@ static void run(void)
         unsigned long t_hd = NOW_US();
         if (quit)
             break;
+        stall_save();
         dirty |= plf_step(8000);
         int qs = queue_step(5000);
         dirty |= (qs & QS_NAMED) != 0;
@@ -1997,6 +2011,7 @@ void shell_screen(bool now_playing)
         show();
     if (now_playing && audio_status())
         np_toggle(true);
+    stall_watch();
     for (;;)
     {
         quit = false;

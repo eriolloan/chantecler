@@ -26,6 +26,10 @@
 static inline void commit_dcache(void) {}
 static inline void commit_discard_dcache(void) {}
 static inline void commit_discard_idcache(void) {}
+static inline void commit_dcache_range(const void *base, unsigned int size)
+{
+    (void)base; (void)size;
+}
 
 static inline void core_sleep(void)
 {

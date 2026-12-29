@@ -44,6 +44,7 @@
 #endif
 #include "action.h"
 #include "timefuncs.h"
+#include "panic.h"
 #include "screens.h"
 #include "usb_screen.h"
 #include "talk.h"
@@ -346,6 +347,23 @@ bool settings_parseline(char* line, char** name, char** value)
 }
 
 #ifndef __PCTOOL__
+
+#ifdef HAVE_PANIC_RECORD
+void panic_record_save(const char *found)
+{
+    const char *text;
+    size_t len = panic_record_take(&text);
+    int fd = len ? open(ROCKBOX_DIR "/panic.txt", O_CREAT|O_WRONLY|O_APPEND, 0666) : -1;
+    if (fd < 0)
+        return;
+    struct tm *tm = get_time();
+    fdprintf(fd, "--- %s %04d-%02d-%02d %02d:%02d\n", found,
+             tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
+             tm->tm_hour, tm->tm_min);
+    write(fd, text, len);
+    close(fd);
+}
+#endif
 
 static void system_flush(void)
 {
