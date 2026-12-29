@@ -23,7 +23,7 @@ so many others.
 | `scene.c` | The scene graph and the frame | 1295 | 8 + 6 | 14 | 14 | yes |
 | `art.c` | The covers and the thread that loads them | 2191 | 20 + 32 | 13 | 9 | yes |
 | `npdraw.c` | Now Playing, Up next over it, and the quick screen | 516 | 15 + 0 | 13 | 11 | yes |
-| `input.c` | What a button does | 2096 | 12 + 0 | 11 | 28 | yes |
+| `input.c` | What a button does | 2147 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
 | `chrome.c` | The status bar, the title and header, the database's bar in it, and the toasts | 268 | 18 + 0 | 10 | 7 | yes |
 | `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1683 | 46 + 5 | 9 | 8 | yes |
@@ -108,7 +108,7 @@ and where the sources define it.
 | `at_group()` | `apps/shell/input.c:412` | FINDINGS |
 | `batt_watch()` | `apps/shell/shell.c:1321` | ARCHITECTURE |
 | `battery_trap()` | `bootloader/ipod-s5l87xx.c:318` | NOTES |
-| `book_mark()` | `apps/shell/input.c:792` | FINDINGS |
+| `book_mark()` | `apps/shell/input.c:843` | FINDINGS |
 | `book_watch()` | `apps/shell/shows.c:212` | ARCHITECTURE |
 | `boost()` | `apps/shell/shell.c:108` | ARCHITECTURE |
 | `button_get()` | `firmware/drivers/button_queue.c:216` | ARCHITECTURE |
@@ -128,13 +128,13 @@ and where the sources define it.
 | `fill()` | `apps/shell/widgets.c:280` | ARCHITECTURE |
 | `fw_begin()` | `apps/shell/loaders.c:254` | FINDINGS |
 | `go()` | `apps/shell/scene.c:100` | ARCHITECTURE |
-| `handle()` | `apps/shell/input.c:1793` | ARCHITECTURE, DECISIONS, FINDINGS |
-| `handle_event()` | `apps/shell/input.c:1756` | ARCHITECTURE, FINDINGS |
+| `handle()` | `apps/shell/input.c:1844` | ARCHITECTURE, DECISIONS, FINDINGS |
+| `handle_event()` | `apps/shell/input.c:1807` | ARCHITECTURE, FINDINGS |
 | `header_for()` | `apps/shell/shell.c:718` | ARCHITECTURE |
 | `hero_load()` | `apps/shell/art.c:1016` | FINDINGS |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
 | `hide()` | `apps/shell/shell.c:1310` | ARCHITECTURE |
-| `home_refresh()` | `apps/shell/input.c:1435` | FINDINGS |
+| `home_refresh()` | `apps/shell/input.c:1486` | FINDINGS |
 | `home_watch()` | `apps/shell/home.c:453` | ARCHITECTURE |
 | `kb_pass()` | `apps/shell/keyboard.c:583` | ARCHITECTURE |
 | `launch_ask()` | `apps/shell/launch.c:271` | ARCHITECTURE |
@@ -149,13 +149,13 @@ and where the sources define it.
 | `load_recent()` | `apps/shell/shell.c:466` | FINDINGS |
 | `load_tags()` | `apps/shell/loaders.c:82` | ARCHITECTURE |
 | `makeup_step()` | `apps/shell/shell.c:1007` | ARCHITECTURE |
-| `menu_act()` | `apps/shell/input.c:829` | FINDINGS |
+| `menu_act()` | `apps/shell/input.c:880` | FINDINGS |
 | `menu_confirm()` | `apps/shell/input.c:393` | FINDINGS |
 | `menu_enqueue()` | `apps/shell/input.c:682` | FINDINGS |
-| `np_resume_open()` | `apps/shell/input.c:1419` | FINDINGS |
-| `np_select()` | `apps/shell/input.c:1736` | FINDINGS |
+| `np_resume_open()` | `apps/shell/input.c:1470` | FINDINGS |
+| `np_select()` | `apps/shell/input.c:1787` | FINDINGS |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
-| `panel_select()` | `apps/shell/input.c:1200` | FINDINGS |
+| `panel_select()` | `apps/shell/input.c:1251` | FINDINGS |
 | `pend_watch()` | `apps/shell/launch.c:207` | ARCHITECTURE |
 | `pick_open()` | `apps/shell/playlists.c:1179` | FINDINGS |
 | `pl_move_handle()` | `apps/shell/playlists.c:1621` | FINDINGS |
@@ -168,8 +168,8 @@ and where the sources define it.
 | `pq_select()` | `apps/shell/input.c:119` | FINDINGS |
 | `pq_write()` | `apps/shell/shell.c:349` | FINDINGS |
 | `prow_setting()` | `apps/shell/prefs.c:300` | ARCHITECTURE |
-| `qm_act()` | `apps/shell/input.c:1092` | FINDINGS |
-| `qm_open_for()` | `apps/shell/input.c:1039` | FINDINGS |
+| `qm_act()` | `apps/shell/input.c:1143` | FINDINGS |
+| `qm_open_for()` | `apps/shell/input.c:1090` | FINDINGS |
 | `queue_new()` | `apps/shell/shell.c:379` | FINDINGS |
 | `queue_step()` | `apps/shell/queue.c:149` | ARCHITECTURE |
 | `recent_sync()` | `apps/shell/shell.c:275` | ARCHITECTURE, DECISIONS, FINDINGS |
@@ -187,7 +187,7 @@ and where the sources define it.
 | `shell_shutdown()` | `apps/shell/shell.c:1885` | ARCHITECTURE, FINDINGS |
 | `shell_splash()` | `apps/shell/shell.c:1935` | FINDINGS |
 | `show()` | `apps/shell/shell.c:1282` | ARCHITECTURE |
-| `show_mark()` | `apps/shell/input.c:809` | FINDINGS |
+| `show_mark()` | `apps/shell/input.c:860` | FINDINGS |
 | `slot()` | `apps/shell/layout.c:289` | ARCHITECTURE |
 | `snd_arm()` | `apps/shell/stats.c:94` | ARCHITECTURE |
 | `snd_armed()` | `apps/shell/stats.c:104` | FINDINGS |

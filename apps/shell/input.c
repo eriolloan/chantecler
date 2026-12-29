@@ -719,11 +719,46 @@ static int menu_enqueue(const struct column *c, int k, bool next)
     return n;
 }
 
+/* the episode PLAY takes up in a list of them: the one under way heard
+   last; in a show with none under way, its newest not heard; -1 when
+   all were heard to their end */
+static int ep_pick(const struct column *n)
+{
+    if (!n->show)
+        return 0;       /* In Progress lists them heard last first */
+    struct tagcache_search tcs;
+    bool db = tagcache_search(&tcs, tag_filename);
+    int k = -1, fresh = -1;
+    long best = 0;
+    for (int i = 0; i < n->count; i++)
+        if (n->items[i].sort == EP_PROG)
+        {
+            long lp = 1;
+            if (db)
+            {
+                tcs.idx_id = n->items[i].idx;
+                lp = MAX(1, tagcache_get_numeric(&tcs, tag_lastplayed));
+            }
+            if (lp > best)
+            {
+                best = lp;
+                k = i;
+            }
+        }
+        else if (n->items[i].sort == EP_NEW && fresh < 0)
+            fresh = i;
+    if (db)
+        tagcache_search_finish(&tcs);
+    return k >= 0 ? k : fresh;
+}
+
 /* PLAY with nothing loaded: the selected row is played, when it is
    something to play. A track as SELECT plays it, its list from there; a
    book on where it was left; an artist, an album, a genre, a playlist
    from its first track, its tracks loaded in the next level's memory as
-   opening it would. Home's Resume resumes; anything else is no press. */
+   opening it would; a show, or In Progress, from the episode ep_pick()
+   names, where it was left. Home's Resume resumes; anything else is no
+   press. */
 static void play_selected(void)
 {
     if (ui.home_on)
@@ -757,6 +792,7 @@ static void play_selected(void)
         case K_ARTISTS:
         case K_ALBUMS:
         case K_GENRES:
+        case K_SHOWS:
             break;
         default:
             return;
@@ -771,6 +807,11 @@ static void play_selected(void)
         n->kind = K_PLTRACKS;
         pl_path(it, pl_file, sizeof(pl_file));
     }
+    else if (c->kind == K_SHOWS)
+    {
+        n->kind = K_EPISODES;
+        n->show = it->sort < 0 ? 0 : it->key;
+    }
     else
     {
         n->kind = K_TRACKS;
@@ -784,7 +825,17 @@ static void play_selected(void)
             toast_show(TK_WAIT, TI_KIND, "Updating library", "Try again in a moment");
         return;
     }
-    launch_ask(pl ? LA_PLFILE : LA_LIST, n, false, &n->items[0], 0, 0, 0);
+    int k = 0;
+    long el = 0, off = 0;
+    if (n->kind == K_EPISODES)
+    {
+        k = ep_pick(n);
+        if (k < 0)
+            return;
+        if (n->items[k].sort == EP_PROG)
+            ep_spot(n->items[k].idx, &el, &off);
+    }
+    launch_ask(pl ? LA_PLFILE : LA_LIST, n, false, &n->items[k], k, el, off);
 }
 
 /* a book's files all played, or none: as for an episode, marks stand in

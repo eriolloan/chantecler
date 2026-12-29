@@ -637,6 +637,30 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### PLAY sur une émission ou sur In Progress reprend son épisode en cours
+
+- **Portée** : interface. `apps/shell/input.c` (`play_selected()`,
+  `ep_pick()`) ; `tools/ipod6g/scenarios/playshow/` (nouveau).
+- **Constat** (demande du 29/12) : rien en lecture, PLAY sur une
+  émission ou sur In Progress ne faisait rien.
+- **Correction** : il lance l'épisode à reprendre de la liste. In
+  Progress : celui écouté en dernier, le premier de sa liste. Une
+  émission : son épisode en cours écouté en dernier ; aucun en cours,
+  son plus récent non écouté ; tous écoutés, rien. Un épisode en cours
+  reprend là où il en était, et la liste continue après lui, comme
+  SELECT sur sa rangée. Les épisodes sont chargés dans la mémoire du
+  niveau suivant, sans l'ouvrir.
+- **Résultat** : scénario `playshow` (disque neuf : PLAY sur une
+  émission, son épisode non écouté, à 0:00), vu en échec avec le cas
+  coupé. Vu au simulateur, sans capture gardée : deux épisodes
+  entamés, extinction, redémarrage ; PLAY sur In Progress puis, après
+  un autre redémarrage, sur leur émission : le même épisode, à 0:08,
+  « 1 of 2 » puis « 1 of 12 ». Appareil (29/12) : confirmé par
+  l'utilisateur.
+- **Ce que cela ne fait pas** : « écouté en dernier » entre deux
+  épisodes en cours d'une même émission n'a pas été vu départager,
+  seulement lu.
+
 ### PLAY, rien en lecture, lance la rangée sélectionnée
 
 - **Portée** : interface. `apps/shell/input.c` (`play_selected()`,

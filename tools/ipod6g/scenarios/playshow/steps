@@ -1,0 +1,9 @@
+# Nothing playing, PLAY on a show plays its episode to take up: none
+# under way on a fresh disk, so its newest not heard. Now Playing opens
+# on it; paused at once, its clock says from the start. The captures
+# leave out the bar and the time left, which follow the host.
+c "key down" "delay 300" "key return" "delay 900"
+shot 01-shows
+c "key space" "delay 800" "key space" "delay 600"
+shot 02-newest-episode 180x92+136+20
+shot 02b-from-its-start 40x16+10+157
