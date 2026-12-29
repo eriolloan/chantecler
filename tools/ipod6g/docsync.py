@@ -120,8 +120,10 @@ class Sources:
         want = {n.split()[-1]: n for n in names if n not in self.shell}
         if not want:
             return
-        # column-0 lines that carry one of the words
-        hits = git("grep", "-nwE", "^[A-Za-z_#].*(" + "|".join(want) + ")", "--",
+        # column-0 lines that carry one of the words; a file not committed
+        # yet is a source too
+        hits = git("grep", "--untracked", "-nwE",
+                   "^[A-Za-z_#].*(" + "|".join(want) + ")", "--",
                    *(f"{d}/*.{e}" for e in "ch" for d in CODE))
         files = {}
         for hit in hits.splitlines():

@@ -652,6 +652,18 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### docsync : une fonction d'un fichier pas encore committé n'était pas trouvée
+
+- **Portée** : outils. `tools/ipod6g/docsync.py` (`Sources.search()`).
+- **Constat** : `check.sh docs` refusait `stall_keys()` et
+  `stall_tick()` dans ARCHITECTURE.md, définies dans un fichier
+  nouveau, alors que la porte doit passer avant le commit.
+- **Cause** : la recherche des définitions du cœur ne lisait que les
+  fichiers suivis par git ; celle des mots lisait déjà les autres.
+- **Correction** : `git grep --untracked` pour les deux.
+- **Résultat** : `check.sh docs` passe avec `firmware/kernel/stall.c`
+  non committé.
+
 ### PLAY sans effet sous Track Info ouvert depuis Up next
 
 - **Portée** : interface. `apps/shell/trackinfo.c` (`info_handle()`),
