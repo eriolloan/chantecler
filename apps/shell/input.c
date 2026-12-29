@@ -1864,7 +1864,9 @@ void handle(long b)
                 {
                     if (lift.c == &qcol) q_drop(true);
                     else qm_act();
-                    sel_long = true;    /* the release belongs to this press */
+                    /* the release belongs to this press, unless a view
+                       opened on it and takes it: Track Info, the keyboard */
+                    sel_long = ui.view == V_NONE;
                 }
                 break;
             }

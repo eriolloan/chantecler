@@ -12,4 +12,12 @@ shot 01-up-next
 for i in $(seq 5); do c "key down" "delay 150"; done
 c "delay 800"
 shot 02-scrolled
+# A row's menu opens Track Info on the press; left with MENU, the menu is
+# back and answers the first SELECT (the latch of the press that opened
+# the view was never cleared: one press went for nothing).
+hold return 0.9
+c "delay 700" "key down" "delay 250" "key down" "delay 250" "key down" "delay 500"
+c "key return" "delay 1000" "key Escape" "delay 1000" "key return" "delay 1200"
+shot 03-info-again
+c "key Escape" "delay 900" "key Escape" "delay 700"
 journal "queue: " "; ${QUEUE_PASSES:-0} passes over the database"

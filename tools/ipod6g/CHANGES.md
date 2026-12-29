@@ -637,6 +637,25 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Après Track Info ouvert depuis Up next, un SELECT se perdait
+
+- **Portée** : interface. `apps/shell/input.c` (`handle()`) ;
+  `tools/ipod6g/scenarios/queue/`, `queue-disk/`.
+- **Constat** (sonde du 29/12, vu au simulateur) : Up next, le menu
+  d'une rangée, Track Info, MENU : le premier SELECT ne faisait rien,
+  le deuxième agissait. De même après Save as Playlist, et dans Now
+  Playing.
+- **Cause** : le menu d'Up next agit à l'appui et arme `sel_long`
+  pour que le relâchement ne fasse rien. Quand la rangée ouvre une
+  vue, c'est la vue qui reçoit ce relâchement, et le verrou restait
+  armé jusqu'à l'appui suivant, qui ne servait qu'à le défaire.
+- **Correction** : le verrou n'est armé que si aucune vue ne s'est
+  ouverte sur l'appui (DECISIONS.md, 39).
+- **Résultat** : scénarios `queue` et `queue-disk` prolongés (le menu,
+  Track Info, MENU, SELECT : Track Info s'ouvre), vus en échec sur
+  l'ancien code ; la ligne du relevé qu'ils jugent est inchangée.
+  Appareil (29/12) : confirmé par l'utilisateur.
+
 ### Décocher une rangée à moitié cochée abîmait la liste d'Add Tracks
 
 - **Portée** : interface. `apps/shell/input.c` (`at_group()`) ;
