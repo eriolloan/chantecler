@@ -315,6 +315,11 @@ chaque point ; les questions ouvertes aussi. Les règles communes à tous les
   *Reste ouvert, devenu le pire : la liste des playlists, 99,5 ms —
   elle lit chaque fichier en entier pour compter ses pistes. Les
   chapitres d'un livre ne sont toujours pas mesurés.*
+  *29/12 : le compte gardé d'une ouverture à l'autre, **59,4 ms** au
+  pire sur quatre ouvertures après un démarrage ; 103,8 ms quand un
+  fichier de 226 Ko a changé et doit être recompté. Ces 59,4 ms ne
+  sont pas décomposés. Le pire appui mesuré de ce trajet redevient
+  l'ouverture d'une grande playlist (92,1 ms).*
 - ~~**Lancer un morceau disque éteint** (23/12) : SELECT sur une piste
   comme premier geste gèle 0,50, 0,53 et 1,08 s. Déduit du code : l'arrêt
   avec son fondu, puis la création de la file, qui écrit sur le disque
@@ -717,6 +722,17 @@ reprise puis Up next) laisse deux choses à instruire :
 3. **L'ouverture** : à chaque démarrage la ligne `open` montre une
    image dessinée en 32 ms, dont 26 de pochette (nœud `cover` 28,9),
    pour un budget de 23. *À instruire.*
+4. **Modifier une grande playlist gèle une seconde** : 1 071 et 981 ms
+   dans l'appui, relevé du 29/12, pendant qu'une piste était retirée
+   puis une autre déplacée dans une playlist de 3 017 pistes (226 Ko ;
+   le fichier a bien perdu une piste dans cette session). Attribué par
+   recoupement, aucune ligne du journal ne nomme `pl_rewrite()`.
+   Déduit du code : la réécriture copie piste par piste, un
+   positionnement, une lecture et une écriture de quelques dizaines
+   d'octets pour chacune (`pl_copy()`), là où l'ouverture lit par
+   blocs de 16 Ko. Pas de mesure d'avant le renommage par-dessus.
+   *À instruire : chiffrer la réécriture au journal, puis copier par
+   étendues contiguës.*
 
 #### Sonde du 29/12 : `playlists`
 

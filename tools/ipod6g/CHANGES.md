@@ -35,11 +35,14 @@ Le champ **Portée** dit à qui la modification profite :
   faute qu'il garde). Simulateur : la liste, ouverte deux fois, au
   pixel près ce qu'elle était. Appareil (29/12) : comptes justes à
   chaque ouverture, après redémarrage, et après une piste retirée ;
-  les cinq comptes sont dans `playlist_counts.dat`. Le relevé ne garde
-  que la plus lente des cinq ouvertures, 103,8 ms : le retour dans la
-  liste après une piste retirée du fichier de 226 Ko, recompté puis
-  la table écrite. **L'ouverture sans rien à recompter n'est pas
-  chiffrée** ; aucune n'a passé 100 ms.
+  les cinq comptes sont dans `playlist_counts.dat`. Un démarrage, la
+  liste ouverte quatre fois sans rien modifier : **59,4 ms** pour la
+  plus lente, au lieu de 99,5 ; aucun gel au relevé. Le journal ne
+  garde que la plus lente : c'est un plafond pour les quatre, la
+  première lisant en plus le fichier des comptes. Quand un fichier a
+  changé, il est recompté et la table écrite dans l'appui : 103,8 ms
+  au retour dans la liste après une piste retirée du fichier de
+  226 Ko.
 
 ### Une tuile qui se retourne divisait à chaque pixel
 - **Portée** : interface. `apps/shell/grid.c`.
