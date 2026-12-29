@@ -637,6 +637,27 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### PLAY maintenu éteint à six secondes, plus à trois
+
+- **Portée** : cœur, iPod 6G seulement.
+  `firmware/target/arm/s5l8702/ipod6g/button-target.h`
+  (`POWEROFF_COUNT`).
+- **Constat** : PLAY maintenu ouvre Now Playing à 0,3 s et éteignait
+  à 3 s. Décidé le 29/12 : l'extinction entre 5 et 10 s, l'appui long
+  de Now Playing inchangé.
+- **Cause** : le cœur éteint à la 41ᵉ répétition du bouton tenu ; les
+  répétitions passent de 160 à 50 ms.
+- **Correction** : 101ᵉ répétition, soit 6 s (0,31 s avant la
+  première, 1,21 s d'accélération, puis 90 × 50 ms). Now Playing
+  s'ouvre toujours à l'appui long, bouton encore tenu : c'est ce qui
+  dit qu'on peut lâcher (décision 52). La coupure forcée du cœur, si
+  la boucle ne répond plus, passe de 20 à 50 s de maintien ; celle du
+  fil d'alimentation, 20 s après la demande, est inchangée.
+- **Résultat** : simulateur, à la main (un scénario ne juge pas une
+  durée) : PLAY tenu 4,5 s, Now Playing ouvert et le simulateur
+  toujours là, ce qui l'éteignait avant ; tenu 7,5 s, il s'éteint.
+  Appareil (29/12) : confirmé par l'utilisateur.
+
 ### PREV et NEXT changent de piste sur tous les écrans
 
 - **Portée** : interface. `apps/shell/input.c` (`handle()`),

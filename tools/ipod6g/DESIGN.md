@@ -30,7 +30,9 @@ est pas encore est au `BACKLOG.md`, « Le guide des touches ».
   lecture en cours, sur n'importe quel écran : pause ou reprise. Rien
   en cours et un élément jouable sélectionné (piste, album, playlist,
   artiste) : il est lancé. Rien en cours, élément non jouable : sans
-  effet. Maintenu deux secondes : extinction.
+  effet. Maintenu : Now Playing s'ouvre dès que l'appui est long, c'est
+  le signe qu'on peut lâcher (depuis Now Playing : Up next) ; tenu six
+  secondes, l'iPod s'éteint.
 - **La molette est le seul contrôle qui change de rôle.** Dans les
   menus et les listes elle fait défiler, jamais le volume. Dans Now
   Playing elle règle le volume ; SELECT fait tourner les sous-modes

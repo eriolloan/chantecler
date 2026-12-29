@@ -70,6 +70,9 @@ void ipod_4g_button_int(void);
 
 
 #define POWEROFF_BUTTON BUTTON_PLAY
-#define POWEROFF_COUNT 40
+/* repeats of a held PLAY before it turns the player off: six seconds,
+   the repeats coming every 50 ms once at speed (40 was three seconds,
+   close behind the long press that opens Now Playing) */
+#define POWEROFF_COUNT 100
 
 #endif /* _BUTTON_TARGET_H_ */

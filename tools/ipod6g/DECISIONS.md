@@ -304,3 +304,11 @@ code that relies on it — say so in the commit.
     (their focus), Time & Date, the Equalizer, the keyboard, a lifted
     row — and Up next's menu holds them off: its rows are about the
     track playing and its place.
+52. **PLAY held opens Now Playing at the first repeat, and turns the
+    player off at six seconds** (`POWEROFF_COUNT`, the core's count of
+    repeats in the iPod 6G's `button-target.h`). Now Playing shows
+    while the button is still down: it is what tells the hand it may
+    let go. Opening it on the release instead, so that the press that
+    turns off would not show it, was tried in words and dropped for
+    that reason. The power-off stays the core's: it also covers the
+    USB and charging screens, and its forced cut if the loop hangs.

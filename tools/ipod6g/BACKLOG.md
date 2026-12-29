@@ -1051,11 +1051,10 @@ depuis le 19/12, la règle disait encore le contraire).
 Le guide est dans DESIGN.md, « Les touches ». PREV et NEXT le suivent
 depuis le 29/12. Le reste, dans l'ordre où il faut le décider :
 
-1. **PLAY maintenu deux secondes éteint.** Aujourd'hui PLAY maintenu
-   ouvre Now Playing, et Up next depuis Now Playing : ce sont les
-   seuls gestes qui y mènent depuis une liste. *À décider d'abord :
-   par quoi on ouvre alors Now Playing et Up next (l'entrée de
-   l'accueil et MENU sur l'accueil existent ; rien pour Up next).*
+1. ~~**PLAY maintenu éteint.**~~ Décidé et fait le 29/12 : PLAY
+   maintenu ouvre toujours Now Playing (Up next depuis Now Playing)
+   dès que l'appui est long, et éteint à six secondes au lieu de
+   trois (décision 52). Appareil (29/12) : confirmé par l'utilisateur.
 2. **PLAY bref, rien en lecture, lance l'élément sélectionné** (piste,
    album, playlist, artiste), et ne fait rien sur un élément qui ne se
    joue pas. Aujourd'hui il reprend la lecture là où elle s'était
