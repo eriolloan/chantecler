@@ -1063,11 +1063,12 @@ et une précisée (46).
 1. **Le défaut vu**, une pochette ajoutée par USB qui n'apparaissait
    qu'au redémarrage : corrigé le 30/12 derrière le scénario
    `usbart`.
-2. **Les défauts lus** : `art_track()` et la base occupée, avec un
-   commit ralenti au simulateur ou sur l'appareil ; `hx_fill_job()`
-   qui se croit fini ; `idx_set()` au plafond, derrière un test hôte
-   de l'index. La garde du premier son (`hero_load()`, déjà au point
-   2 des sondes B) couvre maintenant aussi le remplissage.
+2. **Les défauts lus** : la base occupée prise pour une réponse, le
+   remplissage qui se croyait fini et la garde du premier son (le
+   point 2 des sondes B, pour sa part `art`) : corrigés le 30/12.
+   Reste `idx_set()` au plafond : une réponse « sans pochette » n'a
+   pas de place quand l'index est plein, et il faut choisir où la
+   tenir avant d'écrire le test.
 3. **Les retraits sans filet à écrire** : `pp_gen` et les termes
    morts (`pp_job()`), les commentaires (`art_job()`), `art_what` en
    `static`, les constantes et les drapeaux rendus à leur module

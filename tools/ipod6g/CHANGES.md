@@ -699,6 +699,29 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### Un commit de la base laissait des albums sans pochette jusqu'à l'extinction
+
+- **Portée** : interface. `apps/shell/art.c` (`art_track()`,
+  `hg_resolve()`, `art_load()`, `hero_load()`, `art_check()`,
+  `hgp_job()`, `hx_fill_job()`).
+- **Constat** (sonde A sur `art`, 30/12) : pendant un commit, la base
+  refuse les recherches. Le fil des pochettes prenait ce refus pour
+  « rien trouvé ». Un album affiché sans être encore dans le cache
+  était noté sans pochette jusqu'à l'extinction ; la vérification de
+  la session d'une pochette était consommée sans avoir eu lieu ; la
+  grille de l'accueil vidait ses cases ; et le remplissage plein
+  format traversait tous ses albums sans rien faire, puis se notait
+  terminé.
+- **Correction** : un refus n'est pas une réponse (`db_refused`) :
+  le travail est laissé pour une passe suivante, rien n'est noté.
+- **Résultat** (simulateur, sans cache, avec un refus posé le temps
+  de l'essai par un code retiré depuis) : avant, la liste des albums
+  ouverte pendant le refus restait nue après lui, « 6 without art »,
+  et le remplissage finissait à « album 6 of 6 » avec 1 pochette ;
+  après, les six pochettes arrivent dès que la base répond, « 0
+  without art », 7 pochettes plein format. Appareil (30/12) :
+  confirmé par l'utilisateur, en usage normal.
+
 ### L'ordre des sources d'une pochette ne suit plus un réglage sans écran
 
 - **Portée** : interface. `apps/shell/art.c` (`art_decode()`),

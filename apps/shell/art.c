@@ -383,11 +383,18 @@ static void idx_put(uint32_t key, uint32_t v, uint32_t sig, bool save)
     }
 }
 
+/* the database would not be searched, a commit holding it (minutes, on
+   device): that is no answer, and nothing is concluded from it. Taken
+   for one, every album on screen was noted without a cover until power
+   off, and the filling went through its albums as done. */
+static bool db_refused;
+
 /* a track of the album, into art_path */
 static bool art_track(int32_t seek)
 {
     struct tagcache_search tcs;
-    if (!tagcache_search(&tcs, tag_filename))
+    db_refused = !tagcache_search(&tcs, tag_filename);
+    if (db_refused)
         return false;
     tagcache_search_add_filter(&tcs, tag_album, seek);
     bool ok = tagcache_get_next(&tcs, art_path, sizeof(art_path));
@@ -833,10 +840,13 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     static bool dec_up;
     boost(&dec_up, true);       /* a cover comes in four times sooner */
     art_decoding = true;
+    db_refused = false;
     bool ok = ((path && path[0]) || art_track(seek)) && art_decode(ART_S, art_tmp, how);
     art_decoding = false;
     boost(&dec_up, false);
     unsigned long dt = NOW_US() - t0;
+    if (!ok && db_refused)
+        return false;
     if (!ok)
     {
         ast.none++;
@@ -1050,9 +1060,12 @@ static bool hero_load(const struct artwant *asked, bool decode, bool moving)
     unsigned long t0 = NOW_US();
     boost(&dec_up, true);
     art_decoding = true;
+    db_refused = false;
     bool ok = (w->path[0] || art_track(w->seek)) && art_decode(HERO_S, hero_px, w->how);
     art_decoding = false;
     boost(&dec_up, false);
+    if (!ok && db_refused)
+        return false;
     if (!ok)
     {
         hero_none = w->key;
@@ -1269,7 +1282,12 @@ static bool art_check(const struct artwant *asked)
     if (w->path[0])
         strlcpy(art_path, w->path, sizeof(art_path));
     else if (!art_track(w->seek))
-        return true;        /* the album is gone from the database */
+    {
+        if (!db_refused)
+            return true;    /* the album is gone from the database */
+        aidx[i].v &= ~IDX_CHECKED;      /* not looked at: another pass */
+        return false;
+    }
     static char from[MAX_PATH];
     strlcpy(from, art_path, sizeof(from));
     static bool dec_up;
@@ -1424,7 +1442,8 @@ static uint32_t hg_resolve(int32_t seek)
 {
     static char alb[TAG_MAXLEN], art[TAG_MAXLEN];
     struct tagcache_search tcs;
-    if (!tagcache_search(&tcs, tag_title))
+    db_refused = !tagcache_search(&tcs, tag_title);
+    if (db_refused)
         return 0;
     tagcache_search_add_filter(&tcs, tag_album, seek);
     uint32_t key = 0;
@@ -1469,6 +1488,8 @@ static bool hgp_job(void)
         if (hgp_state[s] != HGP_WANT)
             continue;
         uint32_t key = hg_resolve(hgp_seek[s]);
+        if (db_refused)
+            return false;
         if (!key)
         {
             if (hgp_state[s] == HGP_WANT)   /* the cell may have let go */
@@ -1637,6 +1658,8 @@ static bool hx_fill_job(void)
     for (int looked = 0; hf_i < hf_n && looked < 16; looked++)
     {
         uint32_t key = hg_resolve(hf_seek[hf_i]);
+        if (db_refused)
+            return false;
         if (hx_fill(key, hf_seek[hf_i], art_path, AH_ALBUM))
             return true;
         if (++hf_i == hf_n && !hf_off && hx_done != hf_hash)

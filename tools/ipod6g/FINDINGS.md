@@ -42,10 +42,10 @@ BACKLOG.md, « Sondes B du 29/12 ».
 
 Sonde A du 30/12 sur `art` (deux moitiés par classe, puis
 l'intégration), lue à 471efe7c24 : quatre défauts, deux constats de
-la veille complétés et neuf retraits. Le défaut vu au simulateur
-(l'index des pochettes au retour d'USB) est corrigé et sorti du
-fichier. Le compte rendu et ce qui a été réfuté sont au BACKLOG.md,
-« Sonde A du 30/12 ».
+la veille complétés et neuf retraits. Trois défauts sont corrigés et
+sortis du fichier, avec la garde du premier son de la veille ; reste
+celui du plafond de l'index. Le compte rendu et ce qui a été réfuté
+sont au BACKLOG.md, « Sonde A du 30/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
 constats et celui trouvé en passant dans `pq_play()`, tous traités ou
@@ -179,32 +179,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 
 ## `art`
 
-### `art_track()` — la base occupée est prise pour « pas de pochette », jusqu'à l'extinction
-- **Classe** : défaut
-- **Constat** : une rangée d'album n'a pas de chemin (`load_tags()`
-  n'en donne qu'aux pistes) : `art_load()` demande une piste de
-  l'album à `art_track()`, dont la recherche est refusée tant qu'un
-  commit tient la base (`tagcache_search()` sous `read_lock`, alors
-  que `tc_stat.ready` reste vrai). Le refus tombe dans la branche
-  « rien trouvé », qui note la clé sans pochette en RAM : l'album
-  reste nu jusqu'à l'extinction, `art_get()` ne le redemande plus.
-  Seuls les albums absents du cache sont touchés ; une liste
-  d'albums laissée ouverte pendant un commit en marque jusqu'à 24 et
-  80 autour de la sélection, par les deux boucles d'avance
-  d'`art_job()`. Du même refus : `art_check()` consomme la
-  vérification de la session, et `hgp_job()` répond « sans
-  pochette », la grille vide son sac et reste en aplats jusqu'à la
-  fin du commit. La décision 45 l'écrit comme un fait, pas comme un
-  choix.
-- **Vérifié** : lu. Pas rejoué : le simulateur committe en un
-  instant.
-- **Remède** : un refus de la base n'est pas une réponse, ce que le
-  commentaire d'`art_none` dit déjà d'un fichier illisible.
-- **Risque** : sur un cache jeune, après une installation ou une
-  synchronisation. Filet : l'appareil ; ou le simulateur avec un
-  commit ralenti, comme CHANGES.md en a déjà monté un.
-- **Sondé** : 30/12, `art`
-
 ### `hero_load()` — la pochette plein écran se décode sans attendre le premier son
 - **Classe** : défaut
 - **Constat** : `art_job()` sert la pochette de l'accueil par
@@ -228,26 +202,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 - **Risque** : faible. Filet : l'appareil, la ligne du relevé qui
   nomme le travail du chargeur.
 - **Sondé** : 29/12, `art`
-
-### `hx_fill_job()` — un commit de la base fait passer le remplissage pour terminé
-- **Classe** : défaut
-- **Constat** : la marche des albums a la garde de la base occupée,
-  sa boucle non. Pendant un commit `hg_resolve()` rend zéro,
-  `hx_fill()` passe, et `hf_i` avance de seize albums par passe sans
-  toucher le disque ; au bout, `hx_done` est écrit dans l'en-tête du
-  cache. Après le commit la liste est marchée de nouveau : si son
-  hachage n'a pas changé, le remplissage se croit fini, cette session
-  et les suivantes, jusqu'au prochain changement de la liste des
-  albums.
-- **Vérifié** : lu. Que le hachage reste le même après un commit qui
-  n'ajoute aucun album n'est pas établi. Sur l'appareil le
-  remplissage est fini (relevé du 30/12 : « album 503 of 503 », 500
-  pochettes dans le cache) : sans effet aujourd'hui.
-- **Remède** : la boucle traite un refus de la base comme la marche.
-- **Risque** : silencieux. Les albums non remplis retrouvent la
-  pochette floue deux à quatre secondes à leur premier lancement.
-  Filet : l'appareil, la ligne « full-size covers » du relevé.
-- **Sondé** : 30/12, `art`
 
 ### `idx_set()` — au plafond de l'index, une rangée sans pochette tient le fil en boucle
 - **Classe** : défaut
