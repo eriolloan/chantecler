@@ -275,10 +275,14 @@ static void art_close(void)
 }
 
 /* the index in RAM; a slot past the end of either data file was never
-   completed and is dropped. Another layout starts the cache over. */
+   completed and is dropped. Another layout starts the cache over.
+   Read from nothing each time: back from USB, what the last opening
+   left would keep an album without its cover after the host laid one
+   in its folder, and point into files the host erased. */
 static void art_open(void)
 {
     struct idxhdr h;
+    aidx_n = art_slots = ast.kept = 0;
     mkdir(ART_DIR);
     art_fd_idx = open(ART_IDX, O_RDWR);
     art_fd_big = open(ART_BIG, O_RDWR);

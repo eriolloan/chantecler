@@ -41,10 +41,11 @@ les propriétés des trois concepteurs et ce qui a été réfuté sont au
 BACKLOG.md, « Sondes B du 29/12 ».
 
 Sonde A du 30/12 sur `art` (deux moitiés par classe, puis
-l'intégration), lue à 471efe7c24 : quatre défauts, dont un vu au
-simulateur, deux constats de la veille complétés et neuf retraits. Le
-compte rendu et ce qui a été réfuté sont au BACKLOG.md, « Sonde A du
-30/12 ».
+l'intégration), lue à 471efe7c24 : quatre défauts, deux constats de
+la veille complétés et neuf retraits. Le défaut vu au simulateur
+(l'index des pochettes au retour d'USB) est corrigé et sorti du
+fichier. Le compte rendu et ce qui a été réfuté sont au BACKLOG.md,
+« Sonde A du 30/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
 constats et celui trouvé en passant dans `pq_play()`, tous traités ou
@@ -177,33 +178,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 - **Sondé** : 29/12, `input`
 
 ## `art`
-
-### `art_open()` — au retour d'USB, l'index des pochettes ne repart pas de zéro
-- **Classe** : défaut
-- **Constat** : `show()` rappelle `art_start()` après chaque écran du
-  cœur, donc après chaque branchement. `hx_open()` remet `hx_n` à
-  zéro ; `art_open()` ne remet ni `aidx_n` ni `art_slots`. Trois
-  suites. Un « pas de pochette » d'album n'est tenu qu'en RAM, sans
-  signature : il survit au branchement, et la pochette ajoutée par
-  USB à un album qui n'en avait pas n'apparaît qu'au redémarrage,
-  alors que celle d'une émission, relue du fichier, est revérifiée.
-  Si le cache a été effacé pendant le branchement, la branche qui
-  recrée les fichiers sort avant de toucher la RAM : l'index garde
-  des entrées qui pointent dans des fichiers vides, chaque lecture
-  échoue et `art_store()` aussi, un `lseek()` au-delà de la fin étant
-  refusé (`lseek_internal()`). Et `ast.kept` est recompté : « known
-  from earlier sessions » double à chaque branchement.
-- **Vérifié** : la première suite, vue au simulateur. Un album sans
-  image, ni dans son dossier ni dans ses fichiers ; SELECT, un cran,
-  SELECT (la liste des albums) : rangée nue ; `u`, une image posée
-  dans le dossier, `u`, la même liste : rangée nue ; simulateur
-  relancé : la pochette est là. Les deux autres, lues.
-- **Remède** : l'index et le compte des cases à zéro en tête
-  d'`art_open()`.
-- **Risque** : faible. Filet : le scénario `usb` prolongé de ces
-  touches ; le jeu d'essai n'a pas d'album sans pochette, le scénario
-  apporte le sien.
-- **Sondé** : 30/12, `art`
 
 ### `art_track()` — la base occupée est prise pour « pas de pochette », jusqu'à l'extinction
 - **Classe** : défaut
@@ -494,10 +468,8 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   que d'un fichier de configuration écrit à la main.
 - **Vérifié** : `rg` du réglage dans `apps/shell` : `art_decode()`
   seul ; `reach.py dead` pour les menus du cœur.
-- **Remède** : à décider. Soit l'ordre devient fixe, intégrée puis
-  fichier, et la troisième passe ne sert plus qu'aux émissions ; soit
-  le réglage reste et prend sa ligne dans DECISIONS.md, comme la
-  copie en RAM de la base (décision 31).
+- **Remède** : décidé le 30/12 : l'ordre devient fixe, intégrée puis
+  fichier, et la troisième passe ne sert plus qu'aux émissions.
 - **Risque** : une configuration de l'appareil qui porterait une
   autre valeur changerait de pochettes. Filet : les scénarios à
   pochettes, le jeu d'essai ayant les deux sources.
@@ -526,7 +498,7 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 - **Risque** : nul.
 - **Sondé** : 30/12, `art`
 
-### `art_load()` — six restes du cache
+### `art_load()` — sept restes du cache
 - **Classe** : demi-convention
 - **Constat** : une case de la RAM reçoit ses pixels de deux façons :
   la lecture du cache efface d'abord la clé, le décodage copie sur la
@@ -542,7 +514,11 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   l'ancien album est posée sous le `seek` du nouveau. Dans
   `art_job()`, la demande de l'accueil est jugée une fois et sert
   encore après une lecture manquée qui a attendu le disque.
-- **Vérifié** : lu. Aucun des six n'a d'effet établi.
+  `hero_none` et `hf_failed`, les deux mémoires d'un décodage plein
+  format manqué, passent un branchement USB : une pochette posée par
+  l'hôte resterait floue en plein écran jusqu'à l'extinction, ou
+  jusqu'à ce qu'une autre clé prenne la place.
+- **Vérifié** : lu. Aucun des sept n'a d'effet établi.
 - **Remède** : chacun une ligne.
 - **Risque** : nul.
 - **Sondé** : 29/12 et 30/12, `art`

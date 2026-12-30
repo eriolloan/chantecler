@@ -1,0 +1,31 @@
+# What the host did to the covers while the disk was its own is seen
+# once the disk is back, not at the next start: a picture laid in the
+# folder of an album that had none, and the covers' cache erased.
+# The fixture's albums all have a cover: one loses its own first, the
+# folder's and the tracks' embedded ones, and the simulator starts again
+# on that disk with no cache.
+A="Music/Les Brumes d'Ardel/Avril"
+albums() { c "key return" "delay 700" "key down" "delay 400" "key return" "delay 2500"; sleep 5; }
+simq
+rm -f "$FIX/$A/cover.png"
+perl -0777 -pi -e 's/APIC/XPIC/' "$FIX/$A"/*.mp3
+rm -rf "$FIX/.rockbox/covers"
+boot
+albums
+shot 01-album-without-cover
+c "key u" "delay 2500"
+sleep 4
+cp "$TMPL/$A/cover.png" "$FIX/$A/"
+c "key u" "delay 3500"
+sleep 5
+albums
+shot 02-cover-laid-over-usb
+c "key u" "delay 2500"
+sleep 4
+rm -rf "$FIX/.rockbox/covers"
+c "key u" "delay 3500"
+sleep 5
+albums
+c "key down" "delay 400" "key return" "delay 2500"
+sleep 4
+shot 03-cache-erased-over-usb

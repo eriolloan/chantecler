@@ -1058,15 +1058,11 @@ et neuf retraits dans [FINDINGS.md](FINDINGS.md), deux constats de la
 veille complétés, deux règles découvertes dans DECISIONS.md (58, 59)
 et une précisée (46).
 
-Reproduit au simulateur, sans toucher au code :
-
-- Une pochette ajoutée par USB à un album qui n'en avait pas
-  n'apparaît qu'au redémarrage (`art_open()`).
-
 À faire, chaque point un commit, son filet d'abord :
 
-1. **Le défaut vu** : `art_open()` derrière `usb` prolongé d'un album
-   sans pochette.
+1. **Le défaut vu**, une pochette ajoutée par USB qui n'apparaissait
+   qu'au redémarrage : corrigé le 30/12 derrière le scénario
+   `usbart`.
 2. **Les défauts lus** : `art_track()` et la base occupée, avec un
    commit ralenti au simulateur ou sur l'appareil ; `hx_fill_job()`
    qui se croit fini ; `idx_set()` au plafond, derrière un test hôte
@@ -1083,8 +1079,9 @@ Reproduit au simulateur, sans toucher au code :
    pochette plein écran), puis ce qui passe dessous : `art_get()` et
    `art_known_none()` en `static`, les redites (`hg_resolve()`), les
    paramètres (`slot_victim()`).
-6. **À décider** : l'ordre des sources d'une pochette, fixe ou réglé
-   (`art_decode()`) ; les deux passerelles du 21/12 (`art_check()`),
+6. **L'ordre des sources d'une pochette** (`art_decode()`) : décidé
+   le 30/12, fixe, intégrée puis fichier. À faire.
+7. **À décider** : les deux passerelles du 21/12 (`art_check()`),
    après un relevé qui dise combien d'entrées portent encore
    l'ancienne signature.
 

@@ -38,7 +38,7 @@ simr() {
 }
 
 simq() {
-    pkill -9 -x rockboxui 2>/dev/null
+    pkill -9 -x rockboxui 2>/dev/null || true     # none running: fine
     sleep 0.5
     rm -f "$SIMFIFO"
 }

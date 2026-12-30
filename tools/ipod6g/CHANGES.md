@@ -699,6 +699,33 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### Une pochette ajoutée par USB n'apparaissait qu'au redémarrage
+
+- **Portée** : interface. `apps/shell/art.c` (`art_open()`) ;
+  scénario `usbart` ; `tools/ipod6g/sim.sh` (`simq`).
+- **Constat** (sonde A sur `art`, 30/12) : le cache des pochettes est
+  rouvert à chaque retour d'USB, et son index en RAM n'était pas vidé
+  avant d'être relu. Trois suites. Un album sans pochette le restait
+  jusqu'à l'extinction, même une fois l'image posée dans son dossier
+  par l'hôte : ce « pas de pochette » n'est tenu qu'en RAM. Si
+  l'hôte avait effacé le cache, l'index gardait des entrées pointant
+  dans des fichiers vides : chaque pochette pas encore en RAM
+  manquait pour la session, et aucune ne pouvait plus s'écrire. Et
+  le relevé recomptait « known from earlier sessions » à chaque
+  branchement.
+- **Correction** : l'index, le compte des cases et ce compteur
+  repartent de zéro à chaque ouverture.
+- **Filet** : scénario `usbart`. Un album du jeu d'essai perd ses
+  images, le simulateur repart sans cache ; l'image est rendue
+  pendant un premier branchement, le cache effacé pendant un second.
+  Vu en échec sur l'ancien code : la rangée restait nue, et l'album
+  voisin ouvrait sur l'emblème. `simq` échouait sous `set -e` quand
+  aucun simulateur ne tournait, ce qui arrêtait un scénario qui
+  relance le sien.
+- **Résultat** : les trois captures passent ; relevé du simulateur,
+  « 0 known from earlier sessions » au lieu de 1. Appareil (30/12) :
+  confirmé par l'utilisateur.
+
 ### PREV ou NEXT maintenu sous le menu d'Up next : Now Playing s'affiche aussi
 
 - **Portée** : interface. `apps/shell/input.c` (`peek_open()`,
