@@ -73,7 +73,7 @@ TESTS = HERE / "tests"
 
 # module -> the commit that recorded its probe (`git show` it for the report;
 # the account of the day is that probe's CHANGES.md or BACKLOG.md entry).
-PROBED = {"playlists": "8fcdd040", "input": "527e36c3", "art": "527e36c3",
+PROBED = {"playlists": "8fcdd040", "input": "527e36c3", "art": "5f65d2d6",
           "shell": "527e36c3"}
 
 
