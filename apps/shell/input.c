@@ -1772,9 +1772,10 @@ static void info_to_np(void)
 /* PREV / NEXT held where the bar does not show: Now Playing comes up for
    as long as the key is down, so the wind is not blind, and what was
    there is back as it is let go. Over a list, home or a view it opens;
-   under Up next it is there already, and Up next steps aside. Not with
-   Up next's menu, its lifted row or its Track Info up: stepping aside
-   would drop them, and the wind goes unseen. */
+   under Up next it is there already, and Up next steps aside. With Up
+   next's menu, its lifted row or its Track Info up, stepping aside
+   would drop them: they are left out of the scene instead, as they
+   are, and take no key meanwhile (handle()). */
 static void peek_open(void)
 {
     if (!ui.np_open)
@@ -1782,7 +1783,13 @@ static void peek_open(void)
         np_toggle(true);
         ui.seek_peek = PEEK_NP;
     }
-    else if (ui.q_open && !ui.qm_open && lift.c != &qcol && !ui.view)
+    else if (ui.q_open && (ui.qm_open || lift.c == &qcol || view_over_np()))
+    {
+        scene_capture();
+        ui.seek_peek = PEEK_UNDER;
+        go(ui.view ? TK_VIEW_CLOSE : TK_QUEUE_CLOSE, "peek under");
+    }
+    else if (ui.q_open && !ui.view)
     {
         queue_show(false);
         ui.seek_peek = PEEK_QUEUE;
@@ -1792,11 +1799,15 @@ static void peek_open(void)
 static void peek_close(void)
 {
     int peek = ui.seek_peek;
+    if (peek == PEEK_UNDER)
+        scene_capture();
     ui.seek_peek = PEEK_NONE;
     if (peek == PEEK_NP)
         np_toggle(false);
     else if (peek == PEEK_QUEUE)
         queue_back();
+    else if (peek == PEEK_UNDER)
+        go(ui.view ? TK_VIEW_OPEN : TK_QUEUE_OPEN, "peek back");
 }
 
 /* previous / next in a file of chapters: the chapter's start, or the one
@@ -1895,6 +1906,10 @@ void handle(long b)
     bool np = ui.np_open;
 
     if (kb_swallow(base, rel, rep))
+        return;
+    /* what a held PREV / NEXT left out of the scene is not there to
+       take a key */
+    if (ui.seek_peek == PEEK_UNDER && base != BUTTON_LEFT && base != BUTTON_RIGHT)
         return;
     /* a lifted row and the keyboard each take every button: neither is
        reached while the other is up, their order here is free */

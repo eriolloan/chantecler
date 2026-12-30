@@ -358,5 +358,7 @@ code that relies on it — say so in the commit.
     kept. 51's other exceptions are gone: Time & Date (SELECT walks
     its fields), Up next's menu, its lifted row and the Track Info
     opened from it, the restart prompt (the wheel picks). Held under
-    those three of Up next, the wind is not shown: stepping Up next
-    aside would drop the menu or the row (`peek_open()`).
+    those three of Up next, Now Playing shows as anywhere (asked on
+    30/12): stepping Up next aside would drop the menu or the row,
+    so they are left out of the scene, untouched, while the key is
+    down (`PEEK_UNDER`, `peek_open()`).

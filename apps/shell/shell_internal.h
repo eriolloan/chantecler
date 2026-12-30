@@ -368,8 +368,10 @@ struct shell_ui {
     bool seek_on;
     int seek_hold;      /* -1 / 1 while PREV / NEXT is held */
     /* what a held PREV / NEXT did to show the bar, and undoes as it is
-       let go: Now Playing opened, or Up next set aside */
-    enum { PEEK_NONE, PEEK_NP, PEEK_QUEUE } seek_peek;
+       let go: Now Playing opened, Up next set aside, or Up next and
+       what is up on it (its menu, a lifted row, a track's info) left
+       out of the scene, untouched */
+    enum { PEEK_NONE, PEEK_NP, PEEK_QUEUE, PEEK_UNDER } seek_peek;
     unsigned long seek_wind_t0, seek_wind_at;   /* held since, last moved */
     long seek_ms;
     unsigned long seek_t0;

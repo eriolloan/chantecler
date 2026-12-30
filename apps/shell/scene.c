@@ -256,7 +256,8 @@ static int scene_build(struct node *out)
 
     /* the keyboard is a screen over anything, Now Playing too; so is a
        track's info opened from Up next */
-    if (view_over_np())
+    bool under = ui.seek_peek == PEEK_UNDER;    /* Now Playing, bare */
+    if (view_over_np() && !under)
     {
         /* keyed by the view: a view replacing another (the quick
            screen's Equalizer over Track Info) must not pair with it */
@@ -381,7 +382,7 @@ static int scene_build(struct node *out)
             p->band.rely = rely[i];
         }
     }
-    if (ui.q_open)
+    if (ui.q_open && !under)
     {
         p = nd(out, &n, NID(ND_QUEUE, 0), true);
         p->rect.x = 0;

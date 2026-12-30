@@ -699,6 +699,26 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### PREV ou NEXT maintenu sous le menu d'Up next : Now Playing s'affiche aussi
+
+- **Portée** : interface. `apps/shell/input.c` (`peek_open()`,
+  `peek_close()`, `handle()`), `apps/shell/scene.c`
+  (`scene_build()`), `apps/shell/shell_internal.h` (`PEEK_UNDER`) ;
+  scénario `wind`.
+- **Constat** : sous le menu d'une rangée d'Up next, sa rangée
+  soulevée et le Track Info ouvert de ce menu, l'appui maintenu
+  avançait dans la piste sans rien montrer.
+- **Demande** (30/12) : le même effet que partout, Now Playing le
+  temps de l'appui.
+- **Correction** : Up next et ce qu'il porte sortent de la scène le
+  temps de l'appui, sans que leur état change, et y reviennent au
+  relâchement : le menu sur sa rangée, la rangée soulevée, Track
+  Info. Tant qu'ils sont hors de la scène, ils ne reçoivent aucune
+  touche.
+- **Résultat** : scénario `wind` prolongé (menu, puis Track Info),
+  vu en échec sur l'ancien code. Appareil (30/12) : confirmé par
+  l'utilisateur, la rangée soulevée comprise.
+
 ### PREV et NEXT à la lecture sous Time & Date et sous Up next
 
 - **Portée** : interface. `apps/shell/input.c` (`handle()`,

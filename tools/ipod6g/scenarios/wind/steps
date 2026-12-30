@@ -21,3 +21,15 @@ c "down Left" "delay 1500"
 shot 03-up-next-aside 180x92+136+20
 c "up Left" "delay 1500"
 shot 04-up-next-back
+# With the row's menu up, then the Track Info opened from it: Now Playing
+# shows all the same, and the menu, then the info, are back as they were.
+hold return 0.9
+c "delay 700" "down Right" "delay 1500"
+shot 05-menu-aside 180x92+136+20
+c "up Right" "delay 1500"
+shot 06-menu-back
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 500" "key return" "delay 1000"
+c "down Left" "delay 1500"
+shot 07-info-aside 180x92+136+20
+c "up Left" "delay 1500"
+shot 08-info-back

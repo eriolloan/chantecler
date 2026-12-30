@@ -20,10 +20,10 @@ so many others.
 | `shell.c` | The kernel, and what the interface's files share | 2042 | 45 + 25 | 25 | 22 | yes |
 | `widgets.c` | The interface's drawing kit, shared by its screens | 1458 | 57 + 21 | 19 | 0 | no |
 | `loaders.c` | Where a column's rows come from, and the walks the panels share | 1064 | 34 + 6 | 14 | 6 | yes |
-| `scene.c` | The scene graph and the frame | 1297 | 8 + 6 | 14 | 14 | yes |
+| `scene.c` | The scene graph and the frame | 1298 | 8 + 6 | 14 | 14 | yes |
 | `art.c` | The covers and the thread that loads them | 2191 | 20 + 32 | 13 | 9 | yes |
 | `npdraw.c` | Now Playing, Up next over it, and the quick screen | 516 | 15 + 0 | 13 | 11 | yes |
-| `input.c` | What a button does | 2193 | 12 + 0 | 11 | 28 | yes |
+| `input.c` | What a button does | 2208 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
 | `chrome.c` | The status bar, the title and header, the database's bar in it, and the toasts | 268 | 18 + 0 | 10 | 7 | yes |
 | `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1683 | 46 + 5 | 9 | 8 | yes |
@@ -122,15 +122,15 @@ and where the sources define it.
 | `disk_for_user()` | `apps/shell/drive.c:73` | ARCHITECTURE |
 | `disk_up()` | `apps/shell/drive.c:61` | ARCHITECTURE, FINDINGS |
 | `draw_column()` | `apps/shell/rows.c:732` | ARCHITECTURE |
-| `draw_frame()` | `apps/shell/scene.c:1222` | ARCHITECTURE |
+| `draw_frame()` | `apps/shell/scene.c:1223` | ARCHITECTURE |
 | `ep_marks_step()` | `apps/shell/marks.c:99` | ARCHITECTURE |
 | `ep_set()` | `apps/shell/shows.c:57` | FINDINGS |
 | `ep_toggle()` | `apps/shell/shows.c:69` | FINDINGS |
 | `fill()` | `apps/shell/widgets.c:280` | ARCHITECTURE |
 | `fw_begin()` | `apps/shell/loaders.c:254` | FINDINGS |
 | `go()` | `apps/shell/scene.c:102` | ARCHITECTURE |
-| `handle()` | `apps/shell/input.c:1886` | ARCHITECTURE, DECISIONS, FINDINGS |
-| `handle_event()` | `apps/shell/input.c:1849` | ARCHITECTURE, FINDINGS |
+| `handle()` | `apps/shell/input.c:1897` | ARCHITECTURE, DECISIONS, FINDINGS |
+| `handle_event()` | `apps/shell/input.c:1860` | ARCHITECTURE, FINDINGS |
 | `header_for()` | `apps/shell/shell.c:720` | ARCHITECTURE |
 | `hero_load()` | `apps/shell/art.c:1016` | FINDINGS |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
@@ -154,7 +154,7 @@ and where the sources define it.
 | `menu_confirm()` | `apps/shell/input.c:393` | FINDINGS |
 | `menu_enqueue()` | `apps/shell/input.c:682` | FINDINGS |
 | `np_resume_open()` | `apps/shell/input.c:1470` | FINDINGS |
-| `np_select()` | `apps/shell/input.c:1829` | FINDINGS |
+| `np_select()` | `apps/shell/input.c:1840` | FINDINGS |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
 | `panel_select()` | `apps/shell/input.c:1251` | FINDINGS |
 | `pend_watch()` | `apps/shell/launch.c:207` | ARCHITECTURE |
@@ -177,7 +177,7 @@ and where the sources define it.
 | `resume_find()` | `apps/shell/launch.c:390` | ARCHITECTURE, FINDINGS |
 | `root_menu()` | `apps/root_menu.c:966` | ARCHITECTURE |
 | `run()` | `apps/shell/shell.c:1452` | ARCHITECTURE, DECISIONS, FINDINGS |
-| `scene_capture()` | `apps/shell/scene.c:820` | ARCHITECTURE |
+| `scene_capture()` | `apps/shell/scene.c:821` | ARCHITECTURE |
 | `screen_helper_setfont()` | `apps/screen_access.c:58` | AGENTS |
 | `seek_cancel()` | `apps/shell/scene.c:93` | FINDINGS |
 | `session_end()` | `apps/shell/stats.c:537` | ARCHITECTURE |
