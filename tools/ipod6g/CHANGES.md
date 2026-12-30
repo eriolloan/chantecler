@@ -699,6 +699,83 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### Un décodage plein format manqué n'a plus qu'une mémoire
+
+- **Portée** : interface. `apps/shell/art.c`.
+- **Constat** (sonde A sur `art`, 30/12, lu) : deux mémoires gardaient
+  le même fait sans se lire. `hero_none`, une clé, pour la pochette
+  de l'accueil ; `hf_failed`, huit clés, pour le remplissage du cache
+  plein format. Une pochette que l'un n'avait pas pu décoder était
+  décodée encore par l'autre, et aucune des deux n'était vidée au
+  retour d'USB : une image remplacée par l'hôte serait restée floue
+  en plein écran jusqu'à l'extinction.
+- **Correction** (choix de l'utilisateur, 31/12, décision 60) :
+  `hx_bad`, huit clés, écrite et lue par les deux (`hx_failed()`).
+  Elle est vidée quand le cache plein format rouvre (`hx_open()` : au
+  démarrage et au retour d'USB) et perd la clé dont la source est vue
+  changée (`art_forget()`).
+- **Ce qui change** : un décodage manqué par un chemin n'est plus
+  retenté par l'autre dans la session ; l'accueil retient huit clés
+  au lieu d'une ; tout est retenté une fois après un branchement.
+- **Résultat** : pas de scénario permanent, il faudrait une image qui
+  se décode à 140 px et pas en plein format. Preuve au simulateur par
+  un code temporaire, retiré : le décodage plein format d'un album
+  forcé à l'échec et compté au relevé, l'album laissé au remplissage,
+  puis une de ses pistes lancée, puis un branchement USB avec
+  l'accueil sur sa pochette. Ancien code : deux échecs avant le
+  branchement, deux après. Nouveau : un avant, deux après. La clé
+  retirée sur une source changée est lue, pas vue. Appareil (31/12) :
+  confirmé par l'utilisateur.
+
+### La grille de l'accueil d'une session à l'autre a son scénario
+
+- **Portée** : interface et outils. `apps/shell/art.c`
+  (`hg_boot_job()`, `hg_save_job()`) ;
+  `tools/ipod6g/scenarios/gridfile/` (nouveau), `scenarios.sh`.
+- **Scénario** : `gridfile`, sans capture : la grille est un tirage
+  qui dérive. Sans fichier au départ, le relevé doit dire zéro tuile
+  lue et une sauvegarde d'au moins douze tuiles, 45 s après le
+  premier dessin de la grille. Le fichier, lu depuis l'hôte, doit
+  avoir l'en-tête et la taille de ce compte, et des tuiles qui sont
+  des pochettes du jeu d'essai : des rangées d'une seule couleur, une
+  bande plus sombre. Au démarrage suivant, le relevé doit dire autant
+  de tuiles lues. Vu en échec deux fois : une lecture arrêtée à trois
+  tuiles, une écriture décalée d'un pixel.
+- **Retrait** (sonde A sur `art`, 30/12), sous ce scénario passé sur
+  l'ancien code : `hg_boot_job()` était deux travaux derrière un
+  drapeau testé une fois dehors et une fois dedans. La lecture garde
+  le nom, l'écriture est `hg_save_job()`.
+- **Outils** : `scenarios.sh` accepte un scénario sans capture, jugé
+  par son seul relevé.
+- **Résultat** : `gridfile` passe après le retrait. Appareil (31/12) :
+  confirmé par l'utilisateur.
+
+### Un dossier sans étiquette d'album a son scénario, et une seule clé écrite
+
+- **Portée** : interface et outils. `apps/shell/art.c`
+  (`hg_resolve()`) ; `tools/ipod6g/scenarios/untagged/` (nouveau),
+  `scenarios.sh` (`dbwait`, `journal`).
+- **Scénario** : `untagged`. Un album du jeu d'essai est copié dans
+  un dossier à lui, l'étiquette d'album et l'image intégrée de ses
+  pistes barrées, une pochette d'une autre couleur posée dans le
+  dossier ; la bibliothèque est indexée de nouveau, sans cache des
+  pochettes. Une piste lancée, Now Playing montre la pochette du
+  dossier (une capture). Le relevé doit compter huit pochettes à
+  l'index une fois le remplissage passé par les sept albums : le
+  dossier n'a qu'une clé, que la demande vienne de la piste
+  (`track_key()`) ou de l'album `<Untagged>` de la base
+  (`hg_resolve()`, pour la grille et le remplissage). Vu en échec sur
+  une constante faussée dans `hg_resolve()` : neuf.
+- **Retrait** (sonde A sur `art`, 30/12), sous ce scénario béni sur
+  l'ancien code : `hg_resolve()` récrivait la clé du dossier en neuf
+  lignes ; elle appelle `dir_key()`, comme `track_key()`.
+- **Outils** : `journal` juge plusieurs lignes du relevé en un seul
+  branchement ; `dbwait` attend la fin d'une indexation, pour un
+  scénario qui change la bibliothèque.
+- **Résultat** : `untagged` passe sans nouvelle référence après le
+  retrait. Appareil (31/12) : confirmé
+  par l'utilisateur.
+
 ### L'accueil a son scénario, et les pochettes une seule porte
 
 - **Portée** : interface et outils. `apps/shell/art.c`, `art.h`,

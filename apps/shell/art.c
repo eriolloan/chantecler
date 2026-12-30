@@ -119,7 +119,6 @@ static struct {
 static uint32_t art_pin;
 static struct artwant want_hero;
 static bool hero_wanted;
-static uint32_t hero_none;              /* the last key that had no cover */
 static char *art_scratch;
 static struct artslot thumbs[THUMB_SLOTS], bigs[BIG_SLOTS];
 static unsigned long art_frame = 16;    /* frames drawn, for the LRU */
@@ -863,6 +862,20 @@ unsigned long ui_move_us;
 unsigned long ui_input_us;       /* the last press or wheel notch */
 static bool art_deferred;
 
+/* keys whose full-size decode failed, home's or the filling's: neither
+   tries one again before its source is seen changed or the disk comes
+   back from a host. The cache's 140 px cover serves meanwhile. */
+static uint32_t hx_bad[8];
+static int hx_nbad;
+
+static bool hx_failed(uint32_t key)
+{
+    for (int i = 0; i < (int)ARRAYLEN(hx_bad); i++)
+        if (hx_bad[i] == key)
+            return true;
+    return false;
+}
+
 /* the full-size cache's index in RAM. Its files are opened for each read
    and write: the core's open files are few, and playback's come first. */
 static void hx_open(void)
@@ -871,6 +884,7 @@ static void hx_open(void)
     int bytes = HERO_PX * sizeof(fb_data);
     hx_n = 0;
     hx_done = 0;
+    memset(hx_bad, 0, sizeof(hx_bad));
     int fd = open(ART_HIDX, O_RDONLY);
     if (fd >= 0)
     {
@@ -1034,7 +1048,7 @@ static bool hero_load(const struct artwant *asked, bool decode, bool moving)
         return false;
     if (!ok)
     {
-        hero_none = w->key;
+        hx_bad[hx_nbad++ % ARRAYLEN(hx_bad)] = w->key;
         return true;
     }
     hst.dec++;
@@ -1172,8 +1186,9 @@ static void art_forget(uint32_t key)
             bigs[i].key = 0;
     if (hero.key == key)
         hero.key = 0;
-    if (hero_none == key)
-        hero_none = 0;
+    for (int i = 0; i < (int)ARRAYLEN(hx_bad); i++)
+        if (hx_bad[i] == key)
+            hx_bad[i] = 0;
     hx_drop(key);
     for (int i = 0; i < SCALED_N; i++)
         if (scaled[i].key == key)
@@ -1503,19 +1518,14 @@ static int hf_n, hf_i, hf_gen;
 static bool hf_walked, hf_off;
 static uint32_t hf_hash;
 static long hf_retry;
-static uint32_t hf_failed[8];   /* keys that gave nothing this session */
-static int hf_nfail;
 static int hf_filled;           /* covers added by the filling, for the log */
 
 /* key's cover into the full-size cache; its 140 px one first when the
    covers' cache has none. False when there is nothing to do for it. */
 static bool hx_fill(uint32_t key, const char *path, int how)
 {
-    if (!key || art_known_none(key))
+    if (!key || art_known_none(key) || hx_failed(key))
         return false;
-    for (int i = 0; i < (int)ARRAYLEN(hf_failed); i++)
-        if (hf_failed[i] == key)
-            return false;
     /* not into a full index: it would be decoded at every pass */
     if (idx_find(key) < 0 && aidx_n < IDX_MAX)
         return art_load(key, -1, path, how, false);
@@ -1544,7 +1554,7 @@ static bool hx_fill(uint32_t key, const char *path, int how)
             hf_off = true;
     }
     else
-        hf_failed[hf_nfail++ % ARRAYLEN(hf_failed)] = key;
+        hx_bad[hx_nbad++ % ARRAYLEN(hx_bad)] = key;
     return true;
 }
 
@@ -1640,8 +1650,8 @@ static bool art_job(void)
         return true;
     /* home's full-size cover: straight from its file when it is there,
        decoded only once the cache's cover is up */
-    bool hw = hero_wanted && want_hero.key != hero.key && want_hero.key != hero_none
-              && !art_known_none(want_hero.key);
+    bool hw = hero_wanted && want_hero.key != hero.key
+              && !hx_failed(want_hero.key) && !art_known_none(want_hero.key);
     art_what = "a full-size cover read";
     if (hw && hero_load(&want_hero, false, false))
         return true;
@@ -1690,7 +1700,7 @@ static bool art_job(void)
         /* its own copy: the UI sets the next track's during the disk's
            waits, and the load must end on the key it began with */
         struct artwant w = hero_pre;
-        if (w.key == hero_none || art_known_none(w.key))
+        if (hx_failed(w.key) || art_known_none(w.key))
         {
             /* an episode without a cover: its show's, as home draws it */
             if (hero_pre_show)

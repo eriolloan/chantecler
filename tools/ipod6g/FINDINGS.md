@@ -182,26 +182,19 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 
 ## `art`
 
-### `hg_resolve()` — trois redites à l'intérieur du module
+### `hgp_job()` — deux redites à l'intérieur du module
 - **Classe** : demi-convention
-- **Constat** : `hg_resolve()` récrit en neuf lignes la clé du
-  dossier, que `track_key()` prend à `dir_key()` depuis le 29/12. Le
-  cache de 140 px se lit à deux endroits, `art_load()` et
-  `hgp_job()`, le second sans la priorité, le compte ni l'échec noté
-  du premier. `hg_boot_job()` est deux travaux derrière un drapeau
-  testé une fois dehors et une fois dedans, et sa moitié qui écrit
-  refait `pp_job()` dans un autre ordre. À part : `hero_none` et
-  `hf_failed` gardent le même fait, un décodage plein format manqué,
-  sans se lire l'un l'autre.
+- **Constat** : le cache de 140 px se lit à deux endroits,
+  `art_load()` et `hgp_job()`, le second sans la priorité, le compte
+  ni l'échec noté du premier. `hg_save_job()` refait `pp_job()` dans
+  un autre ordre.
 - **Vérifié** : lu ; `rg` de chaque motif.
-- **Remède** : `dir_key()` dans `hg_resolve()` ; `hg_boot_job()` en
-  ses deux moitiés. Les deux mémoires d'échec ne fusionnent pas sans
-  changer quand un décodage est retenté : à décider avec ce constat
-  sous les yeux.
-- **Risque** : faible, sans filet : la grille tire ses tuiles au
-  hasard et aucun scénario ne peut la capturer, et le jeu d'essai n'a
-  pas d'album sans étiquette. Le filet d'abord : un album sans
-  étiquette dans le jeu d'essai pour la clé du dossier.
+- **Remède** : une seule lecture du cache ; une seule écriture d'un
+  fichier entier du dossier des pochettes.
+- **Risque** : faible. Filet : `gridfile` pour l'écriture de la
+  grille ; celle des panneaux n'en a pas. La tuile lue par
+  `hgp_job()` non plus : la grille ne se capture pas et le relevé ne
+  compte pas ces lectures.
 - **Sondé** : 30/12, `art`
 
 ### `art_check()` — un tampon de 260 octets pour refaire la même recherche
@@ -235,7 +228,7 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   premier relevé après le retrait.
 - **Sondé** : 30/12, `art`
 
-### `art_load()` — sept restes du cache
+### `art_load()` — six restes du cache
 - **Classe** : demi-convention
 - **Constat** : une case de la RAM reçoit ses pixels de deux façons :
   la lecture du cache efface d'abord la clé, le décodage copie sur la
@@ -251,11 +244,7 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   l'ancien album est posée sous le `seek` du nouveau. Dans
   `art_job()`, la demande de l'accueil est jugée une fois et sert
   encore après une lecture manquée qui a attendu le disque.
-  `hero_none` et `hf_failed`, les deux mémoires d'un décodage plein
-  format manqué, passent un branchement USB : une pochette posée par
-  l'hôte resterait floue en plein écran jusqu'à l'extinction, ou
-  jusqu'à ce qu'une autre clé prenne la place.
-- **Vérifié** : lu. Aucun des sept n'a d'effet établi.
+- **Vérifié** : lu. Aucun des six n'a d'effet établi.
 - **Remède** : chacun une ligne.
 - **Risque** : nul.
 - **Sondé** : 29/12 et 30/12, `art`

@@ -1081,8 +1081,11 @@ et une précisée (46).
    panneaux et la pochette plein écran ; la grille tire ses tuiles au
    hasard, aucune capture ne la tient). Passés dessous : `art_get()`
    et `art_known_none()` en `static`, les paramètres, quatre redites.
-   Restent sans filet la clé du dossier dans `hg_resolve()` et les
-   deux moitiés de `hg_boot_job()`.
+   La clé du dossier dans `hg_resolve()` et les deux moitiés de
+   `hg_boot_job()` : faites le 31/12, sous les scénarios `untagged`
+   et `gridfile`, jugés par le relevé. Les deux mémoires d'un
+   décodage plein format manqué : fusionnées le 31/12 (choix de
+   l'utilisateur, décision 60), prouvées par un code temporaire.
 6. **L'ordre des sources d'une pochette** (`art_decode()`) : fixe,
    intégrée puis fichier, décidé et fait le 30/12.
 7. **À décider** : les deux passerelles du 21/12 (`art_check()`),

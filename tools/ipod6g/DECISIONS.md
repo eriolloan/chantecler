@@ -293,6 +293,15 @@ code that relies on it — say so in the commit.
     the grid takes its tile from the decode, and the filling leaves
     the 140 px covers alone. On device, 30/12: 546 keys, 500
     full-size covers for 503 albums.
+60. **A full-size decode that failed is not tried again in the
+    session, whoever asked.** One memory of eight keys (`hx_bad`,
+    `hx_failed()`) for home's cover and for the filling; the 140 px
+    cover serves meanwhile, scaled up. It is emptied when the disk
+    comes back from a host (`hx_open()`), and a key leaves it when
+    its source is seen changed (`art_forget()`). Chosen by the user
+    on 31/12 over two memories that did not read each other, one key
+    for home and eight for the filling, neither emptied after USB.
+    Past eight failures the oldest is tried again.
 
 ## The kernel
 
