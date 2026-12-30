@@ -72,19 +72,14 @@ enum { AH_ALBUM, AH_SHOW, AH_EPISODE };
    scaled up to the panel. */
 #define ART_SCRATCH (640 * 1024)
 
-/* the key answered "no cover" in an earlier session */
-bool art_known_none(uint32_t key);
-
-/* a cover, from RAM or the cache: NULL while it is being made. fade is
-   filled with 0..256, none with whether the key is known to have none */
-const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int how,
-                       bool big, int *fade, bool *none);
-/* the same, into a struct cover: the stack's two, the fade and the size */
+/* a cover, from RAM or the cache: px NULL while it is being made, fade
+   0..256, none whether the key is known to have none; ukey: the show's
+   under an episode's, 0 for none */
 void cover_get(uint32_t key, uint32_t ukey, int32_t seek, const char *path, int how,
                bool big, struct cover *c);
 /* the full-screen one home's panel shows */
-const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int how,
-                        int *fade);
+const fb_data *hero_get(uint32_t key, uint32_t ukey, int32_t seek, const char *path,
+                        int how, int *fade);
 /* a cover is still fading in: the frame after this one still moves */
 bool art_fading(void);
 /* the playing track's (NULL: none) cover, read ahead of home being asked

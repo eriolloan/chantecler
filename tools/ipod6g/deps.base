@@ -238,9 +238,7 @@ export art art_carve
 export art art_exit
 export art art_fading
 export art art_frame_begin
-export art art_get
 export art art_idle
-export art art_known_none
 export art art_log
 export art art_poke
 export art art_quit

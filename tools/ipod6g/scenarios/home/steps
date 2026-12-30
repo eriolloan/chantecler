@@ -1,0 +1,19 @@
+# Home's panels and its full-screen cover: the Podcasts panel with a
+# show's cover, the empty Audiobooks panel, then, a track paused, the
+# playing track's cover behind the Now Playing row. The Music grid is a
+# random drift: it is not captured.
+sleep 6
+c "key down" "delay 1500"; sleep 2
+shot 01-podcasts
+c "key down" "delay 1500"; sleep 2
+shot 02-audiobooks
+c "key up" "delay 400" "key up" "delay 400"
+c "key return" "delay 500" "key return" "delay 500"
+c "key down" "delay 300" "key return" "delay 600" "key return" "delay 600"
+c "key return" "delay 400" "key space" "delay 500"
+c "key Escape" "delay 700" "key Escape" "delay 700" "key Escape" "delay 700" "key Escape" "delay 700" "key Escape" "delay 1500"
+sleep 5
+c "key up" "delay 2500"; sleep 4
+shot 03-now-playing
+c "key down" "delay 400" "key down" "delay 1500"; sleep 3
+shot 04-podcasts-paused

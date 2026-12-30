@@ -44,9 +44,10 @@ Sonde A du 30/12 sur `art` (deux moitiés par classe, puis
 l'intégration), lue à 471efe7c24 : quatre défauts, deux constats de
 la veille complétés et neuf retraits. Les quatre défauts sont
 corrigés et sortis du fichier, avec la garde du premier son de la
-veille ; quatre retraits aussi (les clés dans `loaders.c`, les
-symboles rendus à leur module, les commentaires, les gardes mortes
-sauf une). Le compte rendu et ce qui
+veille ; six retraits aussi (les clés dans `loaders.c`, les symboles
+rendus à leur module, les commentaires, les gardes mortes sauf une,
+les deux exports, les paramètres, quatre redites sur sept). Le
+compte rendu et ce qui
 a été réfuté sont au BACKLOG.md, « Sonde A du 30/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
@@ -181,73 +182,26 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 
 ## `art`
 
-### `art_get()` — deux exports qui n'ont pas à en être
-- **Classe** : demi-convention
-- **Constat** : `scene.c` et `rows.c` demandent une pochette par
-  `cover_get()` ; `home.c` seul appelle `art_get()`, deux fois, avec
-  les arguments que `cover_get()` passe quand il n'y a pas de seconde
-  clé. Le repli « l'épisode sans pochette montre celle de son
-  émission » est fait par le module pour 140 et 32 px, et par
-  l'appelant pour le plein écran : `node_hero()` teste
-  `art_known_none()`, exportée pour ce seul test.
-- **Vérifié** : `rg` des deux noms hors d'`art.c` ; `deps.py why`
-  pour `home` et `scene` envers `art`.
-- **Remède** : `home.c` par `cover_get()` ; `hero_get()` prend la
-  seconde clé, comme `cover_get()`. Deux exports deviennent `static`.
-- **Risque** : nul à la lecture pour `art_get()`, faible pour
-  `hero_get()`. Sans filet : aucun scénario ne montre les
-  panneaux de l'accueil ni sa pochette plein écran. Le scénario
-  d'abord.
-- **Sondé** : 30/12, `art`
-
-### `slot_victim()` — quatre paramètres pour un bit
-- **Classe** : généralité qui ne sert pas
-- **Constat** : `slot_victim()`, `slot_of()` et `art_missing()`
-  prennent un tableau de cases, sa taille, et pour la première les
-  demandes à garder et leur nombre. Leurs onze appels n'ont que deux
-  jeux de valeurs, celui des pochettes et celui des vignettes, et
-  `slot_victim()` retrouve le bit perdu en comparant le tableau à
-  `bigs`. `art_load()` et `art_get()`, elles, prennent ce bit et le
-  redéploient. `hx_fill()` reçoit un `seek` qui n'est jamais lu : ses
-  quatre appels donnent un chemin. `idx_put()` reçoit dans
-  `art_check()` une condition qu'elle teste déjà.
-- **Vérifié** : `rg` des appels ; lu.
-- **Remède** : les trois prennent le bit ; `hx_fill()` perd son
-  `seek`.
-- **Risque** : nul. Filet : `launch`, `playlists`, `queue` ;
-  l'éviction elle-même n'a de filet que l'appareil.
-- **Sondé** : 30/12, `art`
-
-### `hg_resolve()` — sept redites à l'intérieur du module
+### `hg_resolve()` — trois redites à l'intérieur du module
 - **Classe** : demi-convention
 - **Constat** : `hg_resolve()` récrit en neuf lignes la clé du
-  dossier, que `track_key()` prend à `dir_key()` depuis le 29/12.
-  L'encadrement d'un décodage (l'accélération, puis `art_decoding`)
-  est écrit quatre fois, avec quatre variables `dec_up` pour un fil
-  qui ne fait qu'un travail à la fois : `art_load()`, `hero_load()`,
-  `art_check()`, `hx_fill()`. `art_get()` pose sa demande trois fois,
-  mot pour mot, cinq lignes chacune. `idx_set()` refait une recherche
-  dichotomique après celle d'`idx_find()`, quand la seconde donne les
-  deux réponses. Le cache de 140 px se lit à deux endroits,
-  `art_load()` et `hgp_job()`, le second sans la priorité, le compte
-  ni l'échec noté du premier. `hg_boot_job()` est deux travaux
-  derrière un drapeau testé une fois dehors et une fois dedans, et sa
-  moitié qui écrit refait `pp_job()` dans un autre ordre. Les deux
-  retenues de la décision 45 s'écrivent en ligne trois fois chacune,
-  avec deux unités (`T_ART_HOLD` en ms, `HX_IDLE` en µs). À part :
-  `hero_none` et `hf_failed` gardent le même fait, un décodage plein
-  format manqué, sans se lire l'un l'autre.
+  dossier, que `track_key()` prend à `dir_key()` depuis le 29/12. Le
+  cache de 140 px se lit à deux endroits, `art_load()` et
+  `hgp_job()`, le second sans la priorité, le compte ni l'échec noté
+  du premier. `hg_boot_job()` est deux travaux derrière un drapeau
+  testé une fois dehors et une fois dedans, et sa moitié qui écrit
+  refait `pp_job()` dans un autre ordre. À part : `hero_none` et
+  `hf_failed` gardent le même fait, un décodage plein format manqué,
+  sans se lire l'un l'autre.
 - **Vérifié** : lu ; `rg` de chaque motif.
-- **Remède** : `dir_key()` dans `hg_resolve()` ; une fonction pour
-  l'encadrement, les points d'appel où ils sont ; une pour la demande
-  posée ; une borne basse sous `idx_find()` ; `hg_boot_job()` en ses
-  deux moitiés ; deux prédicats pour les retenues. Les deux mémoires
-  d'échec ne fusionnent pas sans changer quand un décodage est
-  retenté : à décider avec ce constat sous les yeux.
-- **Risque** : faible. La grille et l'accueil n'ont pas de scénario,
-  et le jeu d'essai n'a pas d'album sans étiquette. Une borne décalée
-  dans l'index fait disparaître toutes les pochettes, ce que `launch`
-  et `playlists` voient.
+- **Remède** : `dir_key()` dans `hg_resolve()` ; `hg_boot_job()` en
+  ses deux moitiés. Les deux mémoires d'échec ne fusionnent pas sans
+  changer quand un décodage est retenté : à décider avec ce constat
+  sous les yeux.
+- **Risque** : faible, sans filet : la grille tire ses tuiles au
+  hasard et aucun scénario ne peut la capturer, et le jeu d'essai n'a
+  pas d'album sans étiquette. Le filet d'abord : un album sans
+  étiquette dans le jeu d'essai pour la clé du dossier.
 - **Sondé** : 30/12, `art`
 
 ### `art_check()` — un tampon de 260 octets pour refaire la même recherche

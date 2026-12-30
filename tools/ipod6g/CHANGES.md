@@ -699,6 +699,34 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### L'accueil a son scénario, et les pochettes une seule porte
+
+- **Portée** : interface et outils. `apps/shell/art.c`, `art.h`,
+  `home.c`, `scene.c` ; `tools/ipod6g/scenarios/home/`, `deps.base`.
+- **Scénario** : `home`, quatre captures : le panneau Podcasts avec
+  la pochette d'une émission, le panneau Audiobooks vide, la pochette
+  plein écran d'une piste en pause derrière la rangée Now Playing,
+  puis le panneau Podcasts revenu. Deux passes donnent les mêmes
+  pixels. La grille de Music tire ses tuiles au hasard : elle n'est
+  pas capturée.
+- **Retraits** (sonde A sur `art`, 30/12), sous ce scénario béni sur
+  l'ancien code : `home.c` demande ses pochettes par `cover_get()`
+  comme `rows.c` et `scene.c`, et `hero_get()` prend la clé de
+  l'émission comme `cover_get()` ; `art_get()` et `art_known_none()`
+  deviennent `static`. `slot_of()`, `slot_victim()` et
+  `art_missing()` prennent un bit au lieu d'un tableau, sa taille et
+  ses demandes ; `hx_fill()` perd un `seek` jamais lu. L'encadrement
+  d'un décodage, écrit quatre fois, est `decoding()` ; la demande
+  posée, écrite trois fois, `want_ask()` ; les deux retenues de la
+  décision 45, `ui_still()` et `ui_calm()` ; `idx_set()` et
+  `idx_find()` partagent une recherche (`idx_lo()`).
+- **Corrigé en passant** : index plein, `art_get()` lisait l'entrée
+  d'indice −1 pour une clé tenue par la mémoire des « sans
+  pochette » ; elle teste l'indice. Lu seulement.
+- **Résultat** : `home`, `launch`, `playshow` et `usbart` passent
+  sans nouvelle référence. Appareil (30/12) : confirmé par
+  l'utilisateur.
+
 ### Les clés des pochettes logent chez les chargeurs
 
 - **Portée** : interface, sans changement de comportement.

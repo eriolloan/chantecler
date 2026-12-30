@@ -1077,10 +1077,12 @@ et une précisée (46).
 4. **Les clés dans `loaders.c`** (`name_key()`) : fait le 30/12,
    `deps.py check` l'accepte, `art` passe de sept paires mutuelles à
    cinq.
-5. **Un scénario de l'accueil d'abord** (ses panneaux, sa grille, sa
-   pochette plein écran), puis ce qui passe dessous : `art_get()` et
-   `art_known_none()` en `static`, les redites (`hg_resolve()`), les
-   paramètres (`slot_victim()`).
+5. **Un scénario de l'accueil d'abord** : `home`, fait le 30/12 (les
+   panneaux et la pochette plein écran ; la grille tire ses tuiles au
+   hasard, aucune capture ne la tient). Passés dessous : `art_get()`
+   et `art_known_none()` en `static`, les paramètres, quatre redites.
+   Restent sans filet la clé du dossier dans `hg_resolve()` et les
+   deux moitiés de `hg_boot_job()`.
 6. **L'ordre des sources d'une pochette** (`art_decode()`) : fixe,
    intégrée puis fichier, décidé et fait le 30/12.
 7. **À décider** : les deux passerelles du 21/12 (`art_check()`),

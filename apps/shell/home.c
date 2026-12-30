@@ -131,14 +131,13 @@ static void draw_pod(int x0, int dy, int a)
 {
     char buf[32];
     int x = x0 + 24, y = 20 + dy, s = 112, w = 112;
-    int fade = 256;
-    bool none;
-    const fb_data *px = art_get(pod.key, 0, pod.path, AH_SHOW, true, &fade, &none);
-    if (!px || fade < 256)
+    struct cover cv;
+    cover_get(pod.key, 0, 0, pod.path, AH_SHOW, true, &cv);
+    if (!cv.px || cv.fade < 256)
         fill_a(x, y, s, s, C_SEP, a);
-    if (px)
-        blit_cover(px, ART_S, pod.key, x * 256, y * 256, s * 256, s * 256, a * fade / 256);
-    else if (none)
+    if (cv.px)
+        blit_cover(cv.px, ART_S, pod.key, x * 256, y * 256, s * 256, s * 256, a * cv.fade / 256);
+    else if (cv.none)
         draw_note(x, y, s, s, C_MUTED, a);
     y += s + 10;
     y = hp_title(x, y, w, pod.show, 2, a);
@@ -169,14 +168,13 @@ static void draw_book(int x0, int dy, int a)
     int x = x0 + 24, y = 20 + dy, s = 112, w = 112;
     if (bk.path[0])
     {
-        int fade = 256;
-        bool none;
-        const fb_data *px = art_get(bk.key, 0, bk.path, AH_SHOW, true, &fade, &none);
-        if (!px || fade < 256)
+        struct cover cv;
+        cover_get(bk.key, 0, 0, bk.path, AH_SHOW, true, &cv);
+        if (!cv.px || cv.fade < 256)
             fill_a(x, y, s, s, C_SEP, a);
-        if (px)
-            blit_cover(px, ART_S, bk.key, x * 256, y * 256, s * 256, s * 256, a * fade / 256);
-        else if (none)
+        if (cv.px)
+            blit_cover(cv.px, ART_S, bk.key, x * 256, y * 256, s * 256, s * 256, a * cv.fade / 256);
+        else if (cv.none)
             draw_note(x, y, s, s, C_MUTED, a);
         y += s + 10;
         y = hp_title(x, y, w, bk.title, 3, a) + HP_META_GAP;

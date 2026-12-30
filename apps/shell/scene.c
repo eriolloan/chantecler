@@ -927,10 +927,7 @@ static const fb_data *node_hero(const struct node *n, int w8, int *fade)
     const char *path;
     if (w8 <= ART_S * 256 || !node_path(n, &path))
         return NULL;
-    /* an episode without a cover: its show's */
-    if (n->rect.ukey && art_known_none(n->rect.key))
-        return hero_get(n->rect.ukey, n->rect.seek, path, AH_SHOW, fade);
-    return hero_get(n->rect.key, n->rect.seek, path, node_how(n), fade);
+    return hero_get(n->rect.key, n->rect.ukey, n->rect.seek, path, node_how(n), fade);
 }
 
 /* the cover between two nodes, its rectangle in 1/256 px and cut above

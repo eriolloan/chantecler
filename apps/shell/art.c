@@ -159,17 +159,22 @@ static struct {
     unsigned long dec_max, dec_sum, rd_max, rd_sum;
 } ast;
 
-static int idx_find(uint32_t key)
+/* where key is in the sorted index, or would go */
+static int idx_lo(uint32_t key)
 {
-    int lo = 0, hi = aidx_n - 1;
-    while (lo <= hi)
+    int lo = 0, hi = aidx_n;
+    while (lo < hi)
     {
         int m = (lo + hi) / 2;
-        if (aidx[m].key == key)
-            return m;
-        if (aidx[m].key < key) lo = m + 1; else hi = m - 1;
+        if (aidx[m].key < key) lo = m + 1; else hi = m;
     }
-    return -1;
+    return lo;
+}
+
+static int idx_find(uint32_t key)
+{
+    int i = idx_lo(key);
+    return i < aidx_n && aidx[i].key == key ? i : -1;
 }
 
 /* the index full, the last keys found without a cover: with no place
@@ -181,8 +186,8 @@ static int full_none_n;
 /* key's entry set, added when it has none; false when the index is full */
 static bool idx_set(uint32_t key, uint32_t v, uint32_t sig)
 {
-    int i = idx_find(key);
-    if (i < 0)
+    int i = idx_lo(key);
+    if (i == aidx_n || aidx[i].key != key)
     {
         if (aidx_n >= IDX_MAX)
         {
@@ -190,15 +195,8 @@ static bool idx_set(uint32_t key, uint32_t v, uint32_t sig)
                 full_none[full_none_n++ % ARRAYLEN(full_none)] = key;
             return false;
         }
-        int lo = 0, hi = aidx_n;
-        while (lo < hi)
-        {
-            int m = (lo + hi) / 2;
-            if (aidx[m].key < key) lo = m + 1; else hi = m;
-        }
-        memmove(&aidx[lo + 1], &aidx[lo], (aidx_n - lo) * sizeof(aidx[0]));
+        memmove(&aidx[i + 1], &aidx[i], (aidx_n - i) * sizeof(aidx[0]));
         aidx_n++;
-        i = lo;
     }
     aidx[i] = (struct idxent){ key, v, sig };
     return true;
@@ -213,7 +211,7 @@ static void idx_drop(uint32_t key)
     memmove(&aidx[i], &aidx[i + 1], (aidx_n - i) * sizeof(aidx[0]));
 }
 
-bool art_known_none(uint32_t key)
+static bool art_known_none(uint32_t key)
 {
     int i = idx_find(key);
     if (i >= 0)
@@ -619,8 +617,10 @@ static void box_scale(const fb_data *src, int ss, fb_data *dst, int ds)
     }
 }
 
-static int slot_of(const struct artslot *s, int n, uint32_t key)
+static int slot_of(bool big, uint32_t key)
 {
+    const struct artslot *s = big ? bigs : thumbs;
+    int n = big ? BIG_SLOTS : THUMB_SLOTS;
     for (int i = 0; i < n; i++)
         if (s[i].key == key)
             return i;
@@ -629,14 +629,18 @@ static int slot_of(const struct artslot *s, int n, uint32_t key)
 
 /* the least recently drawn slot, never one drawn in the last frame nor one
    a pending want asks for */
-static int slot_victim(struct artslot *s, int n, const struct artwant *keep, int nkeep)
+static int slot_victim(bool big)
 {
+    const struct artslot *s = big ? bigs : thumbs;
+    int n = big ? BIG_SLOTS : THUMB_SLOTS;
+    const struct artwant *keep = big ? want_big : want_th;
+    int nkeep = big ? n_want_big : n_want_th;
     int best = -1;
     for (int i = 0; i < n; i++)
     {
         if (s[i].key && s[i].used + 1 >= art_frame)
             continue;
-        if (s == bigs && s[i].key && s[i].key == art_pin)
+        if (big && s[i].key && s[i].key == art_pin)
             continue;
         bool kept = false;
         for (int j = 0; j < nkeep && !kept; j++)
@@ -756,6 +760,15 @@ static bool art_store(int slot)
            && fsync(art_fd_th) >= 0;
 }
 
+/* a decode's span: the CPU at full speed (a cover comes in four times
+   sooner), and told to the journal */
+static void decoding(bool on)
+{
+    static bool dec_up;
+    boost(&dec_up, on);
+    art_decoding = on;
+}
+
 /* one cover into RAM: read back from the disk cache, or decoded (and then
    added to the cache). Nothing here yields between choosing a slot and
    filling it but the disk read, and the slot is marked empty during it.
@@ -766,9 +779,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     if (i >= 0)
     {
         struct artslot *s = big ? bigs : thumbs;
-        int n = big ? BIG_SLOTS : THUMB_SLOTS;
-        int v = big ? slot_victim(s, n, want_big, n_want_big)
-                    : slot_victim(s, n, want_th, n_want_th);
+        int v = slot_victim(big);
         if (v < 0)
             return false;
         int px = big ? ART_PX : THUMB_PX;
@@ -795,13 +806,10 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     if (path && path[0])
         strlcpy(art_path, path, sizeof(art_path));
     unsigned long t0 = NOW_US();
-    static bool dec_up;
-    boost(&dec_up, true);       /* a cover comes in four times sooner */
-    art_decoding = true;
+    decoding(true);
     db_refused = false;
     bool ok = ((path && path[0]) || art_track(seek)) && art_decode(ART_S, art_tmp, how);
-    art_decoding = false;
-    boost(&dec_up, false);
+    decoding(false);
     unsigned long dt = NOW_US() - t0;
     if (!ok && db_refused)
         return false;
@@ -820,7 +828,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     ast.dec_max = MAX(ast.dec_max, dt);
 
     box_scale(art_tmp, ART_S, thumb_tmp, THUMB_S);
-    int v = slot_victim(thumbs, THUMB_SLOTS, want_th, n_want_th);
+    int v = slot_victim(false);
     if (v >= 0)
     {
         memcpy(thumb_px + v * THUMB_PX, thumb_tmp, THUMB_PX * sizeof(fb_data));
@@ -829,7 +837,7 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
     bool wanted = big;
     for (int j = 0; j < n_want_big; j++)
         wanted |= want_big[j].key == key;
-    v = wanted ? slot_victim(bigs, BIG_SLOTS, want_big, n_want_big) : -1;
+    v = wanted ? slot_victim(true) : -1;
     if (v >= 0)
     {
         memcpy(big_px + v * ART_PX, art_tmp, ART_PX * sizeof(fb_data));
@@ -848,6 +856,9 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
    of ms into a large JPEG: while the screen moves, covers are only read
    back from the cache, and decoding waits until it has been still a while */
 #define T_ART_HOLD  200     /* ms */
+/* decision 45's two holds: the screen still, the wheel calm */
+static bool ui_still(void) { return NOW_US() - ui_move_us >= T_ART_HOLD * 1000ul; }
+static bool ui_calm(void) { return NOW_US() - ui_input_us >= HX_IDLE; }
 unsigned long ui_move_us;
 unsigned long ui_input_us;       /* the last press or wheel notch */
 static bool art_deferred;
@@ -1006,7 +1017,7 @@ static bool hero_load(const struct artwant *asked, bool decode, bool moving)
     }
     if (!decode)
         return false;
-    if (!moving && NOW_US() - ui_move_us < T_ART_HOLD * 1000ul)
+    if (!moving && !ui_still())
     {
         art_deferred = true;
         return false;
@@ -1014,14 +1025,11 @@ static bool hero_load(const struct artwant *asked, bool decode, bool moving)
     hero.key = 0;
     if (w->path[0])
         strlcpy(art_path, w->path, sizeof(art_path));
-    static bool dec_up;
     unsigned long t0 = NOW_US();
-    boost(&dec_up, true);
-    art_decoding = true;
+    decoding(true);
     db_refused = false;
     bool ok = (w->path[0] || art_track(w->seek)) && art_decode(HERO_S, hero_px, w->how);
-    art_decoding = false;
-    boost(&dec_up, false);
+    decoding(false);
     if (!ok && db_refused)
         return false;
     if (!ok)
@@ -1148,9 +1156,9 @@ static bool pp_job(void)
     return true;
 }
 
-static bool art_missing(const struct artslot *s, int n, uint32_t key)
+static bool art_missing(bool big, uint32_t key)
 {
-    return key && slot_of(s, n, key) < 0 && !art_known_none(key);
+    return key && slot_of(big, key) < 0 && !art_known_none(key);
 }
 
 /* key's cover gone from RAM, wherever it was */
@@ -1214,7 +1222,7 @@ static bool art_check(const struct artwant *asked)
     /* nothing presses: the screen still, and the wheel calm as for any
        decode. A source found changed is decoded anew here, a second or
        two the loader cannot leave for what the screen asks next. */
-    if (NOW_US() - ui_move_us < T_ART_HOLD * 1000ul || NOW_US() - ui_input_us < HX_IDLE)
+    if (!ui_still() || !ui_calm())
     {
         art_deferred = true;
         return false;
@@ -1232,14 +1240,11 @@ static bool art_check(const struct artwant *asked)
     }
     static char from[MAX_PATH];
     strlcpy(from, art_path, sizeof(from));
-    static bool dec_up;
-    boost(&dec_up, true);
-    art_decoding = true;
+    decoding(true);
     bool ok = art_decode(0, NULL, w->how);
     if (ok && (art_sig == was || (art_sig_was && art_sig_was == was)))
     {
-        art_decoding = false;
-        boost(&dec_up, false);
+        decoding(false);
         if (art_sig != was)
             idx_put(w->key, v, art_sig, true);
         return true;
@@ -1247,8 +1252,7 @@ static bool art_check(const struct artwant *asked)
     ast.again++;
     strlcpy(art_path, from, sizeof(art_path));
     ok = ok && art_decode(ART_S, art_tmp, w->how);
-    art_decoding = false;
-    boost(&dec_up, false);
+    decoding(false);
     art_forget(w->key);
     if (ok)
     {
@@ -1490,7 +1494,7 @@ static bool hgp_job(void)
 static bool art_can(uint32_t key)
 {
     if (idx_find(key) >= 0
-        || (NOW_US() - ui_move_us >= T_ART_HOLD * 1000ul && !ui.art_hold))
+        || (ui_still() && !ui.art_hold))
         return true;
     art_deferred = true;
     return false;
@@ -1513,7 +1517,7 @@ static int hf_filled;           /* covers added by the filling, for the log */
 
 /* key's cover into the full-size cache; its 140 px one first when the
    covers' cache has none. False when there is nothing to do for it. */
-static bool hx_fill(uint32_t key, int32_t seek, const char *path, int how)
+static bool hx_fill(uint32_t key, const char *path, int how)
 {
     if (!key || art_known_none(key))
         return false;
@@ -1522,24 +1526,21 @@ static bool hx_fill(uint32_t key, int32_t seek, const char *path, int how)
             return false;
     /* not into a full index: it would be decoded at every pass */
     if (idx_find(key) < 0 && aidx_n < IDX_MAX)
-        return art_load(key, seek, path, how, false);
+        return art_load(key, -1, path, how, false);
     /* its 140 px one looked at first, the full-size one there or not: a
        source that changed has both decoded anew now, rather than the
        full-size one dropped as it comes on screen */
     static struct artwant w;    /* the loader's stack is small */
-    want_set(&w, key, seek, path, how);
+    want_set(&w, key, -1, path, how);
     if (art_check(&w))
         return true;
     if (hx_find(key) >= 0)
         return false;
     strlcpy(art_path, w.path, sizeof(art_path));
-    static bool dec_up;
     unsigned long t0 = NOW_US();
-    boost(&dec_up, true);
-    art_decoding = true;
+    decoding(true);
     bool ok = art_decode(HERO_S, hero_tmp, how);
-    art_decoding = false;
-    boost(&dec_up, false);
+    decoding(false);
     if (ok)
     {
         hst.dec++;
@@ -1561,21 +1562,21 @@ static bool hx_fill(uint32_t key, int32_t seek, const char *path, int how)
 static bool hx_fill_job(void)
 {
     static char path[MAX_PATH];
-    if (hf_off || NOW_US() - ui_input_us < HX_IDLE || sw_busy() || ui.art_hold)
+    if (hf_off || !ui_calm() || sw_busy() || ui.art_hold)
         return false;
     if (pod.path[0])
     {
         uint32_t show = pod.key, ep = ep_key(pod.path);
         strlcpy(path, pod.path, sizeof(path));
-        if (hx_fill(ep, -1, path, AH_EPISODE)
-            || (art_known_none(ep) && hx_fill(show, -1, path, AH_SHOW)))
+        if (hx_fill(ep, path, AH_EPISODE)
+            || (art_known_none(ep) && hx_fill(show, path, AH_SHOW)))
             return true;
     }
     if (bk.path[0])
     {
         uint32_t key = bk.key;
         strlcpy(path, bk.path, sizeof(path));
-        if (hx_fill(key, -1, path, AH_SHOW))
+        if (hx_fill(key, path, AH_SHOW))
             return true;
     }
     /* the albums only into free slots: full, the filling would turn the
@@ -1614,7 +1615,7 @@ static bool hx_fill_job(void)
         uint32_t key = hg_resolve(hf_seek[hf_i]);
         if (db_refused)
             return false;
-        if (hx_fill(key, hf_seek[hf_i], art_path, AH_ALBUM))
+        if (hx_fill(key, art_path, AH_ALBUM))
             return true;
         if (++hf_i == hf_n && !hf_off && hx_done != hf_hash)
         {
@@ -1656,7 +1657,7 @@ static bool art_job(void)
     for (int i = 0; i < n_want_big; i++)
     {
         struct artwant w = want_big[i];
-        if (art_missing(bigs, BIG_SLOTS, w.key) && art_can(w.key)
+        if (art_missing(true, w.key) && art_can(w.key)
             && art_load(w.key, w.seek, w.path, w.how, true))
             return true;
     }
@@ -1667,7 +1668,7 @@ static bool art_job(void)
     for (int i = 0; i < n_want_th; i++)
     {
         struct artwant w = want_th[i];
-        if (art_missing(thumbs, THUMB_SLOTS, w.key) && art_can(w.key)
+        if (art_missing(false, w.key) && art_can(w.key)
             && art_load(w.key, w.seek, w.path, w.how, false))
             return true;
     }
@@ -1717,9 +1718,8 @@ static bool art_job(void)
            that overlapped the next start from silence held the disk,
            the sound 1.5-2 s late and the panel bare (DIAG snd on
            device) */
-        bool calm = NOW_US() - ui_input_us >= HX_IDLE;
-        if (art_missing(bigs, BIG_SLOTS, w.key)
-            && (calm || idx_find(w.key) >= 0)
+        if (art_missing(true, w.key)
+            && (ui_calm() || idx_find(w.key) >= 0)
             && art_load(w.key, w.seek, w.path, w.how, true))
             return true;
         if (w.key == hero.key)
@@ -1728,7 +1728,7 @@ static bool art_job(void)
         {
             if (hero_load(&w, false, true))
                 return true;
-            if (calm && hero_load(&w, true, true))
+            if (ui_calm() && hero_load(&w, true, true))
                 return true;    /* the next pass sees what came of it */
             /* no decode yet: a later pass, once the wheel is calm */
         }
@@ -1744,7 +1744,7 @@ static bool art_job(void)
                     continue;
                 n++;
                 uint32_t key = c->items[k].key;
-                if (art_missing(bigs, BIG_SLOTS, key) && art_can(key)
+                if (art_missing(true, key) && art_can(key)
                     && art_load(key, c->items[k].seek, c->items[k].file, AH_ALBUM, true))
                     return true;
             }
@@ -1758,7 +1758,7 @@ static bool art_job(void)
                     continue;
                 uint32_t key = c->items[k].key;
                 int32_t seek = c->items[k].seek;
-                if (art_missing(thumbs, THUMB_SLOTS, key) && art_can(key)
+                if (art_missing(false, key) && art_can(key)
                     && art_load(key, seek, c->items[k].file, AH_ALBUM, false))
                     return true;
             }
@@ -1843,16 +1843,26 @@ bool art_fading(void)
     return now_us - art_arrival < (T_ART_FADE + 40) * 1000ul;
 }
 
+/* a cover asked of the loader, while the frame's list has room */
+static void want_ask(bool big, uint32_t key, int32_t seek, const char *path, int how)
+{
+    if (big && n_want_big < (int)ARRAYLEN(want_big))
+        want_set(&want_big[n_want_big++], key, seek, path, how);
+    else if (!big && n_want_th < WANT_THUMBS)
+        want_set(&want_th[n_want_th++], key, seek, path, how);
+    art_poke();
+}
+
 /* a cover's pixels, NULL while it loads or when there is none: *none
    tells which. path: a track to look in instead of the album's tracks */
-const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int how,
+static const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int how,
                               bool big, int *fade, bool *none)
 {
     *none = !key;
     if (!key)
         return NULL;
     struct artslot *s = big ? bigs : thumbs;
-    int i = slot_of(s, big ? BIG_SLOTS : THUMB_SLOTS, key);
+    int i = slot_of(big, key);
     if (i >= 0)
     {
         s[i].used = art_frame;
@@ -1861,36 +1871,21 @@ const fb_data *art_get(uint32_t key, int32_t seek, const char *path, int how,
            the loader to look at its source */
         int x = idx_find(key);
         if (x >= 0 && (aidx[x].v & 1) && !(aidx[x].v & IDX_CHECKED))
-        {
-            if (big && n_want_big < (int)ARRAYLEN(want_big))
-                want_set(&want_big[n_want_big++], key, seek, path, how);
-            else if (!big && n_want_th < WANT_THUMBS)
-                want_set(&want_th[n_want_th++], key, seek, path, how);
-            art_poke();
-        }
+            want_ask(big, key, seek, path, how);
         return (big ? big_px + i * ART_PX : thumb_px + i * THUMB_PX);
     }
     if (art_known_none(key))
     {
         /* an earlier session's answer, not yet looked at in this one:
            wanted, for the loader to see whether it stands */
-        if (!(aidx[idx_find(key)].v & IDX_CHECKED))
-        {
-            if (big && n_want_big < (int)ARRAYLEN(want_big))
-                want_set(&want_big[n_want_big++], key, seek, path, how);
-            else if (!big && n_want_th < WANT_THUMBS)
-                want_set(&want_th[n_want_th++], key, seek, path, how);
-            art_poke();
-        }
+        int x = idx_find(key);
+        if (x >= 0 && !(aidx[x].v & IDX_CHECKED))
+            want_ask(big, key, seek, path, how);
         *none = true;
         return NULL;
     }
-    if (big && n_want_big < (int)ARRAYLEN(want_big))
-        want_set(&want_big[n_want_big++], key, seek, path, how);
-    else if (!big && n_want_th < WANT_THUMBS)
-        want_set(&want_th[n_want_th++], key, seek, path, how);
+    want_ask(big, key, seek, path, how);
     aw_ask(key);
-    art_poke();
     return NULL;
 }
 
@@ -1915,10 +1910,16 @@ void cover_get(uint32_t key, uint32_t ukey, int32_t seek, const char *path, int 
     c->under = NULL;
 }
 
-/* home's cover at full size, NULL until it is in */
-const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int how,
-                               int *fade)
+/* home's cover at full size, NULL until it is in; an episode without a
+   cover: its show's (ukey), as cover_get() */
+const fb_data *hero_get(uint32_t key, uint32_t ukey, int32_t seek, const char *path,
+                        int how, int *fade)
 {
+    if (ukey && art_known_none(key))
+    {
+        key = ukey;
+        how = AH_SHOW;
+    }
     if (!key)
         return NULL;
     if (hero.key == key)
