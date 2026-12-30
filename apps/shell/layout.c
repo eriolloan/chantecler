@@ -151,6 +151,16 @@ int hdr_w(int d)
                                                 : ACTIVE_X - HOME_X - 12;
 }
 int lead(int f) { return font_h[f] - LEAD_CUT; }    /* line step inside a block */
+
+#define THUMB_GAP   8       /* a thumbnail to its label */
+#define STACK_DW    6       /* a stack of two is that much wider */
+int lead_w(const struct column *c)
+{
+    int th = thumbs_in(c) ? THUMB_S + THUMB_GAP : 0;
+    if (c->kind == K_PLAYLISTS || c->recent || ip_row(c, 0))
+        th += STACK_DW;
+    return th;
+}
 /* Add Tracks' levels from 2 on: the count at the top, the name under it,
    its last line on the list, room kept for two and a detail line */
 bool addt_deep(int d) { return hdrs[d].apart && wide_at(d); }

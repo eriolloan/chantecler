@@ -145,7 +145,6 @@ bool launch_job(void)
         launch.seen = true;
         return false;
     }
-    art_what = "the launch";
     launch.phase = LP_BUSY;
     unsigned long t0 = NOW_US();
     art_urgent(true);

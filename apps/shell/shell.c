@@ -1114,7 +1114,7 @@ static bool update(unsigned long now)
     int dt = last ? (int)((now - last) / 1000) : 16;
     last = now;
     bool anim = false;
-    hero_prefetch();
+    hero_prefetch(playing_id3());
 
     if (ui.tk_on)
     {
@@ -1158,6 +1158,16 @@ static bool update(unsigned long now)
 
 
 /* ---------- setup ---------- */
+
+/* the database being built, as the panels and the header bar show it */
+bool db_updating;    /* an update scan runs: empty panels say so */
+int db_checked;      /* its files so far */
+int db_regens;       /* times a scan's changes had the lists redone */
+int db_gen_seen;     /* the database's changes the lists took in */
+/* General's Update Library was pressed, the scan count then: its end is
+   told in a toast */
+bool lib_asked;
+int lib_scans;
 
 /* a scan added or removed files (renamed over USB, say): every list
    kept of the database is redone, the panels walk again and the grid

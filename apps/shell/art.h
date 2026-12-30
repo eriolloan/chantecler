@@ -33,18 +33,12 @@
 /* the sizes the rest of the interface lays out against */
 #define ART_S       140     /* a cover */
 #define THUMB_S     32      /* a list row's */
-#define THUMB_GAP   8
 #define STACK_BX    3       /* a playlist's second cover, under its first */
 #define STACK_BY    2
-#define STACK_DW    6       /* the stack is that much wider */
-#define STACK_DH    5       /* and taller */
-#define EP_W        18          /* an episode's state, at its row's end */
-#define EP_DOT      Q6(4)       /* new: a filled dot of that radius */
-#define EP_RING     Q6(4)       /* under way: a ring of that centre radius */
-#define EP_STROKE   Q6(1.1)     /* its half stroke */
-#define EP_TRACK    96          /* what is left of it, of 256 */
+#define STACK_DH    5       /* the stack is that much taller */
 
-/* home's Music grid: the tile pool the loader fills and the grid draws */
+/* home's Music grid: the tile pool the loader fills and the grid draws;
+   the pool holds every cell and the incoming faces of up to three flips */
 #define HGP_S       56
 #define HGP_PX      (HGP_S * HGP_S)
 #define HGP_SLOTS   28
@@ -71,11 +65,12 @@ enum { AH_ALBUM, AH_SHOW, AH_EPISODE };
 /* an artist's albums have their covers read ahead into RAM, nearest the
    selection first: the cover is there as the wheel passes over them */
 #define ALBUM_AHEAD 24
-/* a decode's memory: its output and the decoder's own, carved out of the
-   plugin buffer */
+/* a decode's memory: its output and the decoder's own, carved out of
+   shell_mem. A progressive JPEG is read at 1/4 scale where its
+   coefficients fit beside the output, else at 1/8; this much keeps 1/4
+   for home's cover up to the core's limit (1600 px), where 1/8 would be
+   scaled up to the panel. */
 #define ART_SCRATCH (640 * 1024)
-/* ms, a cover that arrives fades in */
-#define T_ART_FADE  150
 
 /* a cover key: the album and who made it, so two albums of the same name
    keep their own covers; a name's alone; the playing track's */
@@ -84,10 +79,6 @@ uint32_t album_key(const char *album, const char *artist);
 uint32_t track_key(const struct mp3entry *id3);
 /* the key answered "no cover" in an earlier session */
 bool art_known_none(uint32_t key);
-
-/* the lead of a list's labels: the thumbnail, wider by the stack's
-   offsets where a row has one */
-int lead_w(const struct column *c);
 
 /* a cover, from RAM or the cache: NULL while it is being made. fade is
    filled with 0..256, none with whether the key is known to have none */
@@ -99,18 +90,18 @@ void cover_get(uint32_t key, uint32_t ukey, int32_t seek, const char *path, int 
 /* the full-screen one home's panel shows */
 const fb_data *hero_get(uint32_t key, int32_t seek, const char *path, int how,
                         int *fade);
-/* a cover arrived less than T_ART_FADE ago: the frame after this one
-   still moves */
+/* a cover is still fading in: the frame after this one still moves */
 bool art_fading(void);
-/* the playing track's cover, read ahead of home being asked for it */
-void hero_prefetch(void);
+/* the playing track's (NULL: none) cover, read ahead of home being asked
+   for it */
+void hero_prefetch(struct mp3entry *id3);
 
 /* a cover drawn into the framebuffer, square s px, at x8/y8 size w8/h8 in
    1/256 px; blit_cover rounds to whole pixels where it can */
 void blit_cover(const fb_data *src, int s, uint32_t key, int x8, int y8, int w8, int h8,
                 int alpha);
 
-/* the loader: its buffer out of the plugin's, its thread, its end */
+/* the loader: its buffer out of shell_mem, its thread, its end */
 void art_carve(char **buf, size_t *size);
 void art_start(void);
 void art_exit(void);
@@ -131,21 +122,11 @@ void pp_mark(void);
 extern bool art_idle;               /* no job waits */
 extern bool art_quit;               /* the thread is asked to end */
 extern unsigned int art_tid;        /* 0 until it runs */
-extern const char *art_what;        /* the job under way, for the journal */
 extern unsigned long art_arrival;   /* when the last cover came in */
 extern unsigned long ui_move_us;    /* UI: the last frame that moved */
 extern unsigned long ui_input_us;   /* UI: the last press or wheel notch */
 /* home's full-screen cover */
 #define HERO_S      LCD_HEIGHT
-
-/* the database being built, as the panels and the header bar show it */
-extern bool db_updating;            /* an update scan runs */
-extern int db_checked;              /* its files so far */
-extern int db_regens;               /* times a scan had the lists redone */
-extern int db_gen_seen;             /* the changes the lists took in */
-extern bool pod_known, bk_known;    /* a panel is restored or walked */
-extern bool lib_asked;              /* UI: Update Library was pressed */
-extern int lib_scans;               /* UI: the scan count then */
 
 /* home's Music grid: the pool the loader fills, the cells the UI holds.
    hgp_state is the handshake -- the UI sets HGP_WANT with a seek, the
@@ -159,7 +140,7 @@ extern signed char hg_slot[HG_N];   /* UI: the pool slot each cell holds */
 extern int32_t hg_bag[2][HG_BAG];
 extern int hg_bag_a, hg_bag_n, hg_bag_used;
 extern bool hg_bag_want;
-extern int hg_boot_n, hg_boot_used;
+extern int hg_boot_n;
 extern bool hg_save_want;
 extern int hg_swept, hg_saved_n;
 

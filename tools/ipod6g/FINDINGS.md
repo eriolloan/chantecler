@@ -44,8 +44,9 @@ Sonde A du 30/12 sur `art` (deux moitiés par classe, puis
 l'intégration), lue à 471efe7c24 : quatre défauts, deux constats de
 la veille complétés et neuf retraits. Les quatre défauts sont
 corrigés et sortis du fichier, avec la garde du premier son de la
-veille. Le compte rendu et ce qui a été réfuté sont au BACKLOG.md,
-« Sonde A du 30/12 ».
+veille ; trois retraits aussi (les symboles rendus à leur module, les
+commentaires, les gardes mortes sauf une). Le compte rendu et ce qui
+a été réfuté sont au BACKLOG.md, « Sonde A du 30/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
 constats et celui trouvé en passant dans `pq_play()`, tous traités ou
@@ -179,23 +180,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 
 ## `art`
 
-### `db_gen_watch()` — l'état de la base est défini chez les pochettes, qui ne s'en servent pas
-- **Classe** : sonde B
-- **Constat** : `db_updating`, `db_checked`, `db_regens`,
-  `db_gen_seen`, `lib_asked` et `lib_scans` sont définis dans `art.c`
-  et exportés par `art.h`. Seul `db_gen_watch()`, dans `shell.c`, les
-  écrit, sur la boucle ; `art.c` n'en lit que deux, pour deux lignes
-  du relevé (`art_log()`). L'en-tête d'`art.c` et CHANGES.md (vague
-  G2) disent que le fil des pochettes veille sur la base : il ne le
-  fait pas.
-- **Vérifié** : lu ; `deps.py why` pour `home`, `chrome`, `input` et
-  `shell` envers `art`.
-- **Remède** : les six mots là où ils sont écrits. Leurs lecteurs
-  dépendent déjà de `shell.c` : six exports changent de module,
-  aucune arête ne s'ajoute.
-- **Risque** : nul ; `deps.py bless` dans le même commit.
-- **Sondé** : 29/12, `art`
-
 ### `name_key()` — les clés des pochettes tiennent deux des sept paires mutuelles d'`art`
 - **Classe** : dépendance pour un ou deux symboles
 - **Constat** : `name_key()`, `album_key()` et `track_key()` sont
@@ -221,36 +205,7 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   tests hôte.
 - **Sondé** : 30/12, `art`
 
-### `lead_w()` — ce qui loge chez les pochettes sans être à elles
-- **Classe** : dépendance pour un ou deux symboles
-- **Constat** : `lead_w()` rend la largeur qui précède le libellé
-  d'une rangée et ne lit rien des pochettes ; elle est la seule
-  raison pour laquelle `art.c` emploie `thumbs_in()` et `ip_row()`,
-  et la seule lectrice de `THUMB_GAP` et de `STACK_DW`. `pod_known`
-  et `bk_known` sont définis dans `art.c`, qui ne fait que les poser
-  dans `panels_restore()` ; les panneaux dont ils parlent sont dans
-  `home.c`. `hg_boot_used` y est défini aussi, et `art.c` n'y touche
-  pas : `grid.c` seul le lit et l'écrit. `art.h` porte cinq
-  constantes que `rows.c` seul lit (`EP_W`, `EP_DOT`, `EP_RING`,
-  `EP_STROKE`, `EP_TRACK`) et une que personne d'autre ne lit
-  (`T_ART_FADE`). `hero_prefetch()` appelle `playing_id3()`, seul
-  symbole qu'`art.c` prenne à `npdraw.c`, que son unique appelant a
-  déjà en main. `HG_CELL` est défini dans `grid.h` et encore dans
-  `grid.c`, et `art.c` inclut `storage.h` sans plus rien y prendre.
-- **Vérifié** : `deps.py why` pour `chrome`, `rows`, `input` et
-  `home` envers `art`, pour `art` envers `npdraw`, pour `chrome` et
-  `rows` envers `layout` ; `rg -w` de chaque nom.
-- **Remède** : `lead_w()` et ses deux constantes dans `layout.c` ; les
-  deux drapeaux à côté de leurs panneaux ; `hg_boot_used` en `static`
-  dans `grid.c` ; les cinq constantes dans `rows.c` ; la piste en
-  paramètre de `hero_prefetch()`. Avec les six mots de
-  `db_gen_watch()`, `chrome.c` ne prend plus rien à `art.c`, et
-  `input.c` plus que `art_exit()`.
-- **Risque** : nul, ce sont des déplacements. Filet : les scénarios
-  à vignettes (`playlists`, `queue`, `longtitle`), `deps.py check`.
-- **Sondé** : 30/12, `art`
-
-### `art_get()` — trois exports qui n'ont pas à en être
+### `art_get()` — deux exports qui n'ont pas à en être
 - **Classe** : demi-convention
 - **Constat** : `scene.c` et `rows.c` demandent une pochette par
   `cover_get()` ; `home.c` seul appelle `art_get()`, deux fois, avec
@@ -258,18 +213,13 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   clé. Le repli « l'épisode sans pochette montre celle de son
   émission » est fait par le module pour 140 et 32 px, et par
   l'appelant pour le plein écran : `node_hero()` teste
-  `art_known_none()`, exportée pour ce seul test. `art_what` est
-  exporté pour deux écritures, dans `drive_wake_job()` et
-  `launch_job()` ; les douze autres travaux sont nommés par
-  `art_job()` avant leur appel, et le nom n'est lu qu'après un
-  travail fait.
-- **Vérifié** : `rg` des trois noms hors d'`art.c` ; `deps.py why`
-  pour `home`, `scene`, `launch` et `drive` envers `art`.
+  `art_known_none()`, exportée pour ce seul test.
+- **Vérifié** : `rg` des deux noms hors d'`art.c` ; `deps.py why`
+  pour `home` et `scene` envers `art`.
 - **Remède** : `home.c` par `cover_get()` ; `hero_get()` prend la
-  seconde clé, comme `cover_get()` ; les deux libellés dans
-  `art_job()`. Trois exports deviennent `static`.
-- **Risque** : nul à la lecture pour `art_what` et `art_get()`,
-  faible pour `hero_get()`. Sans filet : aucun scénario ne montre les
+  seconde clé, comme `cover_get()`. Deux exports deviennent `static`.
+- **Risque** : nul à la lecture pour `art_get()`, faible pour
+  `hero_get()`. Sans filet : aucun scénario ne montre les
   panneaux de l'accueil ni sa pochette plein écran. Le scénario
   d'abord.
 - **Sondé** : 30/12, `art`
@@ -324,29 +274,16 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   et `playlists` voient.
 - **Sondé** : 30/12, `art`
 
-### `pp_job()` — gardes et termes qui ne peuvent rien décider
+### `art_check()` — un tampon de 260 octets pour refaire la même recherche
 - **Classe** : garde d'un état impossible
-- **Constat** : `pp_job()` relit `pp_gen` après un `memcpy` et sort
-  s'il a bougé ; les fils sont coopératifs, rien ne tourne pendant
-  une copie (décision 46), et `pp_gen` n'a pas d'autre lecteur.
-  `art_check()` recherche son entrée d'index une seconde fois après
-  l'attente du disque, quand l'index n'est écrit que par le fil qui
-  attend. Dans `hgp_job()`, la condition du chargement se réduit à
-  « la clé n'est pas dans l'index » : son second terme est le
-  contraire de ce que le test d'après exige. Trois termes ne peuvent
-  pas être vrais : le pointeur nul de `tagcache_get_stat()` dans
-  `hx_fill_job()`, la seconde borne de la boucle de `hg_boot_job()`,
-  le tampon absent dans le test final d'`art_decode()`. `art_check()`
-  garde `art_path` dans un tampon de 260 octets et le remet avant de
-  décoder, alors que repartir du fichier trouvé refait la même
-  recherche dans le même dossier.
-- **Vérifié** : lu ; `rg -w` de `pp_gen` ; les sites qui écrivent
-  l'index ; `tagcache_get_stat()`.
-- **Remède** : quatre lignes pour `pp_gen`, deux dans `art_check()`,
-  un terme dans chacune des quatre conditions ; le tampon en dernier.
-- **Risque** : nul, sauf pour le tampon : il est sur le chemin qui a
-  déjà écrit une entrée d'index fautive, gardée sur le disque. Son
-  filet d'abord : une émission à deux épisodes d'images différentes.
+- **Constat** : `art_check()` garde `art_path` dans un tampon de 260
+  octets et le remet avant de décoder, alors que repartir du fichier
+  trouvé refait la même recherche dans le même dossier.
+- **Vérifié** : lu.
+- **Remède** : le tampon et ses deux copies partent.
+- **Risque** : il est sur le chemin qui a déjà écrit une entrée
+  d'index fautive, gardée sur le disque. Son filet d'abord : une
+  émission à deux épisodes d'images différentes.
 - **Sondé** : 30/12, `art`
 
 ### `art_check()` — deux passerelles du 21/12
@@ -366,29 +303,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 - **Risque** : une entrée restée à l'ancienne signature serait
   redécodée une fois. Filet : « found changed at their source » au
   premier relevé après le retrait.
-- **Sondé** : 30/12, `art`
-
-### `art_job()` — des commentaires qui décrivent un code parti
-- **Classe** : texte mort
-- **Constat** : `art.c` a deux commentaires de tête. Le second, venu
-  de `shell.c`, dit deux tailles (il y en a trois), que la clé est le
-  nom de l'album (`album_key()` y mêle l'artiste, décision 17), qu'une
-  piste sans étiquette n'en a pas (`track_key()` lui donne son
-  dossier), et qu'un décodage ne prend jamais qu'une tranche d'image,
-  ce que le commentaire de `T_ART_HOLD` et la décision 10 contredisent.
-  Trois commentaires sont restés quand leur constante est passée dans
-  `art.h` (`ALBUM_AHEAD`, `ART_SCRATCH`, `HGP_SLOTS`) ; deux portent
-  la raison d'une taille, que l'en-tête n'a pas. Celui d'`art_job()`
-  nomme trois travaux quand la décision 44 en donne la liste. Celui
-  de `hero_pre` dit que la pochette de la piste en cours n'attend pas
-  un écran immobile, alors que son décodage attend cinq secondes de
-  molette calme. `art.h` dit deux fois que la mémoire vient du tampon
-  des plugins : elle vient de `shell_mem`.
-- **Vérifié** : lu.
-- **Remède** : le second commentaire de tête et les trois orphelins
-  partent, les deux raisons rejoignent leur constante ; les trois
-  autres s'accordent au code.
-- **Risque** : nul.
 - **Sondé** : 30/12, `art`
 
 ### `art_load()` — sept restes du cache

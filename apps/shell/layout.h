@@ -117,6 +117,9 @@ int hdr_top(int d);
 int count_y(int d);
 /* the line step inside a block */
 int lead(int f);
+/* the lead of a list's labels: the thumbnail, wider by the stack's
+   offsets where a row has one */
+int lead_w(const struct column *c);
 /* the block's text, wrapped and cut to the level's width */
 void set_header(int d, const char *ctx, const char *sub, const char *count);
 

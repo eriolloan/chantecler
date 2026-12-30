@@ -47,6 +47,11 @@
 #include "shell/stats.h"
 
 /* ---------- drawing: lists ---------- */
+#define EP_W        18          /* an episode's state, at its row's end */
+#define EP_DOT      Q6(4)       /* new: a filled dot of that radius */
+#define EP_RING     Q6(4)       /* under way: a ring of that centre radius */
+#define EP_STROKE   Q6(1.1)     /* its half stroke */
+#define EP_TRACK    96          /* what is left of it, of 256 */
 unsigned long info_free_kib, info_size_kib;   /* read as General opens */
 
 /* kib in MB under a GB, then in GB, one decimal under 100 */

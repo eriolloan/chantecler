@@ -53,6 +53,7 @@ struct bookpanel {
     long left_other, left_file;
 };
 extern struct bookpanel bk;
+extern bool pod_known, bk_known;    /* a panel is restored or walked */
 
 /* the panels walk every filename in the database: owed walks go a slice
    per pass of the loop (sw_step), never in a press */

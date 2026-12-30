@@ -22,8 +22,7 @@
    once, to a 140 px square, a 32 px thumbnail and a full-screen one,
    each cached on disk; later visits only read them back. The thread also
    carries the work that must not touch the screen's timing: the grid's
-   album walk, the home panels' snapshot, and the watch on the database
-   being built. */
+   album walk and the home panels' snapshot. */
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
@@ -32,28 +31,11 @@
 #include "shell/art.h"
 #include "shell/drive.h"
 #include "shell/widgets.h"
-#include "storage.h"
 #include "png_load.h"
 #include "shell/stats.h"
 #include "shell/playlists.h"
 
-/* ---------- album art ---------- */
-/* A cover is decoded once, by a background thread, to a 140 px square and a
-   32 px thumbnail; both go to a cache on disk, so later visits only read
-   them back. The thread runs between frames: Rockbox's JPEG decoder and
-   scaler yield after every row of blocks, so a decode only ever takes a
-   slice of a frame. Keys are the album's name; "<Untagged>" has none. */
-
-/* the lead of a list's labels: the thumbnail, wider by the stack's
-   offsets where a row has one */
-int lead_w(const struct column *c)
-{
-    int th = thumbs_in(c) ? THUMB_S + THUMB_GAP : 0;
-    if (c->kind == K_PLAYLISTS || c->recent || ip_row(c, 0))
-        th += STACK_DW;
-    return th;
-}
-
+#define T_ART_FADE  150     /* ms, a cover that arrives fades in */
 #define THUMB_PX    (THUMB_S * THUMB_S)
 #define ART_DIR     ROCKBOX_DIR "/covers"
 #define ART_IDX     ART_DIR "/art.idx"
@@ -63,16 +45,10 @@ int lead_w(const struct column *c)
 #define ART_VERSION 2
 #define IDX_MAX     4096
 #define THUMB_SLOTS 96
-/* an artist's albums have their covers read ahead into RAM, nearest the
-   selection first: the cover is there as the wheel passes over them */
 /* two on screen, the playing track's, one spare; an artist's albums */
 #define BIG_SLOTS   (4 + ALBUM_AHEAD)
 #define WANT_THUMBS 12
 #define PREFETCH    40      /* rows each side of the selection; < THUMB_SLOTS / 2 */
-/* a decode's memory: its output and the decoder's own. A progressive JPEG
-   is read at 1/4 scale where its coefficients fit beside the output, else
-   at 1/8; this much keeps 1/4 for home's cover up to the core's limit
-   (1600 px), where 1/8 would be scaled up to the panel. */
 /* home's cover fills the panel's height. Decoding one at that size takes
    a second at rest and two to four as a track starts, when the disk and
    the CPU are the playback's (measured on device): longer than the way
@@ -84,8 +60,6 @@ int lead_w(const struct column *c)
 #define ART_HIDX    ART_DIR "/art240.idx"
 #define HERO_SLOTS  2048    /* 115 KB each */
 #define HX_IDLE     5000000ul   /* us without a press before the filling */
-/* home's Music grid: its tiles, pooled; the pool holds every cell and the
-   incoming faces of up to three flips */
 
 struct idxhdr { uint32_t magic, version, big, thumb; };
 /* v: slot << 1 | has art; sig: the source the cover came from, its file
@@ -639,7 +613,7 @@ static bool art_decode(int s, fb_data *dst, int how)
                 ret = read_jpeg_file(art_img, &bm, ART_SCRATCH, fmt, NULL);
         }
     }
-    if (!dst || ret <= 0 || bm.width <= 0 || bm.height <= 0)
+    if (ret <= 0 || bm.width <= 0 || bm.height <= 0)
     {
         art_none = !art_sig;    /* every place looked in, no picture */
         return false;
@@ -721,7 +695,7 @@ unsigned long aw_max[2];        /* to decode, in the cache */
 static unsigned long aw_job_max;
 int aw_late;            /* cached ones that took half a second and more */
 static long aw_max_up;  /* the uptime, in s, of the longest of those */
-const char *art_what = "";       /* the loader's job under way */
+static const char *art_what = "";   /* the loader's job under way */
 static const char *aw_job = "none";
 
 static bool aw_live(int i)
@@ -1101,7 +1075,8 @@ static bool hero_load(const struct artwant *asked, bool decode, bool moving)
    track, served after everything the screen asks: the draw-side version
    re-asked every frame and starved the lists (see the backlog). It does
    not wait for a still screen: the way back to home after a launch is
-   all moves, and the cover has to be there on arrival. */
+   all moves. A cover in the cache is read at once; one to decode waits
+   for a calm wheel (HX_IDLE). */
 static struct artwant hero_pre;
 static uint32_t hero_pre_show;  /* an episode's show: its cover, the episode having none */
 static bool hero_pre_want;      /* set by the UI, cleared by the loader */
@@ -1123,7 +1098,6 @@ unsigned hgp_gen;        /* bumped on arrival: the screen redraws */
 #define ART_GRID    ART_DIR "/grid.dat"
 struct gridhdr { uint32_t magic, size, n; };
 int hg_boot_n;           /* tiles read into pool slots 0.. */
-int hg_boot_used;        /* how many the cells adopted */
 static bool hg_boot_tried;
 bool hg_save_want;
 int hg_saved_n;
@@ -1147,18 +1121,8 @@ struct panelsnap {
     struct bookpanel b;
 };
 static struct panelsnap pp_snap;    /* what the loader writes out */
-static unsigned pp_gen;             /* UI bumps; the loader copies stable */
 static bool pp_save_want;
 static int pp_boot;                 /* 1: restored; journal */
-bool pod_known, bk_known;    /* restored or walked: empty is empty */
-int db_regens;   /* times a scan's changes had the lists redone */
-bool db_updating;    /* an update scan runs: empty panels say so */
-int db_checked;      /* its files so far */
-/* General's Update Library was pressed, the scan count then: its end is
-   told in a toast */
-bool lib_asked;
-int lib_scans;
-int db_gen_seen;     /* the database's changes the lists took in */
 static int pp_saves;
 
 /* a walk committed: the panels differ from the file? write them back
@@ -1173,7 +1137,6 @@ void pp_mark(void)
     pp_snap.size = sizeof(pp_snap);
     pp_snap.p = pod;
     pp_snap.b = bk;
-    pp_gen++;
     pp_save_want = true;
 }
 
@@ -1196,16 +1159,14 @@ void panels_restore(void)
     close(fd);
 }
 
-/* the loader's turn: write the snapshot whole, never a torn one */
+/* the loader's turn: write the snapshot whole, never a torn one (the
+   copy does not yield; the write does) */
 static bool pp_job(void)
 {
     if (!pp_save_want)
         return false;
-    unsigned g = pp_gen;
     struct panelsnap *s = (struct panelsnap *)(void *)art_scratch;
     memcpy(s, &pp_snap, sizeof(*s));
-    if (g != pp_gen)
-        return true;        /* changed under the copy: next pass */
     pp_save_want = false;
     int fd = open(ART_PANELS, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd >= 0)
@@ -1269,9 +1230,6 @@ static bool art_check(const struct artwant *asked)
            a file's size tells whether it stands. Changed, the key is
            forgotten and looked for as one never seen. */
         uint32_t ns = w->path[0] ? none_sig(w->path, w->how) : 0;
-        i = idx_find(w->key);
-        if (i < 0)
-            return true;
         if (ns && ns == aidx[i].sig)
         {
             aidx[i].v |= IDX_CHECKED;
@@ -1388,7 +1346,7 @@ static bool hg_boot_job(void)
         hg_save_want = false;
         fb_data *buf = (fb_data *)(void *)art_scratch;
         int n = 0;
-        for (int k = 0; k < HG_N && n < HG_N; k++)
+        for (int k = 0; k < HG_N; k++)
         {
             int s = hg_slot[k];
             if (s >= 0 && hgp_state[s] == HGP_OK)
@@ -1516,7 +1474,7 @@ static bool hgp_job(void)
         if (!art_can(key))
             return false;
         int i = idx_find(key);
-        if ((i < 0 || !(aidx[i].v & 1)) && !art_known_none(key))
+        if (i < 0 && !art_known_none(key))
         {
             /* through the common path: decoded once, cached for the
                lists too; art_path survives art_load as the want's path */
@@ -1655,7 +1613,7 @@ static bool hx_fill_job(void)
     /* the albums only into free slots: full, the filling would turn the
        cache over for ever */
     struct tagcache_stat *st = tagcache_get_stat();
-    if (!st || !st->ready || hx_n >= HERO_SLOTS)
+    if (!st->ready || hx_n >= HERO_SLOTS)
         return false;
     if (!hf_walked || hf_gen != st->generation)
     {
@@ -1704,15 +1662,14 @@ static bool hx_fill_job(void)
     return hf_i < hf_n;
 }
 
-/* the next piece of work, most urgent first: the covers on screen, the
-   thumbnails on screen, then the album list around its selection, unless
-   Now Playing hides it */
-
+/* the next piece of work, most urgent first: the order is decision 44's */
 static bool art_job(void)
 {
     art_deferred = false;
+    art_what = "the drive's wake";
     if (drive_wake_job())
         return true;
+    art_what = "the launch";
     if (launch_job())
         return true;
     /* the grid's boot file: one read, before anything else, so home's
@@ -1878,10 +1835,9 @@ void art_poke(void)
     art_poked = true;       /* remembered over a pass under way */
 }
 
-void hero_prefetch(void)
+void hero_prefetch(struct mp3entry *id3)
 {
     static char last[MAX_PATH];
-    struct mp3entry *id3 = playing_id3();
     if (!id3 || !id3->path[0] || !strcmp(last, id3->path))
         return;
     strlcpy(last, id3->path, sizeof(last));

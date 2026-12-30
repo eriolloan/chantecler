@@ -956,10 +956,10 @@ Reproduit au simulateur, sans toucher au code :
 4. **Le fil des pochettes hors de l'état de l'interface**
    (`queue_new()`), avec la garde du premier son rendue indépendante
    de la mesure (`snd_start()`).
-5. **Les retraits sans risque** : trois verrous en `static`, les six
-   mots de la base chez celui qui les écrit (`db_gen_watch()`), la
+5. **Les retraits sans risque** : trois verrous en `static`, la
    branche morte de `shell_screen()`, les trois fermetures en une
-   (`run()`), les fusions d'une ligne de `menu_confirm()`.
+   (`run()`), les fusions d'une ligne de `menu_confirm()`. Les six
+   mots de la base sont dans `shell.c` depuis le 30/12.
 6. **`home_refresh()`** : la reprise après l'image.
 
 Les propriétés des trois concepteurs, contre le code :
@@ -1069,11 +1069,10 @@ et une précisée (46).
    point 2 des sondes B, pour sa part `art`) : corrigés le 30/12.
    `idx_set()` au plafond : corrigé le 30/12, une petite mémoire en
    RAM tient les réponses « sans pochette » (choix de l'utilisateur).
-3. **Les retraits sans filet à écrire** : `pp_gen` et les termes
-   morts (`pp_job()`), les commentaires (`art_job()`), `art_what` en
-   `static`, les constantes et les drapeaux rendus à leur module
-   (`lead_w()`), avec les six mots de la base du point 5 des sondes
-   B.
+3. **Les retraits sans filet à écrire** : faits le 30/12, avec les
+   six mots de la base du point 5 des sondes B. Reste le tampon
+   d'`art_check()`, qui veut son filet : une émission à deux épisodes
+   d'images différentes.
 4. **Les clés dans `loaders.c`** (`name_key()`) : `deps.py check`
    tranche, deux paires mutuelles de moins s'il passe.
 5. **Un scénario de l'accueil d'abord** (ses panneaux, sa grille, sa

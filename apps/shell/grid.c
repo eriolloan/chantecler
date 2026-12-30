@@ -38,7 +38,6 @@
    to another album: the starts of a series follow one another, never
    together, and a pause separates the series; the incoming face is asked
    of the loader during the pause, so no flip waits on the disk. */
-#define HG_CELL     HGP_S
 #define HG_GAP      2
 #define HG_XREL     (-48)       /* a sliver of the first column shows */
 #define HG_YREL     (-14)
@@ -59,6 +58,7 @@ static const unsigned hg_pal[] = {
 
 static unsigned char hg_tilec[HG_N];    /* each tile's fallback color */
 static bool hg_seeded, hg_vis;
+static int hg_boot_used;    /* how many of the boot file's tiles the cells adopted */
 static struct { signed char cell, to_slot; unsigned char to; unsigned long t0; } hg_fl[3];
 static int hg_nfl;
 static signed char hg_in[3];    /* the next series' incoming faces */

@@ -42,6 +42,7 @@
 
 /* ---------- drawing: home ---------- */
 bool title_morph;    /* this frame the selected label is the title's */
+bool pod_known, bk_known;    /* restored or walked: empty is empty */
 
 /* the menu, dx off its place; a staircase brings the rows in or takes them
    out to the left. With HOME_BELL, each label sits in by the bell of its

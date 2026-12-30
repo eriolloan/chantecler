@@ -699,6 +699,36 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### Les pochettes rendent ce qui n'était pas à elles
+
+- **Portée** : interface, sans changement de comportement.
+  `apps/shell/art.c`, `art.h`, `shell.c`, `shell_internal.h`,
+  `layout.c`, `layout.h`, `home.c`, `home.h`, `grid.c`, `rows.c`,
+  `drive.c`, `launch.c` ; `tools/ipod6g/deps.base`.
+- **Constat** (sonde A sur `art`, 30/12, et sondes B du 29/12) : des
+  symboles définis chez les pochettes qu'elles n'emploient pas, des
+  gardes qui ne peuvent rien décider, des commentaires d'un code
+  parti.
+- **Déplacés** : les six mots de l'état de la base (`db_updating`,
+  `db_checked`, `db_regens`, `db_gen_seen`, `lib_asked`, `lib_scans`)
+  dans `shell.c`, où `db_gen_watch()` les écrit ; `lead_w()` et ses
+  deux constantes dans `layout.c` ; `pod_known` et `bk_known` dans
+  `home.c` ; `hg_boot_used` en `static` dans `grid.c` ; les cinq
+  constantes de l'état d'un épisode dans `rows.c` ; `T_ART_FADE` dans
+  `art.c`. `art_what` devient `static`, ses deux libellés du dehors
+  posés par `art_job()`. `hero_prefetch()` reçoit la piste.
+- **Retirés** : `pp_gen`, verrou contre une préemption que le noyau
+  ne fait pas ; la seconde recherche d'`art_check()` dans un index
+  que son fil seul écrit ; un terme mort dans `hgp_job()`,
+  `hx_fill_job()`, `hg_boot_job()` et `art_decode()` ; le second
+  commentaire de tête d'`art.c` et trois commentaires restés sans
+  leur constante ; `HG_CELL` défini deux fois ; l'inclusion de
+  `storage.h`.
+- **Résultat** : `chrome.c` ne prend plus rien à `art.c`, ni `art.c`
+  à `npdraw.c` ; treize exports quittent `art.c`, neuf arrivent dans
+  le module qui les écrit. Les scénarios passent sans nouvelle
+  référence. Appareil (30/12) : confirmé par l'utilisateur.
+
 ### L'index des pochettes plein, le fil décodait et cherchait sans fin
 
 - **Portée** : interface. `apps/shell/art.c` (`idx_set()`,

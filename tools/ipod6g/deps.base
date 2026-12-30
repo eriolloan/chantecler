@@ -7,13 +7,11 @@ edge art drive
 edge art home
 edge art launch
 edge art loaders
-edge art npdraw
 edge art playlists
 edge art shell
 edge art stats
 edge art widgets
 edge chrome addtracks
-edge chrome art
 edge chrome home
 edge chrome layout
 edge chrome rows
@@ -252,16 +250,10 @@ export art art_quit
 export art art_start
 export art art_tid
 export art art_urgent
-export art art_what
 export art aw_late
 export art aw_max
-export art bk_known
 export art blit_cover
 export art cover_get
-export art db_checked
-export art db_gen_seen
-export art db_regens
-export art db_updating
 export art hero_get
 export art hero_prefetch
 export art hg_bag
@@ -270,7 +262,6 @@ export art hg_bag_n
 export art hg_bag_used
 export art hg_bag_want
 export art hg_boot_n
-export art hg_boot_used
 export art hg_save_want
 export art hg_saved_n
 export art hg_slot
@@ -279,12 +270,8 @@ export art hgp_gen
 export art hgp_px
 export art hgp_seek
 export art hgp_state
-export art lead_w
-export art lib_asked
-export art lib_scans
 export art name_key
 export art panels_restore
-export art pod_known
 export art pp_mark
 export art track_key
 export art ui_input_us
@@ -326,6 +313,7 @@ export grid hg_moving
 export grid hg_showing
 export grid hg_step
 export home bk
+export home bk_known
 export home draw_home
 export home draw_hpanel
 export home fmt_count
@@ -336,6 +324,7 @@ export home home_names
 export home home_scan
 export home home_watch
 export home pod
+export home pod_known
 export home scans_owed
 export home sw_busy
 export home sw_step
@@ -399,6 +388,7 @@ export layout home_indent
 export layout home_label_at
 export layout home_top
 export layout lead
+export layout lead_w
 export layout sb_width
 export layout set_header
 export layout sets_morph
@@ -599,6 +589,10 @@ export shell col_place
 export shell cols
 export shell cols_busy
 export shell db_blocked
+export shell db_checked
+export shell db_gen_seen
+export shell db_regens
+export shell db_updating
 export shell depth
 export shell entry_tag
 export shell ep_press
@@ -609,6 +603,8 @@ export shell header_for
 export shell ip_list
 export shell ip_row
 export shell leaf_name
+export shell lib_asked
+export shell lib_scans
 export shell lift
 export shell load_column
 export shell load_keep

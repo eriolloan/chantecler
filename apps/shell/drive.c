@@ -111,7 +111,6 @@ bool drive_wake_job(void)
         {
             /* at the interface's priority, as a cover the screen waits
                for: the power-up yields for the drive too */
-            art_what = "the drive's wake";
             art_urgent(true);
             storage_read_sectors(IF_MD(0,) 0, 1, sector);
             art_urgent(false);
