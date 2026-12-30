@@ -1404,15 +1404,7 @@ static uint32_t hg_resolve(int32_t seek)
             art[0] = '\0';
         key = album_key(alb, art);
         if (!key)       /* untagged: its folder's, as track_key does */
-        {
-            char *sl = strrchr(art_path, '/');
-            if (sl)
-            {
-                *sl = '\0';
-                key = name_key(art_path) ^ 0x80000000u;
-                *sl = '/';
-            }
-        }
+            key = dir_key(art_path);
     }
     tagcache_search_finish(&tcs);
     return key;

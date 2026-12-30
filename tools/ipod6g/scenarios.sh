@@ -5,7 +5,8 @@
 # `steps`, a shell fragment run with sim.sh's helpers (c, k, hold, shot)
 # and `journal` below, and `ref/`, the blessed captures. One that needs
 # settings other than a fresh install's carries them in `config.cfg`,
-# files besides the fixture's in `disk/`, laid over it before the boot.
+# files besides the fixture's in `disk/`, laid over it before the boot;
+# one whose files change the library indexes it anew (dbwait).
 #
 #   scenarios.sh run [NAME...]    play and compare; exit 1 on any mismatch
 #   scenarios.sh bless [NAME...]  adopt the last run's captures as references
@@ -61,42 +62,51 @@ boot() {
     settle
 }
 
-# the template's database: made by the first run's first boot, kept so
-# every later run starts committed
-dbsnap() {
-    [ -d "$TMPL/.db" ] && return 0
+# the library indexed: the database's files there, and still for two
+# seconds
+dbwait() {
     local a= b i
     for i in $(seq 1 90); do
         sleep 2
         b=$(ls -l "$FIX/.rockbox"/database_* 2>/dev/null | md5sum)
-        [ "$a" = "$b" ] && [ -e "$FIX/.rockbox/database_idx.tcd" ] && break
+        [ "$a" = "$b" ] && [ -e "$FIX/.rockbox/database_idx.tcd" ] && return 0
         a=$b
     done
-    [ -e "$FIX/.rockbox/database_idx.tcd" ] || {
-        echo "no database after indexing; is Update Library needed?"
-        return 1
-    }
+    echo "no database after indexing; is Update Library needed?"
+    return 1
+}
+
+# the template's database: made by the first run's first boot, kept so
+# every later run starts committed
+dbsnap() {
+    [ -d "$TMPL/.db" ] && return 0
+    dbwait || return 1
     mkdir -p "$TMPL/.db"
     cp "$FIX/.rockbox"/database_* "$TMPL/.db/"
     echo "  database kept for the template"
 }
 
-# journal PREFIX PATTERN: the host takes the disk, the interface writes
-# its frame log, and the line that starts with PREFIX must match PATTERN
-# (both grep -E). The simulator is left on the USB screen: a scenario's
-# last step.
+# journal PREFIX PATTERN...: the host takes the disk, the interface
+# writes its frame log, and for every pair the line that starts with
+# PREFIX must match PATTERN (both grep -E). The simulator is left on the
+# USB screen: a scenario's last step, or its last before a restart.
 journal() {
-    local f=$FIX/.rockbox/frames.txt i
+    local f=$FIX/.rockbox/frames.txt i rc=0
     rm -f "$f"
     c "key u"
     for i in $(seq 1 40); do
         grep -q '^budget v2:' "$f" 2>/dev/null && break     # its last line
         sleep 0.25
     done
-    grep -E "^$1" "$f" 2>/dev/null | grep -Eq "$2" && return 0
-    echo "  journal: no \"$1\" line matches \"$2\"; the log says:"
-    grep -E "^$1" "$f" 2>/dev/null | sed 's/^/    /'
-    return 1
+    while [ $# -ge 2 ]; do
+        grep -E "^$1" "$f" 2>/dev/null | grep -Eq -- "$2" || {
+            echo "  journal: no \"$1\" line matches \"$2\"; the log says:"
+            grep -E "^$1" "$f" 2>/dev/null | sed 's/^/    /'
+            rc=1
+        }
+        shift 2
+    done
+    return $rc
 }
 
 # pixel equality; a visual diff is left next to a differing capture
