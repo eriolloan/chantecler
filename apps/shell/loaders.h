@@ -91,6 +91,13 @@ void ep_read(struct tagcache_search *tcs, const char *path,
 /* an episode's show, and its key; a show's key, salted apart from an
    album's */
 uint32_t pod_key(uint32_t k, uint32_t salt);
+/* a cover key: a name's alone; the album and who made it, so two albums
+   of the same name keep their own covers; a track's folder, where it has
+   no album; the playing track's */
+uint32_t name_key(const char *s);
+uint32_t album_key(const char *album, const char *artist);
+uint32_t dir_key(const char *path);
+uint32_t track_key(const struct mp3entry *id3);
 uint32_t ep_untagged(const char *path, const char *artist, char *buf, size_t n);
 uint32_t ep_show(struct tagcache_search *tcs, const char *path, char *buf, size_t n);
 

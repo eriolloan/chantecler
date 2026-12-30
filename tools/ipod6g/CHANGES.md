@@ -699,6 +699,25 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### Les clés des pochettes logent chez les chargeurs
+
+- **Portée** : interface, sans changement de comportement.
+  `apps/shell/loaders.c`, `loaders.h`, `art.c`, `art.h`,
+  `playlists.c`, `playlists.h` ; `tools/ipod6g/tests/fake.c`,
+  `deps.base`.
+- **Constat** (sonde A sur `art`, 30/12) : `name_key()`,
+  `album_key()` et `track_key()` étaient tout ce que `loaders.c` et
+  `playlists.c` prenaient à `art.c`, et `dir_key()` la moitié de ce
+  qu'`art.c` prenait à `playlists.c`. Quatre fonctions pures, à côté
+  des autres clés (`pod_key()`, `ep_key()`) déjà dans `loaders.c`.
+- **Correction** : les quatre dans `loaders.c`, sans une ligne
+  changée ; `fake.c` gagne un bouchon pour `dir_key()`.
+- **Résultat** : `deps.py check` l'accepte sans arête nouvelle ;
+  `art` passe de sept paires mutuelles à cinq, `loaders.c` et
+  `playlists.c` ne prennent plus rien à `art.c`, qui ne prend plus à
+  `playlists.c` que `plload_log()`. Tests hôte verts. Appareil
+  (30/12) : confirmé par l'utilisateur.
+
 ### Les pochettes rendent ce qui n'était pas à elles
 
 - **Portée** : interface, sans changement de comportement.

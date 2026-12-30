@@ -28,7 +28,6 @@
 
 #include "plugin.h"
 #include "shell/shell_internal.h"
-#include "shell/art.h"
 #include "shell/loaders.h"
 #include "shell/marks.h"
 #include "metadata.h"
@@ -350,6 +349,51 @@ void fw_end(struct fwalk *w)
     }
     fc->ok = true;
     fc->total = w->total;
+}
+
+/* ---------- cover keys ---------- */
+uint32_t name_key(const char *s)
+{
+    if (!s || !s[0] || !strcmp(s, UNTAGGED))
+        return 0;
+    uint32_t h = 2166136261u;           /* FNV-1a */
+    while (*s)
+        h = (h ^ (unsigned char)*s++) * 16777619u;
+    return h ? h : 1;
+}
+
+/* a music cover's cache key: the album and who made it, so two albums of
+   the same name keep their own covers */
+uint32_t album_key(const char *album, const char *artist)
+{
+    uint32_t k = name_key(album);
+    uint32_t a = k ? name_key(artist) : 0;
+    if (a)
+    {
+        k ^= a * 2654435761u;
+        if (!k)
+            k = 1;
+    }
+    return k;
+}
+
+/* a track's cover without its album's name: its folder's */
+uint32_t dir_key(const char *path)
+{
+    char dir[MAX_PATH];
+    strlcpy(dir, path, sizeof(dir));
+    char *sl = strrchr(dir, '/');
+    if (sl)
+        *sl = '\0';
+    return name_key(dir) ^ 0x80000000u;
+}
+
+/* the playing track's cover: its album, or its folder when untagged */
+uint32_t track_key(const struct mp3entry *id3)
+{
+    uint32_t k = album_key(id3->album,
+                           id3->albumartist ?: id3->artist);
+    return k || !id3->path[0] ? k : dir_key(id3->path);
 }
 
 /* shows' and episodes' covers are looked for in their own order: keys of

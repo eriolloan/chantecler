@@ -104,7 +104,6 @@ edge legal input
 edge legal scene
 edge legal shell
 edge legal widgets
-edge loaders art
 edge loaders genres
 edge loaders marks
 edge loaders npdraw
@@ -121,7 +120,6 @@ edge npdraw rows
 edge npdraw scene
 edge npdraw shell
 edge npdraw widgets
-edge playlists art
 edge playlists chrome
 edge playlists input
 edge playlists keyboard
@@ -235,7 +233,6 @@ export addtracks at_index
 export addtracks at_pack
 export addtracks load_review
 export addtracks review_fill
-export art album_key
 export art art_arrival
 export art art_carve
 export art art_exit
@@ -270,10 +267,8 @@ export art hgp_gen
 export art hgp_px
 export art hgp_seek
 export art hgp_state
-export art name_key
 export art panels_restore
 export art pp_mark
-export art track_key
 export art ui_input_us
 export art ui_move_us
 export chrome db_pending
@@ -400,6 +395,7 @@ export layout titled
 export layout wide_at
 export legal legal_open
 export legal legal_view
+export loaders album_key
 export loaders barena
 export loaders bcol
 export loaders bcol_copy
@@ -410,6 +406,7 @@ export loaders book_of
 export loaders chapter_at
 export loaders clamp32
 export loaders db_rel
+export loaders dir_key
 export loaders dur_str
 export loaders entry_book
 export loaders ep_key
@@ -434,12 +431,14 @@ export loaders load_shows
 export loaders load_tags
 export loaders loose_file
 export loaders min_str
+export loaders name_key
 export loaders pod_key
 export loaders row_sub
 export loaders shows_unread
 export loaders sub_buf
 export loaders tcs_buf
 export loaders track_cover
+export loaders track_key
 export marks ep_mark_drop
 export marks ep_mark_get
 export marks ep_mark_set
@@ -463,7 +462,6 @@ export npdraw vol_pct
 export playlists added_toast
 export playlists db_col
 export playlists db_pass
-export playlists dir_key
 export playlists grp_lift
 export playlists grp_row
 export playlists lift_drop

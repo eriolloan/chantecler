@@ -33,6 +33,7 @@
 #include "shell/widgets.h"
 #include "png_load.h"
 #include "shell/stats.h"
+#include "shell/loaders.h"
 #include "shell/playlists.h"
 
 #define T_ART_FADE  150     /* ms, a cover that arrives fades in */
@@ -157,39 +158,6 @@ static struct {
     unsigned long none_max;     /* the longest lookup that found none */
     unsigned long dec_max, dec_sum, rd_max, rd_sum;
 } ast;
-
-uint32_t name_key(const char *s)
-{
-    if (!s || !s[0] || !strcmp(s, UNTAGGED))
-        return 0;
-    uint32_t h = 2166136261u;           /* FNV-1a */
-    while (*s)
-        h = (h ^ (unsigned char)*s++) * 16777619u;
-    return h ? h : 1;
-}
-
-/* a music cover's cache key: the album and who made it, so two albums of
-   the same name keep their own covers */
-uint32_t album_key(const char *album, const char *artist)
-{
-    uint32_t k = name_key(album);
-    uint32_t a = k ? name_key(artist) : 0;
-    if (a)
-    {
-        k ^= a * 2654435761u;
-        if (!k)
-            k = 1;
-    }
-    return k;
-}
-
-/* the playing track's cover: its album, or its folder when untagged */
-uint32_t track_key(const struct mp3entry *id3)
-{
-    uint32_t k = album_key(id3->album,
-                           id3->albumartist ?: id3->artist);
-    return k || !id3->path[0] ? k : dir_key(id3->path);
-}
 
 static int idx_find(uint32_t key)
 {

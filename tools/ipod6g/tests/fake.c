@@ -463,6 +463,7 @@ uint32_t album_key(const char *album, const char *artist)
     return 0;
 }
 uint32_t name_key(const char *s) { (void)s; return 0; }
+uint32_t dir_key(const char *path) { (void)path; return 0; }
 bool is_episode(const char *path) { (void)path; return false; }
 uint32_t ep_show(struct tagcache_search *tcs, const char *path, char *buf, size_t n)
 {

@@ -44,8 +44,9 @@ Sonde A du 30/12 sur `art` (deux moitiés par classe, puis
 l'intégration), lue à 471efe7c24 : quatre défauts, deux constats de
 la veille complétés et neuf retraits. Les quatre défauts sont
 corrigés et sortis du fichier, avec la garde du premier son de la
-veille ; trois retraits aussi (les symboles rendus à leur module, les
-commentaires, les gardes mortes sauf une). Le compte rendu et ce qui
+veille ; quatre retraits aussi (les clés dans `loaders.c`, les
+symboles rendus à leur module, les commentaires, les gardes mortes
+sauf une). Le compte rendu et ce qui
 a été réfuté sont au BACKLOG.md, « Sonde A du 30/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
@@ -179,31 +180,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 - **Sondé** : 29/12, `input`
 
 ## `art`
-
-### `name_key()` — les clés des pochettes tiennent deux des sept paires mutuelles d'`art`
-- **Classe** : dépendance pour un ou deux symboles
-- **Constat** : `name_key()`, `album_key()` et `track_key()` sont
-  trois fonctions pures, 236 octets, sans état ni fil. Elles sont
-  tout ce que `loaders.c` et `playlists.c` prennent à `art.c`, et
-  avec `pp_mark()` tout ce qu'en prend `shows.c`. Les autres clés
-  vivent déjà ailleurs : `pod_key()`, `ep_key()`, `track_cover()`
-  dans `loaders.c`, `dir_key()` dans `playlists.c`, que `track_key()`
-  appelle : c'est la moitié de ce qu'`art.c` prend à `playlists.c`.
-- **Vérifié** : `deps.py why` pour `loaders`, `playlists` et `shows`
-  envers `art`, et pour `art` envers `playlists` ; chaque module qui
-  emploie une de ces clés (`playlists`, `shows`, `shell`, `queue`,
-  `art`) dépend déjà de `loaders`, qui ne prend rien à `playlists`.
-  `reach.py without` : rien ne quitte le firmware, 236 octets
-  changent d'objet.
-- **Remède** : les quatre, `dir_key()` comprise, dans `loaders.c`.
-  Deux paires mutuelles de moins (sept, cinq), `art.c` ne prend plus
-  à `playlists.c` que `plload_log()`. C'est l'autre sens de l'essai
-  refusé le 29/12, qui amenait `dir_key()` chez les pochettes.
-- **Risque** : nul pour le comportement. Le graphe est lu, pas
-  rejoué : `deps.py check` tranche, puis `deps.py bless` ; `fake.c`
-  gagne un bouchon pour `dir_key()`. Filet : les deux builds et les
-  tests hôte.
-- **Sondé** : 30/12, `art`
 
 ### `art_get()` — deux exports qui n'ont pas à en être
 - **Classe** : demi-convention

@@ -72,11 +72,6 @@ enum { AH_ALBUM, AH_SHOW, AH_EPISODE };
    scaled up to the panel. */
 #define ART_SCRATCH (640 * 1024)
 
-/* a cover key: the album and who made it, so two albums of the same name
-   keep their own covers; a name's alone; the playing track's */
-uint32_t name_key(const char *s);
-uint32_t album_key(const char *album, const char *artist);
-uint32_t track_key(const struct mp3entry *id3);
 /* the key answered "no cover" in an earlier session */
 bool art_known_none(uint32_t key);
 

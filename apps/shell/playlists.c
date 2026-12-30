@@ -30,7 +30,6 @@
 #include "plugin.h"
 #include "shell/shell_internal.h"
 #include "shell/loaders.h"
-#include "shell/art.h"
 #include "shell/layout.h"
 #include "shell/widgets.h"
 #include "shell/playlists.h"
@@ -235,18 +234,6 @@ void pl_resolve(const char *dir, char *line, char *out)
     if (!o)
         out[o++] = '/';
     out[o] = '\0';
-}
-
-/* a track's cover without its album's name: its folder's, as Now
-   Playing keys an untagged one (track_key) */
-uint32_t dir_key(const char *path)
-{
-    char dir[MAX_PATH];
-    strlcpy(dir, path, sizeof(dir));
-    char *sl = strrchr(dir, '/');
-    if (sl)
-        *sl = '\0';
-    return name_key(dir) ^ 0x80000000u;
 }
 
 /* a path's hash, case folded as FAT names are */

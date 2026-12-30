@@ -859,7 +859,8 @@ La sonde de `playlists` est close : plus aucun constat ouvert.
   `dir_key()` dans `art.c` et l'appel de `plload_log()` dans
   `loads_log()` retirent une paire mutuelle et ajoutent deux arêtes
   sur un cycle (`queue` vers `art`, `stats` vers `playlists`) :
-  `deps.py check` le refuse, à raison. Défait.
+  `deps.py check` le refuse, à raison. Défait. L'autre sens a passé
+  le 30/12 : `dir_key()` et les trois autres clés dans `loaders.c`.
 - Sortir `loads_log()` et `sound_log()` d'`art_log()` : leur place
   dans le journal est voulue (CHANGES.md, vague G2), et `art` garde
   `stats` pour six autres symboles.
@@ -1073,8 +1074,9 @@ et une précisée (46).
    six mots de la base du point 5 des sondes B. Reste le tampon
    d'`art_check()`, qui veut son filet : une émission à deux épisodes
    d'images différentes.
-4. **Les clés dans `loaders.c`** (`name_key()`) : `deps.py check`
-   tranche, deux paires mutuelles de moins s'il passe.
+4. **Les clés dans `loaders.c`** (`name_key()`) : fait le 30/12,
+   `deps.py check` l'accepte, `art` passe de sept paires mutuelles à
+   cinq.
 5. **Un scénario de l'accueil d'abord** (ses panneaux, sa grille, sa
    pochette plein écran), puis ce qui passe dessous : `art_get()` et
    `art_known_none()` en `static`, les redites (`hg_resolve()`), les

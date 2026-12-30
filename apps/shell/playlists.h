@@ -75,8 +75,6 @@ void pl_name_late(struct column *c);
 /* a line of a playlist, made absolute against its folder: out is of
    MAX_PATH */
 void pl_resolve(const char *dir, char *line, char *out);
-/* a track's folder, keyed as its cover is */
-uint32_t dir_key(const char *path);
 /* the column a database pass is naming */
 extern struct column *db_col;
 
