@@ -179,30 +179,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 
 ## `art`
 
-### `hero_load()` — la pochette plein écran se décode sans attendre le premier son
-- **Classe** : défaut
-- **Constat** : `art_job()` sert la pochette de l'accueil par
-  `hero_load()`, qui n'attend que l'écran immobile. La garde du
-  premier son (`ui.art_hold`) n'est lue que par `art_can()` et par la
-  branche de la piste en cours, onze lignes plus bas, dont le
-  commentaire dit ce que coûte ce décodage quand il croise un départ
-  depuis le silence : le son 1,5 à 2 s en retard, le panneau nu.
-  L'accueil affiché sur une piste dont la pochette n'est pas encore
-  dans le cache plein format, pendant qu'une lecture démarre : le
-  décodage part.
-  Le remplissage n'a pas la garde non plus : `hx_fill_job()` n'attend
-  que `HX_IDLE` et un parcours au repos, et `hx_fill()` décode sans
-  passer par `art_can()`. Un départ qui met plus de cinq secondes à
-  sonner le laisse décoder contre son premier tamponnage ; CHANGES.md
-  en cite un de 5 890 ms.
-- **Vérifié** : lu. Fenêtre étroite (il faut être revenu à l'accueil
-  avant le premier son).
-- **Remède** : la même garde que la branche voisine, sur les deux
-  chemins.
-- **Risque** : faible. Filet : l'appareil, la ligne du relevé qui
-  nomme le travail du chargeur.
-- **Sondé** : 29/12, `art`
-
 ### `idx_set()` — au plafond de l'index, une rangée sans pochette tient le fil en boucle
 - **Classe** : défaut
 - **Constat** : `idx_set()` ne fait rien à `IDX_MAX` clés. La branche

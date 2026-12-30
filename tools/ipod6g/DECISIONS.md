@@ -245,9 +245,11 @@ code that relies on it — say so in the commit.
     screen still for `T_ART_HOLD` (`art_can()`, `art_check()`,
     `hero_load()`); `HX_IDLE` since the last press (the source checks,
     the filling, the playing track's cover); the pressed track heard
-    (`ui.art_hold`: `art_can()` and the playing track's cover). A
-    cover already in the cache is read through all three. A database
-    commit holds nothing back.
+    (`ui.art_hold`: `art_can()`, the playing track's cover, home's
+    full-size decode, the filling). A cover already in the cache is
+    read through all three. A database commit holds back what has to
+    ask it: a search it refuses is no answer (`db_refused`), and the
+    job is left for another pass.
 46. **Between the two threads, what is larger than a word is safe
     only because nothing yields in the middle.** The index
     (`idx_set()` moves it while `art_get()` searches it), a request

@@ -98,7 +98,6 @@ and where the sources define it.
 | Name | Defined at | Named in |
 |---|---|---|
 | `album_key()` | `apps/shell/art.c:199` | FINDINGS |
-| `art_can()` | `apps/shell/art.c:1537` | FINDINGS |
 | `art_check()` | `apps/shell/art.c:1237` | FINDINGS |
 | `art_decode()` | `apps/shell/art.c:543` | FINDINGS |
 | `art_exit()` | `apps/shell/art.c:2022` | FINDINGS |

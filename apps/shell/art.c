@@ -1607,7 +1607,7 @@ static bool hx_fill(uint32_t key, int32_t seek, const char *path, int how)
 static bool hx_fill_job(void)
 {
     static char path[MAX_PATH];
-    if (hf_off || NOW_US() - ui_input_us < HX_IDLE || sw_busy())
+    if (hf_off || NOW_US() - ui_input_us < HX_IDLE || sw_busy() || ui.art_hold)
         return false;
     if (pod.path[0])
     {
@@ -1708,7 +1708,7 @@ static bool art_job(void)
             return true;
     }
     art_what = "a full-size cover decoded";
-    if (hw && hero_load(&want_hero, true, false))
+    if (hw && !ui.art_hold && hero_load(&want_hero, true, false))
         return true;
     art_what = "a thumbnail";
     for (int i = 0; i < n_want_th; i++)

@@ -942,9 +942,10 @@ Reproduit au simulateur, sans toucher au code :
    l'ancien code ; PREV et NEXT changent de piste partout (décision
    51, scénario `skip`). Appareil (29/12) : confirmé par
    l'utilisateur.
-2. **Les défauts lus, à prouver sur l'appareil** : `hero_load()` (la
-   garde du premier son), `load_column()` et `show_mark()` pendant un
-   commit, `menu_enqueue()` sur une liste différée, `stor_pass()`.
+2. **Les défauts lus, à prouver sur l'appareil** : `load_column()` et
+   `show_mark()` pendant un commit, `menu_enqueue()` sur une liste
+   différée, `stor_pass()`. La garde du premier son (`hero_load()`)
+   est posée depuis le 30/12.
 3. **La file précédente** : `pq_play()` et ses fenêtres, puis
    `load_recent()` et les siens hors du noyau, vers le module de la
    file. D'abord le test hôte de l'échange : `t_queue.c` compile déjà

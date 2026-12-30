@@ -722,6 +722,19 @@ Le champ **Portée** dit à qui la modification profite :
   without art », 7 pochettes plein format. Appareil (30/12) :
   confirmé par l'utilisateur, en usage normal.
 
+### Deux décodages plein format n'attendaient pas le premier son
+
+- **Portée** : interface. `apps/shell/art.c` (`art_job()`,
+  `hx_fill_job()`).
+- **Constat** (sondes B du 29/12, complété le 30/12) : la garde du
+  premier son (`ui.art_hold`) manquait au décodage de la pochette
+  plein écran de l'accueil et à celui du remplissage : un départ
+  depuis le silence pouvait les croiser, le son en retard.
+- **Correction** : les deux la lisent.
+- **Résultat** : lu seulement, le simulateur n'a pas de premier son
+  en retard. Appareil (30/12) : confirmé par l'utilisateur, en usage
+  normal.
+
 ### L'ordre des sources d'une pochette ne suit plus un réglage sans écran
 
 - **Portée** : interface. `apps/shell/art.c` (`art_decode()`),
