@@ -906,7 +906,7 @@ static int node_how(const struct node *n)
     const char *path;
     if (n->rect.seek < 0 && node_path(n, &path) && path && is_book_file(path))
         return AH_SHOW;
-    return AH_SETTING;
+    return AH_ALBUM;
 }
 
 /* a cover node's pixels */

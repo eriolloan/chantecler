@@ -699,6 +699,23 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### L'ordre des sources d'une pochette ne suit plus un réglage sans écran
+
+- **Portée** : interface. `apps/shell/art.c` (`art_decode()`),
+  `apps/shell/art.h` (`AH_ALBUM`, qui s'appelait `AH_SETTING`), ses
+  appelants.
+- **Constat** (sonde A sur `art`, 30/12) : pour un album, l'ordre
+  venait du réglage « album art » du cœur, qu'aucun écran de
+  l'interface ne pose ; ses deux autres valeurs, éteint et fichier
+  d'abord, ne pouvaient venir que d'une configuration écrite à la
+  main.
+- **Décision** (30/12) : ordre fixe, la pochette intégrée puis le
+  fichier du dossier. C'était la valeur par défaut du réglage, et
+  celle de l'appareil, dont la configuration n'en porte pas d'autre.
+- **Résultat** : aucun changement visible ; les scénarios passent
+  sans nouvelle référence. Appareil (30/12) : confirmé par
+  l'utilisateur.
+
 ### Une pochette ajoutée par USB n'apparaissait qu'au redémarrage
 
 - **Portée** : interface. `apps/shell/art.c` (`art_open()`) ;

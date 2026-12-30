@@ -531,8 +531,7 @@ static uint32_t none_sig(const char *path, int how)
 
 /* the cover of art_path, scaled to fit an s px square and centred on the
    surface colour in dst; without dst, only where it is, in art_sig.
-   AH_SETTING: embedded or in a file, in the order the album art setting
-   prefers, files only when it is off (as PictureFlow does); AH_SHOW and
+   AH_ALBUM: the embedded one, then the folder's image file; AH_SHOW and
    AH_EPISODE: see their enum */
 static bool art_decode(int s, fb_data *dst, int how)
 {
@@ -540,8 +539,7 @@ static bool art_decode(int s, fb_data *dst, int how)
     art_none = false;
     if (!get_metadata(&art_id3, -1, art_path))
         return false;
-    int pref = how == AH_SHOW ? AA_PREFER_IMAGE_FILE
-             : how == AH_EPISODE ? AA_PREFER_EMBEDDED : global_settings.album_art;
+    bool file_first = how == AH_SHOW;
     bool emb = art_embeds();
     const int fmt = FORMAT_NATIVE | FORMAT_RESIZE | FORMAT_KEEP_ASPECT;
     struct bitmap bm;
@@ -573,8 +571,8 @@ static bool art_decode(int s, fb_data *dst, int how)
         }
         if (pass != 1)
         {
-            /* embedded: first when preferred, last when files are */
-            if (!emb || pref != (pass == 0 ? AA_PREFER_EMBEDDED : AA_PREFER_IMAGE_FILE))
+            /* embedded: first, last when the file goes first */
+            if (!emb || (pass == 0) == file_first)
                 continue;
             if (!art_sig)
             {
@@ -1485,7 +1483,7 @@ static bool hgp_job(void)
         {
             /* through the common path: decoded once, cached for the
                lists too; art_path survives art_load as the want's path */
-            art_load(key, hgp_seek[s], art_path, AH_SETTING, false);
+            art_load(key, hgp_seek[s], art_path, AH_ALBUM, false);
             i = idx_find(key);
         }
         bool ok = false;
@@ -1639,7 +1637,7 @@ static bool hx_fill_job(void)
     for (int looked = 0; hf_i < hf_n && looked < 16; looked++)
     {
         uint32_t key = hg_resolve(hf_seek[hf_i]);
-        if (hx_fill(key, hf_seek[hf_i], art_path, AH_SETTING))
+        if (hx_fill(key, hf_seek[hf_i], art_path, AH_ALBUM))
             return true;
         if (++hf_i == hf_n && !hf_off && hx_done != hf_hash)
         {
@@ -1771,7 +1769,7 @@ static bool art_job(void)
                 n++;
                 uint32_t key = c->items[k].key;
                 if (art_missing(bigs, BIG_SLOTS, key) && art_can(key)
-                    && art_load(key, c->items[k].seek, c->items[k].file, AH_SETTING, true))
+                    && art_load(key, c->items[k].seek, c->items[k].file, AH_ALBUM, true))
                     return true;
             }
     art_what = "a thumbnail ahead";
@@ -1785,7 +1783,7 @@ static bool art_job(void)
                 uint32_t key = c->items[k].key;
                 int32_t seek = c->items[k].seek;
                 if (art_missing(thumbs, THUMB_SLOTS, key) && art_can(key)
-                    && art_load(key, seek, c->items[k].file, AH_SETTING, false))
+                    && art_load(key, seek, c->items[k].file, AH_ALBUM, false))
                     return true;
             }
     art_what = "the filling";
@@ -1844,7 +1842,7 @@ void hero_prefetch(void)
     if (key == hero.key)
         return;
     int how = is_book_file(id3->path) ? AH_SHOW
-            : is_episode(id3->path) ? AH_EPISODE : AH_SETTING;
+            : is_episode(id3->path) ? AH_EPISODE : AH_ALBUM;
     want_set(&hero_pre, key, -1, id3->path, how);
     hero_pre_show = show;
     hero_pre_want = true;

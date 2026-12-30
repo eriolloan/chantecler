@@ -459,22 +459,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   premier relevé après le retrait.
 - **Sondé** : 30/12, `art`
 
-### `art_decode()` — l'ordre des sources suit un réglage qu'aucun écran ne pose
-- **Classe** : mode que rien ne sélectionne
-- **Constat** : pour `AH_SETTING`, l'ordre vient de
-  `global_settings.album_art` : éteint, intégrée d'abord, fichier
-  d'abord. L'interface n'offre pas ce réglage et les menus du cœur
-  ne sont plus dans le firmware ; les deux autres valeurs ne viennent
-  que d'un fichier de configuration écrit à la main.
-- **Vérifié** : `rg` du réglage dans `apps/shell` : `art_decode()`
-  seul ; `reach.py dead` pour les menus du cœur.
-- **Remède** : décidé le 30/12 : l'ordre devient fixe, intégrée puis
-  fichier, et la troisième passe ne sert plus qu'aux émissions.
-- **Risque** : une configuration de l'appareil qui porterait une
-  autre valeur changerait de pochettes. Filet : les scénarios à
-  pochettes, le jeu d'essai ayant les deux sources.
-- **Sondé** : 30/12, `art`
-
 ### `art_job()` — des commentaires qui décrivent un code parti
 - **Classe** : texte mort
 - **Constat** : `art.c` a deux commentaires de tête. Le second, venu

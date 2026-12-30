@@ -1079,8 +1079,8 @@ et une précisée (46).
    pochette plein écran), puis ce qui passe dessous : `art_get()` et
    `art_known_none()` en `static`, les redites (`hg_resolve()`), les
    paramètres (`slot_victim()`).
-6. **L'ordre des sources d'une pochette** (`art_decode()`) : décidé
-   le 30/12, fixe, intégrée puis fichier. À faire.
+6. **L'ordre des sources d'une pochette** (`art_decode()`) : fixe,
+   intégrée puis fichier, décidé et fait le 30/12.
 7. **À décider** : les deux passerelles du 21/12 (`art_check()`),
    après un relevé qui dise combien d'entrées portent encore
    l'ancienne signature.
@@ -1104,7 +1104,7 @@ trois clés, 80 pour `lead_w()`). Tout le relevé d'`art_log()` pèse
   la grille et des panneaux) : deux sont au budget, les autres sont
   les lignes que CHANGES.md cite pour ses diagnostics, ou le seul
   témoin d'un cache qui ne s'écrit pas.
-- Les trois façons de chercher (`AH_SETTING`, `AH_SHOW`,
+- Les trois façons de chercher (`AH_ALBUM`, `AH_SHOW`,
   `AH_EPISODE`), les quatre états d'une case de la grille, les
   quatorze travaux nommés : tous posés et lus.
 - Les gardes de démarrage et d'arrêt du fil (`art_start()`,

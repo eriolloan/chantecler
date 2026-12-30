@@ -271,7 +271,7 @@ code that relies on it — say so in the commit.
     reader refuses a short file.
 58. **A key has one way of being looked for, and nothing holds it
     there.** The cache keeps one cover a key; where its source is
-    (`AH_SETTING`, `AH_SHOW`, `AH_EPISODE`) is not kept with the key:
+    (`AH_ALBUM`, `AH_SHOW`, `AH_EPISODE`) is not kept with the key:
     each asker derives it again (`node_how()`, `hero_prefetch()`,
     `cover_get()` for the show under an episode, the lists' rows,
     home's panels, `hx_fill_job()`). Two askers that disagreed would

@@ -509,7 +509,7 @@ void draw_stack_back(int x, int y, uint32_t key, uint32_t ukey, const char *file
         stack_edge(x + 3, y + 3, THUMB_S - 1, TN_EDGE, la);
         stack_edge(x + 1, y + 1, THUMB_S, TN_SHADE, la);
     }
-    draw_thumb(x, y, key, ukey, 0, file, ukey ? AH_EPISODE : AH_SETTING, alpha);
+    draw_thumb(x, y, key, ukey, 0, file, ukey ? AH_EPISODE : AH_ALBUM, alpha);
 }
 
 void draw_stack_front(int x, int y, bool back, uint32_t key, uint32_t ukey,
@@ -518,7 +518,7 @@ void draw_stack_front(int x, int y, bool back, uint32_t key, uint32_t ukey,
     int la = lines * alpha / 256;
     if (la && back)
         stack_edge(x + 1, y + 1, THUMB_S, TN_BLACK, la);
-    draw_thumb(x, y, key, ukey, 0, file, ukey ? AH_EPISODE : AH_SETTING, alpha);
+    draw_thumb(x, y, key, ukey, 0, file, ukey ? AH_EPISODE : AH_ALBUM, alpha);
 }
 
 /* ---------- drawing: menu rows ---------- */
@@ -685,7 +685,7 @@ static void list_thumb(const struct row *r, const struct row_part *p, int x, int
     else
         draw_thumb(x, y + (h - THUMB_S) / 2, it->key, 0,
                    c->kind == K_BOOKS || c->kind == K_TRACKS ? 0 : it->seek, it->file,
-                   c->kind == K_SHOWS || c->kind == K_BOOKS ? AH_SHOW : AH_SETTING, rp);
+                   c->kind == K_SHOWS || c->kind == K_BOOKS ? AH_SHOW : AH_ALBUM, rp);
 }
 
 /* the language in use: a check, the box's ink under the box */
