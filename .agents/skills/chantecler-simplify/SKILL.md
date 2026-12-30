@@ -300,6 +300,32 @@ added to the protocol:
   obligations of a pass without their order, and read the answer's « NOT
   held » list first.
 
+## Probe A on `art` (30/12)
+
+Two agents split by class (1, 2, 5 — 3, 4, 6), then the integrator, who
+read the module whole while they worked. Four defects and nine removals in
+FINDINGS.md, two DECISIONS entries and one made precise, the account in
+BACKLOG.md. What it added:
+
+- **Read the module yourself while the agents run.** The integrator had the
+  defect of the second opening (`art_open()` after USB) before either
+  report came in, and could tell a report's reading from its own.
+- **The defect its author rated highest was false**, and one read refuted
+  it: a ceiling quoted from the core that this target does not compile.
+  A claim that rests on a constant of the core is checked against the
+  build's own configuration before it is written.
+- **The device's last logs, kept on the host, rate a defect's distance.**
+  « At the index's ceiling » and « while the filling is unfinished » each
+  had their figure in a `frames.txt` already read for something else.
+- **A defect replayed needs its state made first.** The fixture had no
+  album without a cover: the probe's steps stopped the simulator, removed
+  the image and the cache, and started it again. Those lines go in the
+  row; they are the scenario's draft.
+- **Ask the guards' half for class 5 read backwards by name**: a guard
+  written on one path and missing on its neighbour is what it found most.
+- **No removal dropped a whole symbol.** `reach.py without` then has a
+  figure only for what changes object; say so rather than quote a size.
+
 ## Anti-patterns
 
 - Handing the designer the code, the module list or the audits: the counterfactual

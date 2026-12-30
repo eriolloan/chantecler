@@ -1035,7 +1035,8 @@ de ce qui reste à écrire : ce que font PLAY, PREV et NEXT hors de Now
 Playing ; quel bouton pose une rangée soulevée ; les entrées de
 l'accueil et quand Resume s'affiche ; ce qui revient à l'écran après
 l'USB ; la taille de la pochette de Now Playing (112 px, pas 240) ;
-le plafond et l'éviction du cache des pochettes ; l'ordre de service
+le plafond et l'éviction du cache des pochettes (écrit depuis :
+décision 59) ; l'ordre de service
 du fil (écrit depuis : décision 44) ; ce que « levée » veut dire pour
 le contrat du cœur ; les veilles de la batterie et du chargeur.
 
@@ -1045,6 +1046,125 @@ de boutons) et §6 (la préséance n'est pas écrite une fois ; tout
 n'est pas un mot à un seul écrivain entre les deux fils), AGENTS.md
 (même phrase sur le fil), DESIGN.md (Remove dans Up next se demande
 depuis le 19/12, la règle disait encore le contraire).
+
+#### Sonde A du 30/12 : `art`
+
+La revue de suppression, lue à 471efe7c24 : deux agents, l'un sur les
+données mortes, l'état en écriture seule et les gardes d'états
+impossibles, l'autre sur les indirections, la généralité et les
+demi-conventions ; puis l'intégration, qui a relu `art.c` en entier
+et chaque constat contre le code. Aucun code changé. Quatre défauts
+et neuf retraits dans [FINDINGS.md](FINDINGS.md), deux constats de la
+veille complétés, deux règles découvertes dans DECISIONS.md (58, 59)
+et une précisée (46).
+
+Reproduit au simulateur, sans toucher au code :
+
+- Une pochette ajoutée par USB à un album qui n'en avait pas
+  n'apparaît qu'au redémarrage (`art_open()`).
+
+À faire, chaque point un commit, son filet d'abord :
+
+1. **Le défaut vu** : `art_open()` derrière `usb` prolongé d'un album
+   sans pochette.
+2. **Les défauts lus** : `art_track()` et la base occupée, avec un
+   commit ralenti au simulateur ou sur l'appareil ; `hx_fill_job()`
+   qui se croit fini ; `idx_set()` au plafond, derrière un test hôte
+   de l'index. La garde du premier son (`hero_load()`, déjà au point
+   2 des sondes B) couvre maintenant aussi le remplissage.
+3. **Les retraits sans filet à écrire** : `pp_gen` et les termes
+   morts (`pp_job()`), les commentaires (`art_job()`), `art_what` en
+   `static`, les constantes et les drapeaux rendus à leur module
+   (`lead_w()`), avec les six mots de la base du point 5 des sondes
+   B.
+4. **Les clés dans `loaders.c`** (`name_key()`) : `deps.py check`
+   tranche, deux paires mutuelles de moins s'il passe.
+5. **Un scénario de l'accueil d'abord** (ses panneaux, sa grille, sa
+   pochette plein écran), puis ce qui passe dessous : `art_get()` et
+   `art_known_none()` en `static`, les redites (`hg_resolve()`), les
+   paramètres (`slot_victim()`).
+6. **À décider** : l'ordre des sources d'une pochette, fixe ou réglé
+   (`art_decode()`) ; les deux passerelles du 21/12 (`art_check()`),
+   après un relevé qui dise combien d'entrées portent encore
+   l'ancienne signature.
+
+Aucun retrait ne fait partir un symbole entier : `reach.py without`
+n'a de chiffre que pour ce qui change d'objet (236 octets pour les
+trois clés, 80 pour `lead_w()`). Tout le relevé d'`art_log()` pèse
+2 828 octets de code et 2 211 de texte, et reste.
+
+Écarté à la vérification, pour ne pas le rechercher :
+
+- **Le dessin qui lirait une police sur le disque** (rapporté à
+  0,85) : la police de titre d'Affiche pèse 67 636 octets, plus que
+  les 60 000 du plafond des polices, et passerait donc en cache de
+  glyphes. Le plafond ne s'applique que sous 4 Mo de RAM
+  (`FONT_HARD_LIMIT`) ; `font_load()` demande la place de 256
+  glyphes, les vingt-six fichiers en ont 224 et se chargent en
+  entier. La décision 46 dit maintenant à quoi tient « le dessin ne
+  rend pas la main ».
+- Les compteurs du relevé (`ast`, `hst`, `aw_max`, `aw_late`, ceux de
+  la grille et des panneaux) : deux sont au budget, les autres sont
+  les lignes que CHANGES.md cite pour ses diagnostics, ou le seul
+  témoin d'un cache qui ne s'écrit pas.
+- Les trois façons de chercher (`AH_SETTING`, `AH_SHOW`,
+  `AH_EPISODE`), les quatre états d'une case de la grille, les
+  quatorze travaux nommés : tous posés et lus.
+- Les gardes de démarrage et d'arrêt du fil (`art_start()`,
+  `art_exit()`, `art_poke()`) : `show()` est rappelé sans `hide()`,
+  et `art_exit()` passe deux fois au branchement.
+- Tous les tests d'ouverture, de lecture courte et d'écriture des
+  cinq fichiers du cache : le disque. La réparation d'`art_open()`
+  est la décision 47.
+- Les `strrchr()` nuls : aucun chemin n'arrive sans « / », mais les
+  retirer change quatre sorties propres en quatre fautes.
+- La branche vide d'`art_urgent()`, qu'aucun des deux builds ne
+  compile : la retirer casse un simulateur construit sans
+  `sigaltstack`, pour zéro octet sur l'appareil.
+- `launch_job()` et `drive_wake_job()`, un symbole chacun vers un
+  autre module : la décision 11 et l'ordre de la décision 44.
+- `ui_move_us` et `ui_input_us` définis chez les pochettes, écrits
+  par le noyau : ils sont chez leur lecteur, à la différence des six
+  mots de la base.
+- Sortir les lignes de la base d'`art_log()` : aucune arête ne part,
+  et une s'ajouterait de `stats` vers `shell` une fois les six mots
+  déplacés.
+- Les fonctions statiques à un seul appelant : chacune nomme un pas
+  d'`art_decode()` ou d'`art_job()`, déjà longs de cent lignes.
+- Les paramètres d'`art_get()`, `cover_get()`, `hero_get()`,
+  `blit_cover()`, `art_decode()`, `hero_load()`, `scale_cover()` :
+  tous variés. Aucun test hôte ne lie `art.c` : pas de paramètre
+  varié par un test seul.
+- Les deux mises à l'échelle (`box_scale()`, `scale_cover()`), les
+  trois hachages écrits en ligne, `hgp_gen` à côté d'`art_arrival`,
+  `want_hero` à côté de `hero_pre` : des métiers différents, ou un
+  choix écrit dans son commentaire.
+
+Non repris, et pourquoi :
+
+- **Une seule copie de la demande par travail** (`struct artwant`
+  est copiée par l'appelé, par l'appelant, ou deux fois) : c'est la
+  règle de la décision 46 et le défaut des pochettes échangées ; le
+  simulateur n'a pas d'attente du disque, le filet serait l'appareil
+  seul.
+- **Les deux politiques de fichiers** : le cache de 140 et 32 px
+  garde trois fichiers ouverts toute la session, le cache plein
+  format ouvre et ferme à chaque accès, et son commentaire en donne
+  une raison (les fichiers ouverts du cœur sont comptés) qui vaudrait
+  aussi contre le voisin. Aucune coupe prouvable ; ce qui manque est
+  la mesure d'une ouverture contre le budget d'attente d'une
+  pochette.
+- Mettre la lecture d'une tuile de la grille à la priorité de
+  l'interface, comme les autres lectures du cache : une question
+  pour l'appareil, pas un retrait.
+
+Ce que la sonde a appris au protocole : la moitié « gardes » a
+encore rapporté surtout des défauts (huit sur dix-huit), la plupart
+par la classe 5 lue à l'envers, une garde écrite sur un chemin et
+absente du voisin. Le défaut le mieux noté par son auteur était faux,
+et sa vérification a tenu en une lecture : les en-têtes des polices
+contre la formule de `font_load_ex()`. Les relevés de l'appareil
+gardés sur l'hôte ont dit à quelle distance sont les deux plafonds.
 
 #### Le guide des touches (29/12) : ce qui n'y est pas encore
 

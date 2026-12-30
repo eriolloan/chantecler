@@ -258,7 +258,10 @@ code that relies on it — say so in the commit.
     What holds all of it: `draw_frame()` never yields, a memory copy
     never yields, and a job copies what it was asked before it touches
     the disk. A yield put inside one of those shows one album's cover
-    under another's key.
+    under another's key. The first holds by the fonts: `font_load()`
+    asks for the room of 256 glyphs, a theme's files hold 224 and so
+    load whole; a font with more glyphs than that room takes would
+    read the disk for a glyph in the middle of a frame.
 47. **The covers' cache is repaired at start, not written in one
     piece.** `art_store()` syncs a cover's pixels before `idx_put()`
     names them, and `art_open()` drops every entry whose place a later
@@ -266,6 +269,25 @@ code that relies on it — say so in the commit.
     another's pixels. The grid's and the panels' files are rewritten
     in place, outside decision 35: each is only a saving, and its
     reader refuses a short file.
+58. **A key has one way of being looked for, and nothing holds it
+    there.** The cache keeps one cover a key; where its source is
+    (`AH_SETTING`, `AH_SHOW`, `AH_EPISODE`) is not kept with the key:
+    each asker derives it again (`node_how()`, `hero_prefetch()`,
+    `cover_get()` for the show under an episode, the lists' rows,
+    home's panels, `hx_fill_job()`). Two askers that disagreed would
+    have the source found changed at every check (`art_check()`), a
+    decode a session. Whoever makes a key fixes how it is looked for,
+    and a new asker takes that rule, not one of its own.
+59. **The covers' caches have a ceiling and let nothing go.**
+    `IDX_MAX` keys (4096) for the 140 and 32 px covers: every album,
+    show, episode and folder ever shown, the « no cover » answers of
+    shows and episodes included. `HERO_SLOTS` (2048) full-size
+    covers: the filling stops at the ceiling, and home's cover then
+    takes a slot at random (`hx_store()`). In RAM, `slot_victim()`
+    lets go the cover drawn longest ago, never one drawn at the last
+    frame, one a request names, nor the playing track's. Past the
+    first ceiling a cover is decoded at every visit. On device,
+    30/12: 546 keys, 500 full-size covers for 503 albums.
 
 ## The kernel
 
