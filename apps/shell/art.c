@@ -1282,71 +1282,71 @@ static bool art_check(const struct artwant *asked)
    list builds, and a tagcache read can yield mid-walk */
 static char hg_tcs[TAG_MAXLEN + 32];
 
-/* the boot file read once, first of all the loader's work; later, the
-   session's own grid written back for the next boot. The tiles go
-   through art_scratch in one piece, so a cell changing hands mid-write
-   cannot tear a tile. */
+/* the boot file read, once: last session's grid into the first slots
+   of the pool. False when there is none. */
 static bool hg_boot_job(void)
 {
-    if (!hg_boot_tried)
+    hg_boot_tried = true;
+    struct gridhdr h;
+    int fd = open(ART_GRID, O_RDONLY);
+    if (fd < 0)
+        return false;
+    int bytes = HGP_PX * sizeof(fb_data);
+    if (read(fd, &h, sizeof(h)) == sizeof(h)
+        && h.magic == ART_MAGIC && h.size == HGP_S)
     {
-        hg_boot_tried = true;
-        struct gridhdr h;
-        int fd = open(ART_GRID, O_RDONLY);
-        if (fd < 0)
-            return false;
-        int bytes = HGP_PX * sizeof(fb_data);
-        if (read(fd, &h, sizeof(h)) == sizeof(h)
-            && h.magic == ART_MAGIC && h.size == HGP_S)
+        int n = MIN((int)h.n, HG_N);
+        for (int s = 0; s < n; s++)
         {
-            int n = MIN((int)h.n, HG_N);
-            for (int s = 0; s < n; s++)
-            {
-                if (read(fd, hgp_px + s * HGP_PX, bytes) != bytes)
-                    break;
-                hgp_key[s] = 0;
-                hgp_state[s] = HGP_OK;
-                hg_boot_n = s + 1;
-            }
-            hgp_gen++;
+            if (read(fd, hgp_px + s * HGP_PX, bytes) != bytes)
+                break;
+            hgp_key[s] = 0;
+            hgp_state[s] = HGP_OK;
+            hg_boot_n = s + 1;
         }
+        hgp_gen++;
+    }
+    close(fd);
+    return true;
+}
+
+/* the session's own grid written for the next boot, when home asks.
+   The tiles go through art_scratch in one piece, so a cell changing
+   hands mid-write cannot tear a tile. */
+static bool hg_save_job(void)
+{
+    if (!hg_save_want)
+        return false;
+    hg_save_want = false;
+    fb_data *buf = (fb_data *)(void *)art_scratch;
+    int n = 0;
+    for (int k = 0; k < HG_N; k++)
+    {
+        int s = hg_slot[k];
+        if (s >= 0 && hgp_state[s] == HGP_OK)
+            memcpy(buf + n++ * HGP_PX, hgp_px + s * HGP_PX,
+                       HGP_PX * sizeof(fb_data));
+    }
+    if (!n)
+        return true;    /* nothing yet: last session's file stays */
+    struct gridhdr h = { ART_MAGIC, HGP_S, (uint32_t)n };
+    int fd = open(ART_GRID, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0)
+    {
+        if (write(fd, &h, sizeof(h)) != sizeof(h)
+            || write(fd, buf, n * HGP_PX * (int)sizeof(fb_data))
+               != n * HGP_PX * (int)sizeof(fb_data))
+            h.n = 0;
         close(fd);
-        return true;
-    }
-    if (hg_save_want)
-    {
-        hg_save_want = false;
-        fb_data *buf = (fb_data *)(void *)art_scratch;
-        int n = 0;
-        for (int k = 0; k < HG_N; k++)
+        if (!h.n)
+            remove(ART_GRID);
+        else
         {
-            int s = hg_slot[k];
-            if (s >= 0 && hgp_state[s] == HGP_OK)
-                memcpy(buf + n++ * HGP_PX, hgp_px + s * HGP_PX,
-                           HGP_PX * sizeof(fb_data));
+            hg_saved_n = n;
+            hg_saves++;
         }
-        if (!n)
-            return true;    /* nothing yet: last session's file stays */
-        struct gridhdr h = { ART_MAGIC, HGP_S, (uint32_t)n };
-        int fd = open(ART_GRID, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-        if (fd >= 0)
-        {
-            if (write(fd, &h, sizeof(h)) != sizeof(h)
-                || write(fd, buf, n * HGP_PX * (int)sizeof(fb_data))
-                   != n * HGP_PX * (int)sizeof(fb_data))
-                h.n = 0;
-            close(fd);
-            if (!h.n)
-                remove(ART_GRID);
-            else
-            {
-                hg_saved_n = n;
-                hg_saves++;
-            }
-        }
-        return true;
     }
-    return false;
+    return true;
 }
 
 /* every album's seek has the same chance of a bag slot; the spare bag
@@ -1667,7 +1667,7 @@ static bool art_job(void)
     /* the Music grid's tiles: ahead of the once-a-session checks, so the
        grid fills while home idles, still behind what the screen shows */
     art_what = "the grid";
-    if (hgp_job() || hg_boot_job() || pp_job())
+    if (hgp_job() || hg_save_job() || pp_job())
         return true;
     /* the covers on screen that came from the cache: still what their
        files hold? */

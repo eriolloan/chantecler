@@ -1,0 +1,26 @@
+# The home's grid from one session to the next: with no file to start
+# from, the grid as it stands 45 s after it was drawn is written once;
+# the next boot reads every tile of it back. The grid itself is a random
+# drift and is not captured: what is judged is the frame log's count of
+# tiles read and written, and the file from the host: its header, its
+# size, and tiles that are the fixture's covers, flat rows of colour.
+G="$FIX/.rockbox/covers/grid.dat"
+sleep 48
+journal "grid: " "^grid: 0 tiles from the boot file, (1[2-9]|2[0-5]) in the last save \(1 saves\)"
+n=$(sed -n 's/^grid: 0 tiles from the boot file, \([0-9]*\) in.*/\1/p' "$FIX/.rockbox/frames.txt")
+python3 - "$G" "$n" <<'PY'
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+magic, size, n = struct.unpack_from("<III", data)
+tile = size * size * 2
+assert size == 56 and n == int(sys.argv[2]), "header: size %d, %d tiles" % (size, n)
+assert len(data) == 12 + n * tile, "%d bytes for %d tiles" % (len(data), n)
+for t in range(n):
+    px = data[12 + t * tile:12 + (t + 1) * tile]
+    rows = [px[y * size * 2:(y + 1) * size * 2] for y in range(size)]
+    assert all(r == r[:2] * size for r in rows), "tile %d: a row of several colours" % t
+    assert len(set(rows)) > 1, "tile %d: one colour, no band" % t
+PY
+simq
+boot
+journal "grid: " "^grid: $n tiles from the boot file"

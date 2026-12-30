@@ -136,6 +136,7 @@ run_one() {
     [ $? -eq 0 ] || rc=1
     simq
     for f in "$out"/*.png; do
+        [ -e "$f" ] || continue     # judged by its log alone
         b=$(basename "$f")
         ref=$SCEN/$name/ref/$b
         if [ ! -f "$ref" ]; then
@@ -173,6 +174,7 @@ bless)
         [ -d "$WORK/$n" ] || { echo "$n: no run to bless"; exit 1; }
         mkdir -p "$SCEN/$n/ref"
         for f in "$WORK/$n"/*.png; do
+            [ -e "$f" ] || continue
             case $f in *-diff.png) continue ;; esac
             # a capture its reference already equals stays as committed:
             # the same pixels encode to different bytes from run to run
