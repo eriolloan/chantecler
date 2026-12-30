@@ -231,6 +231,9 @@ int queue_step(unsigned long budget_us)
    bcol's own */
 bool q_book;
 
+/* PREV or NEXT was pressed over Up next: queue_follow() */
+static bool q_follow;
+
 /* the queue's column read again, its selection on row sel (-1: the
    track playing). False when there is nothing to list. */
 bool queue_load(int sel)
@@ -243,6 +246,7 @@ bool queue_load(int sel)
         return false;
     memset(c, 0, sizeof(*c));
     c->two = true;
+    q_follow = false;
     if (q_book)
     {
         c->kind = K_CHAPTERS;
@@ -276,6 +280,52 @@ int queue_row_now(void)
 {
     int k = playlist_get_display_index() - 1 - q_base;
     return !q_book && k >= 0 && k < qcol.count ? k : -1;
+}
+
+/* PREV or NEXT pressed with Up next open: its selection goes to the
+   track or chapter that comes of it, once playback has it (the skip is
+   a message to the audio thread). Under its menu, a lifted row or its
+   Track Info, which are about a row, once they are gone; a row dropped
+   keeps the selection, the list being read again. Nothing is asked
+   twice: what plays when the wait runs out stays where it is. */
+#define Q_FOLLOW_TICKS  (3 * HZ)
+static int q_follow_from;       /* the row playing as the key was pressed */
+static long q_follow_until;
+
+static int q_row_playing(void)
+{
+    return q_book ? book_live_at(&bcol, playing_id3()) : queue_row_now();
+}
+
+void queue_follow(void)
+{
+    if (!ui.q_open)
+        return;
+    if (!q_follow)
+        q_follow_from = q_row_playing();
+    q_follow = true;
+    q_follow_until = current_tick + Q_FOLLOW_TICKS;
+}
+
+bool queue_follow_step(void)
+{
+    if (!q_follow || !ui.q_open)
+        return q_follow = false;
+    if (ui.qm_open || lift.c == &qcol || ui.view)
+        return false;
+    int k = q_row_playing();
+    if (k == q_follow_from)
+    {
+        q_follow = TIME_BEFORE(current_tick, q_follow_until);
+        return false;
+    }
+    q_follow_from = k;      /* a second press may be on its way */
+    if (k < 0)
+        return queue_load(-1);  /* past the window: around the track */
+    if (k == qcol.sel)
+        return false;
+    select_row(&qcol, k);
+    return true;
 }
 
 void queue_show(bool open)

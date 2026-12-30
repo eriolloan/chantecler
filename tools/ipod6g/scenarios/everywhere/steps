@@ -1,0 +1,39 @@
+# PREV and NEXT are the playback's where a screen used to keep them or
+# hold them off. A track paused, then Time & Date on its hour: NEXT
+# leaves the hour in focus (it moved to the minutes) and Now Playing
+# says the second track. Up next, whose title counts the track playing:
+# NEXT under a row's menu, the third; NEXT under the Track Info opened
+# from that menu, the fourth, and Up next's selection has followed there
+# once the menu and the info were gone; PREV with the row lifted, the
+# third again.
+c "key return" "delay 500" "key return" "delay 500"
+c "key down" "delay 300" "key return" "delay 600" "key return" "delay 600"
+c "key return" "delay 1200" "key space" "delay 500" "key Escape" "delay 1000"
+c "key Escape" "delay 800" "key Escape" "delay 800" "key Escape" "delay 800" "key Escape" "delay 800"
+sleep 9
+c "key down" "delay 250" "key down" "delay 250" "key down" "delay 250" "key down" "delay 250"
+c "key return" "delay 500" "key down" "delay 250" "key down" "delay 250" "key return" "delay 500"
+sleep 3
+for i in $(seq 14); do c "key down" "delay 120"; done
+for i in $(seq 5); do c "key up" "delay 300"; done
+sleep 4
+c "key return" "delay 1200"
+c "key return" "delay 800" "key Right" "delay 1200"
+shot 01-hour-still-in-focus
+hold space 1
+c "delay 1200"
+shot 02-second-track 180x92+136+20
+hold space 1
+c "delay 1200"
+hold return 0.9
+c "delay 700" "key Right" "delay 900" "key Escape" "delay 900"
+shot 03-next-under-the-menu 160x40+16+24
+hold return 0.9
+c "delay 700" "key down" "delay 250" "key down" "delay 250" "key down" "delay 500" "key return" "delay 1000"
+c "key Right" "delay 900" "key Escape" "delay 900" "key Escape" "delay 900"
+shot 04-next-under-track-info 160x40+16+24
+shot 04b-selection-followed
+hold return 0.9
+c "delay 700" "key down" "delay 300" "key return" "delay 800" "key Left" "delay 900"
+shot 05-prev-with-the-row-lifted 160x40+16+24
+c "key Escape" "delay 900"

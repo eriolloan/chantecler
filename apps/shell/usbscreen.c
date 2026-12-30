@@ -436,11 +436,9 @@ int shell_ask_restart(void)
         switch (b)
         {
             case BUTTON_SCROLL_FWD: case BUTTON_SCROLL_FWD | BUTTON_REPEAT:
-            case BUTTON_RIGHT:
                 to = 1;
                 break;
             case BUTTON_SCROLL_BACK: case BUTTON_SCROLL_BACK | BUTTON_REPEAT:
-            case BUTTON_LEFT:
                 to = 0;
                 break;
         }

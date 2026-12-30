@@ -34,9 +34,8 @@
 
 /* ---------- Time & Date ---------- */
 /* One input in focus at the middle, the next peeking below; SELECT confirms
-   it and the inputs slide up to the next, PREV / NEXT move between them
-   without confirming, MENU leaves and keeps what is set. The title and the
-   line under it read what was confirmed. */
+   it and the inputs slide up to the next, MENU leaves and keeps what is
+   set. The title and the line under it read what was confirmed. */
 enum { CI_FMT, CI_HOUR, CI_MIN, CI_MON, CI_DAY, CI_YEAR, CI_N };
 #define CLK_ROW(i)      MIN(i, 3)       /* the date's three fields share a row */
 #define CLK_STEP        123             /* from an input's place to the next's */
@@ -176,7 +175,7 @@ static void clk_turn(int dir)
     v[CI_DAY] = MIN(v[CI_DAY], clk_days(v[CI_MON], v[CI_YEAR]));
 }
 
-/* the wheel, SELECT, PREV / NEXT and a short MENU are the screen's */
+/* the wheel, SELECT and a short MENU are the screen's */
 static bool clk_handle(long b)
 {
     long base = b & ~(BUTTON_REPEAT | BUTTON_REL);
@@ -203,11 +202,6 @@ static bool clk_handle(long b)
                 clk_close();
             else
                 clk_focus(clk_in + 1);
-            return true;
-        case BUTTON_LEFT:
-        case BUTTON_RIGHT:
-            if (!rel)
-                clk_focus(imod(clk_in + (base == BUTTON_RIGHT ? 1 : -1), CI_N));
             return true;
         case BUTTON_MENU:
             if (!rel || menu_long)

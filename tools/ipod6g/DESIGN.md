@@ -42,8 +42,12 @@ est pas encore est au `BACKLOG.md`, « Le guide des touches ».
   Repeat, Speed), où elle change la valeur. La note se donne dans le
   menu d'Up next.
 
-Un écran qui donne à PREV et NEXT un sens à lui les garde (le quick
-screen, Time & Date, l'Equalizer, le clavier).
+Quatre écrans gardent PREV et NEXT, parce qu'ils y déplacent le focus
+et que rien d'autre ne le ferait : le quick screen et les chips (la
+case), la courbe Custom de l'Equalizer (la bande), le clavier (le
+curseur). Une rangée soulevée dans une playlist garde tous les
+boutons le temps du déplacement. Partout ailleurs ils sont à la
+lecture.
 
 ## Libellés en anglais, écrits en dur
 

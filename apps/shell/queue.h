@@ -44,6 +44,10 @@ int queue_step(unsigned long budget_us);
 bool queue_load(int sel);
 /* the row of the track playing; -1 when it is none of them */
 int queue_row_now(void);
+/* PREV or NEXT pressed: the selection is to go to what plays next */
+void queue_follow(void);
+/* once a pass of the main loop: true when the selection moved */
+bool queue_follow_step(void);
 
 void queue_show(bool open);     /* open or close it, with its transition */
 void queue_back(void);          /* open it again on the row it was closed on */

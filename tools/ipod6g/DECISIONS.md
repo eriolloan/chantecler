@@ -350,3 +350,13 @@ code that relies on it — say so in the commit.
     second reader of the queue would hide a stall as well as eat the
     wheel. The watch starts in `shell_screen()`: the boot's waits are
     not stalls.
+57. **PREV and NEXT stay a screen's only where they move its focus**
+    and nothing else would: the quick screen and the chips (the
+    cell), the Equalizer's Custom curve (the band), the keyboard (the
+    cursor); a row lifted in a playlist keeps every button while it
+    moves. Asked on 30/12 with what would replace them on each, and
+    kept. 51's other exceptions are gone: Time & Date (SELECT walks
+    its fields), Up next's menu, its lifted row and the Track Info
+    opened from it, the restart prompt (the wheel picks). Held under
+    those three of Up next, the wind is not shown: stepping Up next
+    aside would drop the menu or the row (`peek_open()`).

@@ -1554,6 +1554,7 @@ static void run(void)
         int qs = queue_step(5000);
         dirty |= (qs & QS_NAMED) != 0;
         q_more = (qs & QS_MORE) != 0;
+        dirty |= queue_follow_step();
         marks_more = ep_marks_step();
         dirty |= upd_later_taken();
         makeup_step(false);

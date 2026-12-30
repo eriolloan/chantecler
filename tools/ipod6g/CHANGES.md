@@ -699,6 +699,34 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### PREV et NEXT à la lecture sous Time & Date et sous Up next
+
+- **Portée** : interface. `apps/shell/input.c` (`handle()`,
+  `peek_open()`), `apps/shell/trackinfo.c` (`info_handle()`),
+  `apps/shell/clock.c` (`clk_handle()`), `apps/shell/usbscreen.c`
+  (`shell_ask_restart()`) ; scénario `everywhere`.
+- **Constat** : le guide dit « sur tous les écrans » ; Time & Date
+  s'en servait pour changer de champ, le menu d'Up next, sa rangée
+  soulevée et le Track Info ouvert de ce menu les rendaient sans
+  effet, l'écran « Update installed » s'en servait pour choisir.
+- **Correction** : ils y changent de piste, et maintenus ils
+  avancent dans la piste. Time & Date perd le retour au champ
+  précédent (SELECT avance, MENU sort). Sous le menu, la rangée
+  soulevée et ce Track Info, Now Playing ne s'affiche pas pendant
+  l'appui maintenu : écarter Up next ferait perdre le menu ou la
+  rangée. Le quick screen, les chips, l'Equalizer et le clavier les
+  gardent (décision 57).
+- **La sélection d'Up next suit** (`queue_follow()`,
+  `queue_follow_step()` dans `apps/shell/queue.c`) : après PREV ou
+  NEXT, elle va sur la piste ou le chapitre qui joue. Sous le menu,
+  Track Info ou la rangée soulevée, qui parlent d'une rangée, elle y
+  va une fois qu'ils sont refermés ; une rangée posée garde la
+  sélection. Constat sur l'appareil (30/12) : elle restait où elle
+  était.
+- **Résultat** : scénario `everywhere`, vu en échec sur l'ancien
+  code. Pas vu : l'appui maintenu sous ces écrans, l'écran « Update
+  installed ». Appareil (30/12) : confirmé par l'utilisateur.
+
 ### docsync : une fonction d'un fichier pas encore committé n'était pas trouvée
 
 - **Portée** : outils. `tools/ipod6g/docsync.py` (`Sources.search()`).

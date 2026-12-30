@@ -1772,7 +1772,9 @@ static void info_to_np(void)
 /* PREV / NEXT held where the bar does not show: Now Playing comes up for
    as long as the key is down, so the wind is not blind, and what was
    there is back as it is let go. Over a list, home or a view it opens;
-   under Up next it is there already, and Up next steps aside. */
+   under Up next it is there already, and Up next steps aside. Not with
+   Up next's menu, its lifted row or its Track Info up: stepping aside
+   would drop them, and the wind goes unseen. */
 static void peek_open(void)
 {
     if (!ui.np_open)
@@ -1780,7 +1782,7 @@ static void peek_open(void)
         np_toggle(true);
         ui.seek_peek = PEEK_NP;
     }
-    else if (ui.q_open)
+    else if (ui.q_open && !ui.qm_open && lift.c != &qcol && !ui.view)
     {
         queue_show(false);
         ui.seek_peek = PEEK_QUEUE;
@@ -2150,12 +2152,10 @@ void handle(long b)
             }
             /* on every screen. Tap: the next track, or this one from its
                start, the one before it in its first seconds; hold: wind,
-               jumping on release, Now Playing shown meanwhile. Not under
-               Up next's menu or its lifted row, which are about the
-               track playing and its place. */
+               jumping on release, Now Playing shown meanwhile. */
             int dir = base == BUTTON_RIGHT ? 1 : -1;
             struct mp3entry *cur = playing_id3();
-            if (!cur || (ui.q_open && (ui.qm_open || lift.c == &qcol)))
+            if (!cur)
                 break;
             if (rep)
             {
@@ -2171,6 +2171,7 @@ void handle(long b)
             else if (rel)
             {
                 ui.seek_on = false;
+                queue_follow();
                 if (chapter_skip(dir))
                     break;
                 if (dir > 0)
