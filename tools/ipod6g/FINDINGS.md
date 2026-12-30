@@ -42,10 +42,10 @@ BACKLOG.md, « Sondes B du 29/12 ».
 
 Sonde A du 30/12 sur `art` (deux moitiés par classe, puis
 l'intégration), lue à 471efe7c24 : quatre défauts, deux constats de
-la veille complétés et neuf retraits. Trois défauts sont corrigés et
-sortis du fichier, avec la garde du premier son de la veille ; reste
-celui du plafond de l'index. Le compte rendu et ce qui a été réfuté
-sont au BACKLOG.md, « Sonde A du 30/12 ».
+la veille complétés et neuf retraits. Les quatre défauts sont
+corrigés et sortis du fichier, avec la garde du premier son de la
+veille. Le compte rendu et ce qui a été réfuté sont au BACKLOG.md,
+« Sonde A du 30/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
 constats et celui trouvé en passant dans `pq_play()`, tous traités ou
@@ -178,27 +178,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 - **Sondé** : 29/12, `input`
 
 ## `art`
-
-### `idx_set()` — au plafond de l'index, une rangée sans pochette tient le fil en boucle
-- **Classe** : défaut
-- **Constat** : `idx_set()` ne fait rien à `IDX_MAX` clés. La branche
-  d'`art_load()` qui a décodé le sait et se contente des cases en
-  RAM ; celle qui n'a rien trouvé appelle `idx_put()` sans regarder.
-  La réponse n'entre pas, `art_missing()` reste vrai, et `art_job()`
-  relance la recherche à chaque passe tant que la rangée est à
-  l'écran, disque et accélération compris ; pour une émission, chaque
-  passe ajoute une entrée au fichier de l'index. La grille a le même
-  état quand le cache ne s'écrit pas (index plein, disque plein) : la
-  tuile décodée n'est jamais indexée, `hgp_job()` la rend sans
-  pochette, la case tire l'album suivant, et c'est un décodage par
-  demande. L'index ne rétrécit jamais (décision 59).
-- **Vérifié** : lu. Sur l'appareil, 546 clés sur 4 096 (relevé du
-  30/12).
-- **Remède** : la garde de la branche voisine ; la tuile prise à
-  `art_tmp` quand le cache ne s'écrit pas.
-- **Risque** : lointain. Filet : un test hôte de l'index, qui serait
-  le premier d'`art` ; sinon l'appareil.
-- **Sondé** : 30/12, `art`
 
 ### `db_gen_watch()` — l'état de la base est défini chez les pochettes, qui ne s'en servent pas
 - **Classe** : sonde B

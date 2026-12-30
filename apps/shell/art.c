@@ -230,14 +230,24 @@ static int idx_find(uint32_t key)
     return -1;
 }
 
-/* key's entry set, added when it has none */
-static void idx_set(uint32_t key, uint32_t v, uint32_t sig)
+/* the index full, the last keys found without a cover: with no place
+   for that answer the loader looked again at every pass, disk and
+   boost, for as long as the row was on screen */
+static uint32_t full_none[16];
+static int full_none_n;
+
+/* key's entry set, added when it has none; false when the index is full */
+static bool idx_set(uint32_t key, uint32_t v, uint32_t sig)
 {
     int i = idx_find(key);
     if (i < 0)
     {
         if (aidx_n >= IDX_MAX)
-            return;
+        {
+            if (!(v & 1))
+                full_none[full_none_n++ % ARRAYLEN(full_none)] = key;
+            return false;
+        }
         int lo = 0, hi = aidx_n;
         while (lo < hi)
         {
@@ -249,6 +259,7 @@ static void idx_set(uint32_t key, uint32_t v, uint32_t sig)
         i = lo;
     }
     aidx[i] = (struct idxent){ key, v, sig };
+    return true;
 }
 
 static void idx_drop(uint32_t key)
@@ -263,7 +274,12 @@ static void idx_drop(uint32_t key)
 bool art_known_none(uint32_t key)
 {
     int i = idx_find(key);
-    return i >= 0 && !(aidx[i].v & 1);
+    if (i >= 0)
+        return !(aidx[i].v & 1);
+    for (int j = 0; j < (int)ARRAYLEN(full_none); j++)
+        if (full_none[j] == key)
+            return key != 0;
+    return false;
 }
 
 static void art_close(void)
@@ -283,6 +299,7 @@ static void art_open(void)
 {
     struct idxhdr h;
     aidx_n = art_slots = ast.kept = 0;
+    memset(full_none, 0, sizeof(full_none));
     mkdir(ART_DIR);
     art_fd_idx = open(ART_IDX, O_RDWR);
     art_fd_big = open(ART_BIG, O_RDWR);
@@ -374,8 +391,7 @@ static void art_open(void)
    entry is on disk only after the pixels it points at */
 static void idx_put(uint32_t key, uint32_t v, uint32_t sig, bool save)
 {
-    idx_set(key, v, sig);
-    if (save && art_fd_idx >= 0)
+    if (idx_set(key, v, sig) && save && art_fd_idx >= 0)
     {
         struct idxent e = { key, v & ~IDX_CHECKED, sig };
         write(art_fd_idx, &e, sizeof(e));
@@ -1506,6 +1522,17 @@ static bool hgp_job(void)
                lists too; art_path survives art_load as the want's path */
             art_load(key, hgp_seek[s], art_path, AH_ALBUM, false);
             i = idx_find(key);
+            /* decoded and not indexed, the cache full or not written:
+               the tile from what the decode left, or the cell would
+               draw another album for another decode, for ever */
+            if (i < 0 && !art_known_none(key) && hgp_state[s] == HGP_WANT)
+            {
+                box_scale(art_tmp, ART_S, hgp_px + s * HGP_PX, HGP_S);
+                hgp_key[s] = key;
+                hgp_state[s] = HGP_OK;
+                hgp_gen++;
+                return true;
+            }
         }
         bool ok = false;
         if (i >= 0 && (aidx[i].v & 1) && art_fd_big >= 0)
@@ -1567,7 +1594,8 @@ static bool hx_fill(uint32_t key, int32_t seek, const char *path, int how)
     for (int i = 0; i < (int)ARRAYLEN(hf_failed); i++)
         if (hf_failed[i] == key)
             return false;
-    if (idx_find(key) < 0)
+    /* not into a full index: it would be decoded at every pass */
+    if (idx_find(key) < 0 && aidx_n < IDX_MAX)
         return art_load(key, seek, path, how, false);
     /* its 140 px one looked at first, the full-size one there or not: a
        source that changed has both decoded anew now, rather than the

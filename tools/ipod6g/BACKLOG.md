@@ -1067,9 +1067,8 @@ et une précisée (46).
 2. **Les défauts lus** : la base occupée prise pour une réponse, le
    remplissage qui se croyait fini et la garde du premier son (le
    point 2 des sondes B, pour sa part `art`) : corrigés le 30/12.
-   Reste `idx_set()` au plafond : une réponse « sans pochette » n'a
-   pas de place quand l'index est plein, et il faut choisir où la
-   tenir avant d'écrire le test.
+   `idx_set()` au plafond : corrigé le 30/12, une petite mémoire en
+   RAM tient les réponses « sans pochette » (choix de l'utilisateur).
 3. **Les retraits sans filet à écrire** : `pp_gen` et les termes
    morts (`pp_job()`), les commentaires (`art_job()`), `art_what` en
    `static`, les constantes et les drapeaux rendus à leur module

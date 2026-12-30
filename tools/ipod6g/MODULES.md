@@ -21,7 +21,7 @@ so many others.
 | `widgets.c` | The interface's drawing kit, shared by its screens | 1458 | 57 + 21 | 19 | 0 | no |
 | `loaders.c` | Where a column's rows come from, and the walks the panels share | 1064 | 34 + 6 | 14 | 6 | yes |
 | `scene.c` | The scene graph and the frame | 1298 | 8 + 6 | 14 | 14 | yes |
-| `art.c` | The covers and the thread that loads them | 2216 | 20 + 32 | 13 | 9 | yes |
+| `art.c` | The covers and the thread that loads them | 2244 | 20 + 32 | 13 | 9 | yes |
 | `npdraw.c` | Now Playing, Up next over it, and the quick screen | 516 | 15 + 0 | 13 | 11 | yes |
 | `input.c` | What a button does | 2208 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
@@ -98,17 +98,17 @@ and where the sources define it.
 | Name | Defined at | Named in |
 |---|---|---|
 | `album_key()` | `apps/shell/art.c:199` | FINDINGS |
-| `art_check()` | `apps/shell/art.c:1237` | FINDINGS |
-| `art_decode()` | `apps/shell/art.c:543` | FINDINGS |
-| `art_exit()` | `apps/shell/art.c:2022` | FINDINGS |
-| `art_get()` | `apps/shell/art.c:1896` | FINDINGS |
-| `art_job()` | `apps/shell/art.c:1683` | FINDINGS |
-| `art_known_none()` | `apps/shell/art.c:263` | FINDINGS |
-| `art_load()` | `apps/shell/art.c:805` | FINDINGS |
-| `art_log()` | `apps/shell/art.c:2036` | FINDINGS |
-| `art_missing()` | `apps/shell/art.c:1206` | FINDINGS |
-| `art_poke()` | `apps/shell/art.c:1844` | ARCHITECTURE |
-| `art_thread()` | `apps/shell/art.c:1816` | ARCHITECTURE |
+| `art_check()` | `apps/shell/art.c:1253` | FINDINGS |
+| `art_decode()` | `apps/shell/art.c:559` | FINDINGS |
+| `art_exit()` | `apps/shell/art.c:2050` | FINDINGS |
+| `art_get()` | `apps/shell/art.c:1924` | FINDINGS |
+| `art_job()` | `apps/shell/art.c:1711` | FINDINGS |
+| `art_known_none()` | `apps/shell/art.c:274` | FINDINGS |
+| `art_load()` | `apps/shell/art.c:821` | FINDINGS |
+| `art_log()` | `apps/shell/art.c:2064` | FINDINGS |
+| `art_missing()` | `apps/shell/art.c:1222` | FINDINGS |
+| `art_poke()` | `apps/shell/art.c:1872` | ARCHITECTURE |
+| `art_thread()` | `apps/shell/art.c:1844` | ARCHITECTURE |
 | `art_urgent()` | `apps/shell/art.c:165` | ARCHITECTURE |
 | `at_group()` | `apps/shell/input.c:412` | FINDINGS |
 | `batt_watch()` | `apps/shell/shell.c:1323` | ARCHITECTURE |
@@ -121,7 +121,7 @@ and where the sources define it.
 | `CASE()` | `tools/ipod6g/tests/fake.h:85` | AGENTS |
 | `charge_watch()` | `apps/shell/shell.c:1426` | ARCHITECTURE |
 | `col_moving()` | `apps/shell/shell.c:1087` | ARCHITECTURE |
-| `cover_get()` | `apps/shell/art.c:1945` | FINDINGS |
+| `cover_get()` | `apps/shell/art.c:1973` | FINDINGS |
 | `db_blocked()` | `apps/shell/shell.c:551` | AGENTS, ARCHITECTURE, FINDINGS |
 | `db_gen_watch()` | `apps/shell/shell.c:1166` | ARCHITECTURE, FINDINGS |
 | `db_watch()` | `apps/shell/shell.c:1372` | ARCHITECTURE, FINDINGS |
@@ -141,23 +141,23 @@ and where the sources define it.
 | `handle()` | `apps/shell/input.c:1897` | ARCHITECTURE, DECISIONS, FINDINGS |
 | `handle_event()` | `apps/shell/input.c:1860` | ARCHITECTURE, FINDINGS |
 | `header_for()` | `apps/shell/shell.c:720` | ARCHITECTURE |
-| `hero_get()` | `apps/shell/art.c:1967` | FINDINGS |
-| `hero_load()` | `apps/shell/art.c:1028` | FINDINGS |
-| `hero_prefetch()` | `apps/shell/art.c:1853` | FINDINGS |
-| `hg_boot_job()` | `apps/shell/art.c:1343` | FINDINGS |
+| `hero_get()` | `apps/shell/art.c:1995` | FINDINGS |
+| `hero_load()` | `apps/shell/art.c:1044` | FINDINGS |
+| `hero_prefetch()` | `apps/shell/art.c:1881` | FINDINGS |
+| `hg_boot_job()` | `apps/shell/art.c:1359` | FINDINGS |
 | `hg_request()` | `apps/shell/grid.c:77` | FINDINGS |
-| `hg_resolve()` | `apps/shell/art.c:1441` | FINDINGS |
+| `hg_resolve()` | `apps/shell/art.c:1457` | FINDINGS |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
-| `hgp_job()` | `apps/shell/art.c:1478` | FINDINGS |
+| `hgp_job()` | `apps/shell/art.c:1494` | FINDINGS |
 | `hide()` | `apps/shell/shell.c:1312` | ARCHITECTURE |
 | `home_refresh()` | `apps/shell/input.c:1486` | FINDINGS |
 | `home_watch()` | `apps/shell/home.c:453` | ARCHITECTURE |
-| `hx_fill()` | `apps/shell/art.c:1563` | FINDINGS |
-| `hx_fill_job()` | `apps/shell/art.c:1607` | FINDINGS |
-| `hx_open()` | `apps/shell/art.c:899` | FINDINGS |
+| `hx_fill()` | `apps/shell/art.c:1590` | FINDINGS |
+| `hx_fill_job()` | `apps/shell/art.c:1635` | FINDINGS |
+| `hx_open()` | `apps/shell/art.c:915` | FINDINGS |
 | `idx_find()` | `apps/shell/art.c:220` | FINDINGS |
-| `idx_put()` | `apps/shell/art.c:375` | FINDINGS |
-| `idx_set()` | `apps/shell/art.c:234` | FINDINGS |
+| `idx_put()` | `apps/shell/art.c:392` | FINDINGS |
+| `idx_set()` | `apps/shell/art.c:240` | FINDINGS |
 | `ip_row()` | `apps/shell/shell.c:653` | FINDINGS |
 | `kb_pass()` | `apps/shell/keyboard.c:583` | ARCHITECTURE |
 | `launch_ask()` | `apps/shell/launch.c:271` | ARCHITECTURE |
@@ -182,7 +182,7 @@ and where the sources define it.
 | `np_select()` | `apps/shell/input.c:1840` | FINDINGS |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
 | `panel_select()` | `apps/shell/input.c:1251` | FINDINGS |
-| `panels_restore()` | `apps/shell/art.c:1165` | FINDINGS |
+| `panels_restore()` | `apps/shell/art.c:1181` | FINDINGS |
 | `pend_watch()` | `apps/shell/launch.c:207` | ARCHITECTURE |
 | `pick_open()` | `apps/shell/playlists.c:1179` | FINDINGS |
 | `pl_move_handle()` | `apps/shell/playlists.c:1621` | FINDINGS |
@@ -192,8 +192,8 @@ and where the sources define it.
 | `plload_log()` | `apps/shell/playlists.c:295` | FINDINGS |
 | `pod_key()` | `apps/shell/loaders.c:357` | FINDINGS |
 | `pod_watch()` | `apps/shell/shows.c:128` | ARCHITECTURE |
-| `pp_job()` | `apps/shell/art.c:1184` | FINDINGS |
-| `pp_mark()` | `apps/shell/art.c:1150` | FINDINGS |
+| `pp_job()` | `apps/shell/art.c:1200` | FINDINGS |
+| `pp_mark()` | `apps/shell/art.c:1166` | FINDINGS |
 | `pq_capture()` | `apps/shell/shell.c:304` | FINDINGS |
 | `pq_play()` | `apps/shell/input.c:77` | FINDINGS |
 | `pq_read()` | `apps/shell/shell.c:361` | FINDINGS |
@@ -221,8 +221,8 @@ and where the sources define it.
 | `show()` | `apps/shell/shell.c:1284` | ARCHITECTURE |
 | `show_mark()` | `apps/shell/input.c:860` | FINDINGS |
 | `slot()` | `apps/shell/layout.c:289` | ARCHITECTURE |
-| `slot_of()` | `apps/shell/art.c:664` | FINDINGS |
-| `slot_victim()` | `apps/shell/art.c:674` | FINDINGS |
+| `slot_of()` | `apps/shell/art.c:680` | FINDINGS |
+| `slot_victim()` | `apps/shell/art.c:690` | FINDINGS |
 | `snd_arm()` | `apps/shell/stats.c:94` | ARCHITECTURE |
 | `snd_armed()` | `apps/shell/stats.c:104` | FINDINGS |
 | `snd_expired()` | `apps/shell/stats.c:107` | FINDINGS |

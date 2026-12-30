@@ -699,6 +699,32 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : une sonde `false` entre deux captures arrête les
   étapes et fait échouer le scénario, sa référence présente.
 
+### L'index des pochettes plein, le fil décodait et cherchait sans fin
+
+- **Portée** : interface. `apps/shell/art.c` (`idx_set()`,
+  `idx_put()`, `art_known_none()`, `hgp_job()`, `hx_fill()`,
+  `full_none`).
+- **Constat** (sonde A sur `art`, 30/12) : à `IDX_MAX` clés, rien
+  n'entre plus dans l'index. Une réponse « sans pochette » n'avait
+  alors nulle part où être notée : la recherche repartait à chaque
+  passe tant que la rangée était à l'écran. Vu en plus à l'essai : le
+  remplissage plein format redécodait la pochette de 140 px de chaque
+  album non indexé à chaque passe, et la grille de l'accueil, qui ne
+  lit ses tuiles que par l'index, restait en aplats.
+- **Décision** (30/12) : une petite mémoire en RAM, pas d'éviction
+  (décision 59).
+- **Correction** : l'index plein, les seize dernières clés sans
+  pochette sont tenues en RAM et rien n'est ajouté au fichier ; la
+  grille prend sa tuile au décodage ; le remplissage ne passe plus
+  par la pochette de 140 px.
+- **Résultat** (simulateur, un album sans pochette, plafond abaissé
+  le temps de l'essai puis remis) : à zéro clé, avant, 42 589
+  recherches sans pochette et 6 504 décodages en une minute, les
+  autres rangées nues et la grille en aplats ; après, 1 et 34, les
+  pochettes et la grille là. À trois clés, 8 394 décodages avant, 24
+  après. Appareil (30/12) : confirmé par l'utilisateur, sans effet
+  attendu à 548 clés.
+
 ### Un commit de la base laissait des albums sans pochette jusqu'à l'extinction
 
 - **Portée** : interface. `apps/shell/art.c` (`art_track()`,

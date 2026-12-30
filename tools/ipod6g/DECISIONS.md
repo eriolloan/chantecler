@@ -288,8 +288,11 @@ code that relies on it — say so in the commit.
     takes a slot at random (`hx_store()`). In RAM, `slot_victim()`
     lets go the cover drawn longest ago, never one drawn at the last
     frame, one a request names, nor the playing track's. Past the
-    first ceiling a cover is decoded at every visit. On device,
-    30/12: 546 keys, 500 full-size covers for 503 albums.
+    first ceiling a cover is decoded at every visit, once: the last
+    sixteen keys found without a cover are held in RAM (`full_none`),
+    the grid takes its tile from the decode, and the filling leaves
+    the 140 px covers alone. On device, 30/12: 546 keys, 500
+    full-size covers for 503 albums.
 
 ## The kernel
 
