@@ -355,7 +355,6 @@ struct arena arenas[MAX_LEVELS];
 struct column cols[MAX_LEVELS];
 int depth;
 struct liftrow lift;
-int n_playlists;
 bool cap_held;
 char tcs_buf[1024], fn_buf[MAX_PATH], sub_buf[1024];
 

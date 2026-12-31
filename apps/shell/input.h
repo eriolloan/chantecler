@@ -42,14 +42,16 @@ struct pqinfo {
                                    first as a playlist's; empty for none */
 };
 
-/* the press, offered down the precedence; false: nothing took it */
+/* the press, offered down the precedence */
 void handle(long btn);
+
+/* the browser's long presses let go: the core took the screen */
+void press_reset(void);
 
 /* what a press ends up doing, called from the loop and from each other */
 void section_list(struct column *c, int e);     /* a home entry's level 0 */
 bool section_waits(int e);      /* its list waits for the database's copy in RAM */
 void home_refresh(void);            /* home's rows, counts and panels again */
-void recent_sync(void);             /* Music > Recent, from the playing track */
 void np_toggle(bool open);          /* Now Playing in or out */
 bool effects_shown(void);           /* Audio Effects has the screen */
 void seek_apply(void);              /* the lookup the wheel set */
@@ -57,10 +59,5 @@ void seek_wind(void);               /* PREV/NEXT held: wind on */
 #ifdef HAVE_WHEEL_POSITION
 void seek_wheel(void);              /* the wheel's absolute position */
 #endif
-
-/* the previous queue, kept in a file so Up next can put it back */
-bool pq_read(struct pqinfo *q);
-bool pq_write(const struct pqinfo *q);
-bool pq_capture(struct pqinfo *q);
 
 #endif /* SHELL_INPUT_H */

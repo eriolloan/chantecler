@@ -79,6 +79,7 @@ void draw_frame(void);          /* the whole screen, this frame */
 
 const char *kind_name(int k);   /* a node kind's name, for the log */
 bool art_fly_ok(void);          /* the cover may fly between its places */
+extern char pod_art_path[MAX_PATH]; /* an episode of the show listed */
 extern struct envelope vol_env; /* the volume overlay's fade */
 
 #endif /* SHELL_SCENE_H */

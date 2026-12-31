@@ -72,6 +72,46 @@ static void np_resume_open(void);
 static void menu_reset(struct column *m, struct item *buf);
 static void menu_add(struct column *m, int act, const char *name);
 
+/* the browser's first level, and its context menu's rows */
+#define ROOT_N 4        /* Artist, Album, Genre, Recent */
+static struct item root_items[ROOT_N] = {
+    { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" }, { .name = "Recent" },
+};
+static struct item menu_items[MENU_MAX];    /* the browser's menu */
+
+/* the browser's own long presses; menu_long, which the views read,
+   stays with the loop */
+static bool play_long, sel_long, ep_press;
+
+/* a button held as the core took the screen was let go on its screen */
+void press_reset(void)
+{
+    play_long = sel_long = ep_press = false;
+}
+
+/* an episode's saved spot, read fresh at launch: handed to the core
+   before the buffering, which then starts at the resume byte instead of
+   the file's first. The core's autoresume learns the spot only once the
+   track is being buffered from byte 0. */
+static void ep_spot(int idx, long *el, long *off)
+{
+    *el = *off = 0;
+    struct tagcache_search tcs;
+    if (idx < 0 || !tagcache_search(&tcs, tag_filename))
+        return;
+    tcs.idx_id = idx;
+    *el = MAX(0, tagcache_get_numeric(&tcs, tag_lastelapsed));
+    *off = MAX(0, tagcache_get_numeric(&tcs, tag_lastoffset));
+    tagcache_search_finish(&tcs);
+}
+
+/* the levels' headers once the rows checked changed */
+static void hdr_all(void)
+{
+    for (int d = 0; d <= depth; d++)
+        header_for(d);
+}
+
 /* the previous queue takes the place of the one in place, which becomes
    the previous one when it played music; it resumes where it stood once
    Now Playing has opened */
@@ -1369,8 +1409,6 @@ static void panel_select(void)
     }
     session_mark("setting");
 }
-
-void home_refresh(void);
 
 void np_toggle(bool open)
 {

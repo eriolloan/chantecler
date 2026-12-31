@@ -145,20 +145,14 @@ bool cols_busy;      /* a column is being loaded: no art prefetch */
 /* the screens and overlays, all of them; shell_internal.h names them */
 struct shell_ui ui = { .section = H_MUSIC };
 
-struct item root_items[ROOT_N] = {
-    { .name = "Artist" }, { .name = "Album" }, { .name = "Genre" }, { .name = "Recent" },
-};
 static const char *const root_ctx[] = { "by artist", "by album", "by genre",
                                         "recently played" };
 
 /* ---------- context menus ---------- */
 #define MENU_SEP_H  9
-struct item menu_items[MENU_MAX];    /* the browser's menu */
 struct liftrow lift;
 int rate_v;          /* 0..10, half stars */
 
-int n_playlists;
-char pod_art_path[MAX_PATH];     /* an episode of the show listed */
 const char *soon_ctx, *soon_count;   /* what an empty page says */
 bool soon_db;    /* Podcasts' or Audiobooks' list waits on the database */
 bool soon_ram;   /* on its copy in RAM alone: the update under way is not waited for */
@@ -402,22 +396,6 @@ int queue_new(const char *dir, const char *file)
         recent_stale = true;
     }
     return r;
-}
-
-/* an episode's saved spot, read fresh at launch: handed to the core
-   before the buffering, which then starts at the resume byte instead of
-   the file's first. The core's autoresume learns the spot only once the
-   track is being buffered from byte 0. */
-void ep_spot(int idx, long *el, long *off)
-{
-    *el = *off = 0;
-    struct tagcache_search tcs;
-    if (idx < 0 || !tagcache_search(&tcs, tag_filename))
-        return;
-    tcs.idx_id = idx;
-    *el = MAX(0, tagcache_get_numeric(&tcs, tag_lastelapsed));
-    *off = MAX(0, tagcache_get_numeric(&tcs, tag_lastoffset));
-    tagcache_search_finish(&tcs);
 }
 
 /* a track heard, unless it is listed already (the one playing is, ahead
@@ -697,9 +675,8 @@ void select_row(struct column *c, int s)
 
 
 /* MENU held belongs to the quick screen: a screen that sees it declines
-   its own MENU. The other three are the browser's own long presses. */
+   its own MENU. */
 bool menu_long;
-bool play_long, sel_long, ep_press;
 
 
 /* the wheel's own acceleration: notches this event is worth, more the
@@ -772,13 +749,6 @@ void header_for(int d)
         h->busy = false;
         h->apart = true;
     }
-}
-
-/* the levels' headers once the rows checked changed */
-void hdr_all(void)
-{
-    for (int d = 0; d <= depth; d++)
-        header_for(d);
 }
 
 static void header_base(int d)
@@ -1262,7 +1232,8 @@ static void open_home(void)
     ui.view_push = ui.np_quick = false;
     seek_cancel();
     /* a button held as it was taken was let go on the core's screen */
-    menu_long = play_long = sel_long = ep_press = false;
+    menu_long = false;
+    press_reset();
     lift.c = NULL;
     qm_reset();
     edit_p = 0;

@@ -1301,12 +1301,16 @@ toasts, 4 de bss pour `db_regens`, 200 de texte déplacés pour
    (`fmt_size()`, `scene_capture()`, `cancel_shutdown()`).~~ Fait le
    31/12 (CHANGES.md, « Le ménage de la sonde du 31/12 sur
    `shell` ») ; les quatre fiches sont sorties de FINDINGS.md.
-2. **Les restes du découpage rendus à leur module** : `ep_spot()`,
+2. ~~**Les restes du découpage rendus à leur module** : `ep_spot()`,
    `hdr_all()`, `menu_items[]`, `root_items[]` vers `input.c` ;
    `pod_art_path` vers `scene.c` ; `n_playlists` vers
    `playlists.c` ; le commentaire de `tk_total` corrigé. Avec le
    ménage du constat `ep_press` (les trois verrous, les
-   déclarations).
+   déclarations).~~ Fait le 31/12 (CHANGES.md, « Les restes du
+   découpage rendus à leur module ») ; `shell.c` écrivait aussi les
+   trois verrous (`open_home()`), d'où `press_reset()` exporté par
+   `input.c` sous l'arête existante. Les fiches `ep_spot` et
+   `ep_press` sont sorties de FINDINGS.md.
 3. **`db_regens`** : au balayage classes 1-2 de `stats.c`, avec
    `ram_waits`/`ram_wait_max` d'`input`.
 4. **La garde d'armement de `snd_start()`** : avec les constats

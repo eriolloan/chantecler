@@ -44,6 +44,7 @@ bool pl_rows(struct column *c);
 bool load_pltracks(struct column *c);
 /* how many the catalog holds, counted off the disk */
 int pl_count(void);
+extern int n_playlists;     /* its last answer, kept for home and the browser */
 
 /* ---------- naming the tracks, a slice a frame ---------- */
 /* with the database on disk a pass takes seconds: the rows show under

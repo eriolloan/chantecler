@@ -327,6 +327,7 @@ export input effects_shown
 export input handle
 export input home_refresh
 export input np_toggle
+export input press_reset
 export input qs_eq
 export input qs_page_go
 export input section_list
@@ -467,6 +468,7 @@ export playlists lift_start
 export playlists lift_step
 export playlists load_playlists
 export playlists load_pltracks
+export playlists n_playlists
 export playlists path_hash
 export playlists pick_add
 export playlists pick_open
@@ -562,6 +564,7 @@ export scene draw_frame
 export scene go
 export scene kind_name
 export scene n_a
+export scene pod_art_path
 export scene sc_a
 export scene scene_capture
 export scene scene_find
@@ -591,9 +594,6 @@ export shell db_regens
 export shell db_updating
 export shell depth
 export shell entry_tag
-export shell ep_press
-export shell ep_spot
-export shell hdr_all
 export shell hdrs
 export shell header_for
 export shell ip_list
@@ -605,11 +605,7 @@ export shell lift
 export shell load_column
 export shell load_keep
 export shell makeup_to
-export shell menu_items
 export shell menu_long
-export shell n_playlists
-export shell play_long
-export shell pod_art_path
 export shell pq_capture
 export shell pq_gap
 export shell pq_read
@@ -620,7 +616,6 @@ export shell rate_v
 export shell rc_prev
 export shell recent_sync
 export shell reset_column
-export shell root_items
 export shell row_cover
 export shell row_h
 export shell row_is_header
@@ -628,7 +623,6 @@ export shell row_open
 export shell row_sel
 export shell row_sel_k
 export shell row_tall
-export shell sel_long
 export shell select_row
 export shell shell_boot
 export shell shell_flush

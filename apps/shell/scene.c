@@ -812,6 +812,8 @@ static void node_blend(const struct node *fr, struct node *to, int p)
     }
 }
 
+char pod_art_path[MAX_PATH];     /* an episode of the show listed */
+
 /* the origin of a new transition is what is on screen right now: with one
    still running, every node is captured mid-flight; snapping it to its
    resting place would jump the frame and restart clocks that the eye has

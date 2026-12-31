@@ -86,6 +86,8 @@ static bool is_playlist(const char *name)
 #define PL_BUF  (16 * 1024)
 static char pl_buf[PL_BUF] STORAGE_ALIGN_ATTR;
 
+int n_playlists;    /* pl_count()'s last answer, kept for home and the browser */
+
 /* a playlist's lines as the core indexes them: '\n' and '\r' both end
    one, empty ones are none, the UTF-8 BOM is skipped. Long lines are cut. */
 

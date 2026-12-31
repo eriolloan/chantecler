@@ -57,7 +57,7 @@
 #define T_SEEK_IDLE 3000    /* a lookup left alone jumps there */
 
 /* ---------- transitions ---------- */
-/* what is playing out; tk_total, in shell.c, holds each one's length */
+/* what is playing out; tk_total, in scene.c, holds each one's length */
 enum tk { TK_NONE, TK_IN, TK_OUT, TK_NP_OPEN, TK_NP_CLOSE, TK_PLAY,
           TK_QUEUE_OPEN, TK_QUEUE_CLOSE, TK_QS_OPEN, TK_QS_CLOSE,
           TK_UNPLAY, TK_HOME_OPEN, TK_HOME_BACK, TK_VIEW_OPEN, TK_VIEW_CLOSE,
@@ -178,6 +178,15 @@ extern int rate_v;      /* 0..10, half stars, while a rating is set */
 
 bool rc_prev(const struct column *c, int k);    /* the row is the way back */
 
+/* Music > Recent from the playing track, and the previous queue, kept
+   in a file so Up next can put it back; struct pqinfo and the file
+   names are input.h's */
+struct pqinfo;
+void recent_sync(void);
+bool pq_read(struct pqinfo *q);
+bool pq_write(const struct pqinfo *q);
+bool pq_capture(struct pqinfo *q);
+
 int row_cover(const struct column *c, int k);   /* its thumbnail's size, 0 none */
 int row_open(const struct column *c, int k);    /* how far it is open, 0..256 */
 int row_sel_k(const struct column *c, int k);   /* its selected height */
@@ -185,8 +194,6 @@ bool col_moving(const struct column *c);        /* its scroll has not settled */
 extern bool vol_shown;      /* the volume overlay is up */
 int vol_vis(void);          /* how far it shows, 0..256 */
 
-#define ROOT_N 4        /* Artist, Album, Genre, Recent */
-extern struct item root_items[ROOT_N];  /* the browser's first level */
 extern const char *soon_ctx, *soon_count;   /* what an empty page says */
 extern bool soon_db;        /* the list waits on the database */
 extern bool soon_ram;       /* on its copy in RAM alone */
@@ -196,16 +203,11 @@ extern bool soon_ram;       /* on its copy in RAM alone */
 #define PLTRACKS_MEM (1u << 20)
 
 
-extern struct item menu_items[];    /* the browser's menu */
-extern bool play_long, sel_long, ep_press;
 extern bool quit, usb_back;
 extern bool charge_go;
 extern long charge_toast_at;
 
-void ep_spot(int idx, long *el, long *off);
-void hdr_all(void);
 void load_keep(struct column *c);
-extern char pod_art_path[MAX_PATH]; /* an episode of the show listed */
 const char *leaf_name(const char *path);
 
 
@@ -281,8 +283,7 @@ struct liftrow {
 };
 extern struct liftrow lift;
 
-/* the playlists the catalog holds, and the capture held for Recent */
-extern int n_playlists;
+/* the scene on screen is already captured */
 extern bool cap_held;
 
 /* the levels' arenas */

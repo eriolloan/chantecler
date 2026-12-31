@@ -2041,6 +2041,42 @@ Le champ **Portée** dit à qui la modification profite :
   `everywhere`, `untagged` (la règle `<Untagged>`) au pixel près.
   Aucun écart visible attendu : rien de retiré ne décidait.
 
+### Les restes du découpage rendus à leur module
+- **Portée** : interface. `apps/shell/` : `shell.c`, `input.[ch]`,
+  `scene.[ch]`, `playlists.[ch]`, `shell_internal.h` ;
+  `tools/ipod6g/tests/fake.c`.
+- **Constat** (sondes du 29 et du 31/12, fiches `ep_press` et
+  `ep_spot`) : neuf noms définis dans `shell.c` dont aucun
+  consommateur n'y vivait plus — les restes du découpage de
+  `shell.c`, restés du mauvais côté.
+- **Correction**, des déplacements à l'identique sauf mention :
+  - **chez `input.c`, en `static`** : `ep_spot()`, `hdr_all()`,
+    `menu_items[]`, `root_items[]` (et `ROOT_N` avec lui), les trois
+    verrous `play_long`, `sel_long`, `ep_press`. Un écart au fiche
+    du 29/12 : `shell.c` relâche aussi les verrous quand le cœur
+    prend l'écran (`open_home()`) — `input.c` exporte
+    `press_reset()`, sous l'arête `shell → input` qu'`handle()`
+    fait déjà ;
+  - **chez `scene.c`** : `pod_art_path`, son lecteur (l'extern passe
+    à `scene.h`, comme `cap_held` y a sa définition) ;
+  - **chez `playlists.c`** : `n_playlists`, la réponse de
+    `pl_count()` que ses trois écrivains recopient (l'extern passe à
+    `playlists.h` ; `fake.c` n'a plus à le définir) ;
+  - **les déclarations à leur en-tête** : `recent_sync()`,
+    `pq_read()`, `pq_write()`, `pq_capture()` — des fonctions de
+    `shell.c` — passent d'`input.h` à `shell_internal.h` sur une
+    déclaration avancée de `struct pqinfo` ; la redéclaration de
+    `home_refresh()` dans `input.c` est retirée ; le commentaire
+    d'`input.h` ne prête plus à `handle()` un retour qu'elle n'a
+    pas, celui de `shell_internal.h` ne loge plus `tk_total[]` dans
+    `shell.c`.
+- **Résultat** : neuf exports quittent `shell.c`, trois naissent à
+  leur place (`press_reset`, `n_playlists`, `pod_art_path`) ; le
+  cliquet a listé exactement ce périmètre, aucune paire de modules
+  nouvelle, béni. `check.sh` sim, device, tests (120 cas), deps,
+  docs, diff ; scénarios `usb` (le chemin de `press_reset()`) et
+  `home` (le compte des playlists) au pixel près.
+
 ### La doc suit le code : carte des modules générée, noms tenus par la porte
 - **Portée** : `tools/ipod6g/docsync.py` (remplace `doccheck.py`),
   `MODULES.md` (nouveau, généré), `deps.py` (colonne Rôle),

@@ -186,24 +186,6 @@ du 31/12 : `input` » et « … : `shell` ».
 - **Risque** : nul pour les trois fusions.
 - **Sondé** : 29/12, `input`
 
-### `ep_press` — trois verrous du noyau que seul `input.c` touche
-- **Classe** : indirection
-- **Constat** : `play_long`, `sel_long` et `ep_press` sont définis
-  dans `shell.c` et ne sont lus et écrits que par `input.c` ; leur
-  commentaire les dit « à `handle()`, dans `shell.c` ». `menu_long`,
-  que cinq vues lisent, doit rester. Du même ordre : `input.h`
-  déclare `recent_sync()`, `pq_read()`, `pq_write()` et
-  `pq_capture()`, que `shell.c` définit, et dit de `handle()` qu'elle
-  rend faux quand rien ne prend l'appui, alors qu'elle ne rend rien.
-- **Vérifié** : `deps.py why input shell` ; `grep` des quatre noms.
-- **Remède** : les trois verrous en `static` dans `input.c` (trois
-  exports de moins, aucune arête de plus) ; les quatre déclarations
-  là où sont leurs fonctions. Du même ménage (31/12) : `input.c`
-  redéclare `home_refresh()` qu'`input.h`, inclus en tête, déclare
-  déjà.
-- **Risque** : nul ; `check.sh` le dit.
-- **Sondé** : 29/12, `input`
-
 ### `qm_act()` — Reshuffle mélange la file sans la question que la règle exige
 - **Classe** : défaut
 - **Constat** : DESIGN.md (« Confirmer ce qui ne se défait pas »)
@@ -510,32 +492,4 @@ Aucun constat ouvert.
   régénérations prises en compte interface levée, contre les
   générations du cœur) si l'on supprime. Filet : `check.sh deps
   docs`.
-- **Sondé** : 31/12, `shell`
-
-### `ep_spot()` — les restes du découpage : définis dans le noyau, consommés ailleurs
-- **Classe** : indirection
-- **Constat** : six noms de `shell.c` dont aucun consommateur n'y
-  vit plus. `ep_spot()` (deux appelants, `input.c`) et `hdr_all()`
-  (quatre, `input.c`) ; `menu_items[]` (cinq sites, `input.c` — le
-  précédent est `qm_items`, chez son propriétaire dans `queue.c`) et
-  `root_items[]` (quatre sites, `input.c` ; `root_ctx`, lui, reste
-  lu par `header_base()`) ; `pod_art_path` (écrit par `input.c`, lu
-  par `scene.c`, comme `cap_held` qui vit déjà chez `scene.c`) ;
-  `n_playlists` (trois écrivains qui font tous `= pl_count()`,
-  lecteurs dans `home.c` et `input.c`). Du même ordre, le
-  commentaire de `shell_internal.h` dit « tk_total, in shell.c »
-  alors que `tk_total[]` est dans `scene.c`.
-- **Vérifié** : `grep` par symbole, comptes exhaustifs ; `deps.py
-  why input shell` les liste ; `reach.py without ep_spot hdr_all` :
-  200 octets de texte déplacés, rien ne sort du firmware.
-- **Remède** : `ep_spot()`, `hdr_all()`, `menu_items[]`,
-  `root_items[]` en `static` dans `input.c` ; `pod_art_path` chez
-  `scene.c` ; `n_playlists` chez `playlists.c` (le module de
-  `pl_count()` : aucune arête nouvelle — la réfutation du 29/12
-  visait « chez son seul lecteur », qui fermait deux cycles, pas
-  cette destination) ; les externs quittent `shell_internal.h`, le
-  commentaire de `tk_total` corrigé. À joindre au ménage du constat
-  `ep_press` d'`input`.
-- **Risque** : nul en comportement (déplacements purs) ; `deps.py
-  check` juge chaque arête. Filet : le build des deux cibles.
 - **Sondé** : 31/12, `shell`
