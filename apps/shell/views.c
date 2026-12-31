@@ -65,6 +65,13 @@ bool view_moving(unsigned long now)
     return v && v->moving && v->moving(now);
 }
 
+void views_stop(void)
+{
+    for (unsigned i = 0; i < ARRAYLEN(views); i++)
+        if (views[i] && views[i]->stop)
+            views[i]->stop();
+}
+
 unsigned views_step(void)
 {
     unsigned f = 0;

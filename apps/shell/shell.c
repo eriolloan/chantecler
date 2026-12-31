@@ -1861,16 +1861,24 @@ static void empty_screen(void)
     lcd_set_viewport(last);
 }
 
+/* What the loop holds open between two passes, closed before the screen
+   is given up (USB, shutdown, the charging screen): the core waits for
+   every search to end before it saves anything, and they end only if
+   the loop runs. One left open, the wait lasted until the power was cut
+   20 s later, nothing saved. Storage's walk keeps directories open the
+   same way (its view's stop). */
+void passes_stop(void)
+{
+    plf_stop();
+    sw_stop();
+    views_stop();
+}
+
 bool shell_shutdown(void)
 {
     if (!shell_up)
         return false;
-    /* the searches the loop keeps open between two passes: the core
-       waits for every search to end before it saves anything, and
-       these end only if the loop runs. One left open, the wait lasted
-       until the power was cut 20 s later, nothing saved. */
-    plf_stop();
-    sw_stop();
+    passes_stop();
     lcd_scroll_stop();
     backlight_off();
     return true;
@@ -1965,15 +1973,11 @@ bool shell_splash_progress(int current, int total, const char *fmt, va_list ap)
 
 void shell_screen(bool now_playing)
 {
-    if (!shell_up)
-    {
-        setup();
-        show();
-        open_home();
-        shell_up = true;
-    }
-    else
-        show();
+    /* called once, and it never returns: the interface is never up */
+    setup();
+    show();
+    open_home();
+    shell_up = true;
     if (now_playing && audio_status())
         np_toggle(true);
     stall_watch();
@@ -1981,8 +1985,7 @@ void shell_screen(bool now_playing)
     {
         quit = false;
         run();
-        plf_stop();
-        sw_stop();
+        passes_stop();
         if (charge_go)
         {
             /* back home from it, as from USB */

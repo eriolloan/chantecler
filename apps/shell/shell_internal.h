@@ -310,6 +310,9 @@ void track_cover(const struct mp3entry *id3, uint32_t *key, uint32_t *show);
    handed it back, when a full-screen state draws for the core instead.
    Owned by show() / hide(), in shell.c. */
 extern bool shell_up;
+/* the searches and walks the loop holds open between two passes, closed
+   before the screen is given up (USB, shutdown, the charging screen) */
+void passes_stop(void);
 
 /* the database being built, as db_gen_watch() in shell.c follows it */
 extern bool db_updating;            /* an update scan runs */

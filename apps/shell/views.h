@@ -49,6 +49,9 @@ struct view {
     bool (*moving)(unsigned long now);
     /* a pass of the main loop, up or not (VS_*); NULL: nothing to do */
     unsigned (*step)(void);
+    /* the screen is given up (passes_stop): what the view holds open
+       between two passes, closed; NULL: nothing held */
+    void (*stop)(void);
     unsigned char over;     /* VO_* */
 };
 
@@ -62,6 +65,8 @@ bool view_handle(long b);
 void view_draw(int view, int dx, int alpha);
 /* the view up still changes at now */
 bool view_moving(unsigned long now);
+/* every view's stop, for passes_stop */
+void views_stop(void);
 /* every view's pass, VS_* of them all */
 unsigned views_step(void);
 

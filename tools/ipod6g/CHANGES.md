@@ -2077,6 +2077,34 @@ Le champ **Portée** dit à qui la modification profite :
   docs, diff ; scénarios `usb` (le chemin de `press_reset()`) et
   `home` (le compte des playlists) au pixel près.
 
+### Fermer avant de céder l'écran, en un mot
+- **Portée** : interface. `apps/shell/` : `shell.c`, `input.c`,
+  `views.[ch]`, `diskuse.[ch]`, `shell.h`, `shell_internal.h`.
+- **Constat** (fiches `run()` et `shell_screen()` du 29/12, risque
+  nul) : `plf_stop()` puis `sw_stop()` écrits à trois endroits
+  (l'événement USB, `shell_shutdown()`, la boucle de
+  `shell_screen()`), et le parcours de Storage fermé à aucun ; la
+  branche de `shell_screen()` pour l'interface déjà levée ne
+  s'exécute jamais (appelée une fois, elle ne rend pas la main) ;
+  le commentaire de `shell_splash()` dans `shell.h` disait
+  « décline tant que l'interface n'est pas levée » alors qu'elle
+  écrit sous le logo depuis `shell_boot()`.
+- **Correction** : `passes_stop()` aux trois endroits, qui ferme
+  aussi ce que les vues tiennent entre deux passes — un membre
+  `stop` dans la table des vues (`views_stop()`), seule
+  `stor_view` le remplit (ses répertoires refermés) : pas d'arête
+  `shell → diskuse`, pas de cycle. La branche morte retirée, le
+  commentaire de `shell.h` mis d'accord. Le toast perdu pendant
+  l'écran USB (troisième écart de la fiche) reste tel quel : un
+  remède demanderait de dessiner pendant un écran que le cœur
+  possède.
+- **Résultat** : `check.sh` sim, device, tests (120 cas), deps
+  (`passes_stop` et `views_stop`, bénis ; 788 lignes sinon), docs,
+  diff ; scénarios `usb` (la fermeture sur l'événement) et
+  `storage` au pixel près. Aucun écart visible attendu — sur
+  l'appareil, les répertoires de Storage ne restent plus ouverts
+  pendant l'écran USB ou l'extinction.
+
 ### Les fusions d'une ligne de `menu_confirm()`
 - **Portée** : interface. `apps/shell/input.c` seul.
 - **Constat** (fiche `menu_confirm()` du 29/12) : demander deux fois

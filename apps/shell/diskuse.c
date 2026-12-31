@@ -292,6 +292,7 @@ static bool stor_fading(unsigned long now)
 
 const struct view stor_view = {
     .handle = stor_handle,
+    .stop   = stor_stop,
     .draw = draw_storage,
     .moving = stor_fading,
     .step = stor_pass,

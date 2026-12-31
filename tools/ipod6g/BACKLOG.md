@@ -957,10 +957,15 @@ Reproduit au simulateur, sans toucher au code :
 4. **Le fil des pochettes hors de l'état de l'interface**
    (`queue_new()`), avec la garde du premier son rendue indépendante
    de la mesure (`snd_start()`).
-5. **Les retraits sans risque** : trois verrous en `static`, la
+5. ~~**Les retraits sans risque** : trois verrous en `static`, la
    branche morte de `shell_screen()`, les trois fermetures en une
    (`run()`), les fusions d'une ligne de `menu_confirm()`. Les six
-   mots de la base sont dans `shell.c` depuis le 30/12.
+   mots de la base sont dans `shell.c` depuis le 30/12.~~ Clos le
+   31/12 : les verrous le 31/12 (restes du découpage),
+   `menu_confirm()` le 31/12, et `passes_stop()` + la branche morte
+   en dernier (CHANGES.md, « Fermer avant de céder l'écran, en un
+   mot »). La fermeture de Storage passe par la table des vues
+   (`stop`), sans arête `shell → diskuse`.
 6. **`home_refresh()`** : la reprise après l'image.
 
 Les propriétés des trois concepteurs, contre le code :

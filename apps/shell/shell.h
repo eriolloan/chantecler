@@ -43,8 +43,9 @@ void shell_usb_stopped(bool stopped);
 void shell_usb_tick(void);
 void shell_usb_end(void);
 
-/* The core's splash and progress splash, as the interface's toasts: false
-   until the interface is up, then the core's are drawn. */
+/* The core's splash and progress splash: under the boot logo first, as
+   the boot status line, then as the interface's toasts once it is up;
+   false only before shell_boot(). */
 bool shell_splash(int ticks, long id, const char *fmt, va_list ap);
 bool shell_splash_progress(int current, int total, const char *fmt, va_list ap);
 

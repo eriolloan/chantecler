@@ -606,6 +606,7 @@ export shell load_column
 export shell load_keep
 export shell makeup_to
 export shell menu_long
+export shell passes_stop
 export shell pq_capture
 export shell pq_gap
 export shell pq_read
@@ -710,6 +711,7 @@ export views view_handle
 export views view_moving
 export views view_over_np
 export views views_step
+export views views_stop
 export widgets angle_cw
 export widgets big_font_files
 export widgets bl_x0
