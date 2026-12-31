@@ -71,22 +71,6 @@ du 31/12 : `input` » et « … : `shell` ».
 
 ## `input`
 
-### `menu_enqueue()` — une liste différée est prise pour une liste chargée
-- **Classe** : défaut
-- **Constat** : pendant que la base tient le disque, `load_column()`
-  rend vrai pour une liste qu'il n'a pas chargée : zéro rangée, à
-  relire par `db_watch()`. `menu_enqueue()` et `at_group()` chargent
-  dans une colonne à eux, que `db_watch()` ne voit pas, et ne
-  regardent que ce vrai. Play Next ou Queue sur un album, Select sur
-  un artiste : rien n'est ajouté, aucun toast, le menu se referme.
-- **Vérifié** : lu. Non reproduit : il faut un commit en cours, la
-  copie en RAM sortie.
-- **Remède** : que les deux appelants refusent une colonne `stale`, et
-  le disent.
-- **Risque** : faible. Filet : un cas de test hôte le jour où
-  `input.c` en a un ; sinon l'appareil, pendant une mise à jour.
-- **Sondé** : 29/12, `input`
-
 ### `pq_play()` — l'échange des files a trois fenêtres et un nom que personne ne relit
 - **Classe** : défaut
 - **Constat** : l'échange est trois renommages puis `pq_write()`.
@@ -187,19 +171,6 @@ Aucun constat ouvert.
 - **Remède** : fermer le parcours avec les deux autres (voir `run()`
   plus bas) ; le reste à mesurer d'abord.
 - **Risque** : le parcours touche le disque : l'appareil seul répond.
-- **Sondé** : 29/12, `shell`
-
-### `load_column()` — pendant un commit, ouvrir une émission ne fait rien
-- **Classe** : défaut
-- **Constat** : les niveaux des podcasts et des livres ne sont pas
-  différés (décision 48). Pendant le commit, leur recherche est
-  refusée : zéro rangée, mais sans la marque qui les ferait relire, et
-  l'appui s'arrête avant d'ouvrir le niveau. Il faut appuyer de
-  nouveau une fois le commit fini.
-- **Vérifié** : lu.
-- **Remède** : la marque `stale`, et le niveau ouvert vide comme pour
-  la bibliothèque.
-- **Risque** : faible. Filet : l'appareil, pendant une mise à jour.
 - **Sondé** : 29/12, `shell`
 
 ### `queue_new()` — le fil des pochettes écrit l'état de l'interface

@@ -541,11 +541,12 @@ bool load_column(struct column *c)
     /* A playlist's rows are its file's lines, which the database has no
        say in: only their titles come from it, and they come a slice a
        frame. It shows its rows and asks to be read again when the copy
-       is back, rather than stand empty for the commit. */
+       is back, rather than stand empty for the commit. The shows' and
+       books' walk is usually free (decision 48), but the commit refuses
+       its search too: their levels wait empty like the library's rather
+       than lose the press. */
     if (db_blocked()
-        && c->kind != K_SHOWS && c->kind != K_EPISODES && c->kind != K_BOOKS
-        && c->kind != K_CHAPTERS && c->kind != K_PLAYLISTS
-        && c->kind != K_PLTRACKS)
+        && c->kind != K_PLAYLISTS && c->kind != K_PLTRACKS)
     {
         c->count = 0;
         c->stale = true;

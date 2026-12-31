@@ -2077,6 +2077,42 @@ Le champ **Portée** dit à qui la modification profite :
   docs, diff ; scénarios `usb` (le chemin de `press_reset()`) et
   `home` (le compte des playlists) au pixel près.
 
+### La fenêtre du commit ne perd plus l'appui
+- **Portée** : interface. `apps/shell/` : `shell.c` (la condition du
+  différé), `input.c` (`menu_enqueue()`, `at_group()`).
+- **Constat** (fiches `load_column()` et `menu_enqueue()` du 29/12,
+  copie RAM sortie) : pendant que la base tient le disque, les
+  niveaux des émissions et des livres n'étaient pas différés
+  (décision 48) — leur recherche refusée rendait zéro rangée sans la
+  marque `stale`, et l'appui s'arrêtait sans rien ouvrir ni rien
+  dire. Par le même vrai-sans-rangées, Play Next ou Queue sur un
+  album et la coche d'un groupe dans Add to Tracks ne faisaient
+  rien, sans un mot.
+- **Correction** : les niveaux des émissions et des livres différés
+  comme ceux de la bibliothèque — le niveau s'ouvre vide, marqué
+  `stale`, et `db_watch()` le remplit la copie revenue (la nuance de
+  la décision 48 reste vraie hors fenêtre : leur marche en RAM est
+  libre) ; `menu_enqueue()` et `at_group()` refusent une colonne
+  `stale` et le disent, du toast que `pick_open()` avait déjà
+  (« Updating library / Try again in a moment »).
+- **Résultat** : `check.sh` sim, device, tests (120 cas), deps,
+  docs, diff ; la suite entière des 29 scénarios au pixel près.
+  Le défaut a été vu en échec au simulateur (l'appui sur une
+  émission pendant le commit d'Update Library, perdu), mais la
+  fenêtre à interface vivante n'y a pas de forme stable : pendant
+  tout le scan le simulateur gèle l'interface (journal :
+  `freezes=1 freeze_worst_ms=2570` sur un scan de 3,4 s), les
+  appuis ne s'exécutent qu'après — le scénario d'essai est retiré.
+- **Appareil** : à confirmer, copie RAM éteinte, pendant Update
+  Library — Podcasts/Audiobooks s'ouvrent en attente puis se
+  remplissent ; Play Next sur un album dit « Updating library ».
+- **En passant, trois limites du simulateur consignées** : à
+  ~40 000 fichiers non analysables, le scan déborde une file
+  (`queue_post ovf`, le simulateur meurt) ; au-delà d'environ
+  5 000 entrées neuves, le commit vivant est différé au prochain
+  démarrage ; vers 12 000 entrées, `tempbuf_sort()` du commit
+  segfaute (cœur, simulateur seul).
+
 ### Fermer avant de céder l'écran, en un mot
 - **Portée** : interface. `apps/shell/` : `shell.c`, `input.c`,
   `views.[ch]`, `diskuse.[ch]`, `shell.h`, `shell_internal.h`.

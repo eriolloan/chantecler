@@ -457,8 +457,12 @@ static void at_group(const struct column *c, int k, int d, bool on)
     t.kind = K_TRACKS;
     t.ar = &arenas[d + 1];
     cat_filters(c, k, &t);
-    if (!load_column(&t))
+    /* deferred while the database has the disk: refused, and said */
+    if (!load_column(&t) || t.stale)
+    {
+        toast_show(TK_WAIT, TI_KIND, "Updating library", "Try again in a moment");
         return;
+    }
     if (!on)
     {
         /* a row that holds part of its tracks: only those checked */
@@ -754,8 +758,10 @@ static int menu_enqueue(const struct column *c, int k, bool next)
     t.kind = K_TRACKS;
     t.ar = &arenas[depth];
     cat_filters(c, k, &t);
-    if (!load_column(&t))
-        return 0;
+    /* deferred while the database has the disk: not loaded, and nobody
+       will read it again for a column that is not a level's */
+    if (!load_column(&t) || t.stale)
+        return -1;
     int n = 0;
     for (int i = 0; i < t.count; i++)
         n += playlist_insert_track(NULL, t.items[i].file, n ? PLAYLIST_INSERT : pos,
@@ -941,7 +947,9 @@ static void menu_act(void)
             char what[24];
             int n = menu_enqueue(c, k, next);
             snprintf(what, sizeof(what), "%d track%s", n, n == 1 ? "" : "s");
-            if (n > 0)
+            if (n < 0)
+                toast_show(TK_WAIT, TI_KIND, "Updating library", "Try again in a moment");
+            else if (n > 0)
                 toast_show(TK_DONE, TI_KIND, next ? "Playing next" : "Queued",
                            sel ? what : c->items[k].name);
             start_level(depth - 1, "back");
