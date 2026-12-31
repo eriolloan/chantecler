@@ -302,6 +302,16 @@ code that relies on it — say so in the commit.
     on 31/12 over two memories that did not read each other, one key
     for home and eight for the filling, neither emptied after USB.
     Past eight failures the oldest is tried again.
+61. **A decode leaves `art_path` on the file it was asked with.** The
+    core's search for an image file (`search_albumart_files()`) goes
+    by that file's own name and album, not by its folder alone: a
+    second decode started from another file of the folder may find
+    another cover. `art_check()` decodes twice, once for the source
+    and once for the pixels, and both must find the same one: the
+    file whose embedded picture stands for a show goes in `art_img`
+    (`art_first_embedded()`), never over `art_path`. Scenario
+    `showart` holds it, with an image named after the folder's first
+    file as the trap.
 
 ## The kernel
 

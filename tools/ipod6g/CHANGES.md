@@ -637,6 +637,102 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Les deux passerelles du 21/12 sont retirées
+
+- **Portée** : interface. `apps/shell/art.c` (`art_decode()`,
+  `art_check()`, `hx_open()`).
+- **Constat** (sonde A sur `art`, 30/12) : depuis le 21/12 la
+  signature d'une image intégrée est sa taille seule. L'ancienne (le
+  chemin de la piste, la position et la taille de l'image) était
+  encore calculée à chaque décodage et acceptée par `art_check()`,
+  qui récrivait alors l'entrée sans redécoder. `hx_open()` retirait
+  encore, cache plein format vide, le fichier à une pochette que ce
+  cache a remplacé le même jour.
+- **Relevé** (31/12, l'iPod branché, l'index et les fichiers lus
+  depuis l'hôte par un script jeté) : 554 entrées, 552 avec pochette.
+  546 portent la signature d'aujourd'hui d'une image intégrée.
+  Aucune ne porte l'ancienne signature d'une image du disque : les
+  4 411 fichiers audio de `Music`, `Podcasts` et `Audiobooks` ont
+  été lus (FLAC, MP3, Opus, M4A), 4 021 ont une image dont la
+  signature d'aujourd'hui est à l'index, zéro dont l'ancienne y est.
+  Restent 6 entrées, 4 signatures, qui ne sont celles d'aucune image
+  intégrée ni d'aucun des 14 fichiers image, sous l'une ou l'autre
+  forme ; deux sont les clés de « Welcome to Night Vale », par son
+  nom et par son dossier. Leur source n'est plus là : elles seront
+  trouvées changées à leur prochaine vérification, passerelle ou
+  non. Le dossier des pochettes n'a pas de fichier à une pochette,
+  et le cache plein format en tient 506.
+- **Retrait** : la signature d'avant, son calcul et son terme dans
+  le test ; la ligne de `hx_open()`.
+- **Résultat** : `check.sh` complet. Avec les deux retraits du même
+  jour, `art.o` passe de 24 045 à 23 787 octets de code et de
+  39 628 à 39 104 de données à zéro ; aucun symbole entier ne part.
+  Appareil : à confirmer. Attendu au relevé : « found changed at
+  their source » à zéro en usage ordinaire, et au plus six le jour
+  où ces six entrées restent cinq secondes à l'écran.
+
+### Le cache des pochettes se lit à un seul endroit
+
+- **Portée** : interface, sans changement de comportement.
+  `apps/shell/art.c` (`idx_read()`, `art_load()`, `hgp_job()`).
+- **Constat** (sonde A sur `art`, 30/12) : la place d'une pochette
+  dans le fichier du cache et sa lecture étaient écrites deux fois,
+  pour les listes dans `art_load()` et pour une tuile de la grille
+  dans `hgp_job()`.
+- **Retrait** : `idx_read()`, appelée par les deux. Ce qui les
+  distingue reste où c'était : la priorité de l'interface le temps
+  de la lecture, le compte au relevé et l'échec noté pour la session
+  sont à `art_load()` seul. Les donner à la tuile est une question
+  pour l'appareil (BACKLOG.md, « Sonde A du 30/12 », non repris).
+- **Résultat** : ni scénario ni relevé ne voient une tuile. Preuve au
+  simulateur par un code temporaire, retiré : chaque lecture refaite
+  par l'ancien code dans un autre tampon et comparée, sur deux
+  sessions du jeu d'essai. 70 tuiles et 7 pochettes des listes,
+  toutes identiques. Vu en échec sur une case décalée dans
+  `idx_read()` : 72 tuiles et 7 pochettes, toutes différentes.
+  Appareil : à confirmer.
+
+### La pochette d'une émission sans image de dossier a son scénario, et un décodage ne déplace plus le fichier demandé
+
+- **Portée** : interface et outils. `apps/shell/art.c`
+  (`art_first_embedded()`, `art_decode()`, `art_check()`) ;
+  `tools/ipod6g/scenarios/showart/` (nouveau), `fixture.py`
+  (`repicture()`).
+- **Scénario** : `showart`. Une émission du jeu d'essai perd l'image
+  de son dossier ; ses deux épisodes reçoivent chacun une image
+  intégrée d'une autre couleur. Celui que le dossier liste en
+  premier donne la pochette ; l'autre est daté du lendemain, et
+  c'est par lui que le panneau Podcasts de l'accueil demande. À côté
+  du premier, une image à son nom. Trois captures du panneau : la
+  première image intégrée ; la même remplacée par USB, vue changée
+  puis décodée de nouveau ; la pochette relue du cache après un
+  redémarrage. Le relevé doit dire une source trouvée changée dans
+  la session du remplacement, aucune dans la suivante, où un fichier
+  lu pour son image dit que la vérification a eu lieu.
+- **Constat écarté** (sonde A sur `art`, 30/12) : `art_check()`
+  gardait `art_path` dans un tampon de 260 octets et le remettait
+  avant de décoder ; le constat y voyait la garde d'un état
+  impossible, « repartir du fichier trouvé refait la même
+  recherche ». Ce n'est pas la même : le cœur cherche l'image par le
+  nom et l'album du fichier qui demande. Sous `showart`, la coupe du
+  constat échoue : la vérification, repartie du premier fichier,
+  décode l'image à son nom (captures 2 et 3 d'une autre couleur) et
+  la retrouve changée à la session suivante.
+- **Retrait** : le tampon part par l'autre bout. `art_decode()` ne
+  déplace plus `art_path` : le fichier dont l'image intégrée vaut
+  pour l'émission va dans `art_img`, que ce chemin n'utilisait pas.
+  Le tampon d'`art_check()` et ses deux copies partent, et avec eux
+  celui, de 260 octets aussi, qu'`art_decode()` tenait pour revenir
+  au fichier demandé. La règle est la décision 61.
+- **Trouvé en chemin, non corrigé** : l'image au nom d'un épisode
+  passe pour celle de son émission quand c'est cet épisode qui
+  demande (FINDINGS.md, `art_decode()`).
+- **Outils** : `fixture.py` sait remplacer l'image intégrée d'un
+  fichier du jeu d'essai sans toucher à ses autres étiquettes ni à
+  sa date (`repicture()`).
+- **Résultat** : `showart`, béni sur l'ancien code, passe sans
+  nouvelle référence après le retrait. Appareil : à confirmer.
+
 ### Gel de l'interface : où attend chaque fil, gardé pour le démarrage suivant
 
 - **Portée** : cœur et interface. `firmware/kernel/stall.c` et

@@ -1071,9 +1071,11 @@ et une précisée (46).
    `idx_set()` au plafond : corrigé le 30/12, une petite mémoire en
    RAM tient les réponses « sans pochette » (choix de l'utilisateur).
 3. **Les retraits sans filet à écrire** : faits le 30/12, avec les
-   six mots de la base du point 5 des sondes B. Reste le tampon
-   d'`art_check()`, qui veut son filet : une émission à deux épisodes
-   d'images différentes.
+   six mots de la base du point 5 des sondes B. Le tampon
+   d'`art_check()` : parti le 31/12 sous son filet, le scénario
+   `showart`, mais pas par la coupe du constat, que ce filet refuse
+   (« Écarté », plus bas) : c'est `art_decode()` qui ne déplace plus
+   `art_path`.
 4. **Les clés dans `loaders.c`** (`name_key()`) : fait le 30/12,
    `deps.py check` l'accepte, `art` passe de sept paires mutuelles à
    cinq.
@@ -1086,11 +1088,19 @@ et une précisée (46).
    et `gridfile`, jugés par le relevé. Les deux mémoires d'un
    décodage plein format manqué : fusionnées le 31/12 (choix de
    l'utilisateur, décision 60), prouvées par un code temporaire.
+   La lecture du cache de 140 px écrite deux fois : une seule le
+   31/12 (`idx_read()`), prouvée de même. Reste une redite,
+   l'écriture d'un fichier entier (`hg_save_job()`, `pp_job()`).
 6. **L'ordre des sources d'une pochette** (`art_decode()`) : fixe,
    intégrée puis fichier, décidé et fait le 30/12.
-7. **À décider** : les deux passerelles du 21/12 (`art_check()`),
+7. ~~**À décider** : les deux passerelles du 21/12 (`art_check()`),
    après un relevé qui dise combien d'entrées portent encore
-   l'ancienne signature.
+   l'ancienne signature.~~ Relevé le 31/12 sur l'index de
+   l'appareil, lu depuis l'hôte : aucune. Retirées le 31/12
+   (CHANGES.md, « Les deux passerelles du 21/12 sont retirées »).
+8. **Trouvé en écrivant le filet du point 3** : l'image d'un épisode
+   passe pour celle de son émission quand c'est lui qui demande
+   ([FINDINGS.md](FINDINGS.md), `art_decode()`). Filet : `showart`.
 
 Aucun retrait ne fait partir un symbole entier : `reach.py without`
 n'a de chiffre que pour ce qui change d'objet (236 octets pour les
@@ -1099,6 +1109,15 @@ trois clés, 80 pour `lead_w()`). Tout le relevé d'`art_log()` pèse
 
 Écarté à la vérification, pour ne pas le rechercher :
 
+- **Repartir du fichier trouvé dans `art_check()`**, le remède du
+  constat du tampon (« la même recherche dans le même dossier ») :
+  ce n'est pas la même recherche. Celle du cœur
+  (`search_albumart_files()`) va par le nom et l'album du fichier
+  qui demande. Vu en échec sous `showart` le 31/12 : repartie du
+  premier fichier du dossier, la vérification décode l'image qui
+  porte son nom, l'écrit sous la clé de l'émission, et la trouve
+  changée à la session suivante. L'état n'était pas impossible ; le
+  tampon tenait une règle, écrite depuis (décision 61).
 - **Le dessin qui lirait une police sur le disque** (rapporté à
   0,85) : la police de titre d'Affiche pèse 67 636 octets, plus que
   les 60 000 du plafond des polices, et passerait donc en cache de
@@ -1160,7 +1179,9 @@ Non repris, et pourquoi :
   pochette.
 - Mettre la lecture d'une tuile de la grille à la priorité de
   l'interface, comme les autres lectures du cache : une question
-  pour l'appareil, pas un retrait.
+  pour l'appareil, pas un retrait. Depuis le 31/12 les deux passent
+  par `idx_read()` ; la priorité, le compte au relevé et l'échec
+  noté restent à `art_load()` seul.
 
 Ce que la sonde a appris au protocole : la moitié « gardes » a
 encore rapporté surtout des défauts (huit sur dix-huit), la plupart

@@ -448,10 +448,8 @@ static bool art_first_embedded(void)
    one embedded. An embedded picture's size is all of its signature: any
    track of the album gives the same one, where the track's path in it had
    a cover checked from another track (the one playing, not the list's)
-   decoded again, and dropped at full size, once a session.
-   art_sig_was: that older signature, still in the cache's index; equal,
-   the source is the same and the entry is rewritten. */
-static uint32_t art_sig, art_sig_was;
+   decoded again, and dropped at full size, once a session. */
+static uint32_t art_sig;
 /* art_decode's false is an answer: it looked and there is no cover. Not
    so when it could not look (the file's tags unread) or when a picture
    it found would not decode. */
@@ -513,7 +511,7 @@ static uint32_t none_sig(const char *path, int how)
    AH_EPISODE: see their enum */
 static bool art_decode(int s, fb_data *dst, int how)
 {
-    art_sig = art_sig_was = 0;
+    art_sig = 0;
     art_none = false;
     if (!get_metadata(&art_id3, -1, art_path))
         return false;
@@ -551,11 +549,7 @@ static bool art_decode(int s, fb_data *dst, int how)
             if (!emb || (pass == 0) == file_first)
                 continue;
             if (!art_sig)
-            {
                 art_sig = src_sig("", art_id3.albumart.size, 0);
-                art_sig_was = src_sig(art_path, art_id3.albumart.pos,
-                                      art_id3.albumart.size);
-            }
             if (!dst)
                 return true;
             int fd = open(in, O_RDONLY);
@@ -917,8 +911,6 @@ static void hx_open(void)
     }
     else
         hx_n = 0;
-    if (!hx_n)      /* the one-cover file this cache replaces */
-        remove(ART_DIR "/hero.dat");
 }
 
 static int hx_find(uint32_t key)
@@ -1265,11 +1257,9 @@ static bool art_check(const struct artwant *asked)
     }
     decoding(true);
     bool ok = art_decode(0, NULL, w->how);
-    if (ok && (art_sig == was || (art_sig_was && art_sig_was == was)))
+    if (ok && art_sig == was)
     {
         decoding(false);
-        if (art_sig != was)
-            idx_put(w->key, v, art_sig, true);
         return true;
     }
     ast.again++;

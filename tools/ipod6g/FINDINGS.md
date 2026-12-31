@@ -44,11 +44,13 @@ Sonde A du 30/12 sur `art` (deux moitiés par classe, puis
 l'intégration), lue à 471efe7c24 : quatre défauts, deux constats de
 la veille complétés et neuf retraits. Les quatre défauts sont
 corrigés et sortis du fichier, avec la garde du premier son de la
-veille ; six retraits aussi (les clés dans `loaders.c`, les symboles
-rendus à leur module, les commentaires, les gardes mortes sauf une,
-les deux exports, les paramètres, quatre redites sur sept). Le
-compte rendu et ce qui
-a été réfuté sont au BACKLOG.md, « Sonde A du 30/12 ».
+veille ; les retraits aussi (les clés dans `loaders.c`, les symboles
+rendus à leur module, les commentaires, les gardes mortes, les deux
+exports, les paramètres, le tampon d'`art_check()`, les deux
+passerelles du 21/12, les redites), sauf une redite : l'écriture
+d'un fichier entier, plus bas. Le défaut de `art_decode()` a été
+trouvé le 31/12 en écrivant le filet du tampon. Le compte rendu et
+ce qui a été réfuté sont au BACKLOG.md, « Sonde A du 30/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
 constats et celui trouvé en passant dans `pq_play()`, tous traités ou
@@ -182,50 +184,43 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 
 ## `art`
 
-### `hgp_job()` — deux redites à l'intérieur du module
+### `art_decode()` — l'image d'un épisode passe pour celle de son émission
+- **Classe** : défaut
+- **Constat** : pour une émission (`AH_SHOW`), l'image de dossier est
+  cherchée par le cœur avec le fichier qui demande, et cette
+  recherche essaie aussi une image du nom de ce fichier, puis une du
+  nom de son album. Un dossier sans `cover` ni `folder`, un épisode
+  accompagné de son image (même nom, `.jpg`, `.jpeg` ou `.bmp`) :
+  demandée par cet épisode, la pochette de l'émission est cette
+  image ; demandée par un autre, c'est la première image intégrée
+  du dossier. La liste des émissions demande par le premier épisode
+  de la base, le panneau de l'accueil par le plus récent, Now
+  Playing par celui qui joue. La décision 58 dit ce que cela coûte :
+  la source trouvée changée à chaque vérification, un décodage par
+  session et par demandeur, et une pochette qui dépend de l'écran.
+- **Vérifié** : lu dans `search_albumart_files()` ; vu au simulateur
+  le 31/12 sous le scénario `showart`, par une vérification qui
+  repartait du premier fichier (l'image de son nom à la place de la
+  première image intégrée). Sur l'appareil le 31/12, `Podcasts` ne
+  tient qu'une image, un `cover.jpg` : rien n'y est exposé.
+- **Remède** : pour une émission, ne chercher que les images du
+  dossier, pas celle du fichier qui demande.
+- **Risque** : une émission dont la seule image est celle d'un
+  épisode la perd. Filet : `showart`, qui pose déjà cette image à
+  côté du premier fichier.
+- **Sondé** : 31/12, `art`
+
+### `hg_save_job()` — un fichier entier écrit de deux façons
 - **Classe** : demi-convention
-- **Constat** : le cache de 140 px se lit à deux endroits,
-  `art_load()` et `hgp_job()`, le second sans la priorité, le compte
-  ni l'échec noté du premier. `hg_save_job()` refait `pp_job()` dans
-  un autre ordre.
-- **Vérifié** : lu ; `rg` de chaque motif.
-- **Remède** : une seule lecture du cache ; une seule écriture d'un
-  fichier entier du dossier des pochettes.
+- **Constat** : `hg_save_job()` refait `pp_job()` dans un autre
+  ordre : un fichier entier du dossier des pochettes, passé d'abord
+  par `art_scratch`, écrit d'un trait, retiré si l'écriture est
+  courte.
+- **Vérifié** : lu ; `rg` du motif.
+- **Remède** : une seule écriture d'un fichier entier du dossier des
+  pochettes.
 - **Risque** : faible. Filet : `gridfile` pour l'écriture de la
-  grille ; celle des panneaux n'en a pas. La tuile lue par
-  `hgp_job()` non plus : la grille ne se capture pas et le relevé ne
-  compte pas ces lectures.
-- **Sondé** : 30/12, `art`
-
-### `art_check()` — un tampon de 260 octets pour refaire la même recherche
-- **Classe** : garde d'un état impossible
-- **Constat** : `art_check()` garde `art_path` dans un tampon de 260
-  octets et le remet avant de décoder, alors que repartir du fichier
-  trouvé refait la même recherche dans le même dossier.
-- **Vérifié** : lu.
-- **Remède** : le tampon et ses deux copies partent.
-- **Risque** : il est sur le chemin qui a déjà écrit une entrée
-  d'index fautive, gardée sur le disque. Son filet d'abord : une
-  émission à deux épisodes d'images différentes.
-- **Sondé** : 30/12, `art`
-
-### `art_check()` — deux passerelles du 21/12
-- **Classe** : branche qu'aucun état d'aujourd'hui ne choisit
-- **Constat** : `art_sig_was` est la signature d'avant le 21/12,
-  calculée à chaque `art_decode()` et comparée par `art_check()` pour
-  récrire une entrée sans redécoder. Chaque clé affichée depuis, et
-  chaque album que le remplissage a traversé, porte la nouvelle.
-  `hx_open()` retire encore le fichier d'une pochette que le cache
-  plein format a remplacé ce jour-là, à chaque démarrage où ce cache
-  est vide.
-- **Vérifié** : `git log -S` des deux ; CHANGES.md, « Accueil :
-  pochettes nettes dès le retour depuis Now Playing ». L'index de
-  l'appareil n'a pas été lu.
-- **Remède** : retirer `art_sig_was`, son calcul et le terme du test ;
-  retirer la ligne de `hx_open()`.
-- **Risque** : une entrée restée à l'ancienne signature serait
-  redécodée une fois. Filet : « found changed at their source » au
-  premier relevé après le retrait.
+  grille ; celle des panneaux n'en a pas.
 - **Sondé** : 30/12, `art`
 
 ### `art_load()` — six restes du cache
