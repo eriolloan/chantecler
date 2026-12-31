@@ -1,0 +1,169 @@
+frame log v1 (Red Hat Display)
+#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame  cpu
+0  scroll             14      301  43.1       30.0         6.4          6.4        0.0         0  list 3.1  0.8 4.4  main 37%  idle 36%  codec 25%
+1  scroll             15      326  42.9       29.8         6.4          6.5        0.0         0  list 3.1  0.8 4.4  codec 38%  main 37%  idle 23%
+2  scroll             15      319  43.7       28.9         6.4          6.5        0.0         0  list 3.1  0.8 4.4  main 37%  idle 36%  codec 25%
+3  scroll             27      615  42.2       30.2         7.2          7.7        0.0         0  list 4.1  0.8 4.6  main 40%  codec 31%  idle 27%
+4  scroll             14      294  44.1       29.1         7.2          7.3        0.0         0  list 3.9  0.8 4.5  main 41%  codec 32%  idle 26%
+5  scroll             53     1241  41.8       29.8         7.2          7.9        0.0         0  list 4.0  1.0 4.8  main 39%  codec 30%  idle 29%
+6  scroll             14      295  43.9       28.7         7.2          7.3        0.0         0  list 3.6  1.0 4.4  main 41%  codec 32%  idle 26%
+7  scroll             17      373  42.8       30.2         7.4          7.5        0.0         0  list 4.1  0.8 4.7  main 41%  codec 29%  idle 28%
+8  scroll             18      394  43.0       31.4         7.5          7.7        0.0         0  list 4.3  0.8 4.8  main 41%  idle 31%  codec 27%
+9  scroll             21      461  43.3       30.4         7.2          7.4        0.0         0  list 4.0  0.8 4.6  main 41%  idle 31%  codec 27%
+10 scroll             17      370  43.2       29.4         6.8          6.9        0.0         0  list 3.5  0.9 4.2  main 39%  idle 35%  codec 25%
+11 back               18      417  40.7       30.2         5.7          8.3        0.0         0  list 3.4  1.0 5.4  codec 58%  main 32%  covers 8%
+12 scroll             17      365  43.8       28.0         3.5          3.6        0.0         0  title 1.0  0.9 1.9  idle 44%  codec 29%  main 25%
+13 enter              19      417  43.0       30.5         6.2          7.1        0.0         0  list 3.4  0.9 5.0  idle 36%  main 36%  codec 26%
+14 scroll             45     1039  42.3       29.0         7.2          7.7        0.0         0  list 4.1  0.9 4.8  main 40%  codec 34%  idle 25%
+15 scroll             53     1240  41.9       30.9         8.2          8.7        0.0         0  list 5.2  0.9 5.9  main 43%  idle 28%  codec 27%
+16 clock open         13      280  42.8       32.7         6.8         11.4        0.0         0  list 4.7  0.8 7.0  main 39%  codec 33%  idle 26%
+17 idle               15      318  43.9       29.3         4.6          5.5        0.0         0  view 3.8  0.7 1.9  idle 42%  main 29%  codec 27%
+18 idle               14      301  43.1       29.2         5.4          5.8        0.0         0  view 4.2  0.7 2.3  codec 35%  main 33%  idle 30%
+19 idle               14      298  43.4       30.6         5.0          5.7        0.0         0  view 4.1  0.7 2.8  idle 41%  main 31%  codec 26%
+20 idle                7      124  48.0       28.0         4.0          4.1        0.0         0  view 2.5  0.7 2.6  idle 43%  main 28%  codec 27%
+21 idle                7      125  47.6       28.1         4.0          4.1        0.0         0  view 2.4  0.6 2.5  idle 51%  main 29%  codec 19%
+22 clock close        13      272  44.0       29.6         8.4         11.0        0.0         0  list 4.6  0.8 8.1  main 47%  codec 29%  idle 23%
+23 scroll             16      361  41.4       29.8         8.5          8.6        0.0         0  list 5.2  0.9 5.9  main 44%  codec 34%  idle 21%
+24 enter              18      404  41.9       32.9         5.9          9.0        0.0         0  list 5.0  0.9 5.7  idle 37%  main 34%  codec 27%
+25 scroll             32      734  42.1       30.4         5.6          5.8        0.0         0  list 3.1  0.5 3.0  idle 39%  main 33%  codec 26%
+26 scroll             28      641  42.1       30.3         5.6          5.9        0.0         0  list 3.2  0.5 3.0  idle 40%  main 33%  codec 26%
+27 scroll             14      293  44.2       29.0         5.6          5.7        0.0         0  list 3.0  0.5 2.7  idle 38%  main 34%  codec 27%
+28 scroll             14      301  43.0       30.6         5.7          5.8        0.0         0  list 3.1  0.5 2.8  idle 39%  main 34%  codec 26%
+29 idle                8      160  43.6       29.4         9.2          9.7        0.0         0  list 3.1  0.4 3.6  main 48%  codec 37%  idle 13%
+30 back               19      426  42.2       31.4        11.0         13.3        0.0         0  list 5.1  0.9 7.4  main 56%  codec 31%  idle 12%
+31 back               19      427  42.1       30.1         6.3         10.2        0.0         0  list 5.0  1.0 7.3  main 36%  idle 32%  codec 30%
+32 home back          19      416  43.2       29.5         5.1          6.7        0.0         0  title 2.7  0.4 4.1  idle 41%  main 31%  codec 26%
+33 scroll             14      300  43.2       30.4         7.0          7.3        0.0         0  home 4.3  0.4 4.8  main 40%  idle 32%  codec 26%
+34 home open          19      416  43.1       29.9         6.7          9.1        0.6         0  list 3.4  0.9 4.9  main 44%  idle 28%  codec 26%
+35 menu               19      415  43.3       28.6         7.1          7.6        0.3         0  list 3.7  0.9 4.0  main 40%  codec 30%  idle 29%
+36 scroll             30      682  42.4       30.4         7.7          8.0        0.3         0  list 3.3  0.5 4.2  main 42%  idle 32%  codec 24%
+37 scroll             14      297  43.7       30.1         7.3          7.4        0.3         0  list 3.3  0.5 3.7  main 41%  idle 33%  codec 25%
+38 keyboard open       4      260  11.5       88.3        83.2         85.6        0.2         0  view 79.1  0.4 4.4  main 99%  codec 0%  covers 0%
+39 keyboard close      4      269  11.1       91.7        67.2         89.7        0.6         0  view 82.6  0.9 4.3  main 93%  codec 6%  backlight 0%
+40 menu               19      417  43.0       29.5         7.1          7.7        0.3         0  list 3.7  0.9 4.1  main 40%  idle 32%  codec 26%
+41 scroll             43      996  42.1       29.9         7.6          8.0        0.3         0  list 3.3  0.5 4.2  main 41%  idle 30%  codec 27%
+42 keyboard open       4      264  11.3       88.7        83.3         85.7        0.2         0  view 79.1  0.4 4.5  main 98%  codec 1%  covers 0%
+43 keyboard close      4      260  11.5       88.8        64.6         85.8        0.6         0  view 79.0  0.9 4.6  main 92%  codec 7%  backlight 0%
+44 scroll             52     1203  42.3       30.0         7.2          7.7        0.3         0  list 4.3  1.0 3.7  main 40%  codec 30%  idle 29%
+45 scroll             52     1202  42.3       30.0         7.2          7.5        0.3         0  list 4.1  1.0 3.7  main 40%  idle 30%  codec 28%
+46 scroll             51     1189  42.0       30.0         7.1          7.7        0.3         0  list 4.2  1.0 3.7  main 39%  codec 30%  idle 29%
+47 scroll             18      391  43.4       28.4         7.2          7.3        0.2         0  list 3.9  1.0 3.6  main 41%  idle 30%  codec 27%
+48 menu               19      417  43.1       29.9         7.0          7.4        0.3         0  list 3.8  0.9 4.1  main 39%  idle 30%  codec 29%
+49 scroll             35      812  41.8       30.4         6.9          7.8        0.3         0  list 3.3  0.5 4.2  main 38%  idle 32%  codec 28%
+50 scroll             14      297  43.6       30.2         6.2          6.3        0.3         0  list 3.3  0.4 3.2  main 36%  idle 35%  codec 27%
+51 back               15      323  43.2       28.2         8.5         11.0        0.2         0  list 3.9  1.0 4.2  main 46%  idle 27%  codec 26%
+52 idle                7      139  42.8       27.8        10.0         10.7        0.2         0  list 3.7  1.0 4.1  main 54%  codec 43%  idle 2%
+53 scroll             57     1336  41.8       30.0         7.2          7.6        0.3         0  list 4.2  1.0 3.9  main 39%  idle 31%  codec 28%
+54 scroll             82     1930  41.9       30.5         7.0          7.6        0.3         0  list 4.2  1.0 3.9  main 39%  idle 32%  codec 27%
+55 scroll             46     1067  42.1       29.7         7.0          7.6        0.3         0  list 4.2  1.0 4.0  main 39%  idle 31%  codec 28%
+56 scroll             78     1850  41.6       30.3         7.0          7.6        0.3         0  list 4.2  1.0 4.0  main 38%  idle 32%  codec 28%
+57 menu               18      401  42.3       30.0         6.2          6.7        0.2         0  list 3.3  0.9 3.6  main 35%  idle 32%  codec 31%
+58 scroll             32      731  42.3       29.8         6.0          7.0        0.1         0  list 2.3  0.5 3.7  idle 38%  main 35%  codec 25%
+59 scroll             15      324  43.0       30.2         5.3          5.4        0.1         0  list 2.0  0.5 2.7  idle 41%  main 33%  codec 24%
+60 back               15      324  43.1       30.1         8.1         10.7        0.2         0  list 3.2  1.0 4.0  main 44%  idle 29%  codec 25%
+61 scroll             36      838  41.7       30.3         7.4         11.1        0.3         0  list 4.2  1.0 4.4  main 40%  idle 30%  codec 28%
+62 home back          19      421  42.7       30.5         6.1          8.3        0.6         0  list 3.0  0.4 5.1  idle 37%  main 36%  codec 25%
+63 scroll             13      289  41.4       30.6        11.7         17.0        8.0         0  home-panel 11.5  0.5 7.3  main 58%  codec 27%  idle 14%
+64 scroll             18      426  39.8       30.6        14.1         20.1        9.6         0  home-panel 14.6  0.5 8.6  main 65%  codec 30%  idle 4%
+65 home open          19      419  42.9       28.8         8.8         13.0        1.7         0  list 4.6  1.2 7.9  main 47%  codec 25%  idle 24%
+66 scroll             32      733  42.2       30.3         7.4          9.4        0.2         0  list 6.0  1.1 6.1  main 40%  codec 29%  idle 28%
+67 scroll             31      721  41.5       29.4         7.7          9.3        0.2         0  list 5.8  1.2 5.9  main 41%  codec 28%  idle 28%
+68 enter 2ms          19      418  42.9       30.4         7.3          9.6        0.1         0  list 3.8  1.2 6.9  main 40%  codec 29%  idle 29%
+69 back               19      415  43.3       29.2         8.2         10.2        0.1         0  title 4.2  1.2 7.5  main 45%  codec 30%  idle 24%
+70 enter 2ms          19      415  43.3       29.4         7.1          9.6        0.1         0  list 3.8  1.2 6.8  main 40%  codec 29%  idle 29%
+71 back               19      418  42.9       29.3         8.2         10.2        0.1         0  title 4.2  1.2 7.6  main 45%  idle 28%  codec 25%
+72 enter 2ms          19      421  42.6       30.5         7.1          9.6        0.1         0  list 3.8  1.2 6.8  main 40%  idle 31%  codec 28%
+73 back               19      418  42.9       30.1         8.1         10.2        0.1         0  list 3.9  1.1 7.6  main 44%  idle 29%  codec 25%
+74 enter 3ms          19      424  42.3       29.8         7.2          9.8        0.1         0  title 4.2  1.2 7.4  main 41%  codec 26%  idle 20%
+75 play               17      375  42.6       33.8         9.2         12.7        6.6         0  cover 6.6  1.2 6.5  main 48%  codec 22%  idle 20%
+76 cover in            7      138  43.2       29.3         8.6         13.5        8.3         0  cover 8.5  0.8 3.3  main 48%  codec 23%  idle 15%
+77 queue open          7      216  27.7       36.9         8.1          8.4        0.4         0  queue 2.9  0.8 5.0  codec 68%  main 28%  buffering 2%
+78 queue close        13      282  42.4       29.1         7.9         10.5        0.4         0  queue 3.7  0.8 5.1  codec 50%  main 42%  buffering 6%
+79 np fly back        17      379  42.1       28.9         9.7         14.1        6.2         0  cover 6.3  1.2 6.7  main 50%  codec 39%  buffering 5%
+
+late frames (gap > 40 ms), ms: gap = draw + lcd_update + after + outside + input + update + get_time
+#66 frame 11: 47.0 = 10.6 + 13.3 + 22.9 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 1846.9s, covers 0.3, buffer 50/50 MB, drive on, codec ran 34.2, codec priority 14
+    lcd: lock 0.0, copy 1.9, wait 11.3 (transfer 13.2 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: codec 11.3, main 2.0; interrupts 0.1
+    gap interrupts 0.4 (dma0 16: 0.4 in 19), cpu 216 MHz
+#73 frame 7: 44.7 = 19.6 + 6.2 + 18.7 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 1854.9s, covers 5.3, buffer 50/50 MB, drive on, codec ran 22.8, codec priority 14
+    lcd: lock 0.0, copy 1.9, wait 4.2 (transfer 22.4 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: codec 4.2, main 1.9, scroll 0.0; interrupts 0.0
+    gap interrupts 0.4 (dma0 16: 0.4 in 18), cpu 216 MHz
+#79 frame 1: 83.1 = 80.1 + 2.0 + 0.8 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 171.8s, covers 0.0, buffer 50/50 MB, drive on, codec ran 0.7, codec priority 16
+    lcd: lock 0.0, copy 2.0, wait 0.0 (transfer 351.2 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 2.0; interrupts 0.0
+    gap interrupts 0.5 (dma0 16: 0.4 in 29), cpu 216 MHz
+#79 frame 2: 88.6 = 85.8 + 1.7 + 0.9 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 171.9s, covers 0.6, buffer 50/50 MB, drive on, codec ran 0.7, codec priority 16
+    lcd: lock 0.0, copy 1.6, wait 0.0 (transfer 88.5 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.5 (dma0 16: 0.4 in 32), cpu 216 MHz
+#79 frame 3: 88.8 = 85.7 + 1.9 + 0.9 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 171.9s, covers 0.6, buffer 50/50 MB, drive on, codec ran 0.7, codec priority 16
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 88.8 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.5 (dma0 16: 0.4 in 31), cpu 216 MHz
+
+freezes (one loop pass > 100 ms, input included): 23 since boot
+up=33s 398.5 ms after "np open", view 0, NP, audio 1, buffer 0 MB, drive woken by the loader during the pass
+    handle 0.0, steps 0.0, update 0.0, clock 0.0, draw 4.7, lcd 18.6, after 375.1; slowest node sheet 1.0
+up=449s 345.9 ms after "idle", view 5, audio 1, buffer 50 MB, drive on
+    handle 0.0, steps 0.2, update 0.0, clock 0.0, draw 338.6, lcd 3.7, after 3.2; slowest node view 334.8; slowest watcher podcasts 0.0
+up=436s 343.9 ms after "idle", view 5, audio 1, buffer 50 MB, drive on
+    handle 0.0, steps 0.2, update 0.0, clock 0.0, draw 336.2, lcd 4.2, after 3.1; slowest node view 332.3; slowest watcher podcasts 0.0
+up=494s 341.3 ms after "keyboard close", view 0, transition, audio 1, buffer 50 MB, drive on
+    handle 0.0, steps 258.2, update 0.0, clock 0.0, draw 80.1, lcd 2.0, after 0.8; slowest node view 78.9; btn 4000040
+up=448s 343.3 ms after "idle", view 5, audio 1, buffer 50 MB, drive on
+    handle 0.0, steps 0.1, update 0.0, clock 0.3, draw 337.9, lcd 4.2, after 0.5; slowest node view 335.0; slowest watcher podcasts 0.0
+up=438s 362.0 ms after "idle", view 5, audio 1, buffer 50 MB, drive on
+    handle 0.0, steps 0.1, update 0.0, clock 0.0, draw 335.3, lcd 3.8, after 22.6; slowest node view 332.5; slowest watcher podcasts 0.0
+up=421s 342.5 ms after "idle", view 5, audio 1, buffer 50 MB, drive on
+    handle 0.0, steps 0.1, update 0.0, clock 0.0, draw 337.5, lcd 4.3, after 0.4; slowest node view 334.8; slowest watcher podcasts 0.0
+up=424s 342.3 ms after "idle", view 5, audio 1, buffer 50 MB, drive on
+    handle 0.0, steps 0.1, update 0.0, clock 0.0, draw 337.3, lcd 4.2, after 0.5; slowest node view 334.4; slowest watcher podcasts 0.0
+up=452s 343.6 ms after "idle", view 5, audio 1, buffer 50 MB, drive on
+    handle 0.0, steps 0.1, update 0.0, clock 0.0, draw 338.5, lcd 4.3, after 0.5; slowest node view 335.8; slowest watcher podcasts 0.0
+up=460s 356.8 ms after "keyboard close", view 0, transition, audio 1, buffer 50 MB, drive on
+    handle 0.0, steps 270.9, update 0.0, clock 0.0, draw 83.8, lcd 1.9, after 0.1; slowest node view 82.6
+grid: 25 tiles from the boot file, 25 in the last save (2 saves), 1 bag walks (503 albums), 0 slots swept
+panels: restored at boot, 2 saves
+covers on screen: longest wait 730.0 ms for one in the cache (at up=134s; 2 of half a second and more), 0.0 ms for one to decode; the loader's longest job in the way: the launch, 682.4 ms
+full-size covers: 506 in the cache, 0 added by the filling (album 503 of 503), 8 read (max 177.2 ms), 0 decoded (max 0.0 ms), 0 written (max 0.0 ms), 0 not
+database: auto update on, 0 scans changed it, 0 redone, 0 rebuilds
+database: 1 scans, last 2030 ms; commit nothing new, buffer 0 KB (0 KB wanted)
+database: now idle for 0 s (commit step 0/11); last full scan ms: boot commit 0, deleted check 200, scan 1830, commit 0, searches wait 0, dircache wait 0, RAM load 0, audio hold 0 (0 holds)
+database: last scan 4461 same, 0 changed, 0 new, 0 not looked up (not ready), 0 checked for removal; ready dropped 0 times, last: never (tag 0, rc 0), ready now yes
+database: 0 column loads deferred while it worked; 0 section lists waited for the RAM copy, 0 ms at most
+database: RAM copy on, 2 loads, last loaded; it takes 1221 KB, in a 1477 KB block (256 KB to grow)
+database: files looked up by path: 190 on the RAM copy, 0 not in it, 0 by reading the filename tag on disk
+list loads, slowest ms with the drive up / down as they began (loads): artists 1.8 / 0.0 (2); albums 5.7 / 0.0 (2); tracks 1.9 / 0.0 (2); shows 3.7 / 0.0 (2); episodes 3.6 / 3.0 (5); playlists 190.5 / 0.0 (8); playlist tracks 11.9 / 0.0 (8); books 2.5 / 0.0 (2);
+playlist opened, slowest 11.9 ms: file 5.8 (24 tracks, 2 KB); the rows on screen named 6.1, the rest a slice a frame
+
+covers: 0 decoded (max 0.0 ms, total 0.0 ms), 0 without art, 42 read from the cache (max 78.0 ms, avg 10.4 ms), 555 in the index, 0 found changed at their source
+covers without art: 2 known from earlier sessions, 2 found still so, 0 looked for again; longest lookup that found none 0.0 ms; 1 files read looking for an embedded picture
+sound: 5 starts, the press or the silence to the first sample: last 1180 ms, max 630 ms from silence, 1680 ms over a track
+  up=33s resume from silence, drive down: 630 ms
+  up=133s launch over a track, drive up: 1680 ms, its pass 683 ms
+  up=232s launch over a track, drive up: 990 ms, its pass 498 ms
+  up=321s launch over a track, drive up: 990 ms, its pass 446 ms
+  up=556s launch over a track, drive up: 1180 ms, its pass 479 ms
+launch: the queue made and its track started under the opening: last 479 ms, max 0 ms from silence, 683 ms over a track
+home: database state 0.0 ms, podcasts 0.0 ms, resume 337.9 ms (playlist 327.4, tags 10.4 worst)
+queue: 60 rows read, 60 of them from the playlist's file (slowest read 8.3 ms), slowest step 57.8 ms; 0 passes over the database (a path it does not hold as written, or no copy of it in RAM)
+walks (podcasts, books): 2 over every file, 17 over those found
+walk slowest: entry 0.4 ms, end 7.6 ms, begin 0.0 ms
+walk slowest read past other files: 8.0 ms
+drive: 12 wakes since boot (by the loader: 0 for the loop, 9 as the user came back), last 640 ms; 0 error resets
+drive commands: 23592, 1.5 ms each on average, 932.0 ms at most; 824850 yields waiting for the drive past the 2 ms polled on the spot
+budget v2: freezes=23 freeze_worst_ms=398 gap_max_ms=91 sound_starts=5 sound_silence_max_ms=630 sound_over_max_ms=1680 launch_silence_max_ms=0 launch_over_max_ms=683 cover_wait_max_ms=730 cover_late=2 ready_drops=0 deferred=0 drive_resets=0 scan_last_ms=2030
+usb: 566.57 s (+0 ms) cable in 0 [usb]
+usb: 567.61 s (+1040 ms) threads asked 7 [usb]
+usb: 567.61 s (+0 ms) ack sent 0 [backlight]
+usb: 567.61 s (+0 ms) ack counted, left 6 [usb]
+usb: 567.61 s (+0 ms) ack sent 0 [ata]
+usb: 567.61 s (+0 ms) ack counted, left 5 [usb]
+usb: 567.61 s (+0 ms) ack sent 0 [iap]
+usb: 567.61 s (+0 ms) ack counted, left 4 [usb]
+usb: 567.61 s (+0 ms) ack sent 0 [tagcache]
+usb: 567.61 s (+0 ms) ack counted, left 3 [usb]
+usb: 567.61 s (+0 ms) ack sent 0 [playlist cache]
+usb: 567.61 s (+0 ms) ack counted, left 2 [usb]

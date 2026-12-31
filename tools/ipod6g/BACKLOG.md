@@ -1981,6 +1981,39 @@ relevé d'écoute (`queue_new()`, `snd_start()`, `np_select`…) restent en
 attente : il faut brancher **sans redémarrer** après l'écoute.
 Build du jour (`d2af8654bc`) installé et confirmé octet à octet.
 
+## Relevé du 01/01, second branchement (la session d'écoute)
+
+`readings/frames-20270101b.txt`, 9,5 min, 5 lancements, verdict :
+cinq budgets en échec.
+
+| Clé | Relevé | Budget |
+|---|---|---|
+| freezes | 23 (pire 398 ms) | 0 |
+| gap_max_ms | 91 | 60 |
+| sound_over_max_ms | 1 680 | 1 600 |
+| cover_wait_max_ms | 730 | 500 |
+| cover_late | 2 | 0 |
+
+Ce que le relevé attribue :
+
+- **Le clavier (vue `V_KB`) porte 21 des 23 gels** : neuf dessins
+  complets de ~335 ms au repos, l'ouverture et la fermeture à
+  11 images/s, deux gels de ~350 ms à la fermeture, et le `gap_max`
+  de 91 ms. Fiche nouvelle `draw_kb()` (FINDINGS.md, classe relevé).
+- **Le lancement sur le fil des pochettes coûte ce que la fiche
+  `queue_new()` annonçait** : sa passe tient le fil 683 ms, une
+  pochette du cache attend 730 ms au même instant (`cover_late=2`),
+  premier lancement 1 680 ms. Consigné dans la fiche.
+- **La reprise à l'accueil** : 337,9 ms (playlist 327,4), et le pire
+  gel (398 ms à `np open`, tampon vide) est de la même famille.
+  Consigné dans `home_refresh()`.
+- **`snd_start()`** : cinq départs tous sonnés, la garde n'a jamais
+  expiré — rien de neuf à trancher, consigné.
+- Le reste au vert : `ready_drops=0`, `deferred=0` (le scan de 2 s au
+  boot n'a croisé aucune navigation), `drive_resets=0`,
+  `launch_silence=0` ; `playlists` se charge en 190 ms disque levé
+  (les rangées visibles d'abord, le relevé du 23/12 tient).
+
 ## Publication (décidé le 23/12)
 
 Une seule version, complète, à prix libre (minimum zéro) ; dépôt public

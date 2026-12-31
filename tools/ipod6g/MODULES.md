@@ -119,6 +119,7 @@ and where the sources define it.
 | `disk_up()` | `apps/shell/drive.c:61` | ARCHITECTURE, FINDINGS |
 | `draw_column()` | `apps/shell/rows.c:737` | ARCHITECTURE |
 | `draw_frame()` | `apps/shell/scene.c:1222` | ARCHITECTURE |
+| `draw_kb()` | `apps/shell/keyboard.c:232` | FINDINGS |
 | `ep_marks_step()` | `apps/shell/marks.c:99` | ARCHITECTURE |
 | `fill()` | `apps/shell/widgets.c:280` | ARCHITECTURE |
 | `fw_begin()` | `apps/shell/loaders.c:253` | FINDINGS |
@@ -131,6 +132,7 @@ and where the sources define it.
 | `home_refresh()` | `apps/shell/input.c:1510` | FINDINGS |
 | `home_watch()` | `apps/shell/home.c:452` | ARCHITECTURE |
 | `kb_pass()` | `apps/shell/keyboard.c:583` | ARCHITECTURE |
+| `kb_step()` | `apps/shell/keyboard.c:494` | FINDINGS |
 | `launch_ask()` | `apps/shell/launch.c:270` | ARCHITECTURE |
 | `launch_cancel()` | `apps/shell/launch.c:112` | ARCHITECTURE |
 | `launch_fail()` | `apps/shell/launch.c:176` | ARCHITECTURE |
@@ -191,7 +193,7 @@ and where the sources define it.
 | `update()` | `apps/shell/shell.c:787` | ARCHITECTURE |
 | `view_draw()` | `apps/shell/views.c:57` | ARCHITECTURE |
 | `view_handle()` | `apps/shell/views.c:49` | ARCHITECTURE |
-| `view_moving()` | `apps/shell/views.c:62` | ARCHITECTURE |
+| `view_moving()` | `apps/shell/views.c:62` | ARCHITECTURE, FINDINGS |
 | `views_step()` | `apps/shell/views.c:75` | ARCHITECTURE |
 | `wd_note()` | `apps/shell/stats.c:502` | ARCHITECTURE |
 | `wd_watch()` | `apps/shell/stats.c:253` | ARCHITECTURE |
