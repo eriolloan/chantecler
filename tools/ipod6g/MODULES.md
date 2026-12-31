@@ -147,11 +147,9 @@ and where the sources define it.
 | `load_recent()` | `apps/shell/shell.c:446` | FINDINGS |
 | `load_tags()` | `apps/shell/loaders.c:81` | ARCHITECTURE |
 | `makeup_step()` | `apps/shell/shell.c:979` | ARCHITECTURE |
-| `MAX()` | `apps/plugins/imageviewer/gif/gifalloc.c:14` | FINDINGS |
 | `menu_act()` | `apps/shell/input.c:930` | FINDINGS |
 | `menu_confirm()` | `apps/shell/input.c:435` | FINDINGS |
 | `menu_enqueue()` | `apps/shell/input.c:728` | FINDINGS |
-| `move_sel()` | `apps/shell/input.c:397` | FINDINGS |
 | `np_resume_open()` | `apps/shell/input.c:1525` | FINDINGS |
 | `np_select()` | `apps/shell/input.c:1896` | FINDINGS |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
@@ -160,7 +158,6 @@ and where the sources define it.
 | `pick_open()` | `apps/shell/playlists.c:1168` | FINDINGS |
 | `pl_move_handle()` | `apps/shell/playlists.c:1610` | FINDINGS |
 | `play_failed()` | `apps/shell/chrome.c:172` | FINDINGS |
-| `playlist_amount()` | `tools/ipod6g/tests/fake.c:277` | FINDINGS |
 | `plf_step()` | `apps/shell/playlists.c:684` | ARCHITECTURE |
 | `plf_stop()` | `apps/shell/playlists.c:654` | ARCHITECTURE, FINDINGS |
 | `pod_watch()` | `apps/shell/shows.c:128` | ARCHITECTURE |
@@ -170,13 +167,9 @@ and where the sources define it.
 | `pq_select()` | `apps/shell/input.c:161` | FINDINGS |
 | `pq_write()` | `apps/shell/shell.c:350` | FINDINGS |
 | `prow_setting()` | `apps/shell/prefs.c:300` | ARCHITECTURE |
-| `q_drop()` | `apps/shell/input.c:1296` | FINDINGS |
 | `qm_act()` | `apps/shell/input.c:1192` | FINDINGS |
-| `qm_file()` | `apps/shell/input.c:1186` | FINDINGS |
 | `qm_open_for()` | `apps/shell/input.c:1139` | FINDINGS |
-| `queue_load()` | `apps/shell/queue.c:239` | FINDINGS |
 | `queue_new()` | `apps/shell/shell.c:380` | FINDINGS |
-| `queue_play()` | `apps/shell/queue.c:352` | FINDINGS |
 | `queue_step()` | `apps/shell/queue.c:149` | ARCHITECTURE |
 | `rc_prev()` | `apps/shell/shell.c:222` | FINDINGS |
 | `recent_sync()` | `apps/shell/shell.c:276` | ARCHITECTURE, DECISIONS, FINDINGS |

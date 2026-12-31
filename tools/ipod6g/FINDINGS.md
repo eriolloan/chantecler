@@ -189,31 +189,6 @@ du 31/12 : `input` » et « … : `shell` ».
 - **Risque** : nul pour les trois fusions.
 - **Sondé** : 29/12, `input`
 
-### `qm_open_for()` — quatre gardes contre une file qui ne peut pas être vide
-- **Classe** : garde d'un état impossible
-- **Constat** : trois `k < qcol.count` dans `qm_open_for()` et le
-  `MAX(q_amount, 1)` de `qm_act()`. Or `k` est toujours `qcol.sel`,
-  que `queue_load()` pose dans `[0, count)` et que `move_sel()` y
-  garde ; le menu ne s'ouvre que si `ui.q_open`, que `queue_load()`
-  refuse quand `q_amount <= 0 && !q_book` ; rien ne relit la file
-  sous son menu (BACKLOG, réfutation du 29/12). Les voisins le savent
-  déjà : `q_drop()` et `queue_play()` font `% q_amount` nu,
-  `qm_file()` indexe sans borne. Soit les quatre gardes sont de trop,
-  soit les voisins divisent par zéro.
-- **Vérifié** : lu ; `grep` des écrivains de `q_amount`
-  (`queue_load()` seul) et des bornes de `qcol.sel` ; CHANGES.md
-  fouillé (`qm_open_for`, `qcol`, « Up next ») : aucun crash n'a posé
-  ces gardes. `reach.py` : statiques absorbées dans `input.o`, aucun
-  symbole ne sortirait, pas de chiffre.
-- **Remède** : retirer les quatre expressions. Nuance : `qm_act()`
-  calcule `idx` à l'entrée, y compris en mode livre où `q_amount`
-  ne tient qu'à « quelque chose joue ⇒ `playlist_amount()` ≥ 1 » ;
-  la coupe repose sur cette implication.
-- **Risque** : si l'état est possible, la lecture hors borne existe
-  déjà chez les voisins nus — la coupe aligne, elle n'ajoute pas de
-  chemin. Filet : les scénarios `queue` et `queue-disk`.
-- **Sondé** : 31/12, `input`
-
 ## `art`
 
 Aucun constat ouvert.

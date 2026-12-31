@@ -1156,13 +1156,13 @@ static void qm_open_for(int k)
         menu_add(&qmcol, MA_MOVE, "Move");
     /* into a playlist there is: they are listed in the last level's
        memory, which only a menu of the browser's fourth list has */
-    if (!q_book && k < qcol.count && qcol.items[k].file && !is_episode(qcol.items[k].file)
+    if (!q_book && qcol.items[k].file && !is_episode(qcol.items[k].file)
         && depth < MAX_LEVELS - 1 && n_playlists)
         menu_add(&qmcol, MA_QADDPL, "Add to Playlist");
-    if (k < qcol.count && qcol.items[k].file)
+    if (qcol.items[k].file)
         menu_add(&qmcol, MA_INFO, q_book ? "Chapter Info" : "Track Info");
     /* an episode, played or not, as from its show */
-    qm_ep = !q_book && k < qcol.count ? ep_lookup(qcol.items[k].file, &qm_ep_done) : -1;
+    qm_ep = !q_book ? ep_lookup(qcol.items[k].file, &qm_ep_done) : -1;
     if (qm_ep >= 0)
         menu_add(&qmcol, MA_PLAYED, qm_ep_done ? "Mark Unplayed" : "Mark Played");
     if (qmcol.count)
@@ -1191,7 +1191,7 @@ static const char *qm_file(int i)
 
 static void qm_act(void)
 {
-    int idx = (q_first + qm_k) % MAX(q_amount, 1);
+    int idx = (q_first + qm_k) % q_amount;
     switch (qmcol.items[qmcol.sel].sort)
     {
         case MA_QADDPL:

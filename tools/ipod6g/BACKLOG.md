@@ -1237,8 +1237,11 @@ entier du firmware (`reach.py without` n'a de chiffre que pour
    double était déjà tombée avec les restes du découpage. Les cinq
    fiches sont sorties de FINDINGS.md, la fiche `menu_confirm()` ne
    compte plus la troisième orthographe.
-3. **Les quatre gardes du menu d'Up next** (`qm_open_for()`,
-   `qm_act()`) : sous les scénarios `queue` et `queue-disk`.
+3. ~~**Les quatre gardes du menu d'Up next** (`qm_open_for()`,
+   `qm_act()`) : sous les scénarios `queue` et `queue-disk`.~~ Fait
+   le 31/12 (CHANGES.md, « Les quatre gardes du menu d'Up next ») ;
+   les deux scénarios rejoués deux fois au pixel près, la marche
+   Reshuffle du point 1 comprise.
 4. ~~**`ram_waits`/`ram_wait_max`** : au balayage classes 1-2 de
    `stats.c`, pas seuls.~~ Tranché le 31/12 avec le point 3 de
    `shell` : gardés — un `frames.txt` collecté répond à la question

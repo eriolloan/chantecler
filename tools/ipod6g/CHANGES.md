@@ -2077,6 +2077,23 @@ Le champ **Portée** dit à qui la modification profite :
   docs, diff ; scénarios `usb` (le chemin de `press_reset()`) et
   `home` (le compte des playlists) au pixel près.
 
+### Les quatre gardes du menu d'Up next
+- **Portée** : interface. `apps/shell/input.c` seul.
+- **Constat** (sonde A du 31/12 sur `input`) : trois `k < qcol.count`
+  dans `qm_open_for()` et le `MAX(q_amount, 1)` de `qm_act()`
+  gardaient un état impossible — `k` est toujours `qcol.sel`, posé
+  et tenu dans `[0, count)`, et le menu ne s'ouvre que si
+  `queue_load()` a accepté la file ; les voisins (`q_drop()`,
+  `queue_play()`, `qm_file()`) étaient déjà nus.
+- **Correction** : les quatre expressions retirées. La coupe de
+  `qm_act()` repose sur « quelque chose joue ⇒
+  `playlist_amount()` ≥ 1 », qui couvre aussi le mode livre.
+- **Résultat** : `check.sh` sim, device, tests (120 cas), deps,
+  docs, diff ; `queue` et `queue-disk` rejoués deux fois au pixel
+  près, la marche Reshuffle comprise (`queue-disk` adopte la
+  capture 05 que la marche du point 1 lui a ajoutée). Aucun écart
+  visible attendu.
+
 ### Les deux défauts lus de la sonde d'`input`, et un troisième que la repro a montré
 - **Portée** : interface. `apps/shell/` : `input.c`,
   `shell_internal.h` (un membre d'enum) ; scénarios `bookmark`
