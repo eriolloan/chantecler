@@ -1,0 +1,43 @@
+frame log v1 (Red Hat Display)
+#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame  cpu
+0  open                7      158  37.7       34.3        19.7         32.1       26.0         0  cover 28.9  0.1 1.6
+
+late frames (gap > 40 ms), ms: gap = draw + lcd_update + after + outside + input + update + get_time
+none
+
+freezes (one loop pass > 100 ms, input included): 0 since boot
+grid: 25 tiles from the boot file, 0 in the last save (0 saves), 0 bag walks (0 albums), 0 slots swept
+panels: restored at boot, 0 saves
+covers on screen: longest wait 21.6 ms for one in the cache (at up=1s; 0 of half a second and more), 0.0 ms for one to decode; the loader's longest job in the way: a full-size cover read, 14.4 ms
+full-size covers: 506 in the cache, 0 added by the filling (album 0 of 0), 1 read (max 14.4 ms), 0 decoded (max 0.0 ms), 0 written (max 0.0 ms), 0 not
+database: auto update on, 0 scans changed it, 0 redone, 0 rebuilds
+database: 0 scans, last 0 ms; commit none yet, buffer 0 KB (0 KB wanted)
+database: now idle for 1 s (commit step 0/11); last full scan ms: boot commit 0, deleted check 0, scan 0, commit 0, searches wait 0, dircache wait 0, RAM load 0, audio hold 0 (0 holds)
+database: last scan 0 same, 0 changed, 0 new, 0 not looked up (not ready), 0 checked for removal; ready dropped 0 times, last: never (tag 0, rc 0), ready now no
+database: 0 column loads deferred while it worked; 0 section lists waited for the RAM copy, 0 ms at most
+database: RAM copy on, 0 loads, last none tried; it takes 1221 KB, in a 1477 KB block (256 KB to grow)
+database: files looked up by path: 0 on the RAM copy, 0 not in it, 0 by reading the filename tag on disk
+list loads, slowest ms with the drive up / down as they began (loads):
+
+covers: 0 decoded (max 0.0 ms, total 0.0 ms), 0 without art, 1 read from the cache (max 4.9 ms, avg 4.9 ms), 555 in the index, 0 found changed at their source
+covers without art: 2 known from earlier sessions, 0 found still so, 0 looked for again; longest lookup that found none 0.0 ms; 0 files read looking for an embedded picture
+home: database state 0.0 ms, podcasts 0.0 ms, resume 316.7 ms (playlist 306.4, tags 10.3 worst)
+queue: 0 rows read, 0 of them from the playlist's file (slowest read 0.0 ms), slowest step 0.0 ms; 0 passes over the database (a path it does not hold as written, or no copy of it in RAM)
+walks (podcasts, books): 0 over every file, 0 over those found
+walk slowest: entry 0.0 ms, end 0.0 ms, begin 0.0 ms
+walk slowest read past other files: 0.0 ms
+drive: 1 wakes since boot (by the loader: 0 for the loop, 0 as the user came back), last 440 ms; 0 error resets
+drive commands: 1073, 0.4 ms each on average, 7.8 ms at most; 31438 yields waiting for the drive past the 2 ms polled on the spot
+budget v2: freezes=0 freeze_worst_ms=0 gap_max_ms=34 sound_starts=0 sound_silence_max_ms=0 sound_over_max_ms=0 launch_silence_max_ms=0 launch_over_max_ms=0 cover_wait_max_ms=21 cover_late=0 ready_drops=0 deferred=0 drive_resets=0 scan_last_ms=0
+usb: 0.92 s (+0 ms) cable in 0 [usb]
+usb: 1.43 s (+510 ms) threads asked 7 [usb]
+usb: 1.43 s (+0 ms) ack sent 0 [backlight]
+usb: 1.43 s (+0 ms) ack counted, left 6 [usb]
+usb: 1.43 s (+0 ms) ack sent 0 [ata]
+usb: 1.43 s (+0 ms) ack counted, left 5 [usb]
+usb: 1.43 s (+0 ms) ack sent 0 [iap]
+usb: 1.43 s (+0 ms) ack counted, left 4 [usb]
+usb: 1.43 s (+0 ms) ack sent 0 [playlist cache]
+usb: 1.43 s (+0 ms) ack counted, left 3 [usb]
+usb: 1.43 s (+0 ms) ack sent 0 [audio]
+usb: 1.43 s (+0 ms) ack counted, left 2 [usb]

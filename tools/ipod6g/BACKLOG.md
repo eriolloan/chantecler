@@ -1970,6 +1970,17 @@ utile.
   de l'écran (comme Settings).~~ Corrigé le 23/12. Confirmé sur
   l'appareil le 24/12.
 
+## Relevé du 01/01
+
+Journal d'un boot sans lecture (`sound_starts=0`, 0 scans) : l'appareil
+a redémarré entre la session d'écoute et le branchement, le journal de
+la session est perdu — il est réécrit à chaque boot. Verdict du boot
+courant tout vert (`gap_max=34 ms`, `cover_wait=21 ms`, zéro gel,
+zéro reset). Archivé dans `readings/frames-20270101.txt`. Les fiches à
+relevé d'écoute (`queue_new()`, `snd_start()`, `np_select`…) restent en
+attente : il faut brancher **sans redémarrer** après l'écoute.
+Build du jour (`d2af8654bc`) installé et confirmé octet à octet.
+
 ## Publication (décidé le 23/12)
 
 Une seule version, complète, à prix libre (minimum zéro) ; dépôt public
