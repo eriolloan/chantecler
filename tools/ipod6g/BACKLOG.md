@@ -1100,7 +1100,9 @@ et une précisée (46).
    (CHANGES.md, « Les deux passerelles du 21/12 sont retirées »).
 8. **Trouvé en écrivant le filet du point 3** : l'image d'un épisode
    passe pour celle de son émission quand c'est lui qui demande
-   ([FINDINGS.md](FINDINGS.md), `art_decode()`). Filet : `showart`.
+   (`art_decode()`). Filet : `showart`. Corrigé le 31/12 (CHANGES.md,
+   « L'image d'un épisode ne passe plus pour celle de son
+   émission »).
 9. **Les six restes du cache** : réglés le 31/12 (CHANGES.md, « Six
    restes du cache des pochettes »). Un seul se provoque, la lecture
    qui échoue, prouvée par un code temporaire ; les cinq autres sont

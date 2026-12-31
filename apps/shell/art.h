@@ -56,9 +56,9 @@ struct cover { const fb_data *px, *under; uint32_t key, ukey; int fade, ufade; b
 
 /* where a cover is looked for: an album's, what the track embeds, then
    its folder's image file (the core's album art setting is not read: no
-   screen sets it); a show's, its folder's image file first, then the
-   first of its episodes that embeds one; an episode's, only what it
-   embeds */
+   screen sets it); a show's, its folder's image file first, by the
+   folder's names alone and never the asking file's, then the first of
+   its episodes that embeds one; an episode's, only what it embeds */
 enum { AH_ALBUM, AH_SHOW, AH_EPISODE };
 
 #define ART_PX      (ART_S * ART_S)

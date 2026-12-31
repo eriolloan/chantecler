@@ -4,9 +4,11 @@
 # folder's first, and the cache says so to the next session.
 # Two episodes of different pictures. The one the folder lists first
 # gives the show's cover; the other is the newest, the one home's
-# Podcasts panel asks with. Beside the first, an image of its own name:
-# the core's search would take it for that file, never for another. A
-# check that started over from the file it found would decode that one.
+# Podcasts panel asks with. Beside each, an image of its own name: the
+# core's search takes it for that file, never for another, and a show's
+# cover is not looked for there. Looked for with the asking file, the
+# panel's cover is the asker's image; by a check that started over from
+# the file it found, the first's.
 # What is judged: the panel's cover, at first, after the first file's
 # picture is replaced over USB, and read back from the cache after a
 # restart; and the frame log's count of sources found changed, one in
@@ -24,6 +26,7 @@ asker=$(ls -U "$S" | grep '\.mp3$' | sed -n 2p)
 pic "$S/$first" D97706 200
 pic "$S/$asker" 16A34A 200
 magick -size 64x64 xc:'#E628C8' "BMP3:$S/${first%.mp3}.bmp"
+magick -size 64x64 xc:'#22D3EE' "BMP3:$S/${asker%.mp3}.bmp"
 touch -d tomorrow "$S/$asker"
 rm -rf "$FIX/.rockbox/covers" "$FIX/.rockbox"/database_*
 boot

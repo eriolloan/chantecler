@@ -378,22 +378,37 @@ static bool art_embeds(void)
     return art_id3.has_embedded_albumart && (type == AA_TYPE_JPG || type == AA_TYPE_PNG);
 }
 
-/* an image file beside art_path the core's search passes over, PNG being
-   left out of it for the WPS, which does not decode it: into art_img */
-static bool art_png_file(void)
+/* the first of n of a folder's names for its image, from the one at
+   first, that the folder of art_path's first dl bytes holds: into art_img */
+static bool art_named(int dl, int first, int n)
 {
-    static const char *const names[] = { "cover.png", "folder.png" };
-    const char *sl = strrchr(art_path, '/');
-    if (!sl)
-        return false;
-    for (int i = 0; i < (int)ARRAYLEN(names); i++)
+    static const char *const names[] = { "cover.jpeg", "cover.jpg", "cover.bmp",
+                                         "folder.jpg", "cover.png", "folder.png" };
+    for (int i = first; i < first + n; i++)
     {
-        snprintf(art_img, sizeof(art_img), "%.*s/%s", (int)(sl - art_path),
-                     art_path, names[i]);
+        snprintf(art_img, sizeof(art_img), "%.*s/%s", dl, art_path, names[i]);
         if (file_exists(art_img))
             return true;
     }
     return false;
+}
+
+/* an image file by a folder's own names, into art_img. An album's: the
+   ones the core's search passes over, PNG being left out of it for the
+   WPS, which does not decode it. A show's: all of them, in the core's
+   order, its folder's then the cover of the one above, and none of what
+   the core looks for by the asking file's name, album or artist, which
+   gave the show the cover of whichever episode asked. */
+static bool art_folder_file(bool show)
+{
+    const char *sl = strrchr(art_path, '/');
+    if (!sl)
+        return false;
+    int dl = sl - art_path, up = dl;
+    while (up > 0 && art_path[up - 1] != '/')
+        up--;
+    return (show && (art_named(dl, 0, 4) || (up > 0 && art_named(up - 1, 0, 3))))
+           || art_named(dl, 4, 2);
 }
 
 /* the file is a PNG, whatever its name says */
@@ -516,6 +531,10 @@ static bool art_decode(int s, fb_data *dst, int how)
     if (!get_metadata(&art_id3, -1, art_path))
         return false;
     bool file_first = how == AH_SHOW;
+    /* a show's folder: loose in /Podcasts or /Audiobooks, the files
+       beside are other shows and books, and the file is looked for as
+       an album's track is */
+    bool show = how == AH_SHOW && !loose_file(art_path);
     bool emb = art_embeds();
     const int fmt = FORMAT_NATIVE | FORMAT_RESIZE | FORMAT_KEEP_ASPECT;
     struct bitmap bm;
@@ -530,10 +549,8 @@ static bool art_decode(int s, fb_data *dst, int how)
            cover a show, and the asking episode's own had it found
            changed, and decoded anew, each time another episode asked:
            an Ogg picture's size is its span in the file, page headers
-           and all, bytes apart between files that carry the same one.
-           Loose in /Podcasts or /Audiobooks, the files beside are other
-           shows and books: the file's own. */
-        if (pass == 2 && how == AH_SHOW && !loose_file(art_path))
+           and all, bytes apart between files that carry the same one. */
+        if (pass == 2 && show)
         {
             if (art_first_embedded())
             {
@@ -565,8 +582,9 @@ static bool art_decode(int s, fb_data *dst, int how)
             close(fd);
         }
         else if (how != AH_EPISODE
-                 && (search_albumart_files(&art_id3, ":", art_img, sizeof(art_img))
-                     || art_png_file()))
+                 && (show ? art_folder_file(true)
+                          : search_albumart_files(&art_id3, ":", art_img, sizeof(art_img))
+                            || art_folder_file(false)))
         {
             if (!art_sig)
             {

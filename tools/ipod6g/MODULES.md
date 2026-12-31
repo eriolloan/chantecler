@@ -24,7 +24,7 @@ so many others.
 | `npdraw.c` | Now Playing, Up next over it, and the quick screen | 516 | 15 + 0 | 12 | 11 | yes |
 | `input.c` | What a button does | 2208 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
-| `art.c` | The covers and the thread that loads them | 2181 | 14 + 22 | 10 | 8 | yes |
+| `art.c` | The covers and the thread that loads them | 2199 | 14 + 22 | 10 | 8 | yes |
 | `chrome.c` | The status bar, the title and header, the database's bar in it, and the toasts | 268 | 18 + 0 | 10 | 6 | yes |
 | `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1670 | 45 + 5 | 9 | 7 | yes |
 | `rows.c` | Rows and the column that stacks them | 914 | 8 + 2 | 9 | 15 | yes |
@@ -97,10 +97,10 @@ and where the sources define it.
 
 | Name | Defined at | Named in |
 |---|---|---|
-| `art_check()` | `apps/shell/art.c:1216` | FINDINGS |
-| `art_decode()` | `apps/shell/art.c:512` | FINDINGS |
-| `art_poke()` | `apps/shell/art.c:1808` | ARCHITECTURE |
-| `art_thread()` | `apps/shell/art.c:1780` | ARCHITECTURE |
+| `art_check()` | `apps/shell/art.c:1234` | FINDINGS |
+| `art_decode()` | `apps/shell/art.c:527` | FINDINGS |
+| `art_poke()` | `apps/shell/art.c:1826` | ARCHITECTURE |
+| `art_thread()` | `apps/shell/art.c:1798` | ARCHITECTURE |
 | `art_urgent()` | `apps/shell/art.c:139` | ARCHITECTURE |
 | `at_group()` | `apps/shell/input.c:412` | FINDINGS |
 | `batt_watch()` | `apps/shell/shell.c:1333` | ARCHITECTURE |
@@ -175,7 +175,6 @@ and where the sources define it.
 | `run()` | `apps/shell/shell.c:1462` | ARCHITECTURE, DECISIONS, FINDINGS |
 | `scene_capture()` | `apps/shell/scene.c:821` | ARCHITECTURE |
 | `screen_helper_setfont()` | `apps/screen_access.c:58` | AGENTS |
-| `search_albumart_files()` | `apps/recorder/albumart.c:120` | FINDINGS |
 | `seek_cancel()` | `apps/shell/scene.c:93` | FINDINGS |
 | `session_end()` | `apps/shell/stats.c:537` | ARCHITECTURE |
 | `session_frame()` | `apps/shell/stats.c:433` | ARCHITECTURE |

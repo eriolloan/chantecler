@@ -637,6 +637,31 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### L'image d'un épisode ne passe plus pour celle de son émission
+
+- **Portée** : interface. `apps/shell/art.c` (`art_folder_file()`,
+  `art_decode()`), `art.h` ; scénario `showart`.
+- **Défaut** (trouvé le 31/12 en écrivant `showart`) : l'image de
+  dossier d'une émission ou d'un livre était cherchée par le cœur
+  avec le fichier qui demande, donc aussi sous le nom de ce fichier,
+  de son album et de son artiste. Un épisode accompagné d'une image
+  à son nom la donnait à toute l'émission quand c'était lui qui
+  demandait : une pochette selon l'écran, et un décodage à chaque
+  changement de demandeur.
+- **Correction** : pour une émission, seuls les noms du dossier
+  comptent, dans l'ordre du cœur : `cover.jpeg`, `cover.jpg`,
+  `cover.bmp`, `folder.jpg`, le `cover` du dossier parent, puis
+  `cover.png` et `folder.png`. Un album garde la recherche du cœur,
+  et un fichier isolé dans `/Podcasts` ou `/Audiobooks` aussi.
+- **Ce qui se perd** : une émission dont la seule image porte le nom
+  d'un épisode, de l'album ou de « artiste-album » sous
+  `.rockbox/albumart` n'a plus que ses images intégrées.
+- **Résultat** : `showart` pose maintenant une image au nom de
+  chacun des deux épisodes. Vu en échec sur l'ancien code : le
+  panneau Podcasts montre l'image au nom de l'épisode qui demande.
+  Après : la première image intégrée, sans nouvelle référence.
+  `check.sh` complet. Appareil : à confirmer.
+
 ### Six restes du cache des pochettes
 
 - **Portée** : interface. `apps/shell/art.c` (`slot_victim()`,

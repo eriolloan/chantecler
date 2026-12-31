@@ -321,6 +321,16 @@ code that relies on it — say so in the commit.
     cover is asked again before each use (`hero_due()`). The bag's
     walk has three states (`HGB_*`): one asked during a walk stays
     asked.
+63. **A show's image file is looked for by its folder's names alone.**
+    `cover.jpeg`, `cover.jpg`, `cover.bmp`, `folder.jpg` in the
+    folder, `cover.*` in the one above, then `cover.png` and
+    `folder.png` (`art_folder_file()`): the core's order, without
+    what the core looks for by the asking file's name, album or
+    artist. The cache holds one cover a show (decision 58), and any
+    episode may ask for it. An album keeps the core's search; so
+    does a file loose in `/Podcasts` or `/Audiobooks`, which is its
+    own show. Scenario `showart` holds it, with an image named after
+    each of two episodes.
 
 ## The kernel
 

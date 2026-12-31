@@ -50,8 +50,9 @@ exports, les paramètres, le tampon d'`art_check()`, les deux
 passerelles du 21/12, les redites, dont l'écriture d'un fichier
 entier le 31/12). Les six restes du cache, relevés le
 29/12 et le 30/12, sont réglés le 31/12 (décision 62). Le défaut de
-`art_decode()` a été trouvé le 31/12 en écrivant le filet du
-tampon. Le compte rendu et
+`art_decode()`, trouvé le 31/12 en écrivant le filet du tampon, est
+corrigé le même jour (décision 63) : il ne reste aucun constat
+ouvert sur `art`. Le compte rendu et
 ce qui a été réfuté sont au BACKLOG.md, « Sonde A du 30/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
@@ -186,31 +187,7 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 
 ## `art`
 
-### `art_decode()` — l'image d'un épisode passe pour celle de son émission
-- **Classe** : défaut
-- **Constat** : pour une émission (`AH_SHOW`), l'image de dossier est
-  cherchée par le cœur avec le fichier qui demande, et cette
-  recherche essaie aussi une image du nom de ce fichier, puis une du
-  nom de son album. Un dossier sans `cover` ni `folder`, un épisode
-  accompagné de son image (même nom, `.jpg`, `.jpeg` ou `.bmp`) :
-  demandée par cet épisode, la pochette de l'émission est cette
-  image ; demandée par un autre, c'est la première image intégrée
-  du dossier. La liste des émissions demande par le premier épisode
-  de la base, le panneau de l'accueil par le plus récent, Now
-  Playing par celui qui joue. La décision 58 dit ce que cela coûte :
-  la source trouvée changée à chaque vérification, un décodage par
-  session et par demandeur, et une pochette qui dépend de l'écran.
-- **Vérifié** : lu dans `search_albumart_files()` ; vu au simulateur
-  le 31/12 sous le scénario `showart`, par une vérification qui
-  repartait du premier fichier (l'image de son nom à la place de la
-  première image intégrée). Sur l'appareil le 31/12, `Podcasts` ne
-  tient qu'une image, un `cover.jpg` : rien n'y est exposé.
-- **Remède** : pour une émission, ne chercher que les images du
-  dossier, pas celle du fichier qui demande.
-- **Risque** : une émission dont la seule image est celle d'un
-  épisode la perd. Filet : `showart`, qui pose déjà cette image à
-  côté du premier fichier.
-- **Sondé** : 31/12, `art`
+Aucun constat ouvert.
 
 ## `shell`
 
