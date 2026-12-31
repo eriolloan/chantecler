@@ -177,54 +177,17 @@ du 31/12 : `input` » et « … : `shell` ».
   épisode par `ep_toggle()` ou `ep_set()` ; Add to Playlist par
   `pick_open()` ou en réécrivant le menu d'Up next ; la rangée du
   menu relue au moment d'agir (`menu_act()`) ou gardée à l'ouverture
-  (`qm_open_for()`).
+  (`qm_open_for()`) — pour Mark Finished, relue n'était pas une
+  redite mais un défaut : la liste des livres se recharge sous le
+  menu et la rangée mi-construite peut dire l'inverse de l'étiquette
+  appuyée ; `book_menu_done` est gardé à l'ouverture depuis le 31/12
+  (scénario `bookmark`).
 - **Vérifié** : lu.
 - **Remède** : les deux premiers et le troisième sont des fusions
   d'une ligne ; les autres tiennent à ce qu'Up next n'est pas un
   niveau de la bibliothèque, et restent.
 - **Risque** : nul pour les trois fusions.
 - **Sondé** : 29/12, `input`
-
-### `qm_act()` — Reshuffle mélange la file sans la question que la règle exige
-- **Classe** : défaut
-- **Constat** : DESIGN.md (« Confirmer ce qui ne se défait pas »)
-  étend depuis le 19/12 la confirmation à Remove dans Up next avec
-  pour raison « la file d'attente n'est pas un fichier, mais rien ne
-  la refait ». L'ordre de la file ne se refait pas davantage :
-  MA_RESHUFFLE appelle `playlist_randomise()` sans la question en
-  deux lignes que MA_REMOVE, dans le même menu, reçoit. Un SELECT de
-  trop mélange la file entière, Play Next compris.
-- **Vérifié** : lu ; `grep MA_RESHUFFLE` — aucune mention ne passe
-  par le motif Cancel/OK. L'exemption de la règle (« ce qui se refait
-  en un geste ») ne le couvre pas.
-- **Remède** : le motif de MA_REMOVE → MA_REMOVE_OK, deux lignes.
-- **Risque** : si la règle est lue au pied de la lettre (« efface des
-  données sur le disque »), Reshuffle n'y tombe pas ; son extension
-  Remove repose pourtant sur « rien ne la refait ». Filet : le
-  scénario `queue` prolongé d'une ligne.
-- **Sondé** : 31/12, `input`
-
-### `book_mark()` — le fichier qui joue n'est pas signalé au cœur
-- **Classe** : défaut
-- **Constat** : `ep_set()` et `show_mark()` appellent
-  `tagtree_mark_played()` quand le fichier marqué est celui qui joue,
-  pour qu'à sa fin il ne laisse pas de point de reprise derrière lui.
-  `book_mark()` parcourt les fichiers du livre sans regarder
-  `playing_id3()` : Mark Finished sur le livre dont un chapitre joue
-  peut être défait par le point de reprise que le cœur écrit à la fin
-  du chapitre ; Mark Unfinished a le miroir (pas de `-1` pour annuler
-  une marque en attente).
-- **Vérifié** : lu ; `grep tagtree_mark_played apps/` — trois
-  appelants, `book_mark()` absent. La dérivation exacte de « en
-  cours » après l'événement de fin n'a pas été relue.
-- **Remède** : la ligne des jumelles, dans la boucle de
-  `book_mark()`.
-- **Risque** : si la fin d'un chapitre n'écrit pas de point de
-  reprise pour un fichier marqué, la ligne est inutile mais
-  inoffensive. Filet : le simulateur — marquer fini un livre dont un
-  chapitre joue, sauter, rouvrir les chapitres ; c'est le brouillon
-  du scénario qui gardera la correction.
-- **Sondé** : 31/12, `input`
 
 ### `qm_open_for()` — quatre gardes contre une file qui ne peut pas être vide
 - **Classe** : garde d'un état impossible

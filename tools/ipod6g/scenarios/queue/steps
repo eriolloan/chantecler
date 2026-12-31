@@ -25,5 +25,14 @@ shot 03-info-again
 hold space 1
 c "delay 1200"
 shot 04-play-held-now-playing 180x92+136+20
+# Reshuffle asks first, as Remove does: nothing puts the order back.
+hold space 1
+c "delay 1200"
+hold return 0.9
+c "delay 700"
+for i in $(seq 9); do c "key down" "delay 120"; done
+c "key up" "delay 150" "key up" "delay 400" "key return" "delay 600"
+shot 05-reshuffle-asked
+c "key return" "delay 500" "key Escape" "delay 700"
 c "key Escape" "delay 900" "key Escape" "delay 700"
 journal "queue: " "; ${QUEUE_PASSES:-0} passes over the database"

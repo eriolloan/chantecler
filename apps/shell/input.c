@@ -70,6 +70,7 @@
 
 static void np_resume_open(void);
 static void menu_reset(struct column *m, struct item *buf);
+static bool book_menu_done;     /* the book row's state, kept at the opening */
 static void menu_add(struct column *m, int act, const char *name);
 
 /* the browser's first level, and its context menu's rows */
@@ -661,7 +662,11 @@ static void menu_open(void)
     else if (c->kind == K_BOOKS)
     {
         menu_add(m, MA_CHAPTERS, "Chapters");
-        menu_add(m, MA_FINISHED, it->sort == EP_DONE ? "Mark Unfinished" : "Mark Finished");
+        /* kept at the opening, as Up next's menu keeps its row: the
+           list reloads under the menu, and the row's state re-read at
+           the press can say the opposite of the label pressed */
+        book_menu_done = it->sort == EP_DONE;
+        menu_add(m, MA_FINISHED, book_menu_done ? "Mark Unfinished" : "Mark Finished");
     }
     else if (c->kind == K_CHAPTERS)
         menu_add(m, MA_INFO, "Chapter Info");
@@ -885,6 +890,7 @@ static void book_mark(uint32_t key, bool done)
 {
     struct tagcache_search tcs;
     struct fwalk w;
+    struct mp3entry *cur = playing_id3();
     if (!fw_begin(&w, FW_BOOK, &tcs, NULL))
         return;
     while (fw_next(&w))
@@ -892,6 +898,8 @@ static void book_mark(uint32_t key, bool done)
         if (entry_book(&tcs, tcs_buf, fn_buf, sizeof(fn_buf)) != key)
             continue;
         ep_mark_set(tcs.idx_id, done);
+        if (cur && !strcasecmp(db_rel(cur->path), db_rel(tcs_buf)))
+            tagtree_mark_played(done ? tcs.idx_id : -1);
     }
     fw_end(&w);
     toast_show(TK_DONE, TI_KIND, done ? "Marked as finished" : "Marked as unfinished", NULL);
@@ -1019,7 +1027,7 @@ static void menu_act(void)
             break;
         case MA_FINISHED:
         {
-            bool done = c->items[k].sort != EP_DONE;
+            bool done = !book_menu_done;
             start_level(depth - 1, "back");
             book_mark(c->items[k].key, done);
             tick();
@@ -1249,6 +1257,14 @@ static void qm_act(void)
             kb_open("Save as Playlist", pl_new_name(NULL), q_save_done);
             break;
         case MA_RESHUFFLE:
+            /* the queue's order is nothing a gesture puts back: asked
+               first, as Remove is */
+            menu_reset(&qmcol, qm_items);
+            menu_add(&qmcol, MA_CANCEL, "Cancel");
+            menu_add(&qmcol, MA_RESHUFFLE_OK, "Reshuffle");
+            tick();
+            break;
+        case MA_RESHUFFLE_OK:
             playlist_randomise(NULL, current_tick, true);
             toast_show(TK_DONE, TI_KIND, "Up next reshuffled", NULL);
             tick();

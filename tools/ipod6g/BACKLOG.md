@@ -1215,11 +1215,17 @@ entier du firmware (`reach.py without` n'a de chiffre que pour
 
 À faire, chaque point un commit, son filet d'abord :
 
-1. **Les défauts lus** : Reshuffle sans confirmation (`qm_act()`,
+1. ~~**Les défauts lus** : Reshuffle sans confirmation (`qm_act()`,
    le motif existe deux rangées plus haut) ; le fichier qui joue
    jamais signalé au cœur par `book_mark()` (à reproduire au
    simulateur d'abord : marquer fini un livre dont un chapitre
-   joue, sauter, rouvrir).
+   joue, sauter, rouvrir).~~ Fait le 31/12 (CHANGES.md, « Les deux
+   défauts lus de la sonde d'`input` ») ; la repro a montré un
+   troisième défaut, corrigé avec : la rangée du menu relue au
+   moment d'agir s'inverse quand la liste des livres se recharge
+   sous le menu (`book_menu_done` gardé à l'ouverture). Filets :
+   le scénario `bookmark` (nouveau, avec son livre à lui) et la
+   ligne Reshuffle du scénario `queue`.
 2. ~~**Les retraits d'une ligne** : la condition morte de
    `home_refresh()`, le paramètre `presel` de `kb_open()`, le
    paramètre `c` de `section_list()`, l'alignement de `book_mark()`

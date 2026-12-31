@@ -1,0 +1,26 @@
+# Mark Finished on the book whose chapter plays, then a skip: the mark
+# on the playing chapter survives the resume point the core writes when
+# the chapter ends (book_mark tells the core, as ep_set and show_mark
+# do), and the verdict acted on is the one the label showed when the
+# menu opened (the list reloads under the menu). The next chapter the
+# skip starts is heard again: playback has the say, it alone comes back
+# under way. The book is this scenario's own: the library is indexed
+# anew.
+simq
+rm -rf "$FIX/.rockbox"/database_*
+boot
+dbwait
+sleep 5
+c "key down" "delay 250" "key down" "delay 250" "key return" "delay 1000"
+c "key return" "delay 5000"
+c "key Escape" "delay 800"
+hold return 0.8
+c "delay 800" "key down" "delay 300" "key return" "delay 2000"
+sleep 12
+shot 01-marked
+c "key Right" "delay 8000"
+sleep 8
+shot 02-after-skip 272x240+0+0
+hold return 0.8
+c "delay 800" "key return" "delay 1500"
+shot 03-chapters 272x240+0+0

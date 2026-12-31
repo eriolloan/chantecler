@@ -2077,6 +2077,46 @@ Le champ **Portée** dit à qui la modification profite :
   docs, diff ; scénarios `usb` (le chemin de `press_reset()`) et
   `home` (le compte des playlists) au pixel près.
 
+### Les deux défauts lus de la sonde d'`input`, et un troisième que la repro a montré
+- **Portée** : interface. `apps/shell/` : `input.c`,
+  `shell_internal.h` (un membre d'enum) ; scénarios `bookmark`
+  (nouveau) et `queue` (une ligne).
+- **Constat** (sonde A du 31/12 sur `input`, deux fiches défaut) :
+  Reshuffle mélange la file sans la question que DESIGN.md exige
+  depuis le 19/12 pour ce qui ne se refait pas ; et Mark Finished
+  sur le livre dont un chapitre joue peut être défait par le point
+  de reprise que le cœur écrit à la fin du chapitre.
+- **La repro d'abord** (la règle de la fiche) : un scénario avec son
+  livre à lui (`disk/Audiobooks/The Crossing`, trois chapitres de
+  30 s, la bibliothèque réindexée). Avant correction : la marque du
+  chapitre en lecture tombait (`ep_read()` la lâche pour le fichier
+  vivant non signalé), et une fois sur deux l'appui exécutait Mark
+  **Un**finished — la liste des livres se recharge sous le menu et
+  `menu_act()` relisait une rangée mi-construite, à l'inverse de
+  l'étiquette montrée.
+- **Correction** :
+  - **`book_mark()`** signale le fichier qui joue au cœur, la ligne
+    des jumelles (`tagtree_mark_played(done ? idx : -1)`, le miroir
+    Mark Unfinished compris) : à la fin du chapitre, `auto_skip`
+    efface le point de reprise au lieu de l'écrire ;
+  - **`book_menu_done` gardé à l'ouverture du menu**, comme le menu
+    d'Up next garde sa rangée : l'appui fait ce que l'étiquette
+    disait ;
+  - **Reshuffle demande d'abord** : le motif de MA_REMOVE →
+    MA_REMOVE_OK, mot pour mot (Cancel/Reshuffle,
+    MA_RESHUFFLE_OK) ; l'ordre de la file ne se refait pas
+    davantage qu'une rangée retirée.
+- **Résultat** : scénario `bookmark` — le livre passe à « Finished »
+  sous le menu même pendant la lecture, et après le saut le chapitre
+  marqué reste « Played » (le chapitre que le saut démarre redevient
+  seul « under way » : entendu à nouveau, la lecture a le dernier
+  mot) ; rejoué deux fois au pixel près. Scénario `queue` prolongé :
+  Reshuffle ouvre Cancel/Reshuffle, Cancel rend la file intacte ;
+  `queue-disk` inchangé au pixel près. `check.sh` sim, device,
+  tests (120 cas), deps, docs, diff.
+- **Appareil** : à confirmer — le point de reprise à la fin d'un
+  chapitre marqué, sur une vraie base.
+
 ### Les retraits d'une ligne de la sonde d'`input`
 - **Portée** : interface. `apps/shell/` : `input.[ch]`,
   `keyboard.[ch]`, `launch.[ch]`, `playlists.c`, `shell.c`.
