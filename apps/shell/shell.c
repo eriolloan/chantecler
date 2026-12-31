@@ -1132,7 +1132,6 @@ static bool update(unsigned long now)
 /* the database being built, as the panels and the header bar show it */
 bool db_updating;    /* an update scan runs: empty panels say so */
 int db_checked;      /* its files so far */
-int db_regens;       /* times a scan's changes had the lists redone */
 int db_gen_seen;     /* the database's changes the lists took in */
 /* General's Update Library was pressed, the scan count then: its end is
    told in a toast */

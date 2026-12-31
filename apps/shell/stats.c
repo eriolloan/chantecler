@@ -164,6 +164,7 @@ void loads_log(int fd)
 }
 
 int db_defers;              /* column loads the database made wait */
+int db_regens;              /* times a scan's changes had the lists redone */
 int ram_waits;              /* section lists that waited for its copy in RAM */
 unsigned long ram_wait_max; /* the longest, us */
 /* the drive woken, for the loop [DW_LOOP - 1] and for the user */

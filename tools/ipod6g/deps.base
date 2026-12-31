@@ -590,7 +590,6 @@ export shell cols_busy
 export shell db_blocked
 export shell db_checked
 export shell db_gen_seen
-export shell db_regens
 export shell db_updating
 export shell depth
 export shell entry_tag
@@ -653,6 +652,7 @@ export stats art_decoding
 export stats art_prev
 export stats cpu_frame_start
 export stats db_defers
+export stats db_regens
 export stats dec_prev
 export stats disk_wakes
 export stats fw_cached

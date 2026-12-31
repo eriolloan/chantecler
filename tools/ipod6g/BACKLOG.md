@@ -1229,8 +1229,11 @@ entier du firmware (`reach.py without` n'a de chiffre que pour
    déclaration en double).
 3. **Les quatre gardes du menu d'Up next** (`qm_open_for()`,
    `qm_act()`) : sous les scénarios `queue` et `queue-disk`.
-4. **`ram_waits`/`ram_wait_max`** : au balayage classes 1-2 de
-   `stats.c`, pas seuls.
+4. ~~**`ram_waits`/`ram_wait_max`** : au balayage classes 1-2 de
+   `stats.c`, pas seuls.~~ Tranché le 31/12 avec le point 3 de
+   `shell` : gardés — un `frames.txt` collecté répond à la question
+   de la fiche (« 1 section lists waited for the RAM copy, 924 ms at
+   most »), la télémétrie a tiré sur un gel réel.
 5. **Le complément de `pq_play()`** (la fiche du cœur clobbérée
    avant le premier renommage) : absorbé par le point 3 des sondes
    B du 29/12, qui sort l'échange de l'appui.
@@ -1311,8 +1314,14 @@ toasts, 4 de bss pour `db_regens`, 200 de texte déplacés pour
    trois verrous (`open_home()`), d'où `press_reset()` exporté par
    `input.c` sous l'arête existante. Les fiches `ep_spot` et
    `ep_press` sont sorties de FINDINGS.md.
-3. **`db_regens`** : au balayage classes 1-2 de `stats.c`, avec
-   `ram_waits`/`ram_wait_max` d'`input`.
+3. ~~**`db_regens`** : au balayage classes 1-2 de `stats.c`, avec
+   `ram_waits`/`ram_wait_max` d'`input`.~~ Fait le 31/12 (CHANGES.md,
+   « Le balayage de `stats.c` : un compteur rangé, deux gardés ») :
+   le balayage n'a trouvé aucun compteur mort dans `stats.c` — tout
+   y est imprimé au journal ou lu par les sessions ; `db_regens`
+   déménage à côté de `db_defers`, son espèce ; `ram_waits` et
+   `ram_wait_max` restent — la question de leur fiche avait sa
+   réponse dans un relevé gardé (924 ms d'attente, une fois).
 4. **La garde d'armement de `snd_start()`** : avec les constats
    `queue_new()` et `snd_start()` déjà ouverts (point 4 des sondes
    B), pas avant.

@@ -314,7 +314,6 @@ extern bool shell_up;
 /* the database being built, as db_gen_watch() in shell.c follows it */
 extern bool db_updating;            /* an update scan runs */
 extern int db_checked;              /* its files so far */
-extern int db_regens;               /* times a scan had the lists redone */
 extern int db_gen_seen;             /* the changes the lists took in */
 extern bool lib_asked;              /* Update Library was pressed */
 extern int lib_scans;               /* the scan count then */

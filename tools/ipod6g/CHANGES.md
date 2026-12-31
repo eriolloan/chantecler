@@ -2077,6 +2077,35 @@ Le champ **Portée** dit à qui la modification profite :
   docs, diff ; scénarios `usb` (le chemin de `press_reset()`) et
   `home` (le compte des playlists) au pixel près.
 
+### Le balayage de `stats.c` : un compteur rangé, deux gardés
+- **Portée** : interface. `apps/shell/` : `shell.c`, `stats.[ch]`,
+  `shell_internal.h`. Aucun octet du journal ne change.
+- **Constat** (sondes du 31/12, fiches `db_gen_watch` et
+  `section_list`) : deux fiches « écriture seule » renvoyées au même
+  balayage classes 1-2 de `stats.c`, à trancher ensemble.
+- **Le balayage** : aucun compteur mort dans `stats.c` — chaque
+  statique et chaque export est imprimé au journal (`write_log`,
+  `sound_log`, `loads_log`, `budget_log`, les lignes base
+  d'`art_log`) ou lu par la logique des sessions (`dec_prev`,
+  `art_prev`, `disk_wakes`, `wd_wakes0`).
+- **Correction** : `db_regens` déménage de `shell.c` à `stats.c`, à
+  côté de `db_defers` — même espèce, un compteur que la logique
+  écrit et que seul le journal relit ; sa déclaration passe de
+  `shell_internal.h` à `stats.h`. `db_gen_watch()` l'incrémente
+  comme avant, la ligne du journal garde sa nuance (les
+  régénérations prises interface levée, contre les générations du
+  cœur).
+- **Gardés, à dessein** : `ram_waits` et `ram_wait_max`. Le doute de
+  leur fiche — « si la question n'a pas encore sa réponse dans un
+  `frames.txt` collecté, la coupe la rend muette » — est levé par
+  les relevés gardés sur l'hôte : treize journaux, et l'un d'eux dit
+  « 1 section lists waited for the RAM copy, 924 ms at most ». La
+  télémétrie a tiré sur un gel réel, proche du seuil des freezes ;
+  elle reste.
+- **Résultat** : `check.sh` sim, device, tests (120 cas) ; deps — le
+  cliquet a listé le seul déplacement (`db_regens` de `shell.c` à
+  `stats.c`), béni ; docs, diff.
+
 ### La doc suit le code : carte des modules générée, noms tenus par la porte
 - **Portée** : `tools/ipod6g/docsync.py` (remplace `doccheck.py`),
   `MODULES.md` (nouveau, généré), `deps.py` (colonne Rôle),

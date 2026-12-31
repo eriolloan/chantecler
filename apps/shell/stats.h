@@ -98,9 +98,10 @@ void load_note(int kind, bool up, unsigned long us);
 /* the journal's paragraphs for both, printed from art_log */
 void loads_log(int fd);
 void sound_log(int fd);
-/* the covers' waits, and the column loads the database made wait */
+/* the covers' waits, and the column loads the database made wait or
+   redo (db_gen_watch's count of the latter, shell.c) */
 extern unsigned long aw_max[2];
-extern int aw_late, db_defers;
+extern int aw_late, db_defers, db_regens;
 extern int ram_waits;
 extern unsigned long ram_wait_max;
 /* the covers, the grid, the database and the list loads, all at once */
