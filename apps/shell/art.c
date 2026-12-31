@@ -343,6 +343,16 @@ static void idx_put(uint32_t key, uint32_t v, uint32_t sig, bool save)
     }
 }
 
+/* entry i's cover read back from the cache into dst: the 140 px one, or
+   its thumbnail */
+static bool idx_read(int i, bool big, fb_data *dst)
+{
+    int fd = big ? art_fd_big : art_fd_th;
+    int bytes = (big ? ART_PX : THUMB_PX) * sizeof(fb_data);
+    return fd >= 0 && lseek(fd, (off_t)IDX_SLOT(aidx[i].v) * bytes, SEEK_SET) >= 0
+           && read(fd, dst, bytes) == bytes;
+}
+
 /* the database would not be searched, a commit holding it (minutes, on
    device): that is no answer, and nothing is concluded from it. Taken
    for one, every album on screen was noted without a cover until power
@@ -785,15 +795,11 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
         int v = slot_victim(big);
         if (v < 0)
             return false;
-        int px = big ? ART_PX : THUMB_PX;
-        fb_data *dst = (big ? big_px : thumb_px) + v * px;
-        int fd = big ? art_fd_big : art_fd_th;
+        fb_data *dst = (big ? big_px : thumb_px) + v * (big ? ART_PX : THUMB_PX);
         s[v].key = 0;
         unsigned long t0 = NOW_US();
-        int bytes = px * sizeof(fb_data);
         art_urgent(true);
-        bool ok = fd >= 0 && lseek(fd, (off_t)IDX_SLOT(aidx[i].v) * bytes, SEEK_SET) >= 0
-                  && read(fd, dst, bytes) == bytes;
+        bool ok = idx_read(i, big, dst);
         art_urgent(false);
         unsigned long dt = NOW_US() - t0;
         ast.rd++;
@@ -1472,16 +1478,11 @@ static bool hgp_job(void)
                 return true;
             }
         }
-        bool ok = false;
-        if (i >= 0 && (aidx[i].v & 1) && art_fd_big >= 0)
-        {
-            int bytes = ART_PX * sizeof(fb_data);
-            ok = lseek(art_fd_big, (off_t)IDX_SLOT(aidx[i].v) * bytes,
-                           SEEK_SET) >= 0
-                 && read(art_fd_big, art_tmp, bytes) == bytes;
-            if (ok)
-                box_scale(art_tmp, ART_S, hgp_px + s * HGP_PX, HGP_S);
-        }
+        /* not through art_load: a tile takes no slot of the covers in
+           RAM, and is no cover the screen waits for */
+        bool ok = i >= 0 && (aidx[i].v & 1) && idx_read(i, true, art_tmp);
+        if (ok)
+            box_scale(art_tmp, ART_S, hgp_px + s * HGP_PX, HGP_S);
         /* a cell freed mid-load (its column left the screen) must not
            come back loaded and unheld: the slot stays free */
         if (hgp_state[s] == HGP_WANT)
