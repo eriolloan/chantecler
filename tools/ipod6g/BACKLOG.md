@@ -1105,6 +1105,10 @@ et une précisée (46).
    restes du cache des pochettes »). Un seul se provoque, la lecture
    qui échoue, prouvée par un code temporaire ; les cinq autres sont
    des fenêtres entre les deux fils, lues et non vues.
+10. **L'écriture d'un fichier entier**, la redite laissée : faite le
+    31/12 (CHANGES.md, « Un fichier entier du dossier des pochettes
+    s'écrit à un seul endroit »). Filets : `gridfile` et
+    `panelsfile`.
 
 Aucun retrait ne fait partir un symbole entier : `reach.py without`
 n'a de chiffre que pour ce qui change d'objet (236 octets pour les

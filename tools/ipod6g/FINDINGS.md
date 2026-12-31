@@ -47,8 +47,8 @@ corrigés et sortis du fichier, avec la garde du premier son de la
 veille ; les retraits aussi (les clés dans `loaders.c`, les symboles
 rendus à leur module, les commentaires, les gardes mortes, les deux
 exports, les paramètres, le tampon d'`art_check()`, les deux
-passerelles du 21/12, les redites), sauf une redite : l'écriture
-d'un fichier entier, plus bas. Les six restes du cache, relevés le
+passerelles du 21/12, les redites, dont l'écriture d'un fichier
+entier le 31/12). Les six restes du cache, relevés le
 29/12 et le 30/12, sont réglés le 31/12 (décision 62). Le défaut de
 `art_decode()` a été trouvé le 31/12 en écrivant le filet du
 tampon. Le compte rendu et
@@ -211,19 +211,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
   épisode la perd. Filet : `showart`, qui pose déjà cette image à
   côté du premier fichier.
 - **Sondé** : 31/12, `art`
-
-### `hg_save_job()` — un fichier entier écrit de deux façons
-- **Classe** : demi-convention
-- **Constat** : `hg_save_job()` refait `pp_job()` dans un autre
-  ordre : un fichier entier du dossier des pochettes, passé d'abord
-  par `art_scratch`, écrit d'un trait, retiré si l'écriture est
-  courte.
-- **Vérifié** : lu ; `rg` du motif.
-- **Remède** : une seule écriture d'un fichier entier du dossier des
-  pochettes.
-- **Risque** : faible. Filet : `gridfile` pour l'écriture de la
-  grille ; celle des panneaux n'en a pas.
-- **Sondé** : 30/12, `art`
 
 ## `shell`
 

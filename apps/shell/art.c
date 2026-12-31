@@ -1120,6 +1120,21 @@ static bool pp_save_want;
 static int pp_boot;                 /* 1: restored; journal */
 static int pp_saves;
 
+/* a whole file of the covers' folder, from art_scratch in one write:
+   what goes out was copied without yielding, so it is never torn, and
+   a short write leaves no file rather than part of one */
+static bool art_put_file(const char *path, int bytes)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return false;
+    bool ok = write(fd, art_scratch, bytes) == bytes;
+    close(fd);
+    if (!ok)
+        remove(path);
+    return ok;
+}
+
 /* a walk committed: the panels differ from the file? write them back
    (from the loader thread, behind everything the screen asks) */
 void pp_mark(void)
@@ -1154,24 +1169,15 @@ void panels_restore(void)
     close(fd);
 }
 
-/* the loader's turn: write the snapshot whole, never a torn one (the
-   copy does not yield; the write does) */
+/* the loader's turn: the snapshot written out */
 static bool pp_job(void)
 {
     if (!pp_save_want)
         return false;
-    struct panelsnap *s = (struct panelsnap *)(void *)art_scratch;
-    memcpy(s, &pp_snap, sizeof(*s));
+    memcpy(art_scratch, &pp_snap, sizeof(pp_snap));
     pp_save_want = false;
-    int fd = open(ART_PANELS, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd >= 0)
-    {
-        if (write(fd, s, sizeof(*s)) != (ssize_t)sizeof(*s))
-            remove(ART_PANELS);
-        else
-            pp_saves++;
-        close(fd);
-    }
+    if (art_put_file(ART_PANELS, sizeof(pp_snap)))
+        pp_saves++;
     return true;
 }
 
@@ -1325,15 +1331,15 @@ static bool hg_boot_job(void)
     return true;
 }
 
-/* the session's own grid written for the next boot, when home asks.
-   The tiles go through art_scratch in one piece, so a cell changing
-   hands mid-write cannot tear a tile. */
+/* the session's own grid written for the next boot, when home asks:
+   its header, then the tiles of the cells that have one */
 static bool hg_save_job(void)
 {
     if (!hg_save_want)
         return false;
     hg_save_want = false;
-    fb_data *buf = (fb_data *)(void *)art_scratch;
+    struct gridhdr *h = (struct gridhdr *)(void *)art_scratch;
+    fb_data *buf = (fb_data *)(void *)(h + 1);
     int n = 0;
     for (int k = 0; k < HG_N; k++)
     {
@@ -1344,22 +1350,11 @@ static bool hg_save_job(void)
     }
     if (!n)
         return true;    /* nothing yet: last session's file stays */
-    struct gridhdr h = { ART_MAGIC, HGP_S, (uint32_t)n };
-    int fd = open(ART_GRID, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd >= 0)
+    *h = (struct gridhdr){ ART_MAGIC, HGP_S, (uint32_t)n };
+    if (art_put_file(ART_GRID, sizeof(*h) + n * HGP_PX * (int)sizeof(fb_data)))
     {
-        if (write(fd, &h, sizeof(h)) != sizeof(h)
-            || write(fd, buf, n * HGP_PX * (int)sizeof(fb_data))
-               != n * HGP_PX * (int)sizeof(fb_data))
-            h.n = 0;
-        close(fd);
-        if (!h.n)
-            remove(ART_GRID);
-        else
-        {
-            hg_saved_n = n;
-            hg_saves++;
-        }
+        hg_saved_n = n;
+        hg_saves++;
     }
     return true;
 }

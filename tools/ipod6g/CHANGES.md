@@ -672,6 +672,28 @@ Le champ **Portée** dit à qui la modification profite :
   le simulateur n'ouvre pas : lus, non vus. `check.sh` complet.
   Appareil : à confirmer.
 
+### Un fichier entier du dossier des pochettes s'écrit à un seul endroit
+
+- **Portée** : interface. `apps/shell/art.c` (`art_put_file()`,
+  `pp_job()`, `hg_save_job()`) ; scénario `panelsfile`.
+- **Constat** (sonde A du 30/12 sur `art`) : `grid.dat` et
+  `panels.dat` étaient écrits par deux copies du même geste, dans un
+  ordre différent.
+- **Retrait** : `art_put_file()` écrit `art_scratch` d'un trait et
+  retire le fichier si l'écriture est courte. L'en-tête de la grille
+  passe par `art_scratch` devant ses tuiles : une écriture au lieu
+  de deux. `panels.dat` est fermé avant d'être retiré, plus après.
+- **Filet** : l'écriture des panneaux n'en avait pas. `panelsfile`,
+  béni sur l'ancien code : sans fichier au départ, le relevé compte
+  une écriture ; le fichier est lu depuis l'hôte (en-tête, taille,
+  nom de l'émission) ; la session suivante dit les panneaux
+  restaurés et le panneau Podcasts est capturé.
+- **Résultat** : `gridfile` et `panelsfile` passent sans nouvelle
+  référence. Vus en échec tous deux sur une écriture courte d'un
+  octet : aucun fichier, aucune écriture comptée. `art.o` passe de
+  23 887 à 23 831 octets de code. `check.sh` complet. Appareil : à
+  confirmer.
+
 ### Les deux passerelles du 21/12 sont retirées
 
 - **Portée** : interface. `apps/shell/art.c` (`art_decode()`,

@@ -1,0 +1,22 @@
+# The home's panels from one session to the next: with no file to start
+# from, the panels the walks commit are written; the next boot reads
+# them back before the database is up. Judged by the frame log's count
+# of saves and its word on the boot, by the file from the host (its
+# header, its size, the show's name in it), and by the Podcasts panel
+# of the second session.
+P="$FIX/.rockbox/covers/panels.dat"
+sleep 8
+journal "panels: " "^panels: not restored at boot, [1-9][0-9]* saves"
+python3 - "$P" <<'PY'
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+magic, size = struct.unpack_from("<II", data)
+assert magic == 0x4d415254, "magic %#x" % magic
+assert size == len(data), "%d bytes, the header says %d" % (len(data), size)
+assert b"Chroniques du Phare\0" in data, "the show's name is not in it"
+PY
+simq
+boot
+c "key down" "delay 1500"; sleep 2
+shot 01-restored
+journal "panels: " "^panels: restored at boot"
