@@ -24,7 +24,7 @@ so many others.
 | `npdraw.c` | Now Playing, Up next over it, and the quick screen | 516 | 15 + 0 | 12 | 11 | yes |
 | `input.c` | What a button does | 2208 | 12 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 714 | 21 + 22 | 11 | 4 | yes |
-| `art.c` | The covers and the thread that loads them | 2163 | 14 + 22 | 10 | 8 | yes |
+| `art.c` | The covers and the thread that loads them | 2186 | 14 + 22 | 10 | 8 | yes |
 | `chrome.c` | The status bar, the title and header, the database's bar in it, and the toasts | 268 | 18 + 0 | 10 | 6 | yes |
 | `playlists.c` | The playlists: the catalog, a playlist's tracks, and making them | 1670 | 45 + 5 | 9 | 7 | yes |
 | `rows.c` | Rows and the column that stacks them | 914 | 8 + 2 | 9 | 15 | yes |
@@ -97,13 +97,10 @@ and where the sources define it.
 
 | Name | Defined at | Named in |
 |---|---|---|
-| `art_check()` | `apps/shell/art.c:1207` | FINDINGS |
+| `art_check()` | `apps/shell/art.c:1210` | FINDINGS |
 | `art_decode()` | `apps/shell/art.c:512` | FINDINGS |
-| `art_exit()` | `apps/shell/art.c:1969` | FINDINGS |
-| `art_job()` | `apps/shell/art.c:1629` | FINDINGS |
-| `art_load()` | `apps/shell/art.c:783` | FINDINGS |
-| `art_poke()` | `apps/shell/art.c:1791` | ARCHITECTURE |
-| `art_thread()` | `apps/shell/art.c:1763` | ARCHITECTURE |
+| `art_poke()` | `apps/shell/art.c:1813` | ARCHITECTURE |
+| `art_thread()` | `apps/shell/art.c:1785` | ARCHITECTURE |
 | `art_urgent()` | `apps/shell/art.c:139` | ARCHITECTURE |
 | `at_group()` | `apps/shell/input.c:412` | FINDINGS |
 | `batt_watch()` | `apps/shell/shell.c:1333` | ARCHITECTURE |
@@ -132,10 +129,8 @@ and where the sources define it.
 | `handle()` | `apps/shell/input.c:1897` | ARCHITECTURE, DECISIONS, FINDINGS |
 | `handle_event()` | `apps/shell/input.c:1860` | ARCHITECTURE, FINDINGS |
 | `header_for()` | `apps/shell/shell.c:720` | ARCHITECTURE |
-| `hg_request()` | `apps/shell/grid.c:77` | FINDINGS |
-| `hg_save_job()` | `apps/shell/art.c:1328` | FINDINGS |
+| `hg_save_job()` | `apps/shell/art.c:1331` | FINDINGS |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
-| `hgp_job()` | `apps/shell/art.c:1428` | FINDINGS |
 | `hide()` | `apps/shell/shell.c:1322` | ARCHITECTURE |
 | `home_refresh()` | `apps/shell/input.c:1486` | FINDINGS |
 | `home_watch()` | `apps/shell/home.c:452` | ARCHITECTURE |
@@ -165,7 +160,7 @@ and where the sources define it.
 | `plf_step()` | `apps/shell/playlists.c:682` | ARCHITECTURE |
 | `plf_stop()` | `apps/shell/playlists.c:652` | ARCHITECTURE, FINDINGS |
 | `pod_watch()` | `apps/shell/shows.c:128` | ARCHITECTURE |
-| `pp_job()` | `apps/shell/art.c:1156` | FINDINGS |
+| `pp_job()` | `apps/shell/art.c:1159` | FINDINGS |
 | `pq_capture()` | `apps/shell/shell.c:304` | FINDINGS |
 | `pq_play()` | `apps/shell/input.c:77` | FINDINGS |
 | `pq_read()` | `apps/shell/shell.c:361` | FINDINGS |

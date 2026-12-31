@@ -312,6 +312,15 @@ code that relies on it — say so in the commit.
     (`art_first_embedded()`), never over `art_path`. Scenario
     `showart` holds it, with an image named after the folder's first
     file as the trap.
+62. **A load that waited ends on what it began with, or not at all.**
+    The UI changes what it asks while the loader waits for the disk.
+    A slot of covers in RAM is handed out empty (`slot_victim()`) and
+    named only by `art_publish()`. A grid tile lands only in a slot
+    still waiting for the album its load began with (`hgp_waits()`):
+    a slot let go may already be asked for another. Home's full-size
+    cover is asked again before each use (`hero_due()`). The bag's
+    walk has three states (`HGB_*`): one asked during a walk stays
+    asked.
 
 ## The kernel
 

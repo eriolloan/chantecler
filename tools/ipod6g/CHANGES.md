@@ -637,6 +637,41 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Six restes du cache des pochettes
+
+- **Portée** : interface. `apps/shell/art.c` (`slot_victim()`,
+  `art_load()`, `hg_fill_bag()`, `hgp_job()`, `art_job()`,
+  `art_exit()`), `art.h`, `grid.c`, `shell.c`.
+- **Constat** (sondes A sur `art`, 29/12 et 30/12) : six endroits
+  lus, aucun avec un effet établi.
+- **Une pochette illisible dans le cache** était retirée pour la
+  session et son entrée laissée sur le disque : la session suivante
+  la relisait au même endroit. L'entrée est maintenant retirée du
+  fichier, comme celle d'une source disparue ; la session suivante
+  décode la pochette dans une autre case.
+- **Une case de la RAM** est rendue vide par `slot_victim()`, que
+  ses pixels viennent du cache ou d'un décodage ; avant, seule la
+  lecture du cache la vidait.
+- **Une tuile de la grille** ne se pose que dans une case qui attend
+  encore l'album du chargement (`hgp_waits()`). Une case lâchée puis
+  reprise pour un autre album recevait la tuile du premier.
+- **La marche des albums** a trois états. Une demande levée pendant
+  une marche (la bibliothèque a changé) reste due ; elle se perdait
+  quand la marche finissait.
+- **La pochette plein écran de l'accueil** est jugée due avant chaque
+  usage (`hero_due()`), plus une fois par passe.
+- **`art_exit()`** remet `art_tid` à zéro : le fil arrêté ne passe
+  plus pour celui qui réveillera le disque.
+- **Résultat** : la lecture qui échoue est prouvée au simulateur par
+  un code temporaire, retiré, qui rend illisibles les cases du cache
+  présentes au démarrage, sur trois sessions. Avant : panneau
+  Podcasts sans pochette à la deuxième et à la troisième, une
+  lecture manquée à chacune. Après : sans pochette à la deuxième,
+  pochette décodée de nouveau à la troisième, aucune lecture
+  manquée. Les cinq autres sont des fenêtres entre les deux fils que
+  le simulateur n'ouvre pas : lus, non vus. `check.sh` complet.
+  Appareil : à confirmer.
+
 ### Les deux passerelles du 21/12 sont retirées
 
 - **Portée** : interface. `apps/shell/art.c` (`art_decode()`,

@@ -111,7 +111,7 @@ void pp_mark(void);
    these; the UI thread only looks, except where said. */
 extern bool art_idle;               /* no job waits */
 extern bool art_quit;               /* the thread is asked to end */
-extern unsigned int art_tid;        /* 0 until it runs */
+extern unsigned int art_tid;        /* 0 while none runs */
 extern unsigned long art_arrival;   /* when the last cover came in */
 extern unsigned long ui_move_us;    /* UI: the last frame that moved */
 extern unsigned long ui_input_us;   /* UI: the last press or wheel notch */
@@ -129,7 +129,10 @@ extern signed char hg_slot[HG_N];   /* UI: the pool slot each cell holds */
 #define HG_BAG      64      /* random albums sampled for the grid to show */
 extern int32_t hg_bag[2][HG_BAG];
 extern int hg_bag_a, hg_bag_n, hg_bag_used;
-extern bool hg_bag_want;
+/* the bag's walk: asked by the UI, taken and answered by the loader; one
+   asked during a walk stays asked */
+enum { HGB_NONE, HGB_ASKED, HGB_WALKING };
+extern unsigned char hg_bag_want;
 extern int hg_boot_n;
 extern bool hg_save_want;
 extern int hg_swept, hg_saved_n;

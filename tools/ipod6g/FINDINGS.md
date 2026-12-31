@@ -48,8 +48,10 @@ veille ; les retraits aussi (les clés dans `loaders.c`, les symboles
 rendus à leur module, les commentaires, les gardes mortes, les deux
 exports, les paramètres, le tampon d'`art_check()`, les deux
 passerelles du 21/12, les redites), sauf une redite : l'écriture
-d'un fichier entier, plus bas. Le défaut de `art_decode()` a été
-trouvé le 31/12 en écrivant le filet du tampon. Le compte rendu et
+d'un fichier entier, plus bas. Les six restes du cache, relevés le
+29/12 et le 30/12, sont réglés le 31/12 (décision 62). Le défaut de
+`art_decode()` a été trouvé le 31/12 en écrivant le filet du
+tampon. Le compte rendu et
 ce qui a été réfuté sont au BACKLOG.md, « Sonde A du 30/12 ».
 
 Sonde du 29/12 sur `playlists` (A en deux moitiés, B) : dix-sept
@@ -222,27 +224,6 @@ constats et celui trouvé en passant dans `pq_play()`, tous traités ou
 - **Risque** : faible. Filet : `gridfile` pour l'écriture de la
   grille ; celle des panneaux n'en a pas.
 - **Sondé** : 30/12, `art`
-
-### `art_load()` — six restes du cache
-- **Classe** : demi-convention
-- **Constat** : une case de la RAM reçoit ses pixels de deux façons :
-  la lecture du cache efface d'abord la clé, le décodage copie sur la
-  case d'une autre clé et ne la renomme qu'après (décision 46). Une
-  lecture qui échoue retire la pochette pour la session mais laisse
-  son entrée sur le disque : elle échouera pareil à la suivante.
-  `art_exit()` laisse `art_tid`, et le fil arrêté passe encore pour
-  celui qui réveillera le disque. `hg_bag_want` a trois écrivains et
-  le fil l'efface à la fin d'une marche qui rend la main : une
-  demande levée entre-temps se perd. Dans `hgp_job()`, la garde de
-  la case lâchée pendant le chargement ne voit pas la case lâchée
-  puis reprise (`hg_request()` rend la première libre) : la tuile de
-  l'ancien album est posée sous le `seek` du nouveau. Dans
-  `art_job()`, la demande de l'accueil est jugée une fois et sert
-  encore après une lecture manquée qui a attendu le disque.
-- **Vérifié** : lu. Aucun des six n'a d'effet établi.
-- **Remède** : chacun une ligne.
-- **Risque** : nul.
-- **Sondé** : 29/12 et 30/12, `art`
 
 ## `shell`
 

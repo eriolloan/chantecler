@@ -1208,7 +1208,7 @@ static bool db_gen_watch(void)
     db_gen_seen = st->generation;
     db_regens++;
     fw_forget();
-    hg_bag_want = true;
+    hg_bag_want = HGB_ASKED;
     home_scan();
     return true;
 }

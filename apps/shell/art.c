@@ -635,10 +635,11 @@ static int slot_of(bool big, uint32_t key)
 }
 
 /* the least recently drawn slot, never one drawn in the last frame nor one
-   a pending want asks for */
+   a pending want asks for. Handed out empty: it holds no cover from here
+   until art_publish() names the one put in it, however that comes. */
 static int slot_victim(bool big)
 {
-    const struct artslot *s = big ? bigs : thumbs;
+    struct artslot *s = big ? bigs : thumbs;
     int n = big ? BIG_SLOTS : THUMB_SLOTS;
     const struct artwant *keep = big ? want_big : want_th;
     int nkeep = big ? n_want_big : n_want_th;
@@ -659,6 +660,8 @@ static int slot_victim(bool big)
         if (best < 0 || s[i].used < s[best].used)
             best = i;
     }
+    if (best >= 0)
+        s[best].key = 0;
     return best;
 }
 
@@ -778,7 +781,7 @@ static void decoding(bool on)
 
 /* one cover into RAM: read back from the disk cache, or decoded (and then
    added to the cache). Nothing here yields between choosing a slot and
-   filling it but the disk read, and the slot is marked empty during it.
+   filling it but the disk read, and slot_victim() gave it empty.
    False when there was nothing to do: no slot could be freed. */
 static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool big)
 {
@@ -790,7 +793,6 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
         if (v < 0)
             return false;
         fb_data *dst = (big ? big_px : thumb_px) + v * (big ? ART_PX : THUMB_PX);
-        s[v].key = 0;
         unsigned long t0 = NOW_US();
         art_urgent(true);
         bool ok = idx_read(i, big, dst);
@@ -801,8 +803,9 @@ static bool art_load(uint32_t key, int32_t seek, const char *path, int how, bool
         ast.rd_max = MAX(ast.rd_max, dt);
         if (ok)
             art_publish(&s[v], key);
-        else
-            aidx[i].v = IDX_CHECKED;    /* unreadable: no cover for this session */
+        else    /* unreadable: no cover for this session, and dropped from
+                   the file, so the next one decodes it into another slot */
+            idx_put(key, IDX_CHECKED, 0, true);
         return true;
     }
 
@@ -1081,7 +1084,7 @@ int32_t hgp_seek[HGP_SLOTS];
 int32_t hg_bag[2][HG_BAG];       /* one serves while one refills */
 int hg_bag_a;                    /* the serving bag */
 int hg_bag_n, hg_bag_used;
-bool hg_bag_want;
+unsigned char hg_bag_want;
 static int hg_walks, hg_albums;         /* sample walks; the library's albums */
 unsigned hgp_gen;        /* bumped on arrival: the screen redraws */
 /* the grid's boot file: last session's tiles, raw, read before the
@@ -1368,6 +1371,7 @@ static void hg_fill_bag(void)
 {
     struct tagcache_search tcs;
     int b = hg_bag_a ^ 1, n = 0, seen = 0;
+    hg_bag_want = HGB_WALKING;
     if (tagcache_search(&tcs, tag_album))
     {
         while (tagcache_get_next(&tcs, hg_tcs, sizeof(hg_tcs)))
@@ -1392,7 +1396,10 @@ static void hg_fill_bag(void)
         hg_walks++;
         hg_albums = seen;
     }
-    hg_bag_want = false;
+    /* asked again while this one walked (the library changed): that
+       walk is still owed */
+    if (hg_bag_want == HGB_WALKING)
+        hg_bag_want = HGB_NONE;
 }
 
 /* the album's cover key, as the lists key it, and a track of it */
@@ -1424,10 +1431,18 @@ static uint32_t hg_resolve(int32_t seek)
 
 static bool art_can(uint32_t key);
 
+/* slot s still waits for the album its load began with. A cell that lets
+   go (its column left the screen) frees the slot, and the next cell to
+   ask may already have it, for another album: neither takes this load. */
+static bool hgp_waits(int s, int32_t seek)
+{
+    return hgp_state[s] == HGP_WANT && hgp_seek[s] == seek;
+}
+
 /* one wanted grid slot filled; false when none waits or the hold defers */
 static bool hgp_job(void)
 {
-    if (hg_bag_want)
+    if (hg_bag_want == HGB_ASKED)
     {
         art_what = "the grid's album walk";
         hg_fill_bag();
@@ -1437,12 +1452,13 @@ static bool hgp_job(void)
     {
         if (hgp_state[s] != HGP_WANT)
             continue;
-        uint32_t key = hg_resolve(hgp_seek[s]);
+        int32_t seek = hgp_seek[s];
+        uint32_t key = hg_resolve(seek);
         if (db_refused)
             return false;
         if (!key)
         {
-            if (hgp_state[s] == HGP_WANT)   /* the cell may have let go */
+            if (hgp_waits(s, seek))
                 hgp_state[s] = HGP_NONE;
             hgp_gen++;
             return true;
@@ -1454,12 +1470,12 @@ static bool hgp_job(void)
         {
             /* through the common path: decoded once, cached for the
                lists too; art_path survives art_load as the want's path */
-            art_load(key, hgp_seek[s], art_path, AH_ALBUM, false);
+            art_load(key, seek, art_path, AH_ALBUM, false);
             i = idx_find(key);
             /* decoded and not indexed, the cache full or not written:
                the tile from what the decode left, or the cell would
                draw another album for another decode, for ever */
-            if (i < 0 && !art_known_none(key) && hgp_state[s] == HGP_WANT)
+            if (i < 0 && !art_known_none(key) && hgp_waits(s, seek))
             {
                 box_scale(art_tmp, ART_S, hgp_px + s * HGP_PX, HGP_S);
                 hgp_key[s] = key;
@@ -1473,9 +1489,9 @@ static bool hgp_job(void)
         bool ok = i >= 0 && (aidx[i].v & 1) && idx_read(i, true, art_tmp);
         if (ok)
             box_scale(art_tmp, ART_S, hgp_px + s * HGP_PX, HGP_S);
-        /* a cell freed mid-load (its column left the screen) must not
-           come back loaded and unheld: the slot stays free */
-        if (hgp_state[s] == HGP_WANT)
+        /* a cell freed mid-load must not come back loaded and unheld:
+           the slot stays free, or waits for the album asked since */
+        if (hgp_waits(s, seek))
         {
             hgp_key[s] = ok ? key : 0;
             hgp_state[s] = ok ? HGP_OK : HGP_NONE;
@@ -1625,6 +1641,14 @@ static bool hx_fill_job(void)
     return hf_i < hf_n;
 }
 
+/* home's full-size cover is still to come. Asked before each use, not
+   once a pass: the UI changes what it wants during a load's waits. */
+static bool hero_due(void)
+{
+    return hero_wanted && want_hero.key != hero.key
+           && !hx_failed(want_hero.key) && !art_known_none(want_hero.key);
+}
+
 /* the next piece of work, most urgent first: the order is decision 44's */
 static bool art_job(void)
 {
@@ -1642,10 +1666,8 @@ static bool art_job(void)
         return true;
     /* home's full-size cover: straight from its file when it is there,
        decoded only once the cache's cover is up */
-    bool hw = hero_wanted && want_hero.key != hero.key
-              && !hx_failed(want_hero.key) && !art_known_none(want_hero.key);
     art_what = "a full-size cover read";
-    if (hw && hero_load(&want_hero, false, false))
+    if (hero_due() && hero_load(&want_hero, false, false))
         return true;
     art_what = "a cover";
     for (int i = 0; i < n_want_big; i++)
@@ -1656,7 +1678,7 @@ static bool art_job(void)
             return true;
     }
     art_what = "a full-size cover decoded";
-    if (hw && !ui.art_hold && hero_load(&want_hero, true, false))
+    if (hero_due() && !ui.art_hold && hero_load(&want_hero, true, false))
         return true;
     art_what = "a thumbnail";
     for (int i = 0; i < n_want_th; i++)
@@ -1975,6 +1997,7 @@ void art_exit(void)
     {
         queue_post(&art_q, 1, 0);
         thread_wait(art_tid);
+        art_tid = 0;    /* none to wake the disk, nor to raise */
     }
     queue_delete(&art_q);
     art_close();

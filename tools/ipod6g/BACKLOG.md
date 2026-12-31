@@ -1101,6 +1101,10 @@ et une précisée (46).
 8. **Trouvé en écrivant le filet du point 3** : l'image d'un épisode
    passe pour celle de son émission quand c'est lui qui demande
    ([FINDINGS.md](FINDINGS.md), `art_decode()`). Filet : `showart`.
+9. **Les six restes du cache** : réglés le 31/12 (CHANGES.md, « Six
+   restes du cache des pochettes »). Un seul se provoque, la lecture
+   qui échoue, prouvée par un code temporaire ; les cinq autres sont
+   des fenêtres entre les deux fils, lues et non vues.
 
 Aucun retrait ne fait partir un symbole entier : `reach.py without`
 n'a de chiffre que pour ce qui change d'objet (236 octets pour les

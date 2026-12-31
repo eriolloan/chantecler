@@ -128,7 +128,7 @@ static void hg_seed(void)
     memset(hg_slot, -1, sizeof(hg_slot));
     /* the pool's states stay as they are: the loader may already have
        read the boot file's tiles into it while the UI was coming up */
-    hg_bag_want = true;
+    hg_bag_want = HGB_ASKED;
     art_poke();
     hg_bag_retry = current_tick + HZ / 2;
     hg_due = current_tick + 2 * HZ;
@@ -160,7 +160,7 @@ bool hg_step(bool visible, bool *dirty)
     if (!hg_bag_want && hg_bag_n - hg_bag_used <= HG_BAG / 8
         && TIME_AFTER(current_tick, hg_bag_retry))
     {
-        hg_bag_want = true;
+        hg_bag_want = HGB_ASKED;
         hg_bag_retry = current_tick + (hg_bag_n ? 5 * HZ : HZ / 2);
         art_poke();
     }
