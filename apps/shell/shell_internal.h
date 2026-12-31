@@ -164,28 +164,20 @@ enum { EP_NEW, EP_PROG, EP_DONE };
    time, and never touch them from the covers' thread */
 /* one tag of the entry the search stands on; "<Untagged>" counts as none */
 bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n);
+/* one tag of an entry by index, the same rule */
+bool idx_tag(struct tagcache_search *tcs, int idx, int tag, char *buf, long n);
 /* narrow a search to what loaded the column */
 /* room in an arena: n items from its start, a string from its end;
    NULL when it is full */
 void *arena_items(struct arena *a, size_t n);
 const char *arena_str(struct arena *a, const char *s);
+bool rc_prev(const struct column *c, int k);    /* the row is the way back */
 int pq_gap(const struct column *c, int k);   /* the gap a lifted row leaves */
 int row_h(const struct column *c, int k);    /* a row's height, gap included */
 
 bool row_is_header(const struct column *c, int k);
 bool row_tall(const struct column *c, int k);   /* two lines high */
 extern int rate_v;      /* 0..10, half stars, while a rating is set */
-
-bool rc_prev(const struct column *c, int k);    /* the row is the way back */
-
-/* Music > Recent from the playing track, and the previous queue, kept
-   in a file so Up next can put it back; struct pqinfo and the file
-   names are input.h's */
-struct pqinfo;
-void recent_sync(void);
-bool pq_read(struct pqinfo *q);
-bool pq_write(const struct pqinfo *q);
-bool pq_capture(struct pqinfo *q);
 
 int row_cover(const struct column *c, int k);   /* its thumbnail's size, 0 none */
 int row_open(const struct column *c, int k);    /* how far it is open, 0..256 */

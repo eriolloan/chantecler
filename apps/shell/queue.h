@@ -53,6 +53,38 @@ void queue_show(bool open);     /* open or close it, with its transition */
 void queue_back(void);          /* open it again on the row it was closed on */
 void queue_play(void);          /* play the selected row, and close */
 
+/* ---------- the previous queue, and Music › Recent ---------- */
+/* the queue replaced last, kept in a file so Up next can put it back */
+#define PQ_FILE     ROCKBOX_DIR "/prev_queue"
+#define PQ_INFO     ROCKBOX_DIR "/prev_queue.dat"
+#define PQ_TMP      ROCKBOX_DIR "/prev_queue.tmp"
+struct pqinfo {
+    int32_t index, elapsed, offset, amount;
+    uint32_t crc, key;          /* its track's name, as the core checks it;
+                                   its cover */
+    char path[MAX_PATH], title[64];
+    char path2[MAX_PATH];       /* a track further on, its cover under the
+                                   first as a playlist's; empty for none */
+};
+enum { RC_TRACK, RC_PREV };     /* Recent's rows: a track, the queue */
+bool pq_read(struct pqinfo *q);
+bool pq_write(const struct pqinfo *q);
+/* the previous queue takes the place of the one in place, which becomes
+   the previous one when it played music; false when nothing swapped or
+   the core would not resume */
+bool pq_swap(void);
+/* a new queue, as playlist_create makes it; the one it replaces kept
+   when it played music */
+int queue_new(const char *dir, const char *file);
+/* Music › Recent's list, the kept queue its first row */
+bool load_recent(struct column *c);
+/* a queue replaced or taken back: Recent's lists read again, each on the
+   row it was on */
+void recent_sync(void);
+/* the loop's pass over a replacement made off its thread: the lists
+   read again once no launch holds them */
+bool recent_settle(void);
+
 /* its menu, a column beside the row it is for */
 extern struct item qm_items[];
 extern struct column qmcol;

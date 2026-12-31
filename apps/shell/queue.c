@@ -379,3 +379,351 @@ void qm_reset(void)
         lift.c = NULL;
     qm_p = 0;
 }
+
+/* ---------- the previous queue, and Music › Recent ---------- */
+#define PQ_LOOK 32              /* tracks looked through for path2 */
+#define PQ_V1 offsetof(struct pqinfo, path2)    /* written before path2 */
+#define RECENT_TRACKS   100     /* the tracks heard last, the queue's row aside */
+
+/* the queue's second cover: the first track of another folder, else the
+   first other track; true once found in another folder */
+static bool pq_second(char *path2, const char *path, const char *t)
+{
+    if (!strcmp(t, path))
+        return false;
+    const char *sa = strrchr(path, '/'), *sb = strrchr(t, '/');
+    bool other = !sa || !sb || sa - path != sb - t
+                 || strncmp(path, t, sa - path);
+    if (other || !path2[0])
+        strlcpy(path2, t, MAX_PATH);
+    return other;
+}
+
+/* a queue kept without its second cover: from its control file's tracks */
+static void pq_second_from_file(struct pqinfo *q)
+{
+    struct plreader r;
+    char line[MAX_PATH + 16];
+    int fd = open(PQ_FILE, O_RDONLY);
+    if (fd < 0)
+        return;
+    pl_open(&r, fd);
+    for (int n = 0; n < PQ_LOOK && pl_line(&r, line, sizeof(line)); )
+    {
+        /* A:index:position:path, Q: the same */
+        char *p = line;
+        if ((p[0] != 'A' && p[0] != 'Q') || p[1] != ':')
+            continue;
+        n++;
+        for (int colons = 0; *p && colons < 3; p++)
+            colons += *p == ':';
+        if (*p && pq_second(q->path2, q->path, p))
+            break;
+    }
+    close(fd);
+}
+
+/* Recent's lists are to be read again (recent_sync), by the loop: the
+   queue may have been replaced on the loader's thread, which leaves the
+   lists alone */
+static bool recent_stale;
+
+/* a queue replaced or taken back: Recent's lists read again, each on the
+   row it was on */
+void recent_sync(void)
+{
+    for (int d = 0; d <= depth; d++)
+    {
+        struct column *c = &cols[d];
+        if (!c->recent || !c->count)
+            continue;
+        int s = c->sel;
+        int sort = c->items[s].sort;
+        static char file[MAX_PATH];     /* the arena is rewritten */
+        if (sort != RC_PREV)
+            strlcpy(file, c->items[s].file, sizeof(file));
+        load_column(c);
+        for (int i = 0; i < c->count; i++)
+            if (c->items[i].sort == sort
+                && (sort == RC_PREV || !strcmp(c->items[i].file, file)))
+            {
+                s = i;
+                break;
+            }
+        col_place(c, clampi(s, 0, MAX(c->count - 1, 0)));
+        header_for(d);
+    }
+}
+
+/* the loop's pass over a replacement made off its thread */
+bool recent_settle(void)
+{
+    if (!recent_stale || launch_waiting())
+        return false;
+    recent_stale = false;
+    recent_sync();
+    return true;
+}
+
+/* the queue in place and where it stands, when it plays music: playing,
+   or stopped where a resume would start */
+static bool pq_capture(struct pqinfo *q)
+{
+    struct mp3entry *id3 = playing_id3();
+    const char *path;
+    if (id3)
+    {
+        int index;
+        playlist_get_resume_info(&index);
+        q->index = index;
+        q->elapsed = id3->elapsed;
+        q->offset = id3->offset;
+        path = id3->path;
+        const char *rel = db_rel(path);
+        q->crc = crc_32(rel, strlen(rel), -1);
+    }
+    else
+    {
+        resume_find();
+        if (!resume_ok)
+            return false;
+        struct system_status *gs = &global_status;
+        id3 = &resume_id3;
+        path = resume_path;
+        q->index = gs->resume_index;
+        q->crc = gs->resume_crc32;
+        q->elapsed = gs->resume_elapsed;
+        q->offset = gs->resume_offset;
+    }
+    if (is_episode(path) || is_book_file(path))
+        return false;
+    q->amount = playlist_amount();
+    q->key = track_key(id3);
+    struct playlist_track_info ti;
+    q->path2[0] = '\0';
+    for (int i = 1; i < MIN(q->amount, PQ_LOOK + 1); i++)
+    {
+        if (playlist_get_track_info(NULL, (q->index + i) % q->amount, &ti) != 0)
+            break;
+        if (pq_second(q->path2, path, ti.filename))
+            break;
+    }
+    strlcpy(q->path, path, sizeof(q->path));
+    strlcpy(q->title, id3->title ? id3->title : leaf_name(path),
+                sizeof(q->title));
+    return true;
+}
+
+/* written beside and renamed over (decision 35): a write that fails
+   leaves the fiche that was there */
+bool pq_write(const struct pqinfo *q)
+{
+    int fd = open(PQ_INFO ".new", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return false;
+    bool ok = write(fd, q, sizeof(*q)) == (ssize_t)sizeof(*q);
+    ok = close(fd) == 0 && ok;
+    if (ok)
+        ok = rename(PQ_INFO ".new", PQ_INFO) == 0;
+    if (!ok)
+        remove(PQ_INFO ".new");
+    return ok;
+}
+
+bool pq_read(struct pqinfo *q)
+{
+    int fd = open(PQ_INFO, O_RDONLY);
+    if (fd < 0)
+        return false;
+    ssize_t n = read(fd, q, sizeof(*q));
+    bool ok = n == (ssize_t)sizeof(*q) || n == (ssize_t)PQ_V1;
+    if (n == (ssize_t)PQ_V1)
+        q->path2[0] = '\0';
+    close(fd);
+    /* a swap cut between its renames left the queue under PQ_TMP and
+       nothing under PQ_FILE: taken back as the kept queue. The fiche
+       read above described it when the cut came after the second
+       rename; where the queue stood is all that may be off. */
+    if (ok && !file_exists(PQ_FILE) && file_exists(PQ_TMP))
+        rename(PQ_TMP, PQ_FILE);
+    return ok && file_exists(PQ_FILE);
+}
+
+/* the previous queue takes the place of the one in place, which becomes
+   the previous one when it played music */
+bool pq_swap(void)
+{
+    struct pqinfo prev, cur;
+    if (!pq_read(&prev))
+        return false;
+    bool keep = pq_capture(&cur);
+    if (audio_status())
+        audio_stop();
+    bool ok;
+    /* each rename over what holds the name, never a remove first: cut
+       between the two, the file removed had nothing in its place */
+    if (keep)
+    {
+        ok = rename(PLAYLIST_CONTROL_FILE, PQ_TMP) == 0
+             && rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0
+             && rename(PQ_TMP, PQ_FILE) == 0
+             && pq_write(&cur);
+    }
+    else
+    {
+        ok = rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0;
+        remove(PQ_INFO);
+    }
+    /* the core resumes the playlist at the status' index */
+    struct system_status *gs = &global_status;
+    gs->resume_index = prev.index;
+    gs->resume_crc32 = prev.crc;
+    gs->resume_elapsed = prev.elapsed;
+    gs->resume_offset = prev.offset;
+    return ok && playlist_resume() != -1;
+}
+
+/* a new queue, as playlist_create makes it; the one it replaces kept
+   when it played music. That one is read while it still plays (stopped,
+   where it stood comes off the disk with its track's tags), then
+   stopped: left playing, it refills the buffer under the control file's
+   writes and a launch waits 0.6-3 s behind it (measured on device), and
+   a playlist's file borrows the audio buffer, which restarts and
+   rebuffers it. */
+int queue_new(const char *dir, const char *file)
+{
+    struct pqinfo q;
+    bool keep = pq_capture(&q);
+    if (audio_status() & AUDIO_STATUS_PLAY)
+        audio_stop();
+    if (!snd_armed()
+        && mixer_channel_status(PCM_MIXER_CHAN_PLAYBACK) != CHANNEL_PLAYING)
+        snd_start('q');
+    int r = playlist_create(dir, file);
+    if (r != -1 && keep && file_exists(PLAYLIST_CONTROL_FILE ".old"))
+    {
+        /* over the previous one, which goes as the name is taken: cut
+           before, it is still there */
+        if (rename(PLAYLIST_CONTROL_FILE ".old", PQ_FILE) == 0)
+            pq_write(&q);
+        recent_stale = true;
+    }
+    return r;
+}
+
+/* a track heard, unless it is listed already (the one playing is, ahead
+   of the database's own record of it). Its second line is the artist
+   and the album, its cover the album's, keyed as a playlist's track
+   keys it; aartist may be sub_buf, which the line is built in after. */
+static void recent_add(struct column *c, int first, const char *title, const char *artist,
+                       const char *album, const char *aartist, const char *file)
+{
+    struct arena *a = c->ar;
+    for (int i = first; i < c->count; i++)
+        if (!strcasecmp(db_rel(c->items[i].file), db_rel(file)))
+            return;
+    struct item *it = arena_items(a, 1);
+    if (!it)
+        return;
+    memset(it, 0, sizeof(*it));
+    it->key = album_key(album, aartist);
+    if (!it->key)
+        it->key = dir_key(file);
+    int n = 0;
+    if (artist[0])
+        n = MIN((int)strlcpy(sub_buf, artist, TAG_MAXLEN), TAG_MAXLEN - 1);
+    if (album[0])
+    {
+        if (n)
+            n += strlcpy(sub_buf + n, " \xc2\xb7 ", sizeof(sub_buf) - n);
+        strlcpy(sub_buf + n, album, sizeof(sub_buf) - n);
+    }
+    else
+        sub_buf[n] = '\0';
+    it->sub = arena_str(a, sub_buf);
+    it->file = arena_str(a, file);
+    /* no title tag: the file's name, as Now Playing shows it */
+    it->name = title[0] ? arena_str(a, title)
+               : it->file ? strrchr(it->file, '/') + 1 : NULL;
+    if (!it->name || !it->sub || !it->file)
+    {
+        a->items_used -= sizeof(struct item);
+        return;
+    }
+    c->count++;
+}
+
+/* the queue replaced last, then the tracks heard last, podcasts and
+   books aside: the ones the database saw played last, the one playing
+   first, as the database takes its play only later */
+bool load_recent(struct column *c)
+{
+    struct arena *a = c->ar;
+    a->items_used = a->str_used = 0;
+    c->items = (struct item *)(void *)a->base;
+    c->count = 0;
+    c->two = true;
+    struct pqinfo q;
+    struct item *it;
+    if (pq_read(&q) && (it = arena_items(a, 1)))
+    {
+        if (!q.path2[0])
+            pq_second_from_file(&q);
+        memset(it, 0, sizeof(*it));
+        it->name = "Previous Queue";
+        snprintf(sub_buf, sizeof(sub_buf), "%ld track%s \xc2\xb7 %s", (long)q.amount,
+                     q.amount == 1 ? "" : "s", q.title);
+        it->sub = arena_str(a, sub_buf);
+        it->file = arena_str(a, q.path);
+        it->key = q.key;
+        if (q.path2[0] && (it->file2 = arena_str(a, q.path2)))
+            it->key2 = dir_key(q.path2);
+        it->seek = -1;
+        it->sort = RC_PREV;
+        c->count++;
+    }
+    int first = c->count;
+    struct tagcache_search tcs;
+    if (!tagcache_search(&tcs, tag_filename))
+        return c->count > 0;
+    static struct { long lp; int idx; } top[RECENT_TRACKS];
+    static char alb_buf[TAG_MAXLEN], art_buf[TAG_MAXLEN];
+    int nt = 0;
+    while (tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        long lp = tagcache_get_numeric(&tcs, tag_lastplayed);
+        if (lp <= 0 || (nt == RECENT_TRACKS && lp <= top[nt - 1].lp)
+            || is_episode(tcs_buf) || is_book_file(tcs_buf))
+            continue;
+        int i = nt < RECENT_TRACKS ? nt++ : nt - 1;
+        for (; i > 0 && top[i - 1].lp < lp; i--)
+            top[i] = top[i - 1];
+        top[i].lp = lp;
+        top[i].idx = tcs.idx_id;
+    }
+    struct mp3entry *cur = playing_id3();
+    if (cur && cur->path[0] && !is_episode(cur->path) && !is_book_file(cur->path))
+    {
+        const char *ar = cur->albumartist ? cur->albumartist : cur->artist;
+        strlcpy(sub_buf, ar ? ar : "", TAG_MAXLEN);
+        recent_add(c, first, cur->title ? cur->title : "", cur->artist ? cur->artist : "",
+                   cur->album ? cur->album : "", sub_buf, cur->path);
+    }
+    for (int i = 0; i < nt && c->count - first < RECENT_TRACKS; i++)
+    {
+        int x = top[i].idx;
+        if (!idx_tag(&tcs, x, tag_filename, fn_buf, sizeof(fn_buf)))
+            continue;
+        if (!idx_tag(&tcs, x, tag_title, tcs_buf, sizeof(tcs_buf)))
+            tcs_buf[0] = '\0';
+        if (!idx_tag(&tcs, x, tag_album, alb_buf, sizeof(alb_buf)))
+            alb_buf[0] = '\0';
+        if (!idx_tag(&tcs, x, tag_artist, art_buf, sizeof(art_buf)))
+            art_buf[0] = '\0';
+        if (!idx_tag(&tcs, x, tag_albumartist, sub_buf, TAG_MAXLEN))
+            strlcpy(sub_buf, art_buf, TAG_MAXLEN);
+        recent_add(c, first, tcs_buf, art_buf, alb_buf, sub_buf, fn_buf);
+    }
+    tagcache_search_finish(&tcs);
+    return c->count > 0;
+}

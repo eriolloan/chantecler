@@ -115,39 +115,11 @@ static void hdr_all(void)
         header_for(d);
 }
 
-/* the previous queue takes the place of the one in place, which becomes
-   the previous one when it played music; it resumes where it stood once
-   Now Playing has opened */
+/* the previous queue takes the place of the one in place (pq_swap); it
+   resumes where it stood once Now Playing has opened */
 static void pq_play(void)
 {
-    struct pqinfo prev, cur;
-    if (!pq_read(&prev))
-        return;
-    bool keep = pq_capture(&cur);
-    if (audio_status())
-        audio_stop();
-    bool ok;
-    /* each rename over what holds the name, never a remove first: cut
-       between the two, the file removed had nothing in its place */
-    if (keep)
-    {
-        ok = rename(PLAYLIST_CONTROL_FILE, PQ_TMP) == 0
-             && rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0
-             && rename(PQ_TMP, PQ_FILE) == 0
-             && pq_write(&cur);
-    }
-    else
-    {
-        ok = rename(PQ_FILE, PLAYLIST_CONTROL_FILE) == 0;
-        remove(PQ_INFO);
-    }
-    /* the core resumes the playlist at the status' index */
-    struct system_status *gs = &global_status;
-    gs->resume_index = prev.index;
-    gs->resume_crc32 = prev.crc;
-    gs->resume_elapsed = prev.elapsed;
-    gs->resume_offset = prev.offset;
-    if (!ok || playlist_resume() == -1)
+    if (!pq_swap())
     {
         play_failed(true);
         return;

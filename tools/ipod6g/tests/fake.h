@@ -120,6 +120,10 @@ extern const char *fake_case;
 
 /* a folder of its own, emptied; the path stays valid until the next call */
 const char *fake_dir(void);
+/* the same folder as it stands, nothing wiped (fake_tr's) */
+const char *fake_dir_quiet(void);
+/* a device path (/.rockbox/...) as the test's folder holds it */
+const char *fake_tr(const char *path);
 /* name written with text, under fake_dir(); the whole path returned */
 const char *fake_file(const char *name, const char *text);
 /* that file given the date t: the host's clock gives two files written

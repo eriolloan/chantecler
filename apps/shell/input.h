@@ -26,22 +26,6 @@
 
 #include "shell/shell_internal.h"
 
-/* The queue a new one replaces is kept, when it played music: the core
-   renames its control file to .old as it makes the new one; the shell
-   takes that file, with where the queue stood. Taking it back swaps the
-   two, so neither is lost. */
-#define PQ_FILE     ROCKBOX_DIR "/prev_queue"
-#define PQ_INFO     ROCKBOX_DIR "/prev_queue.dat"
-#define PQ_TMP      ROCKBOX_DIR "/prev_queue.tmp"
-struct pqinfo {
-    int32_t index, elapsed, offset, amount;
-    uint32_t crc, key;          /* its track's name, as the core checks it;
-                                   its cover */
-    char path[MAX_PATH], title[64];
-    char path2[MAX_PATH];       /* a track further on, its cover under the
-                                   first as a playlist's; empty for none */
-};
-
 /* the press, offered down the precedence */
 void handle(long btn);
 

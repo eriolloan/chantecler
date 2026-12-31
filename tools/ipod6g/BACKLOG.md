@@ -947,13 +947,18 @@ Reproduit au simulateur, sans toucher au code :
    `show_mark()` pendant un commit, `menu_enqueue()` sur une liste
    différée, `stor_pass()`. La garde du premier son (`hero_load()`)
    est posée depuis le 30/12.
-3. **La file précédente** : `pq_play()` et ses fenêtres, puis
+3. ~~**La file précédente** : `pq_play()` et ses fenêtres, puis
    `load_recent()` et les siens hors du noyau, vers le module de la
    file. D'abord le test hôte de l'échange : `t_queue.c` compile déjà
    `queue.c`, et les renommages coupés en route sont son espèce.
    Coût connu : une arête de `queue` vers `art` pour les clés des
    pochettes, à justifier dans le commit ou à éviter en passant la clé
-   en paramètre.
+   en paramètre.~~ Fait le 31/12 (CHANGES.md, « La file précédente
+   rendue au module de la file ») ; l'arête `queue → art` existait
+   déjà, le coût était nul. Deux fenêtres fermées sous leurs cas de
+   test, vus en échec d'abord ; `rc_prev()` et `pq_gap()` restent au
+   noyau, chez `ip_row()` et la géométrie des rangées, pour ne pas
+   créer le cycle `scene ↔ queue`.
 4. **Le fil des pochettes hors de l'état de l'interface**
    (`queue_new()`), avec la garde du premier son rendue indépendante
    de la mesure (`snd_start()`).

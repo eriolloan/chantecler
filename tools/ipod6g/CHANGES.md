@@ -2077,6 +2077,49 @@ Le champ **Portée** dit à qui la modification profite :
   docs, diff ; scénarios `usb` (le chemin de `press_reset()`) et
   `home` (le compte des playlists) au pixel près.
 
+### La file précédente rendue au module de la file
+- **Portée** : interface et tests. `apps/shell/` : `queue.[ch]`,
+  `shell.c`, `input.[ch]`, `shell_internal.h` ;
+  `tools/ipod6g/tests/` : `t_queue.c`, `fake.[ch]`.
+- **Constat** (fiches `pq_play()` et `load_recent()` du 29/12) :
+  Recent et la file précédente faisaient ~300 lignes dans le noyau,
+  sans test ; l'échange des files avait trois fenêtres de quelques
+  millisecondes — coupé entre ses renommages, la file en cours ne
+  survivait que sous `PQ_TMP`, que rien ne relisait — et la fiche
+  s'écrivait en place, hors de la décision 35.
+- **Le filet d'abord** : huit cas d'échange dans `t_queue.c` (la
+  fiche écrite et relue, la version courte d'avant `path2`,
+  l'échange entier, le retour sans reprise, le refus du cœur, la
+  coupe après le deuxième renommage, la nouvelle file qui garde
+  l'ancienne, la fiche sur disque plein). Les deux cas de fenêtre
+  **vus en échec** sur le code nu, correctifs débranchés. `fake.c`
+  fait atterrir les chemins de l'appareil (`/.rockbox/...`) dans le
+  dossier du test (`fake_tr()`).
+- **Correction et déménagement** :
+  - `pq_read()` reprend `PQ_TMP` quand le fichier de la file manque :
+    la coupe ne perd plus la file, seul l'endroit où elle se tenait
+    peut être faux ;
+  - `pq_write()` écrit à côté et renomme (décision 35), `close()`
+    vérifié : une écriture qui échoue laisse la fiche qui était là ;
+  - le bloc entier — `pq_second*()`, `pq_capture()` (devenu interne),
+    `pq_read/write()`, l'échange (`pq_swap()`), `queue_new()`,
+    `recent_add()`, `load_recent()`, `recent_sync()` et le relais de
+    la boucle (`recent_settle()`) — vit dans `queue.c` ; `pq_play()`
+    d'`input.c` n'est plus que l'habillage (échec dit, Now Playing
+    ouvert, listes relues) ; `struct pqinfo` et les noms de fichiers
+    sont à `queue.h` ; `rc_prev()` et `pq_gap()` restent au noyau,
+    près d'`ip_row()`, pour ne pas créer le cycle `scene ↔ queue`.
+- **Résultat** : `check.sh` sim, device, tests (128 cas), deps (le
+  périmètre du déménagement béni : sept exports naissent à `queue.c`,
+  `idx_tag` à `shell.c`, aucune paire de modules nouvelle — l'arête
+  `queue → art` du coût annoncé existait déjà), docs, diff ;
+  scénarios `queue`, `queue-disk`, `home`, `playshow`, `skip`,
+  `wind` (31 captures) au pixel près, deux passages. `shell.c`
+  perd ~300 lignes. Le complément du 31/12 (la lecture arrêtée avant
+  le premier renommage vérifié) reste tel quel : c'est l'ordre que
+  le remède de la fiche laissait, et l'appareil n'a jamais montré la
+  coupe.
+
 ### La fenêtre du commit ne perd plus l'appui
 - **Portée** : interface. `apps/shell/` : `shell.c` (la condition du
   différé), `input.c` (`menu_enqueue()`, `at_group()`).

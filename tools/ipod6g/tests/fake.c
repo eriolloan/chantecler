@@ -68,13 +68,28 @@ int host_wipe(const char *path);
    files were compiled against. Defining them here answers that name.
    The string and memory calls, snprintf and qsort are the host's. */
 
+/* The device's own paths (/.rockbox/...) land in the test's folder:
+   the shell's files name them in their defines, and a test reads what
+   they left with fake_read("/.rockbox/..."). Everything else -- the
+   fake_dir() paths -- passes as it is. */
+const char *fake_tr(const char *path)
+{
+    static char t[2][512];
+    static int flip;
+    if (strncmp(path, "/.rockbox/", 10))
+        return path;
+    char *b = t[flip ^= 1];
+    snprintf(b, sizeof(t[0]), "%s%s", fake_dir_quiet(), path);
+    return b;
+}
+
 int open(const char *path, int flag, ...)
 {
     va_list ap;
     va_start(ap, flag);
     int mode = (flag & O_CREAT) ? va_arg(ap, int) : 0666;
     va_end(ap);
-    return host_open(path, flag, mode);
+    return host_open(fake_tr(path), flag, mode);
 }
 
 bool fake_close_fails;
@@ -96,14 +111,14 @@ ssize_t read(int fd, void *buf, size_t n)
 }
 ssize_t write(int fd, const void *buf, size_t n) { return host_write(fd, buf, n); }
 off_t lseek(int fd, off_t off, int whence) { return host_lseek(fd, off, whence); }
-int remove(const char *path) { return host_remove(path); }
+int remove(const char *path) { return host_remove(fake_tr(path)); }
 bool fake_rename_stops;
 int rename(const char *from, const char *to)
 {
-    return fake_rename_stops ? -1 : host_rename(from, to);
+    return fake_rename_stops ? -1 : host_rename(fake_tr(from), fake_tr(to));
 }
 int mkdir(const char *path) { return host_mkdir(path); }
-bool file_exists(const char *path) { return host_exists(path); }
+bool file_exists(const char *path) { return host_exists(fake_tr(path)); }
 
 DIR *opendir(const char *path) { return (DIR *)host_opendir(path); }
 int closedir(DIR *d) { return host_closedir(d); }
@@ -488,12 +503,21 @@ const char *fake_dir(void)
                  tmp && tmp[0] ? tmp : "/tmp");
     }
     char cmd[512];
-    snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s'", fake_root, fake_root);
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s/.rockbox'",
+             fake_root, fake_root);
     if (system(cmd) != 0)
     {
         printf("  FAIL %s: could not make %s\n", fake_case, fake_root);
         fake_fails++;
     }
+    return fake_root;
+}
+
+/* the folder as it stands, for fake_tr: nothing wiped */
+const char *fake_dir_quiet(void)
+{
+    if (!fake_root[0])
+        fake_dir();
     return fake_root;
 }
 

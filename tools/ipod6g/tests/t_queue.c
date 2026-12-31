@@ -51,12 +51,64 @@ int book_live_at(struct column *c, const struct mp3entry *cur)
     (void)c; (void)cur;
     return -1;
 }
-struct mp3entry *playing_id3(void) { return NULL; }
 void tw_set(struct tween *t, int v) { (void)t; (void)v; }
 void seek_cancel(void) {}
 void go(int kind, const char *what) { (void)kind; (void)what; }
 void book_start(int k, bool anim) { (void)k; (void)anim; }
 
+/* ---------- the shell around the previous queue ---------- */
+
+static struct mp3entry now;     /* the track playing; path empty: nothing */
+struct mp3entry *playing_id3(void) { return now.path[0] ? &now : NULL; }
+static int audio_st;
+int audio_status(void) { return audio_st; }
+void audio_stop(void) { audio_st = 0; }
+struct system_status global_status;
+bool resume_ok;
+char resume_path[MAX_PATH];
+struct mp3entry resume_id3;
+void resume_find(void) {}
+static int resume_rc;           /* what the core says to playlist_resume */
+int playlist_resume(void) { return resume_rc; }
+static int resume_idx;
+int playlist_get_resume_info(int *resume_index) { *resume_index = resume_idx; return 0; }
+unsigned crc_32(const void *src, unsigned len, unsigned crc)
+{
+    const unsigned char *p = src;
+    while (len--)
+        crc = (crc << 5) + crc + *p++;
+    return crc;
+}
+bool is_book_file(const char *path) { (void)path; return false; }
+const char *leaf_name(const char *path)
+{
+    const char *s = strrchr(path, '/');
+    return s ? s + 1 : path;
+}
+bool launch_waiting(void) { return false; }
+enum channel_status mixer_channel_status(enum pcm_mixer_channel channel)
+{ (void)channel; return CHANNEL_STOPPED; }
+bool snd_armed(void) { return false; }
+void snd_start(char how) { (void)how; }
+uint32_t track_key(const struct mp3entry *id3) { (void)id3; return 7; }
+long tagcache_get_numeric(const struct tagcache_search *tcs, int tag)
+{ (void)tcs; (void)tag; return 0; }
+bool idx_tag(struct tagcache_search *tcs, int idx, int tag, char *buf, long n)
+{ (void)tcs; (void)idx; (void)tag; (void)buf; (void)n; return false; }
+/* the core's playlist_create: the control file taken anew, the old one
+   kept beside as the core keeps it */
+int playlist_create(const char *dir, const char *file)
+{
+    (void)dir; (void)file;
+    if (file_exists(PLAYLIST_CONTROL_FILE))
+        rename(PLAYLIST_CONTROL_FILE, PLAYLIST_CONTROL_FILE ".old");
+    int fd = open(PLAYLIST_CONTROL_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return -1;
+    write(fd, "P:new\n", 6);
+    close(fd);
+    return 0;
+}
 /* ---------- a queue of n tracks, and the database that knows them ---------- */
 
 #define TRACKS  80
@@ -433,6 +485,125 @@ static void t_window(void)
     CHECK_INT(queue_row_now(), 70);
 }
 
+/* ---------- the previous queue's exchange ---------- */
+
+/* a disk with a queue playing track p of n, and a kept queue beside it:
+   the control file, PQ_FILE and the fiche as pq_write left it */
+static struct pqinfo pq_world(int n, int at)
+{
+    fake_dir();
+    world(n, true);
+    fake_file(".rockbox/.playlist_control", "P:current\n");
+    fake_file(".rockbox/prev_queue", "P:previous\nA:0:0:/Music/Band/Record/99 Kept.mp3\n");
+    strcpy(now.path, paths[at]);
+    now.title = "Playing";
+    now.elapsed = 1234;
+    now.offset = 56;
+    audio_st = 1;
+    resume_rc = 0;
+    resume_idx = at;
+    struct pqinfo q;
+    memset(&q, 0, sizeof(q));
+    q.index = 3;
+    q.amount = 9;
+    q.elapsed = 777;
+    q.crc = 0xabcd;
+    strcpy(q.path, "/Music/Band/Record/99 Kept.mp3");
+    strcpy(q.title, "Kept");
+    CHECK(pq_write(&q));
+    return q;
+}
+
+static void t_exchange(void)
+{
+    CASE("the fiche: written, read back whole; its file beside it");
+    struct pqinfo w = pq_world(8, 2), r;
+    CHECK(pq_read(&r));
+    CHECK_INT(r.index, w.index);
+    CHECK_INT(r.amount, w.amount);
+    CHECK_INT(r.elapsed, w.elapsed);
+    CHECK_INT((long)r.crc, (long)w.crc);
+    CHECK_STR(r.path, w.path);
+    CHECK(!file_exists(PQ_INFO ".new"));
+
+    CASE("a fiche of the first cut, path2 short: read, path2 empty");
+    pq_world(8, 2);
+    int fd = open(PQ_INFO, O_RDONLY);
+    char v1[sizeof(struct pqinfo)];
+    long n1 = (long)read(fd, v1, sizeof(v1));
+    close(fd);
+    CHECK_INT(n1, sizeof(struct pqinfo));
+    fd = open(PQ_INFO, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    write(fd, v1, offsetof(struct pqinfo, path2));
+    close(fd);
+    struct pqinfo r1;
+    strcpy(r1.path2, "stale");
+    CHECK(pq_read(&r1));
+    CHECK_STR(r1.path2, "");
+
+    CASE("the swap: the two control files change places, the fiche follows");
+    pq_world(8, 2);
+    CHECK(pq_swap());
+    CHECK_INT(audio_st, 0);
+    CHECK_STR(fake_read(".rockbox/.playlist_control"), "P:previous\nA:0:0:/Music/Band/Record/99 Kept.mp3\n");
+    CHECK_STR(fake_read(".rockbox/prev_queue"), "P:current\n");
+    struct pqinfo r2;
+    CHECK(pq_read(&r2));
+    CHECK_STR(r2.path, paths[2]);   /* the fiche describes what played */
+    CHECK_INT(r2.elapsed, 1234);
+    CHECK_INT(global_status.resume_index, 3);   /* the core resumes the kept one */
+    CHECK_INT(global_status.resume_elapsed, 777);
+
+    CASE("nothing plays and no resume: the queue comes back alone");
+    pq_world(8, 2);
+    now.path[0] = '\0';
+    audio_st = 0;
+    resume_ok = false;
+    CHECK(pq_swap());
+    CHECK_STR(fake_read(".rockbox/.playlist_control"), "P:previous\nA:0:0:/Music/Band/Record/99 Kept.mp3\n");
+    CHECK(!file_exists(PQ_INFO));
+
+    CASE("the core will not resume: the swap says so");
+    pq_world(8, 2);
+    resume_rc = -1;
+    CHECK(!pq_swap());
+
+    CASE("a swap cut after its second rename: the queue under PQ_TMP is taken back");
+    pq_world(8, 2);
+    rename(PLAYLIST_CONTROL_FILE, PQ_TMP);
+    rename(PQ_FILE, PLAYLIST_CONTROL_FILE);
+    /* the cut: PQ_FILE gone, the fiche describing the other queue */
+    struct pqinfo r3;
+    CHECK(pq_read(&r3));
+    CHECK_STR(fake_read(".rockbox/prev_queue"), "P:current\n");
+    CHECK(!file_exists(PQ_TMP));
+
+    CASE("a new queue keeps the one that played, and its fiche");
+    pq_world(8, 2);
+    remove(PQ_INFO);
+    remove(PQ_FILE);
+    CHECK_INT(queue_new("/Music", NULL), 0);
+    CHECK_STR(fake_read(".rockbox/prev_queue"), "P:current\n");
+    struct pqinfo r4;
+    CHECK(pq_read(&r4));
+    CHECK_STR(r4.path, paths[2]);
+    CHECK_INT(r4.elapsed, 1234);
+    CHECK_STR(fake_read(".rockbox/.playlist_control"), "P:new\n");
+    CHECK(recent_settle());     /* the lists are told once, by the loop */
+    CHECK(!recent_settle());
+
+    CASE("a fiche rewritten over a full disk: the one that was there stays");
+    pq_world(8, 2);
+    struct pqinfo w5 = { .index = 9 };
+    strcpy(w5.path, "/elsewhere.mp3");
+    fake_close_fails = true;    /* the write did not make it */
+    pq_write(&w5);
+    fake_close_fails = false;
+    struct pqinfo r5;
+    CHECK(pq_read(&r5));
+    CHECK_STR(r5.path, "/Music/Band/Record/99 Kept.mp3");
+}
+
 static void run(void)
 {
     t_window();
@@ -441,6 +612,7 @@ static void run(void)
     t_database();
     t_memory();
     t_lift();
+    t_exchange();
 }
 
 int main(void)
