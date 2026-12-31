@@ -139,6 +139,9 @@ du 31/12 : `input` » et « … : `shell` ».
   reprise qui ne se lit pas est relue à chaque retour.
 - **Vérifié** : lu. Même famille que le gel de 4,7 s au démarrage
   (BACKLOG.md, « La reprise au démarrage pendant l'indexation »).
+  Relevé du 31/12 sur l'appareil (`frames-1231a.txt`) : « home:
+  resume 315.4 ms (playlist 308.5) » — la mesure vit, hors
+  simulateur.
 - **Remède** : la voie de `np_resume_open()` : après l'image, la
   transition finie.
 - **Risque** : la rangée Resume apparaît une image plus tard. Filet :
