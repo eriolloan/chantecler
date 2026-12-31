@@ -22,7 +22,7 @@ so many others.
 | `loaders.c` | Where a column's rows come from, and the walks the panels share | 1108 | 38 + 6 | 14 | 5 | yes |
 | `scene.c` | The scene graph and the frame | 1297 | 8 + 7 | 14 | 14 | yes |
 | `npdraw.c` | Now Playing, Up next over it, and the quick screen | 516 | 15 + 0 | 12 | 11 | yes |
-| `input.c` | What a button does | 2263 | 13 + 0 | 11 | 28 | yes |
+| `input.c` | What a button does | 2252 | 13 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 715 | 21 + 23 | 11 | 4 | yes |
 | `art.c` | The covers and the thread that loads them | 2199 | 14 + 22 | 10 | 8 | yes |
 | `chrome.c` | The status bar, the title and header, the database's bar in it, and the toasts | 268 | 18 + 0 | 10 | 6 | yes |
@@ -102,11 +102,11 @@ and where the sources define it.
 | `art_poke()` | `apps/shell/art.c:1826` | ARCHITECTURE |
 | `art_thread()` | `apps/shell/art.c:1798` | ARCHITECTURE |
 | `art_urgent()` | `apps/shell/art.c:139` | ARCHITECTURE |
-| `at_group()` | `apps/shell/input.c:454` | FINDINGS |
+| `at_group()` | `apps/shell/input.c:453` | FINDINGS |
 | `audio_stop()` | `apps/playback.c:4033` | FINDINGS |
 | `batt_watch()` | `apps/shell/shell.c:1303` | ARCHITECTURE |
 | `battery_trap()` | `bootloader/ipod-s5l87xx.c:318` | NOTES |
-| `book_mark()` | `apps/shell/input.c:889` | FINDINGS |
+| `book_mark()` | `apps/shell/input.c:888` | FINDINGS |
 | `book_watch()` | `apps/shell/shows.c:212` | ARCHITECTURE |
 | `boost()` | `apps/shell/shell.c:110` | ARCHITECTURE |
 | `button_get()` | `firmware/drivers/button_queue.c:220` | ARCHITECTURE |
@@ -122,17 +122,15 @@ and where the sources define it.
 | `draw_column()` | `apps/shell/rows.c:737` | ARCHITECTURE |
 | `draw_frame()` | `apps/shell/scene.c:1222` | ARCHITECTURE |
 | `ep_marks_step()` | `apps/shell/marks.c:99` | ARCHITECTURE |
-| `ep_set()` | `apps/shell/shows.c:57` | FINDINGS |
-| `ep_toggle()` | `apps/shell/shows.c:69` | FINDINGS |
 | `fill()` | `apps/shell/widgets.c:280` | ARCHITECTURE |
 | `fw_begin()` | `apps/shell/loaders.c:253` | FINDINGS |
 | `go()` | `apps/shell/scene.c:102` | ARCHITECTURE |
-| `handle()` | `apps/shell/input.c:1953` | ARCHITECTURE, DECISIONS, FINDINGS |
-| `handle_event()` | `apps/shell/input.c:1916` | ARCHITECTURE, FINDINGS |
+| `handle()` | `apps/shell/input.c:1942` | ARCHITECTURE, DECISIONS, FINDINGS |
+| `handle_event()` | `apps/shell/input.c:1905` | ARCHITECTURE, FINDINGS |
 | `header_for()` | `apps/shell/shell.c:697` | ARCHITECTURE |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
 | `hide()` | `apps/shell/shell.c:1292` | ARCHITECTURE |
-| `home_refresh()` | `apps/shell/input.c:1541` | FINDINGS |
+| `home_refresh()` | `apps/shell/input.c:1530` | FINDINGS |
 | `home_watch()` | `apps/shell/home.c:452` | ARCHITECTURE |
 | `kb_pass()` | `apps/shell/keyboard.c:583` | ARCHITECTURE |
 | `launch_ask()` | `apps/shell/launch.c:270` | ARCHITECTURE |
@@ -147,28 +145,22 @@ and where the sources define it.
 | `load_recent()` | `apps/shell/shell.c:446` | FINDINGS |
 | `load_tags()` | `apps/shell/loaders.c:81` | ARCHITECTURE |
 | `makeup_step()` | `apps/shell/shell.c:979` | ARCHITECTURE |
-| `menu_act()` | `apps/shell/input.c:930` | FINDINGS |
-| `menu_confirm()` | `apps/shell/input.c:435` | FINDINGS |
-| `menu_enqueue()` | `apps/shell/input.c:728` | FINDINGS |
-| `np_resume_open()` | `apps/shell/input.c:1525` | FINDINGS |
-| `np_select()` | `apps/shell/input.c:1896` | FINDINGS |
+| `menu_confirm()` | `apps/shell/input.c:433` | FINDINGS |
+| `menu_enqueue()` | `apps/shell/input.c:727` | FINDINGS |
+| `np_resume_open()` | `apps/shell/input.c:1514` | FINDINGS |
+| `np_select()` | `apps/shell/input.c:1885` | FINDINGS |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
-| `panel_select()` | `apps/shell/input.c:1308` | FINDINGS |
 | `pend_watch()` | `apps/shell/launch.c:206` | ARCHITECTURE |
-| `pick_open()` | `apps/shell/playlists.c:1168` | FINDINGS |
 | `pl_move_handle()` | `apps/shell/playlists.c:1610` | FINDINGS |
 | `play_failed()` | `apps/shell/chrome.c:172` | FINDINGS |
 | `plf_step()` | `apps/shell/playlists.c:684` | ARCHITECTURE |
 | `plf_stop()` | `apps/shell/playlists.c:654` | ARCHITECTURE, FINDINGS |
 | `pod_watch()` | `apps/shell/shows.c:128` | ARCHITECTURE |
 | `pq_capture()` | `apps/shell/shell.c:303` | FINDINGS |
-| `pq_play()` | `apps/shell/input.c:119` | FINDINGS |
+| `pq_play()` | `apps/shell/input.c:121` | FINDINGS |
 | `pq_read()` | `apps/shell/shell.c:360` | FINDINGS |
-| `pq_select()` | `apps/shell/input.c:161` | FINDINGS |
 | `pq_write()` | `apps/shell/shell.c:350` | FINDINGS |
 | `prow_setting()` | `apps/shell/prefs.c:300` | ARCHITECTURE |
-| `qm_act()` | `apps/shell/input.c:1192` | FINDINGS |
-| `qm_open_for()` | `apps/shell/input.c:1139` | FINDINGS |
 | `queue_new()` | `apps/shell/shell.c:380` | FINDINGS |
 | `queue_step()` | `apps/shell/queue.c:149` | ARCHITECTURE |
 | `rc_prev()` | `apps/shell/shell.c:222` | FINDINGS |
@@ -178,7 +170,6 @@ and where the sources define it.
 | `run()` | `apps/shell/shell.c:1432` | ARCHITECTURE, DECISIONS, FINDINGS |
 | `scene_capture()` | `apps/shell/scene.c:823` | ARCHITECTURE |
 | `screen_helper_setfont()` | `apps/screen_access.c:58` | AGENTS |
-| `seek_cancel()` | `apps/shell/scene.c:93` | FINDINGS |
 | `session_end()` | `apps/shell/stats.c:538` | ARCHITECTURE |
 | `session_frame()` | `apps/shell/stats.c:434` | ARCHITECTURE |
 | `setup()` | `apps/shell/shell.c:1193` | ARCHITECTURE, DECISIONS |
@@ -187,7 +178,7 @@ and where the sources define it.
 | `shell_shutdown()` | `apps/shell/shell.c:1864` | ARCHITECTURE, FINDINGS |
 | `shell_splash()` | `apps/shell/shell.c:1914` | FINDINGS |
 | `show()` | `apps/shell/shell.c:1264` | ARCHITECTURE |
-| `show_mark()` | `apps/shell/input.c:910` | FINDINGS |
+| `show_mark()` | `apps/shell/input.c:909` | FINDINGS |
 | `slot()` | `apps/shell/layout.c:299` | ARCHITECTURE |
 | `snd_arm()` | `apps/shell/stats.c:94` | ARCHITECTURE |
 | `snd_armed()` | `apps/shell/stats.c:104` | FINDINGS |
@@ -196,7 +187,6 @@ and where the sources define it.
 | `snd_start()` | `apps/shell/launch.c:41` | ARCHITECTURE, FINDINGS |
 | `stall_keys()` | `firmware/kernel/stall.c:220` | ARCHITECTURE |
 | `stall_tick()` | `firmware/kernel/stall.c:241` | ARCHITECTURE |
-| `start_level()` | `apps/shell/shell.c:924` | FINDINGS |
 | `stor_pass()` | `apps/shell/diskuse.c:273` | ARCHITECTURE, FINDINGS |
 | `stor_step()` | `apps/shell/diskuse.c:80` | FINDINGS |
 | `stor_stop()` | `apps/shell/diskuse.c:59` | FINDINGS |

@@ -72,6 +72,8 @@ static void np_resume_open(void);
 static void menu_reset(struct column *m, struct item *buf);
 static bool book_menu_done;     /* the book row's state, kept at the opening */
 static void menu_add(struct column *m, int act, const char *name);
+static void menu_confirm(struct column *m, struct arena *ar, struct item *buf,
+                         int act, const char *name);
 
 /* the browser's first level, and its context menu's rows */
 #define ROOT_N 4        /* Artist, Album, Genre, Recent */
@@ -166,12 +168,8 @@ static void pq_select(void)
         return;
     }
     struct column *m = &cols[depth + 1];
-    menu_reset(m, menu_items);
-    m->ar = &arenas[depth + 1];
-    menu_add(m, MA_CANCEL, "Cancel");
-    menu_add(m, MA_PREVQ_OK, "Switch Queues");
+    menu_confirm(m, &arenas[depth + 1], menu_items, MA_PREVQ_OK, "Switch Queues");
     header_for(depth + 1);
-    tick();
     start_level(depth + 1, "menu");
 }
 
@@ -432,9 +430,10 @@ static void menu_add(struct column *m, int act, const char *name)
 /* what can't be undone is asked first: the menu m turns into the question,
    Cancel first and under the box, the act named under it. Cancel's
    action is MA_CANCEL, back to the list. */
-static void menu_confirm(struct column *m, struct arena *ar, int act, const char *name)
+static void menu_confirm(struct column *m, struct arena *ar, struct item *buf,
+                         int act, const char *name)
 {
-    menu_reset(m, menu_items);
+    menu_reset(m, buf);
     m->ar = ar;
     menu_add(m, MA_CANCEL, "Cancel");
     menu_add(m, act, name);
@@ -1002,7 +1001,7 @@ static void menu_act(void)
             break;
         case MA_ADDT_DROP:
             /* what is checked is lost: asked first */
-            menu_confirm(m, &arenas[depth], MA_ADDT_DROP_OK, "Discard Selection");
+            menu_confirm(m, &arenas[depth], menu_items, MA_ADDT_DROP_OK, "Discard Selection");
             break;
         case MA_REVIEW:
         {
@@ -1049,13 +1048,13 @@ static void menu_act(void)
             tick();
             break;
         case MA_DELETE:
-            menu_confirm(m, &arenas[depth], MA_DELETE_OK, "Delete Playlist");
+            menu_confirm(m, &arenas[depth], menu_items, MA_DELETE_OK, "Delete Playlist");
             break;
         case MA_PLREMOVE:
         {
             static char what[24];
             snprintf(what, sizeof(what), "Remove %d Track%s", psel.n, psel.n == 1 ? "" : "s");
-            menu_confirm(m, &arenas[depth], MA_PLREMOVE_OK,
+            menu_confirm(m, &arenas[depth], menu_items, MA_PLREMOVE_OK,
                          psel.on ? what : "Remove from Playlist");
             break;
         }
@@ -1078,10 +1077,10 @@ static void menu_act(void)
             pl_track_remove();
             break;
         case MA_SHOW_PLAYED:
-            menu_confirm(m, &arenas[depth], MA_SHOW_PLAYED_OK, "Mark All Played");
+            menu_confirm(m, &arenas[depth], menu_items, MA_SHOW_PLAYED_OK, "Mark All Played");
             break;
         case MA_SHOW_UNPLAYED:
-            menu_confirm(m, &arenas[depth], MA_SHOW_UNPLAYED_OK, "Mark All Unplayed");
+            menu_confirm(m, &arenas[depth], menu_items, MA_SHOW_UNPLAYED_OK, "Mark All Unplayed");
             break;
         case MA_SHOW_PLAYED_OK:
         case MA_SHOW_UNPLAYED_OK:
@@ -1224,10 +1223,7 @@ static void qm_act(void)
         case MA_REMOVE:
             /* the queue is what plays: dropping a track from it is asked
                first, as everything that can't be undone is */
-            menu_reset(&qmcol, qm_items);
-            menu_add(&qmcol, MA_CANCEL, "Cancel");
-            menu_add(&qmcol, MA_REMOVE_OK, "Remove");
-            tick();
+            menu_confirm(&qmcol, NULL, qm_items, MA_REMOVE_OK, "Remove");
             break;
         case MA_CANCEL:
             qm_show(false);
@@ -1259,10 +1255,7 @@ static void qm_act(void)
         case MA_RESHUFFLE:
             /* the queue's order is nothing a gesture puts back: asked
                first, as Remove is */
-            menu_reset(&qmcol, qm_items);
-            menu_add(&qmcol, MA_CANCEL, "Cancel");
-            menu_add(&qmcol, MA_RESHUFFLE_OK, "Reshuffle");
-            tick();
+            menu_confirm(&qmcol, NULL, qm_items, MA_RESHUFFLE_OK, "Reshuffle");
             break;
         case MA_RESHUFFLE_OK:
             playlist_randomise(NULL, current_tick, true);
@@ -1348,12 +1341,8 @@ static void panel_select(void)
         if (depth >= MAX_LEVELS - 1)
             return;
         struct column *m = &cols[depth + 1];
-        menu_reset(m, menu_items);
-        m->ar = &arenas[depth + 1];
-        menu_add(m, MA_CANCEL, "Cancel");
-        menu_add(m, MA_REBUILD_OK, "Rebuild Library");
+        menu_confirm(m, &arenas[depth + 1], menu_items, MA_REBUILD_OK, "Rebuild Library");
         header_for(depth + 1);
-        tick();
         start_level(depth + 1, "menu");
         return;
     }
@@ -2056,7 +2045,7 @@ void handle(long b)
                 else if (ui.q_open && ui.qm_open) qm_show(false);
                 else if (ui.q_open) queue_show(false);
                 else if (ui.np_quick) ui.np_quick = false;
-                else if (ui.seek_on) ui.seek_on = false;      /* cancel: playback never moved */
+                else if (ui.seek_on) seek_cancel();
                 else np_toggle(false);
             }
             else if (ui.editing) panel_select();

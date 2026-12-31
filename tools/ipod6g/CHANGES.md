@@ -2077,6 +2077,25 @@ Le champ **Portée** dit à qui la modification profite :
   docs, diff ; scénarios `usb` (le chemin de `press_reset()`) et
   `home` (le compte des playlists) au pixel près.
 
+### Les fusions d'une ligne de `menu_confirm()`
+- **Portée** : interface. `apps/shell/input.c` seul.
+- **Constat** (fiche `menu_confirm()` du 29/12) : demander deux fois
+  s'écrivait par `menu_confirm()` et à la main dans `pq_select()`,
+  `qm_act()` (Remove, puis Reshuffle du 31/12) et `panel_select()`
+  (Rebuild Library) ; annuler une recherche sur MENU par un
+  `ui.seek_on = false;` qui laisse `ui.seek_hold` et `ui.seek_peek`.
+- **Correction** : `menu_confirm()` prend le tampon en paramètre
+  (c'est ce qui séparait les sites d'Up next, sur `qm_items`) et les
+  quatre questions manuelles l'appellent ; le site MENU appelle
+  `seek_cancel()`. Les autres redites de la fiche tiennent à ce
+  qu'Up next n'est pas un niveau de la bibliothèque et restent, par
+  son propre remède ; la fiche est soldée.
+- **Résultat** : `check.sh` sim, device, tests (120 cas), deps,
+  docs, diff ; `queue`, `queue-disk`, `markshow`, `playlists`,
+  `playsel` (18 captures, les questions Remove, Reshuffle, Mark All
+  Played/Unplayed, Delete Playlist comprises) au pixel près, rejoués
+  deux fois. Aucun écart visible attendu.
+
 ### Les quatre gardes du menu d'Up next
 - **Portée** : interface. `apps/shell/input.c` seul.
 - **Constat** (sonde A du 31/12 sur `input`) : trois `k < qcol.count`

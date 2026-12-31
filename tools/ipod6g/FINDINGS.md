@@ -164,31 +164,6 @@ du 31/12 : `input` » et « … : `shell` ».
   filet : ni l'accueil ni Now Playing n'ont de scénario.
 - **Sondé** : 29/12, `input`
 
-### `menu_confirm()` — six gestes faits de deux façons
-- **Classe** : demi-convention
-- **Constat** : demander deux fois s'écrit par `menu_confirm()` et à
-  la main dans `pq_select()`, `qm_act()` et `panel_select()` ;
-  annuler une recherche par `seek_cancel()` et, sur MENU, par une
-  affectation qui laisse `ui.seek_hold` — la troisième orthographe
-  du 31/12 (PREV/NEXT relâchés, `ui.seek_on = false;` nu) est
-  fusionnée le 31/12 avec le point 2 ; refermer un menu par
-  `start_level()` et, pour Switch Queues et Chapters, par un `depth`
-  décrémenté que rien ne suit si `pq_play()` sort tôt ; marquer un
-  épisode par `ep_toggle()` ou `ep_set()` ; Add to Playlist par
-  `pick_open()` ou en réécrivant le menu d'Up next ; la rangée du
-  menu relue au moment d'agir (`menu_act()`) ou gardée à l'ouverture
-  (`qm_open_for()`) — pour Mark Finished, relue n'était pas une
-  redite mais un défaut : la liste des livres se recharge sous le
-  menu et la rangée mi-construite peut dire l'inverse de l'étiquette
-  appuyée ; `book_menu_done` est gardé à l'ouverture depuis le 31/12
-  (scénario `bookmark`).
-- **Vérifié** : lu.
-- **Remède** : les deux premiers et le troisième sont des fusions
-  d'une ligne ; les autres tiennent à ce qu'Up next n'est pas un
-  niveau de la bibliothèque, et restent.
-- **Risque** : nul pour les trois fusions.
-- **Sondé** : 29/12, `input`
-
 ## `art`
 
 Aucun constat ouvert.
