@@ -660,7 +660,7 @@ Le champ **Portée** dit à qui la modification profite :
   chacun des deux épisodes. Vu en échec sur l'ancien code : le
   panneau Podcasts montre l'image au nom de l'épisode qui demande.
   Après : la première image intégrée, sans nouvelle référence.
-  `check.sh` complet. Appareil : à confirmer.
+  `check.sh` complet. Confirmé sur l'appareil le 31/12.
 
 ### Six restes du cache des pochettes
 
@@ -695,7 +695,7 @@ Le champ **Portée** dit à qui la modification profite :
   pochette décodée de nouveau à la troisième, aucune lecture
   manquée. Les cinq autres sont des fenêtres entre les deux fils que
   le simulateur n'ouvre pas : lus, non vus. `check.sh` complet.
-  Appareil : à confirmer.
+  Confirmé sur l'appareil le 31/12.
 
 ### Un fichier entier du dossier des pochettes s'écrit à un seul endroit
 
@@ -716,8 +716,8 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : `gridfile` et `panelsfile` passent sans nouvelle
   référence. Vus en échec tous deux sur une écriture courte d'un
   octet : aucun fichier, aucune écriture comptée. `art.o` passe de
-  23 887 à 23 831 octets de code. `check.sh` complet. Appareil : à
-  confirmer.
+  23 887 à 23 831 octets de code. `check.sh` complet. Confirmé sur
+  l'appareil le 31/12.
 
 ### Les deux passerelles du 21/12 sont retirées
 
@@ -749,7 +749,7 @@ Le champ **Portée** dit à qui la modification profite :
 - **Résultat** : `check.sh` complet. Avec les deux retraits du même
   jour, `art.o` passe de 24 045 à 23 787 octets de code et de
   39 628 à 39 104 de données à zéro ; aucun symbole entier ne part.
-  Appareil : à confirmer. Attendu au relevé : « found changed at
+  Confirmé sur l'appareil le 31/12. Attendu au relevé : « found changed at
   their source » à zéro en usage ordinaire, et au plus six le jour
   où ces six entrées restent cinq secondes à l'écran.
 
@@ -772,7 +772,7 @@ Le champ **Portée** dit à qui la modification profite :
   sessions du jeu d'essai. 70 tuiles et 7 pochettes des listes,
   toutes identiques. Vu en échec sur une case décalée dans
   `idx_read()` : 72 tuiles et 7 pochettes, toutes différentes.
-  Appareil : à confirmer.
+  Confirmé sur l'appareil le 31/12.
 
 ### La pochette d'une émission sans image de dossier a son scénario, et un décodage ne déplace plus le fichier demandé
 
@@ -813,7 +813,8 @@ Le champ **Portée** dit à qui la modification profite :
   fichier du jeu d'essai sans toucher à ses autres étiquettes ni à
   sa date (`repicture()`).
 - **Résultat** : `showart`, béni sur l'ancien code, passe sans
-  nouvelle référence après le retrait. Appareil : à confirmer.
+  nouvelle référence après le retrait. Confirmé sur l'appareil le
+  31/12.
 
 ### Gel de l'interface : où attend chaque fil, gardé pour le démarrage suivant
 
