@@ -1279,7 +1279,7 @@ void pl_new_open(void)
         if (up->kind != K_TRACKS && up->kind != K_PLTRACKS)
             hint = up->items[up->sel].name;
     }
-    kb_open("New Playlist", pl_new_name(hint), true, pl_new_done);
+    kb_open("New Playlist", pl_new_name(hint), pl_new_done);
 }
 
 /* the playlist under the menu named s; the menu done, the list on it */
@@ -1320,7 +1320,7 @@ static bool pl_rename_done(const char *s)
 void pl_rename_open(void)
 {
     const struct column *c = &cols[depth - 1];
-    kb_open("Rename Playlist", c->items[c->sel].name, true, pl_rename_done);
+    kb_open("Rename Playlist", c->items[c->sel].name, pl_rename_done);
 }
 
 /* the playlist under the menu deleted, the menu closed on the list */

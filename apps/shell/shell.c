@@ -1382,7 +1382,7 @@ static bool db_watch(unsigned long now)
         && !section_waits(ui.section) && (soon_ram || !db_pending()))
     {
         reset_column(&cols[0], 0);
-        section_list(&cols[0], ui.section);
+        section_list(ui.section);
         header_for(0);
         changed = true;
     }

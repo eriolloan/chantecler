@@ -31,10 +31,10 @@
    buffer on it */
 #define KB_MAX      48
 
-/* the keyboard over the screen, text in it, selected (typing replaces
-   it) or not; done gets what was typed, and keeps the keyboard up
-   returning false */
-void kb_open(const char *title, const char *text, bool presel,
+/* the keyboard over the screen, text in it, selected when there is any
+   (typing replaces it); done gets what was typed, and keeps the
+   keyboard up returning false */
+void kb_open(const char *title, const char *text,
              bool (*done)(const char *s));
 /* true: the event is the tail of the hold that closed the keyboard, and
    the caller drops it */

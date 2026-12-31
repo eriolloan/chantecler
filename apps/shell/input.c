@@ -805,7 +805,7 @@ static void play_selected(void)
     if (ui.home_on)
     {
         if (home_ent[hcol.sel] == H_NP)
-            resume_pending = resume_ok || global_status.resume_index >= 0;
+            resume_pending = resume_any();
         return;
     }
     struct column *c = &cols[depth];
@@ -881,7 +881,7 @@ static void play_selected(void)
 
 /* a book's files all played, or none: as for an episode, marks stand in
    until the database has taken the writes */
-static void book_mark(const struct item *bk_it, bool done)
+static void book_mark(uint32_t key, bool done)
 {
     struct tagcache_search tcs;
     struct fwalk w;
@@ -889,12 +889,13 @@ static void book_mark(const struct item *bk_it, bool done)
         return;
     while (fw_next(&w))
     {
-        if (entry_book(&tcs, tcs_buf, fn_buf, sizeof(fn_buf)) != bk_it->key)
+        if (entry_book(&tcs, tcs_buf, fn_buf, sizeof(fn_buf)) != key)
             continue;
         ep_mark_set(tcs.idx_id, done);
     }
     fw_end(&w);
     toast_show(TK_DONE, TI_KIND, done ? "Marked as finished" : "Marked as unfinished", NULL);
+    scans_owed |= OWE_BOOK;     /* home's panel */
 }
 
 /* a show's episodes all played, or none, as Mark Played does each */
@@ -1020,10 +1021,9 @@ static void menu_act(void)
         {
             bool done = c->items[k].sort != EP_DONE;
             start_level(depth - 1, "back");
-            book_mark(&c->items[k], done);
+            book_mark(c->items[k].key, done);
             tick();
             book_reload();
-            scans_owed |= OWE_BOOK;     /* home's panel */
             break;
         }
         case MA_ADDPL:
@@ -1246,7 +1246,7 @@ static void qm_act(void)
             break;
         case MA_SAVEPL:
             /* the menu stays under the keyboard, gone once saved */
-            kb_open("Save as Playlist", pl_new_name(NULL), true, q_save_done);
+            kb_open("Save as Playlist", pl_new_name(NULL), q_save_done);
             break;
         case MA_RESHUFFLE:
             playlist_randomise(NULL, current_tick, true);
@@ -1512,7 +1512,7 @@ static void np_resume_open(void)
     {
         /* resume_find reads the card and would freeze the press: the
            start after the transition runs it and reports a failure */
-        if (!resume_ok && global_status.resume_index < 0)
+        if (!resume_any())
             return;
         resume_pending = true;
     }
@@ -1542,7 +1542,7 @@ void home_refresh(void)
     hcol.kind = K_HOME;
     hcol.items = home_items;
     hcol.count = n;
-    if (s != hcol.sel || !hcol.count)
+    if (s != hcol.sel)
     {
         hcol.sel = hcol.open_row = s;
         hcol.pos = s * 256;
@@ -1563,8 +1563,9 @@ bool section_waits(int e)
 /* Podcasts' or Audiobooks' list in c, or what stands in for it: the
    database at work or its copy in RAM on its way (the list opens once
    it is there), or none there */
-void section_list(struct column *c, int e)
+void section_list(int e)
 {
+    struct column *c = &cols[0];
     static unsigned long wait_t0;
     bool waits = section_waits(e);
     if (soon_ram && !waits)
@@ -1649,7 +1650,7 @@ static void home_select(void)
         c->count = NPCATS;
     }
     else if (e == H_PODCASTS || e == H_BOOKS)
-        section_list(c, e);
+        section_list(e);
     else if (e == H_PLAYLISTS)
     {
         c->kind = K_PLAYLISTS;
@@ -2173,8 +2174,7 @@ void handle(long b)
                 else if (!play_long && !resume_pending && !np)
                     play_selected();
                 else if (!play_long && !resume_pending)
-                    resume_pending = resume_ok
-                                     || global_status.resume_index >= 0;
+                    resume_pending = resume_any();
                 play_long = false;
             }
             break;
@@ -2224,7 +2224,7 @@ void handle(long b)
             }
             else if (rel)
             {
-                ui.seek_on = false;
+                seek_cancel();
                 queue_follow();
                 if (chapter_skip(dir))
                     break;

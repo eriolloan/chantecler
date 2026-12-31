@@ -358,6 +358,7 @@ export launch pend_key
 export launch pend_on
 export launch pend_show
 export launch pend_watch
+export launch resume_any
 export launch resume_find
 export launch resume_id3
 export launch resume_key

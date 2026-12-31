@@ -1220,13 +1220,17 @@ entier du firmware (`reach.py without` n'a de chiffre que pour
    jamais signalé au cœur par `book_mark()` (à reproduire au
    simulateur d'abord : marquer fini un livre dont un chapitre
    joue, sauter, rouvrir).
-2. **Les retraits d'une ligne** : la condition morte de
+2. ~~**Les retraits d'une ligne** : la condition morte de
    `home_refresh()`, le paramètre `presel` de `kb_open()`, le
    paramètre `c` de `section_list()`, l'alignement de `book_mark()`
    sur `show_mark()`, le prédicat de reprise écrit une fois dans
    `launch.c`. Avec eux, les compléments d'une ligne des constats
    du 29/12 (la troisième orthographe de l'annulation, la
-   déclaration en double).
+   déclaration en double).~~ Fait le 31/12 (CHANGES.md, « Les
+   retraits d'une ligne de la sonde d'`input` ») ; la déclaration en
+   double était déjà tombée avec les restes du découpage. Les cinq
+   fiches sont sorties de FINDINGS.md, la fiche `menu_confirm()` ne
+   compte plus la troisième orthographe.
 3. **Les quatre gardes du menu d'Up next** (`qm_open_for()`,
    `qm_act()`) : sous les scénarios `queue` et `queue-disk`.
 4. ~~**`ram_waits`/`ram_wait_max`** : au balayage classes 1-2 de

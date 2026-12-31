@@ -72,5 +72,6 @@ extern char resume_path[MAX_PATH];
 extern struct mp3entry resume_id3;  /* its tags, valid with resume_ok */
 extern uint32_t resume_key, resume_show;
 void resume_find(void);             /* read from the disk, once per track */
+bool resume_any(void);              /* read already, or saved to be read */
 
 #endif /* _SHELL_LAUNCH_H_ */

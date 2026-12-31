@@ -169,10 +169,9 @@ du 31/12 : `input` » et « … : `shell` ».
 - **Constat** : demander deux fois s'écrit par `menu_confirm()` et à
   la main dans `pq_select()`, `qm_act()` et `panel_select()` ;
   annuler une recherche par `seek_cancel()` et, sur MENU, par une
-  affectation qui laisse `ui.seek_hold` — et une troisième fois
-  (31/12) : PREV/NEXT relâchés font `ui.seek_on = false;` nu, qui
-  n'équivaut à `seek_cancel()` que parce que la branche au-dessus a
-  déjà drainé `seek_hold` et `seek_peek` ; refermer un menu par
+  affectation qui laisse `ui.seek_hold` — la troisième orthographe
+  du 31/12 (PREV/NEXT relâchés, `ui.seek_on = false;` nu) est
+  fusionnée le 31/12 avec le point 2 ; refermer un menu par
   `start_level()` et, pour Switch Queues et Chapters, par un `depth`
   décrémenté que rien ne suit si `pq_play()` sort tôt ; marquer un
   épisode par `ep_toggle()` ou `ep_set()` ; Add to Playlist par
@@ -250,83 +249,6 @@ du 31/12 : `input` » et « … : `shell` ».
 - **Risque** : si l'état est possible, la lecture hors borne existe
   déjà chez les voisins nus — la coupe aligne, elle n'ajoute pas de
   chemin. Filet : les scénarios `queue` et `queue-disk`.
-- **Sondé** : 31/12, `input`
-
-### `home_refresh()` — une condition que rien n'atteint
-- **Classe** : code mort
-- **Constat** : `if (s != hcol.sel || !hcol.count)` — le second terme
-  est inatteignable : la boucle au-dessus pose `hcol.count = n` où
-  seul H_NP peut être sauté, donc `n >= H_COUNT - 1 = 5` toujours.
-- **Vérifié** : lu (l'enum à six entrées, le seul `continue`
-  conditionné à H_NP) ; `reach.py why home_refresh` — la coupe est
-  intra-fonction, aucun symbole ne sort, pas de chiffre.
-- **Remède** : la condition se replie sur `s != hcol.sel`.
-- **Risque** : nul ; le compilateur et `check.sh` suffisent.
-- **Sondé** : 31/12, `input`
-
-### `kb_open()` — un paramètre que personne ne fait varier
-- **Classe** : généralité
-- **Constat** : `presel` vaut `true` aux trois sites de l'arbre
-  (« Save as Playlist », « New Playlist », « Rename Playlist ») ; il
-  ne sert qu'à `kb.presel = presel && kb.len`. Aucun test ne le
-  varie : pas même une affordance testée.
-- **Vérifié** : `grep kb_open(` — trois appels, tous `true` ;
-  `deps.py why input keyboard` → `kb_open`, `kb_swallow`.
-- **Remède** : retirer le paramètre ; `kb.presel = kb.len != 0` dans
-  `kb_open()`. Trois sites, une signature.
-- **Risque** : nul ; le jour où un clavier veut s'ouvrir sans
-  présélection, le paramètre revient avec son premier vrai site.
-  Filet : `check.sh`.
-- **Sondé** : 31/12, `input`
-
-### `section_list()` — la colonne passée est toujours la racine
-- **Classe** : généralité
-- **Constat** : les deux appelants passent `&cols[0]`
-  (`home_select()`, la reprise de `db_watch()` dans `shell.c`), et le
-  corps écrit déjà le niveau 0 en dur : `reset_column(c, 0)` — une
-  colonne d'un autre niveau serait déjà fausse.
-- **Vérifié** : `grep section_list(` — deux sites, tous deux
-  `&cols[0]` ; le `reset_column(c, 0)` du corps.
-- **Remède** : retirer le paramètre `c`, `&cols[0]` dans le corps ;
-  `e`, lui, varie et reste. `input.h` et deux sites.
-- **Risque** : nul ; la fonction devient ce qu'elle était déjà.
-  Filet : `check.sh`, Podcasts/Audiobooks au simulateur.
-- **Sondé** : 31/12, `input`
-
-### `book_mark()` — le troisième marqueur diverge de ses deux jumelles
-- **Classe** : demi-convention
-- **Constat** : trois fonctions posent des marques en série :
-  `ep_set()`, `show_mark()`, `book_mark()`. Les deux premières
-  marquent, préviennent le cœur si le fichier joue, toastent et
-  posent leur drapeau (`scans_owed`) elles-mêmes. `book_mark()` prend
-  `const struct item *` et n'en lit que `->key` là où `show_mark()`
-  prend la clé, et laisse `OWE_BOOK` à son seul appelant
-  (`menu_act()`, cas MA_FINISHED). Le troisième écart est le défaut
-  `book_mark()` ci-dessus.
-- **Vérifié** : lu ; `grep scans_owed` — les jumelles posent le leur,
-  `OWE_BOOK` est chez l'appelant ; `deps.py why input marks` →
-  `ep_mark_set` seul.
-- **Remède** : aligner sur `show_mark()` : `book_mark(uint32_t key,
-  bool done)`, `scans_owed |= OWE_BOOK` dans le corps. Un site, deux
-  lignes.
-- **Risque** : nul (appelant unique, mêmes écritures dans le même
-  appui). Filet : `check.sh`, Audiobooks au simulateur.
-- **Sondé** : 31/12, `input`
-
-### `np_resume_open()` — « une reprise existe » s'écrit trois fois
-- **Classe** : demi-convention
-- **Constat** : `resume_ok || global_status.resume_index >= 0` est
-  écrit dans `play_selected()` (branche accueil), dans `handle()`
-  (PLAY relâché, rien ne joue), et à l'envers dans
-  `np_resume_open()`. La définition du prédicat appartient à
-  `launch.c` (`resume_find()`, `resume_ok`) : si elle change, trois
-  sites à retrouver, dont un nié.
-- **Vérifié** : `grep resume_index` — les trois sites d'`input.c`,
-  plus la définition côté cœur dans `resume_find()`.
-- **Remède** : un prédicat d'une ligne à côté de `resume_find()` dans
-  `launch.c`, trois sites migrés.
-- **Risque** : nul ; même expression, un nom. Filet : `check.sh`,
-  l'accueil au simulateur après arrêt.
 - **Sondé** : 31/12, `input`
 
 ## `art`

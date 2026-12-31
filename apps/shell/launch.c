@@ -383,6 +383,13 @@ char resume_path[MAX_PATH];
 uint32_t resume_key, resume_show;
 struct mp3entry resume_id3;     /* its tags, valid with resume_ok */
 
+/* a resume exists: read already, or saved where resume_find() will
+   look. The one definition; the press paths test it without the read */
+bool resume_any(void)
+{
+    return resume_ok || global_status.resume_index >= 0;
+}
+
 /* the track a resume would start, for its cover: loading the saved
    playlist does not start playback */
 static uint32_t resume_crc = ~0u;

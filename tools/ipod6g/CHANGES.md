@@ -2077,6 +2077,33 @@ Le champ **Portée** dit à qui la modification profite :
   docs, diff ; scénarios `usb` (le chemin de `press_reset()`) et
   `home` (le compte des playlists) au pixel près.
 
+### Les retraits d'une ligne de la sonde d'`input`
+- **Portée** : interface. `apps/shell/` : `input.[ch]`,
+  `keyboard.[ch]`, `launch.[ch]`, `playlists.c`, `shell.c`.
+- **Constat** (sonde A du 31/12 sur `input`, cinq fiches, et un
+  complément du 29/12) : des généralités que rien ne fait varier et
+  des redites d'une ligne.
+- **Correction** :
+  - **`home_refresh()`** : le `|| !hcol.count` inatteignable retiré
+    (la boucle au-dessus garde toujours cinq rangées au moins) ;
+  - **`kb_open()`** perd `presel`, `true` aux trois sites ;
+    `kb.presel = kb.len != 0` dans le corps, les commentaires des
+    deux en-têtes mis d'accord ;
+  - **`section_list()`** perd `c`, toujours `&cols[0]` aux deux
+    sites et le corps écrivait déjà le niveau 0 en dur ;
+  - **`book_mark()`** aligné sur `show_mark()` : il prend la clé,
+    pose `OWE_BOOK` lui-même, et son appelant ne le double plus ;
+  - **le prédicat de reprise** : `resume_any()` d'une ligne dans
+    `launch.c`, à côté de `resume_find()` qui définit `resume_ok` ;
+    les trois écritures d'`input.c` (dont une niée) migrées ;
+  - **la troisième orthographe de l'annulation** : PREV/NEXT
+    relâchés appellent `seek_cancel()` au lieu du
+    `ui.seek_on = false;` nu.
+- **Résultat** : `check.sh` sim, device, tests (120 cas), deps
+  (`resume_any`, seul export nouveau, béni), docs, diff ; le
+  scénario des sections (Podcasts, Audiobooks, Now Playing) au
+  pixel près. Aucun écart visible attendu.
+
 ### Le balayage de `stats.c` : un compteur rangé, deux gardés
 - **Portée** : interface. `apps/shell/` : `shell.c`, `stats.[ch]`,
   `shell_internal.h`. Aucun octet du journal ne change.

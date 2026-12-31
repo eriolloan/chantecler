@@ -415,10 +415,10 @@ static void kb_close(void)
     go(TK_VIEW_CLOSE, "keyboard close");
 }
 
-/* the keyboard over the screen, text in it, selected (typing replaces
-   it) or not; done gets what was typed, and keeps the keyboard up
-   returning false */
-void kb_open(const char *title, const char *text, bool presel,
+/* the keyboard over the screen, text in it, selected when there is any
+   (typing replaces it); done gets what was typed, and keeps the
+   keyboard up returning false */
+void kb_open(const char *title, const char *text,
                     bool (*done)(const char *s))
 {
     memset(&kb, 0, sizeof(kb));
@@ -434,7 +434,7 @@ void kb_open(const char *title, const char *text, bool presel,
             kb.s[p - 1] = '\0';
     }
     kb.len = kb.cur = strlen(kb.s);
-    kb.presel = presel && kb.len;
+    kb.presel = kb.len != 0;
     kb.ring = kb.presel || kb_word_start() ? KR_UPPER : KR_LOWER;
     kb.hl = KB_TOGGLE;
     kb.title = title;
