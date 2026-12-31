@@ -1,0 +1,49 @@
+# A show whose folder holds no image takes the first picture its files
+# embed, whichever episode asks, and keeps doing so when that picture is
+# found changed (art_check()): the cover decoded anew is still the
+# folder's first, and the cache says so to the next session.
+# Two episodes of different pictures. The one the folder lists first
+# gives the show's cover; the other is the newest, the one home's
+# Podcasts panel asks with. Beside the first, an image of its own name:
+# the core's search would take it for that file, never for another. A
+# check that started over from the file it found would decode that one.
+# What is judged: the panel's cover, at first, after the first file's
+# picture is replaced over USB, and read back from the cache after a
+# restart; and the frame log's count of sources found changed, one in
+# the session of the change, none in the next, where one file read for
+# its picture says the check was made.
+S="$FIX/Podcasts/Chroniques du Phare"
+pic() { python3 -c "import sys; sys.path.insert(0, '$HERE'); import fixture
+fixture.repicture(sys.argv[1], int(sys.argv[2], 16), int(sys.argv[3]))" "$@"; }
+panel() { c "key down" "delay 1500"; sleep "$1"; }
+simq
+rm -f "$S/cover.png"
+# in the folder's own order, which is the simulator's too
+first=$(ls -U "$S" | grep -m1 '\.mp3$')
+asker=$(ls -U "$S" | grep '\.mp3$' | sed -n 2p)
+pic "$S/$first" D97706 200
+pic "$S/$asker" 16A34A 200
+magick -size 64x64 xc:'#E628C8' "BMP3:$S/${first%.mp3}.bmp"
+touch -d tomorrow "$S/$asker"
+rm -rf "$FIX/.rockbox/covers" "$FIX/.rockbox"/database_*
+boot
+dbwait
+sleep 3
+panel 4
+shot 01-first-embedded
+c "key u" "delay 2500"
+sleep 4
+pic "$S/$first" 9333EA 160
+c "key u" "delay 3500"
+sleep 5
+# five seconds without a press before a source is checked
+panel 10
+shot 02-picture-replaced
+journal "covers: " " 1 found changed at their source"
+simq
+boot
+panel 4
+shot 03-from-the-cache
+sleep 8
+journal "covers: " " 0 found changed at their source" \
+        "covers without art: " " 1 files read looking for an embedded picture"

@@ -149,6 +149,11 @@ void art_urgent(bool on)
 static long art_stack[0x4000 / sizeof(long)];
 static int art_fd_idx = -1, art_fd_big = -1, art_fd_th = -1;
 static struct mp3entry art_id3;
+/* art_path: the file a cover is asked with. A decode leaves it there:
+   the core's search for an image goes by that file's own name and album,
+   and started over from another file of the folder it finds another
+   cover. art_img: the image file found, or the file whose embedded
+   picture stands for its show. */
 static char art_path[MAX_PATH], art_img[MAX_PATH];
 static struct {
     int dec, none, rd, again;
@@ -393,7 +398,7 @@ static bool art_is_png(const char *path)
     return png;
 }
 
-/* the first file beside art_path that embeds a cover, into art_path and
+/* the first file beside art_path that embeds a cover, into art_img and
    art_id3. Three files with a picture the decoder does not take (BMP or
    unknown) end the search: the rest of the show has the same, and reading
    a file's tags goes through the whole picture, over a megabyte each. */
@@ -401,15 +406,16 @@ static bool art_is_png(const char *path)
 #define EMB_OTHER 3
 static bool art_first_embedded(void)
 {
-    char *sl = strrchr(art_path, '/');
+    const char *sl = strrchr(art_path, '/');
     if (!sl)
         return false;
-    *sl = '\0';
-    DIR *dir = opendir(art_path[0] ? art_path : "/");
-    *sl = '/';
+    size_t dl = sl + 1 - art_path;
+    memcpy(art_img, art_path, dl);
+    art_img[dl - 1] = '\0';
+    DIR *dir = opendir(art_img[0] ? art_img : "/");
+    art_img[dl - 1] = '/';
     if (!dir)
         return false;
-    size_t dl = sl + 1 - art_path;
     bool ok = false;
     int other = 0;
     struct dirent *de;
@@ -417,8 +423,8 @@ static bool art_first_embedded(void)
     {
         if (de->d_name[0] == '.' || (dir_get_info(dir, de).attribute & ATTR_DIRECTORY))
             continue;
-        strlcpy(art_path + dl, (const char *)de->d_name, sizeof(art_path) - dl);
-        bool read = get_metadata(&art_id3, -1, art_path);
+        strlcpy(art_img + dl, (const char *)de->d_name, sizeof(art_img) - dl);
+        bool read = get_metadata(&art_id3, -1, art_img);
         ast.probed++;
         ok = read && art_embeds();
         other += read && !ok && art_id3.has_embedded_albumart;
@@ -508,6 +514,7 @@ static bool art_decode(int s, fb_data *dst, int how)
     int ret = -1;
     for (int pass = 0; pass < 3 && ret <= 0; pass++)
     {
+        const char *in = art_path;      /* the file an embedded picture is in */
         bm.width = bm.height = s;
         bm.data = (unsigned char *)art_scratch;
         /* a show without an image file: the first file of its folder
@@ -520,16 +527,13 @@ static bool art_decode(int s, fb_data *dst, int how)
            shows and books: the file's own. */
         if (pass == 2 && how == AH_SHOW && !loose_file(art_path))
         {
-            static char asked[MAX_PATH];
-            strlcpy(asked, art_path, sizeof(asked));
             if (art_first_embedded())
-                emb = true;
-            else
             {
-                /* none within reach: the asking file's, if it has one */
-                strlcpy(art_path, asked, sizeof(art_path));
-                emb = emb && get_metadata(&art_id3, -1, art_path) && art_embeds();
+                emb = true;
+                in = art_img;
             }
+            else    /* none within reach: the asking file's, if it has one */
+                emb = emb && get_metadata(&art_id3, -1, art_path) && art_embeds();
         }
         if (pass != 1)
         {
@@ -544,7 +548,7 @@ static bool art_decode(int s, fb_data *dst, int how)
             }
             if (!dst)
                 return true;
-            int fd = open(art_path, O_RDONLY);
+            int fd = open(in, O_RDONLY);
             if (fd < 0)
                 continue;
             lseek(fd, art_id3.albumart.pos, SEEK_SET);
@@ -1253,8 +1257,6 @@ static bool art_check(const struct artwant *asked)
         aidx[i].v &= ~IDX_CHECKED;      /* not looked at: another pass */
         return false;
     }
-    static char from[MAX_PATH];
-    strlcpy(from, art_path, sizeof(from));
     decoding(true);
     bool ok = art_decode(0, NULL, w->how);
     if (ok && (art_sig == was || (art_sig_was && art_sig_was == was)))
@@ -1265,7 +1267,6 @@ static bool art_check(const struct artwant *asked)
         return true;
     }
     ast.again++;
-    strlcpy(art_path, from, sizeof(art_path));
     ok = ok && art_decode(ART_S, art_tmp, w->how);
     decoding(false);
     art_forget(w->key);

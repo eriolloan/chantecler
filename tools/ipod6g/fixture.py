@@ -56,7 +56,7 @@ PLAYLIST = ("Route de Nuit", [
 
 
 # ---------- covers: a flat colour with a darker band, written raw ----------
-def png(path, rgb, size=200):
+def png_bytes(rgb, size=200):
     def chunk(tag, data):
         c = tag + data
         return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c))
@@ -68,14 +68,30 @@ def png(path, rgb, size=200):
     for y in range(size):
         row = dark if size // 3 <= y < size // 2 else lite
         raw += b"\0" + row * size
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9))
+            + chunk(b"IEND", b""))
+
+
+def png(path, rgb, size=200):
     with open(path, "wb") as f:
-        f.write(b"\x89PNG\r\n\x1a\n"
-                + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
-                + chunk(b"IDAT", zlib.compress(raw, 9))
-                + chunk(b"IEND", b""))
+        f.write(png_bytes(rgb, size))
 
 
 # ---------- tags: ID3v2.3, UTF-16 text frames, APIC for the cover ----------
+def apic(cover):
+    payload = b"\x00image/png\x00\x03\x00" + cover
+    return b"APIC" + struct.pack(">I", len(payload)) + b"\0\0" + payload
+
+
+def tag(frames):
+    n = len(frames)
+    synchsafe = struct.pack(">4B", n >> 21 & 127, n >> 14 & 127,
+                            n >> 7 & 127, n & 127)
+    return b"ID3\x03\x00\x00" + synchsafe + frames
+
+
 def id3(title, artist, album, genre, year, track, cover):
     def text(tid, s):
         payload = b"\x01" + s.encode("utf-16")  # BOM included
@@ -85,12 +101,29 @@ def id3(title, artist, album, genre, year, track, cover):
               + text(b"TALB", album) + text(b"TCON", genre)
               + text(b"TYER", str(year)) + text(b"TRCK", str(track)))
     if cover:
-        payload = b"\x00image/png\x00\x03\x00" + cover
-        frames += b"APIC" + struct.pack(">I", len(payload)) + b"\0\0" + payload
-    n = len(frames)
-    synchsafe = struct.pack(">4B", n >> 21 & 127, n >> 14 & 127,
-                            n >> 7 & 127, n & 127)
-    return b"ID3\x03\x00\x00" + synchsafe + frames
+        frames += apic(cover)
+    return tag(frames)
+
+
+def repicture(path, rgb, size=200):
+    """A fixture file's embedded picture replaced, for a scenario: another
+    colour, and with another size another length, which is all a cover's
+    cache knows an embedded picture by. Its other tags and its time stay,
+    so the database has nothing to index again."""
+    with open(path, "rb") as f:
+        data = f.read()
+    n = struct.unpack(">4B", data[6:10])
+    end = 10 + (n[0] << 21 | n[1] << 14 | n[2] << 7 | n[3])
+    frames, at = b"", 10
+    while at < end:
+        length = 10 + struct.unpack(">I", data[at + 4:at + 8])[0]
+        if data[at:at + 4] != b"APIC":
+            frames += data[at:at + length]
+        at += length
+    times = os.stat(path)
+    with open(path, "wb") as f:
+        f.write(tag(frames + apic(png_bytes(rgb, size))) + data[end:])
+    os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
 
 
 # ---------- audio: silence at a length of its own per track ----------
