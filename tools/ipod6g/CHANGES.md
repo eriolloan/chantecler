@@ -2150,8 +2150,13 @@ Le champ **Portée** dit à qui la modification profite :
   Reshuffle ouvre Cancel/Reshuffle, Cancel rend la file intacte ;
   `queue-disk` inchangé au pixel près. `check.sh` sim, device,
   tests (120 cas), deps, docs, diff.
-- **Appareil** : à confirmer — le point de reprise à la fin d'un
-  chapitre marqué, sur une vraie base.
+- **Appareil** : confirmé le 31/12, sur la vraie base. Pendant la
+  lecture, le chapitre marqué reste « Played » dans la liste des
+  chapitres (Up next lui affiche le temps restant : c'est ce qui
+  joue qui parle) ; au saut, le chapitre quitté est « Played » des
+  deux côtés et seul celui que la lecture démarre affiche son temps
+  restant — la marque survit au point de reprise. Reshuffle demande
+  bien sa confirmation.
 
 ### Les retraits d'une ligne de la sonde d'`input`
 - **Portée** : interface. `apps/shell/` : `input.[ch]`,
