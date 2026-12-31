@@ -32,6 +32,7 @@
 
 #include "plugin.h"
 #include "power.h"
+#include "powermgmt.h"
 #include "option_select.h"
 #if defined(HAVE_HARDWARE_CLICK) && !defined(SIMULATOR)
 #include "piezo.h"

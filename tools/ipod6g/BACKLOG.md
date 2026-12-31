@@ -1295,10 +1295,12 @@ toasts, 4 de bss pour `db_regens`, 200 de texte déplacés pour
 
 À faire, chaque point un commit, son filet d'abord :
 
-1. **Les retraits sans filet à écrire** : les seize rangées mortes
+1. ~~**Les retraits sans filet à écrire** : les seize rangées mortes
    de `toast_kinds[]`, les quatre bras NULL (décision 64), la fusion
    `entry_tag()`/`idx_tag()`, les trois déclarations en double
-   (`fmt_size()`, `scene_capture()`, `cancel_shutdown()`).
+   (`fmt_size()`, `scene_capture()`, `cancel_shutdown()`).~~ Fait le
+   31/12 (CHANGES.md, « Le ménage de la sonde du 31/12 sur
+   `shell` ») ; les quatre fiches sont sorties de FINDINGS.md.
 2. **Les restes du découpage rendus à leur module** : `ep_spot()`,
    `hdr_all()`, `menu_items[]`, `root_items[]` vers `input.c` ;
    `pod_art_path` vers `scene.c` ; `n_playlists` vers

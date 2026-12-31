@@ -76,7 +76,6 @@ int scene_find(const struct node *s, int n, int id);
 
 extern const short tk_total[];  /* each transition's length, ms */
 void draw_frame(void);          /* the whole screen, this frame */
-void scene_capture(void);
 
 const char *kind_name(int k);   /* a node kind's name, for the log */
 bool art_fly_ok(void);          /* the cover may fly between its places */

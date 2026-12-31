@@ -28,9 +28,6 @@
 
 struct slotpos;
 
-/* kib in MB under a GB, then in GB, one decimal under 100 */
-void fmt_size(char *buf, size_t n, unsigned long kib);
-
 /* About's rows: their values as of this frame. The storage numbers are
    read as General opens; the battery and version are read here. */
 extern unsigned long info_free_kib, info_size_kib;

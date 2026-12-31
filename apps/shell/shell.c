@@ -206,11 +206,16 @@ int cmp_genre_track(const void *a, const void *b)
     return r ? r : cmp_track(a, b);
 }
 
-/* one tag of the entry the search stands on; "<Untagged>" counts as none */
+/* one tag of an entry by index; "<Untagged>" counts as none */
+static bool idx_tag(struct tagcache_search *tcs, int idx, int tag, char *buf, long n)
+{
+    return tagcache_retrieve(tcs, idx, tag, buf, n) && buf[0] && buf[0] != '<';
+}
+
+/* one tag of the entry the search stands on */
 bool entry_tag(struct tagcache_search *tcs, int tag, char *buf, long n)
 {
-    return tcs->idx_id >= 0 && tagcache_retrieve(tcs, tcs->idx_id, tag, buf, n)
-           && buf[0] && buf[0] != '<';
+    return tcs->idx_id >= 0 && idx_tag(tcs, tcs->idx_id, tag, buf, n);
 }
 
 /* ---------- Music › Recent ---------- */
@@ -399,11 +404,6 @@ int queue_new(const char *dir, const char *file)
     return r;
 }
 
-static bool idx_tag(struct tagcache_search *tcs, int idx, int tag, char *buf, long n)
-{
-    return tagcache_retrieve(tcs, idx, tag, buf, n) && buf[0] && buf[0] != '<';
-}
-
 /* an episode's saved spot, read fresh at launch: handed to the core
    before the buffering, which then starts at the resume byte instead of
    the file's first. The core's autoresume learns the spot only once the
@@ -551,7 +551,7 @@ static bool db_cols_wait;
 bool db_blocked(void)
 {
     struct tagcache_stat *st = tagcache_get_stat();
-    return st && !st->ramcache && (st->updating || st->commit_step > 0);
+    return !st->ramcache && (st->updating || st->commit_step > 0);
 }
 
 bool load_column(struct column *c)
@@ -790,7 +790,7 @@ static void header_base(int d)
     if (c->kind == K_ROOT)
     {
         struct tagcache_stat *st = tagcache_get_stat();
-        if (st && st->ready)
+        if (st->ready)
             snprintf(count, sizeof(count), "%d tracks", st->total_entries);
         else
             strlcpy(count, "Database not ready", sizeof(count));
@@ -1183,12 +1183,12 @@ static bool db_gen_watch(void)
     /* the empty panels follow the scan */
     bool was = db_updating;
     int checked = db_checked;
-    db_updating = st && st->updating;
+    db_updating = st->updating;
     db_checked = db_updating ? st->processed_entries : 0;
     /* General's Update Library row counts along */
     bool moved = (ui.home_on || cols[depth].kind == K_PANEL)
                  && (db_updating != was || db_checked != checked);
-    if (lib_asked && st && st->scans != lib_scans && !st->updating)
+    if (lib_asked && st->scans != lib_scans && !st->updating)
     {
         char d[40] = "Nothing new";
         if (st->scan_new && st->scan_changed)
@@ -1655,7 +1655,7 @@ static void run(void)
             boost(&ui_up, true);
         unsigned long t_clk = NOW_US();
         struct tm *tm = get_time();
-        if (tm && tm->tm_min != last_min)
+        if (tm->tm_min != last_min)
         {
             last_min = tm->tm_min;
             pal_apply();    /* auto turning */
@@ -1774,22 +1774,14 @@ static const struct { short id; char kind; } toast_kinds[] = {
     { LANG_CANCEL, TK_CANCEL },
     { LANG_TIMEOUT, TK_CANCEL },
     { LANG_WARNING_BATTERY_EMPTY, TK_EMPTY },
-    { LANG_SETTINGS_SAVED, TK_DONE },
     { LANG_RESET_DONE_CLEAR, TK_DONE },
     { LANG_MARKED_PLAYED, TK_DONE },
     { LANG_MARKED_UNPLAYED, TK_DONE },
     { LANG_BOOKMARK_CREATE_SUCCESS, TK_DONE },
-    { LANG_SETTINGS_LOADED, TK_DONE },
     { LANG_LANGUAGE_LOADED, TK_DONE },
-    { LANG_KEYBOARD_LOADED, TK_DONE },
     { LANG_QUEUE_LAST, TK_DONE },
     { LANG_PLEASE_REBOOT, TK_WARN },
     { LANG_WARNING_BATTERY_LOW, TK_WARN },
-    { LANG_DISK_FULL, TK_WARN },
-    { LANG_COLOR_UNACCEPTABLE, TK_WARN },
-    { LANG_PLUGIN_WRONG_VERSION, TK_WARN },
-    { LANG_PLUGIN_WRONG_MODEL, TK_WARN },
-    { LANG_REC_DIR_NOT_WRITABLE, TK_WARN },
     { LANG_FAILED, TK_ERROR },
     { LANG_READ_FAILED, TK_ERROR },
     { LANG_PLAYLIST_DIRECTORY_ACCESS_ERROR, TK_ERROR },
@@ -1797,13 +1789,6 @@ static const struct { short id; char kind; } toast_kinds[] = {
     { LANG_PLAYLIST_CONTROL_ACCESS_ERROR, TK_ERROR },
     { LANG_PLAYLIST_CONTROL_INVALID, TK_ERROR },
     { LANG_PLAYLIST_BUFFER_FULL, TK_ERROR },
-    { LANG_PLUGIN_CANT_OPEN, TK_ERROR },
-    { LANG_PLUGIN_ERROR, TK_ERROR },
-    { LANG_OPEN_PLUGIN_NOT_A_PLUGIN, TK_ERROR },
-    { LANG_FILE_NOT_FOUND, TK_ERROR },
-    { LANG_FONT_LOAD_ERROR, TK_ERROR },
-    { LANG_SHOWDIR_BUFFER_FULL, TK_ERROR },
-    { LANG_FILETYPES_FULL, TK_ERROR },
     { LANG_BOOKMARK_CREATE_FAILURE, TK_ERROR },
     { LANG_WAIT, TK_WAIT },
     { LANG_SCANNING_DISK, TK_WAIT },
@@ -1812,7 +1797,6 @@ static const struct { short id; char kind; } toast_kinds[] = {
     { LANG_PLAYLIST_SEARCH_MSG, TK_WAIT },
     { LANG_PLAYLIST_INSERT_COUNT, TK_WAIT },
     { LANG_DB_COMMIT_WAIT, TK_WAIT },
-    { LANG_CREATING, TK_WAIT },
 };
 
 /* the rest: what stays up while the core works is a wait, else news */

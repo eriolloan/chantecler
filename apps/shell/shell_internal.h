@@ -205,7 +205,6 @@ extern long charge_toast_at;
 void ep_spot(int idx, long *el, long *off);
 void hdr_all(void);
 void load_keep(struct column *c);
-void cancel_shutdown(void);
 extern char pod_art_path[MAX_PATH]; /* an episode of the show listed */
 const char *leaf_name(const char *path);
 

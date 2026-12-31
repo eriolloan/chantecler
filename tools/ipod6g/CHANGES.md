@@ -2003,6 +2003,44 @@ Le champ **Portée** dit à qui la modification profite :
 - **Reste** : Music › Recent et la file gardée pour lui, les en-têtes
   des niveaux et les veilleurs sont toujours dans `shell.c`.
 
+### Le ménage de la sonde du 31/12 sur `shell`
+- **Portée** : interface. `apps/shell/` : `shell.c`, `rows.h`,
+  `scene.h`, `shell_internal.h`, `input.c` (un `#include`).
+- **Constat** (sonde A du 31/12 sur `shell`) : quatre fiches sans
+  filet à écrire — du code que rien ne peut plus atteindre, des
+  gardes d'un état impossible, des redites.
+- **Correction** :
+  - **seize rangées de `toast_kinds[]`** (42 → 26) : leurs `LANG_*`
+    n'ont plus d'émetteur dans le firmware (`reach.py why` sur
+    chacun, reconfirmé avant le retrait : plugins, navigateur de
+    fichiers, enregistrement, base par arbre, moteur de skins,
+    `settings_save_config`, `set_color` — « not reachable » ou
+    absents des objets). 64 octets de rodata, et seize comparaisons
+    de moins par toast, boucle des messages composés comprise ;
+  - **les cinq tests NULL des quatre sites** (`db_blocked()`,
+    `header_base()`, `db_gen_watch()` deux fois, le `tm &&` de
+    `run()`) : `tagcache_get_stat()` et `get_time()` rendent un
+    statique, jamais NULL (décision 64) ; les conditions sur les
+    champs restent ;
+  - **`entry_tag()` appelle `idx_tag()`** : la queue « `<Untagged>`
+    compte pour rien » n'est plus écrite qu'une fois, `idx_tag()`
+    remonte au-dessus de son appelante ;
+  - **une déclaration par nom** : `fmt_size()` sort de `rows.h`,
+    `scene_capture()` de `scene.h` (le survivant est dans
+    `shell_internal.h`, que tous leurs consommateurs incluent) ;
+    `cancel_shutdown()` sort de `shell_internal.h`, `input.c` inclut
+    `powermgmt.h`, la déclaration du cœur.
+- **Risque assumé** : une fonction du cœur rebranchée un jour
+  retomberait sur l'heuristique finale de `toast_kind()`
+  (`TK_INFO`/`TK_WAIT`) — un style moins juste, jamais un message
+  perdu ; et si l'amont donnait un jour un NULL aux accesseurs, les
+  dérefs nus de `loaders.c` et `clock.c` casseraient de toute façon
+  les premiers.
+- **Résultat** : `check.sh` sim, device, tests (120 cas), deps
+  (793 lignes inchangées), docs, diff. Scénarios `home`, `clock`,
+  `everywhere`, `untagged` (la règle `<Untagged>`) au pixel près.
+  Aucun écart visible attendu : rien de retiré ne décidait.
+
 ### La doc suit le code : carte des modules générée, noms tenus par la porte
 - **Portée** : `tools/ipod6g/docsync.py` (remplace `doccheck.py`),
   `MODULES.md` (nouveau, généré), `deps.py` (colonne Rôle),
