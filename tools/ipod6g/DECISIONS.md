@@ -355,6 +355,15 @@ code that relies on it — say so in the commit.
     (`menu_enqueue()`), Up next's Add to Playlist lists in the last
     level's, Add Tracks takes its store off the end of level 1's. A
     list that does not fit is cut and its header counts what fit.
+64. **The core's state accessors return a static, never NULL.**
+    `tagcache_get_stat()` returns `&tc_stat` and `get_time()` returns
+    `&tm`, unconditionally, device and simulator alike. Callers test
+    the fields, never the pointer: a NULL arm decides nothing and
+    suggests a contract that does not exist — half the shell guarded,
+    half dereferenced bare, and the bare half (`loaders.c`,
+    `usbscreen.c`, `clock.c`) had proved the contract for weeks.
+    Found by the 31/12 deletion review; the guards' removal is its
+    FINDINGS row (`db_blocked()`).
 
 ## Keys
 

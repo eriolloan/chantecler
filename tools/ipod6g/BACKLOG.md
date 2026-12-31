@@ -1201,6 +1201,176 @@ et sa vérification a tenu en une lecture : les en-têtes des polices
 contre la formule de `font_load_ex()`. Les relevés de l'appareil
 gardés sur l'hôte ont dit à quelle distance sont les deux plafonds.
 
+#### Sonde A du 31/12 : `input`
+
+La revue de suppression, lue à b4e750d052 : deux agents, l'un sur
+les données mortes, l'état en écriture seule et les gardes d'états
+impossibles, l'autre sur les indirections, la généralité et les
+demi-conventions ; l'intégration a relu `input.c` en entier pendant
+qu'ils tournaient, puis chaque constat contre le code. Aucun code
+changé. Deux défauts, sept retraits et trois compléments dans
+[FINDINGS.md](FINDINGS.md) ; aucun retrait ne fait sortir un symbole
+entier du firmware (`reach.py without` n'a de chiffre que pour
+`ram_waits`/`ram_wait_max` : 8 octets de bss).
+
+À faire, chaque point un commit, son filet d'abord :
+
+1. **Les défauts lus** : Reshuffle sans confirmation (`qm_act()`,
+   le motif existe deux rangées plus haut) ; le fichier qui joue
+   jamais signalé au cœur par `book_mark()` (à reproduire au
+   simulateur d'abord : marquer fini un livre dont un chapitre
+   joue, sauter, rouvrir).
+2. **Les retraits d'une ligne** : la condition morte de
+   `home_refresh()`, le paramètre `presel` de `kb_open()`, le
+   paramètre `c` de `section_list()`, l'alignement de `book_mark()`
+   sur `show_mark()`, le prédicat de reprise écrit une fois dans
+   `launch.c`. Avec eux, les compléments d'une ligne des constats
+   du 29/12 (la troisième orthographe de l'annulation, la
+   déclaration en double).
+3. **Les quatre gardes du menu d'Up next** (`qm_open_for()`,
+   `qm_act()`) : sous les scénarios `queue` et `queue-disk`.
+4. **`ram_waits`/`ram_wait_max`** : au balayage classes 1-2 de
+   `stats.c`, pas seuls.
+5. **Le complément de `pq_play()`** (la fiche du cœur clobbérée
+   avant le premier renommage) : absorbé par le point 3 des sondes
+   B du 29/12, qui sort l'échange de l'appui.
+
+Écarté à la vérification, pour ne pas le rechercher :
+
+- `at_add()` dédoublonne (`at_find()` en tête) : Select All et
+  Select to Here ne dupliquent pas.
+- Rating vivant : `runtimedb` est vrai par défaut dans cet arbre —
+  la constante du cœur vérifiée contre la config du build, leçon de
+  la sonde `art`.
+- `pq_select()` sans garde de profondeur est correct : Recent
+  n'existe qu'au niveau 1, le menu va en `cols[2]`, MAX_LEVELS = 5.
+- Tout l'état partagé écrit par `input.c` a ses lecteurs (`qm_from`,
+  `qm_t0`, `resume_scan`, `lib_asked`, `lib_scans`, `big_batt`,
+  `cap_held`, `vol_shown`, `soon_db`, `soon_ram`, les champs
+  d'`addt`) : aucune donnée morte ; `struct pqinfo` non plus
+  (`path2` est la rangée de Recent, `PQ_V1` le versionnage vivant).
+- `opendir("/Audiobooks")` dans l'appui : les deux fenêtres
+  atteignables ont le disque tournant (après boot, après mise à
+  jour) ; pas de gel plausible vu de l'appareil.
+- Les paramètres variés quelque part : `launch_ask(one)`,
+  `fw_begin(l)`, `book_start(anim)`, `scene_find()`, `qs_page_go()`.
+  Ceux de `menu_confirm()` (`m`, `ar`) sont invariés aujourd'hui
+  mais la fusion déjà consignée les fera varier : pas spéculatifs.
+- Les neuf dépendances à un symbole (`clk_enter`, `stor_enter`,
+  `legal_open`, `info_open`, `ram_coming`, `ep_mark_set`,
+  `row_check`, `art_exit`, `lib_rebuild`) : chacune est le point
+  d'entrée naturel du module appelé depuis le répartiteur ;
+  `lib_rebuild` vit dans `usbscreen.c` parce que son mobilier
+  (`upd_screen()`, `w_bar()`) y vit.
+- Les ~13 statiques à appelant unique du répartiteur : la
+  convention du fichier, chaque nom porte son contrat ; les
+  en-ligner grossirait `handle()` sans rien faire sortir.
+- `default: handle_event(b)` en queue de `handle()` : vivant
+  (POWER) ; le double test USB est un ordonnancement voulu
+  (`write_log()` « while the disk is still ours »).
+- MENU_MAX = 12 : le plus long menu construit fait 10 rangées.
+- `hdr_all()` contre `header_for()` après cocher : deux besoins
+  (le compte d'Add Tracks s'affiche à plusieurs niveaux), pas deux
+  conventions.
+
+Ce que la sonde a appris au protocole : rien de neuf — la moitié
+« gardes » a encore rendu ses meilleurs constats en défauts (classe
+5 à l'envers, `book_mark()` contre ses jumelles ; une règle de
+DESIGN.md contre une branche, Reshuffle), et la vérification de
+l'intégrateur a déplacé une fiche : les gardes du menu d'Up next
+tiennent aussi à « quelque chose joue ⇒ la playlist compte au moins
+une entrée », que le rapport ne disait pas.
+
+#### Sonde A du 31/12 : `shell`
+
+La revue de suppression, lue à b4e750d052, dans la foulée de celle
+d'`input` : les deux mêmes moitiés, l'intégration qui a relu
+`shell.c` en entier pendant qu'elles tournaient. Aucun code changé.
+Six retraits ou fusions et deux compléments dans
+[FINDINGS.md](FINDINGS.md), aucun défaut nouveau, une règle
+découverte (décision 64 : les deux accesseurs du cœur ne rendent
+jamais NULL). Les chiffres : 64 octets de rodata pour la table des
+toasts, 4 de bss pour `db_regens`, 200 de texte déplacés pour
+`ep_spot()`/`hdr_all()` ; rien d'autre ne fait sortir un symbole.
+
+À faire, chaque point un commit, son filet d'abord :
+
+1. **Les retraits sans filet à écrire** : les seize rangées mortes
+   de `toast_kinds[]`, les quatre bras NULL (décision 64), la fusion
+   `entry_tag()`/`idx_tag()`, les trois déclarations en double
+   (`fmt_size()`, `scene_capture()`, `cancel_shutdown()`).
+2. **Les restes du découpage rendus à leur module** : `ep_spot()`,
+   `hdr_all()`, `menu_items[]`, `root_items[]` vers `input.c` ;
+   `pod_art_path` vers `scene.c` ; `n_playlists` vers
+   `playlists.c` ; le commentaire de `tk_total` corrigé. Avec le
+   ménage du constat `ep_press` (les trois verrous, les
+   déclarations).
+3. **`db_regens`** : au balayage classes 1-2 de `stats.c`, avec
+   `ram_waits`/`ram_wait_max` d'`input`.
+4. **La garde d'armement de `snd_start()`** : avec les constats
+   `queue_new()` et `snd_start()` déjà ouverts (point 4 des sondes
+   B), pas avant.
+
+Écarté à la vérification, pour ne pas le rechercher :
+
+- Le bras V1 de `pq_read()` : un fichier d'avant le 19/12 peut
+  subsister sur l'appareil — un état du disque, pas un état
+  impossible. Un relevé (la date de `PQ_INFO`) le retirerait.
+- Le `strrchr() + 1` de `recent_add()` sans la garde de
+  `leaf_name()` : ses entrées sont des chemins de la base ou
+  `cur->path` testé non vide ; aucun état atteignable sans « / ».
+- `db_checked`, `db_updating`, `db_gen_seen`, `lib_asked`,
+  `lib_scans` : tous lus pour décider (les panneaux, l'en-tête, le
+  toast de fin de scan).
+- Les énumérations valeur par valeur (17 `TK_`, 24 `MA_`, les `K_`,
+  `V_`, `PEEK_`, `EP_`) : aucun mode orphelin — `K_ARTISTS` et
+  `K_GENRES` sont posés par la table `next[]` d'`enter()`.
+- Les 29 champs de `struct shell_ui` : tous lus pour décider ; les
+  monoclients (`seek_wind_t0`, `cur_py`, `np_chip`…) sont matière
+  pour une sonde de la structure, pas des suppressions.
+- Les statiques de `shell.c` tous vivants ; `boot_up` jamais rabattu
+  mais lu seulement sous `!shell_up`, sans effet une fois
+  l'interface levée.
+- `battery_level() < 0` : l'état d'avant le premier relevé, courant.
+- Les 26 rangées vivantes de `toast_kinds[]`, un émetteur
+  atteignable chacune, vérifiées une à une.
+- Les paramètres tous variés (`arena_items()`, `left_str()`,
+  `queue_new()`, `reset_column()`, `boost()`, `makeup_step()`,
+  `boot_status()`, `start_level()`, `pq_gap()`) ; les `#ifdef` au
+  service du simulateur, et `BATTERY_CAPACITY_INC` vaut 10 sur
+  ipod6g : classe 4 vide.
+- L'arête `shell → rows` (`info_value`) : l'en-tête de Battery doit
+  dire mot pour mot ce que dit la rangée de General — la dépendance
+  est le mécanisme.
+- L'arête `shell ↔ addtracks` : sortir le bloc Add Tracks de
+  `header_for()` ne romprait pas le cycle (`run()` lit
+  `addt.stale`), et la sortie des en-têtes est déjà écartée.
+- `wheel_notches()` : deux consommateurs (`input.c`, `legal.c`),
+  pas un.
+- `rate_v` chez son écrivain : lu par `rows.c`, le déplacer créerait
+  l'arête `rows → input` qui n'existe pas. Reste l'état partagé que
+  `shell_internal.h` dit héberger.
+- `lift` n'est pas de l'espèce de `menu_items` : `shell.c` le touche
+  (`open_home()`) et quatre modules le nomment.
+- `start_level()` contre les `depth =` manuels : les sites manuels
+  posent les transitions de l'accueil, que son `kind` dérivé ne sait
+  pas nommer. Deux besoins.
+- `recent_sync()` contre `load_keep()` : la redite connue d'AUDIT2
+  §5 (quatre sites, fusion jugée plus chère que les trois lignes).
+- `header_base()` à appelant unique : `static`, adjacente ;
+  l'inliner ferait 230 lignes sans tuer ni symbole ni arête.
+- Les exports déclarés par `shell_internal.h` : sa phrase de rôle en
+  fait l'en-tête partagé (29 des 31 `.c` l'incluent) ; les écarts
+  réels sont les trois déclarations fichées.
+
+Ce que la sonde a appris au protocole : la règle découverte est
+venue d'une asymétrie entre modules (sept gardent le pointeur, trois
+déréférencent nus), pas d'une lecture du cœur — chercher « qui
+d'autre appelle ceci sans la garde » reste le geste le plus
+rentable de la classe 5. Et une réfutation d'une sonde passée se
+relit avant d'écarter une fiche : celle de `n_playlists` (29/12)
+visait une autre destination que celle proposée aujourd'hui.
+
 #### Le guide des touches (29/12) : ce qui n'y est pas encore
 
 Le guide est dans DESIGN.md, « Les touches ». PREV et NEXT le suivent
