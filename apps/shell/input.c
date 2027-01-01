@@ -868,6 +868,14 @@ static void book_mark(uint32_t key, bool done)
     struct tagcache_search tcs;
     struct fwalk w;
     struct mp3entry *cur = playing_id3();
+    /* the walk reads every file of the database in the press: refused,
+       and said, while the database holds the disk — it would go to the
+       card against decision 22, or do nothing without a word */
+    if (db_blocked())
+    {
+        toast_show(TK_WAIT, TI_KIND, "Updating library", "Try again in a moment");
+        return;
+    }
     if (!fw_begin(&w, FW_BOOK, &tcs, NULL))
         return;
     while (fw_next(&w))
@@ -889,6 +897,12 @@ static void show_mark(uint32_t key, bool played)
     struct tagcache_search tcs;
     struct fwalk w;
     struct mp3entry *cur = playing_id3();
+    /* as book_mark: the whole-base walk stays off a held disk */
+    if (db_blocked())
+    {
+        toast_show(TK_WAIT, TI_KIND, "Updating library", "Try again in a moment");
+        return;
+    }
     if (!fw_begin(&w, FW_EP, &tcs, NULL))
         return;
     while (fw_next(&w))

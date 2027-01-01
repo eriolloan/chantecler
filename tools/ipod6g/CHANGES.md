@@ -675,6 +675,27 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### Marquer une émission ou un livre refuse, et le dit, pendant une mise à jour
+
+- **Portée** : interface. `apps/shell/input.c` (`book_mark()`,
+  `show_mark()`).
+- **Défaut** (fiche `show_mark()`, sondé le 29/12) : Mark All Played
+  et Mark Finished parcourent tous les fichiers de la base dans
+  l'appui, sans regarder `db_blocked()`. La copie RAM sortie, c'est
+  le parcours sur la carte que la décision 22 interdit à la boucle ;
+  pendant le commit même, la recherche est refusée et le geste ne
+  faisait rien, sans le dire.
+- **Correction** : les deux marquages refusent tant que
+  `db_blocked()` (copie RAM sortie et base au travail), avec le toast
+  des autres gestes refusés (« Updating library »). La copie RAM
+  présente, le parcours reste en RAM (104 ms mesurés) et passe.
+- **Résultat** : builds, 128 cas hôte, scénarios `markshow` et
+  `bookmark` au pixel près. Le simulateur gèle l'interface pendant
+  une mise à jour (BACKLOG, 4e branchement du 01/01) : le refus même
+  ne s'observe que sur l'appareil. Appareil : à confirmer (Mark All
+  Played pendant Update Library — le toast, puis le geste qui passe
+  une fois la base rendue).
+
 ### L'image d'un épisode ne passe plus pour celle de son émission
 
 - **Portée** : interface. `apps/shell/art.c` (`art_folder_file()`,

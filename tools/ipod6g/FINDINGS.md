@@ -71,21 +71,6 @@ du 31/12 : `input` » et « … : `shell` ».
 
 ## `input`
 
-### `show_mark()` — un parcours de la base dans l'appui, sans garde
-- **Classe** : défaut
-- **Constat** : Mark All Played et, par `book_mark()`, Mark Finished
-  parcourent tous les fichiers de la base dans l'appui. `fw_begin()`
-  ne regarde ni `db_blocked()` ni le disque. La copie en RAM sortie,
-  c'est le parcours sur la carte que la décision 22 interdit à la
-  boucle ; pendant le commit lui-même la recherche est refusée et le
-  geste ne fait rien, sans le dire.
-- **Vérifié** : lu. La mesure connue (104 ms, CHANGES.md, « Marquer
-  une émission entière… ») est faite la copie présente.
-- **Remède** : refuser, et le dire par un toast, tant que
-  `db_blocked()`.
-- **Risque** : faible. Filet : l'appareil, pendant une mise à jour.
-- **Sondé** : 29/12, `input`
-
 ### `home_refresh()` — la reprise relue dans l'appui qui ramène à l'accueil
 - **Classe** : défaut
 - **Constat** : `home_refresh()` appelle `resume_find()` quand rien ne
