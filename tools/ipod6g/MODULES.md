@@ -38,7 +38,7 @@ so many others.
 | `eq.c` | The Equalizer | 480 | 3 + 1 | 4 | 5 | yes |
 | `marks.c` | Played marks: what the user said of an episode or a book's file this session, ahead of the database | 129 | 5 + 0 | 4 | 0 | no |
 | `genres.c` | Genres, which the tags spell many ways | 183 | 2 + 0 | 3 | 1 | yes |
-| `keyboard.c` | The keyboard | 661 | 3 + 1 | 3 | 4 | yes |
+| `keyboard.c` | The keyboard | 686 | 3 + 1 | 3 | 4 | yes |
 | `shows.c` | The shows' and books' state | 318 | 9 + 0 | 3 | 8 | yes |
 | `views.c` | The table of the views, the screens that take the browser's place | 88 | 7 + 0 | 3 | 7 | yes |
 | `clock.c` | Time & Date, the clock screen | 393 | 1 + 1 | 2 | 3 | yes |
@@ -130,7 +130,7 @@ and where the sources define it.
 | `hide()` | `apps/shell/shell.c:999` | ARCHITECTURE |
 | `home_refresh()` | `apps/shell/input.c:1510` | FINDINGS |
 | `home_watch()` | `apps/shell/home.c:452` | ARCHITECTURE |
-| `kb_pass()` | `apps/shell/keyboard.c:642` | ARCHITECTURE |
+| `kb_pass()` | `apps/shell/keyboard.c:667` | ARCHITECTURE |
 | `launch_ask()` | `apps/shell/launch.c:270` | ARCHITECTURE |
 | `launch_cancel()` | `apps/shell/launch.c:112` | ARCHITECTURE |
 | `launch_fail()` | `apps/shell/launch.c:176` | ARCHITECTURE |

@@ -30,14 +30,22 @@ Le champ **Portée** dit à qui la modification profite :
   (`kb_init()`, appelée par `views_init()`), avec l'arithmétique de
   `kb_arcs()` même ; le dessin rejoue les mêmes `put_px` dans le même
   ordre — au pixel près — depuis les tables (46 Ko + 4 Ko). Seul
-  l'arc de la touche allumée est encore calculé, sur son étroite
-  portée. Les deux gels de ~350 ms à la **fermeture** sont un autre
-  poste (le rappel `done()` écrit sur le disque dans l'appui) et
-  restent.
-- **Résultat** : scénario `keyboard` au pixel près (deux passages) —
-  le rendu est identique ; le coût ne se mesure que sur l'appareil.
-  Appareil : à confirmer (les clés `freezes` et `gap_max_ms` du
-  prochain relevé avec clavier).
+  l'arc de la touche allumée est encore calculé — et le relevé du
+  quatrième branchement (01/01, `frames-20270101d.txt`, tables
+  posées) a montré qu'il marchait encore l'anneau entier :
+  `kb_arcs()` balayait toute la couronne pour un arc de 16°, ~186 ms
+  au repos restants. Second coup : le balayage est borné à la boîte
+  du secteur (les arcs angulaires échantillonnés le long de leurs
+  deux bords, marges pour les fins douces). Les deux gels de ~350 ms
+  à la **fermeture** sont un autre poste (le rappel `done()` écrit
+  sur le disque dans l'appui) et restent.
+- **Résultat** : scénario `keyboard` au pixel près (deux passages à
+  chaque coup, repli à 0° compris) — le rendu est identique. Premier
+  coup mesuré au quatrième branchement : `gap_max_ms` 87 → 55 (sous
+  le budget), transitions 11,6 → 20 images/s, dessin 79 → 43 ms
+  boosté, mais 14 gels de ~186 ms au repos restaient — l'arc allumé.
+  Appareil : à confirmer pour le second coup (les clés `freezes` et
+  `gap_max_ms` du prochain relevé avec clavier).
 
 ### Modifier une grande playlist gelait une seconde
 

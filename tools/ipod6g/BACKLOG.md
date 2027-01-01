@@ -2029,6 +2029,17 @@ vue 5, 159 ms à la fermeture), l'ouverture et la fermeture à
 87. Tout le reste au vert. Le correctif est installé à ce
 branchement ; sa confirmation attend le prochain relevé avec clavier.
 
+## Relevé du 01/01, quatrième branchement (les tables du clavier)
+
+`readings/frames-20270101d.txt` : session clavier sur le build des
+tables (`b17f6fa3b0`). Mi-chemin : `gap_max_ms` 87 → 55 (vert),
+transitions 11,6 → 20 images/s, dessin 79 → 43 ms boosté — mais
+14 gels de ~186 ms au repos, tous `view 5` : l'arc de la touche
+allumée marchait encore l'anneau entier (`kb_arcs()` balaye toute la
+couronne, deux divisions logicielles par pixel, pour un arc de 16°).
+Second coup posé le jour même : le balayage borné à la boîte du
+secteur (CHANGES.md, même entrée). Reste à confirmer sur l'appareil.
+
 ## Publication (décidé le 23/12)
 
 Une seule version, complète, à prix libre (minimum zéro) ; dépôt public

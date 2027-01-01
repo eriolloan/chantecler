@@ -153,15 +153,38 @@ struct kb_arc { int a0, a1, ro, ri; unsigned c; };
 static void kb_arcs(int cx, int cy, const struct kb_arc *l, int n)
 {
     int ro = 0, ri = 1 << 14;
+    /* the box the arcs can touch: a full circle is its own, a span is
+       sampled along both edges, margins for the soft ends (the device
+       pays every scanned pixel: the lit key's narrow arc must not walk
+       the whole ring, relevé du 01/01, quatrième branchement) */
+    int bx0 = 1 << 14, bx1 = -(1 << 14), by0 = 1 << 14, by1 = -(1 << 14);
     for (int i = 0; i < n; i++)
     {
         ro = MAX(ro, l[i].ro);
         ri = MIN(ri, l[i].ri);
+        if (l[i].a0 == l[i].a1)
+        {
+            bx0 = MIN(bx0, -l[i].ro - 1); bx1 = MAX(bx1, l[i].ro);
+            by0 = MIN(by0, -l[i].ro - 1); by1 = MAX(by1, l[i].ro);
+            continue;
+        }
+        int span = (l[i].a1 - l[i].a0 + 3600) % 3600 + 16;
+        int R = l[i].ro + 2, r = MAX(l[i].ri - 2, 0);
+        for (int t = 0; t <= 8; t++)
+        {
+            int dg = ((l[i].a0 - 8 + span * t / 8) % 3600 + 3600) % 3600 / 10;
+            int sx = fp14_sin(dg), sy = -fp14_cos(dg);
+            bx0 = MIN(bx0, MIN(R * sx, r * sx) >> 14);
+            bx1 = MAX(bx1, MAX(R * sx, r * sx) >> 14);
+            by0 = MIN(by0, MIN(R * sy, r * sy) >> 14);
+            by1 = MAX(by1, MAX(R * sy, r * sy) >> 14);
+        }
     }
+    bx0 -= 3; bx1 += 3; by0 -= 3; by1 += 3;
     uint32_t sp[4];
     for (int i = 0; i < n && i < 4; i++)
         sp[i] = spread(l[i].c);
-    for (int y = MAX(cy - ro - 1, 0); y <= MIN(cy + ro, LCD_HEIGHT - 1); y++)
+    for (int y = MAX(cy + by0, 0); y <= MIN(cy + by1, LCD_HEIGHT - 1); y++)
     {
         /* half pixels from the centre, which sits on a pixel corner */
         int dy = 2 * (y - cy) + 1;
@@ -172,7 +195,9 @@ static void kb_arcs(int cx, int cy, const struct kb_arc *l, int n)
         int in = (2 * ri - 2) * (2 * ri - 2) - dy * dy;
         int xi = in > 0 ? isqrt(in) / 2 - 1 : -1;
         fb_data *row = fb + y * fb_stride;
-        for (int x = MAX(cx - xo - 1, 0); x <= MIN(cx + xo, LCD_WIDTH - 1); x++)
+        int xl = MAX(MAX(cx - xo - 1, cx + bx0), 0);
+        int xr = MIN(MIN(cx + xo, cx + bx1), LCD_WIDTH - 1);
+        for (int x = xl; x <= xr; x++)
         {
             int dx = 2 * (x - cx) + 1;
             if (xi > 0 && (dx < 0 ? -dx : dx) < 2 * xi)
