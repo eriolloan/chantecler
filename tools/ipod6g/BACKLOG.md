@@ -2052,6 +2052,34 @@ encore ouverts ne vivent que sous la lecture : le lancement sur le
 fil des pochettes (`queue_new()`, 1 680 ms mesurés au second
 branchement) et la reprise de l'accueil (`home_refresh()`).
 
+## Relevé du 01/01, sixième branchement (session d'écoute)
+
+`readings/frames-20270101f.txt`, 3 lancements. Trois budgets rouges,
+tous sur les fiches ouvertes ou des postes neufs :
+
+- **`sound_silence_max` 4 400 ms** (budget 1 000) : le lancement
+  depuis le silence d'up=467s a attendu derrière un **décodage de
+  pochette de 4 822 ms** sur le fil qu'ils partagent (sa propre
+  passe : 364 ms). Le sens inverse du constat `queue_new()` du
+  second branchement ; consigné dans la fiche. C'est la pochette
+  neuve de la session (`1 decoded, 1 written`, 507 au cache).
+- **`freezes` 4** : 186 ms à la fermeture d'Up next — `handle`
+  170 ms, le travail de l'appui sur la boucle (fiche `queue_new()`,
+  la part boucle) ; 120 ms d'`after` à l'accueil de Now Playing ;
+  deux passes où c'est le **transfert LCD** qui attend (73,6 et
+  107,4 ms dans `lcd`), sous `cover in` et `play` — vraisemblablement
+  la contention du bus pendant que la pochette se lit, poste neuf,
+  pas de fiche encore : à revoir si un relevé le montre sans
+  pochette en vol.
+- **`gap_max` 126 ms** : la passe au transfert LCD de 107 ms
+  ci-dessus, pas un dessin.
+- Le clavier reste muet dans ce relevé (pas de visite) ; le dessin
+  n'apparaît nulle part — la correction tient sous la lecture.
+- Au vert : `cover_late` 0 et `cover_wait` 129 ms (730 au second
+  branchement — les lectures du cache ne traînent plus derrière un
+  lancement dans ce relevé), `launch_*` sous budget, `ready_drops`,
+  `deferred`, `drive_resets` 0.
+
 ## Publication (décidé le 23/12)
 
 Une seule version, complète, à prix libre (minimum zéro) ; dépôt public

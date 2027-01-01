@@ -166,7 +166,13 @@ Aucun constat ouvert.
   job in the way: the launch »), et au même instant une pochette
   **du cache** attend 730 ms (budget 500, `cover_late=2`) ; le
   premier lancement sur piste fait 1 680 ms (budget 1 600). Le coût
-  du constat est mesuré.
+  du constat est mesuré. Sixième branchement
+  (`frames-20270101f.txt`) : le sens inverse — un décodage de
+  pochette de 4 822 ms devant le lancement sur le même fil, et le
+  départ depuis le silence sonne à **4 400 ms** (budget 1 000) alors
+  que sa propre passe ne fait que 364 ms ; la file partagée coûte
+  dans les deux sens. Même relevé : 170 ms de `handle` dans l'appui
+  qui ferme Up next (gel de 186 ms), la part de la boucle du constat.
 - **Remède** : relever la file précédente sur la boucle, à l'appui,
   avant de confier le lancement.
 - **Risque** : celui du lancement : l'appareil, le relevé.

@@ -1,0 +1,197 @@
+frame log v1 (Red Hat Display)
+#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame  cpu
+0  open               17      417  38.3       54.8        11.5         52.9       47.3         0  cover 50.3  0.3 1.9  main 52%  idle 42%  covers 3%
+1  scroll             18      415  40.8       27.0        18.4         21.1        4.2         0  home-panel 8.8  0.3 3.8  main 84%  tagcache 14%  idle 0%
+2  scroll             20      451  42.1       26.3        15.5         24.0        7.9         0  home-panel 18.5  0.5 5.8  main 75%  tagcache 24%  covers 0%
+3  scroll             43      986  42.5       24.5        10.7         22.1        9.4         0  home-panel 15.9  0.3 8.7  main 55%  tagcache 44%  covers 0%
+4  scroll             20      444  42.7       24.3         6.9          7.1        0.0         0  home 4.1  0.3 4.6  tagcache 61%  main 38%  covers 0%
+5  home open          19      409  43.9       23.9         6.7          9.0        0.6         0  list 3.6  0.9 4.8  tagcache 46%  main 45%  idle 7%
+6  scroll             53     1207  43.0       23.5         7.0          7.6        0.3         0  list 4.3  0.9 4.0  idle 59%  main 39%  covers 0%
+7  menu               19      407  44.1       23.8         6.3          6.9        0.1         0  list 3.2  0.9 3.9  idle 61%  main 37%  covers 0%
+8  scroll             25      548  43.7       23.8         6.4          6.7        0.0         0  list 2.1  0.7 3.7  idle 61%  main 37%  covers 0%
+9  keyboard open      13      275  43.6       23.5        13.0         16.0        0.2         0  view 9.5  0.6 4.8  main 66%  idle 33%  covers 0%
+10 keyboard close     13      271  44.2       23.5        13.5         15.7        0.5         0  view 8.7  0.9 4.3  main 69%  idle 30%  covers 0%
+11 open               19      408  44.0       24.7         7.0         11.7        4.5         0  cover 7.4  0.3 1.9  main 40%  dircache 26%  tagcache 23%
+12 scroll             30      680  42.6       23.9        14.6         21.0        4.2         0  home-panel 8.8  0.3 3.9  main 71%  covers 18%  idle 10%
+13 home open          19      417  43.1       23.8         6.9         12.6        0.0         0  home-panel 7.9  0.6 3.5  idle 61%  main 38%  scroll 0%
+14 enter 1ms          19      405  44.4       23.8         5.4          6.0        0.0         0  list 1.9  0.6 3.7  idle 65%  main 34%  backlight 0%
+15 scroll             29      642  43.6       23.8         6.9          7.2        0.0         0  list 3.3  0.5 5.1  idle 59%  main 39%  backlight 0%
+16 enter 5ms          19      408  44.0       24.0         8.5         11.9        7.0         0  cover 6.9  0.6 5.1  idle 47%  main 47%  covers 4%
+17 enter 2ms          19      406  44.2       23.5         5.5          6.1        0.6         0  list 2.6  0.8 3.4  idle 65%  main 34%  covers 0%
+18 play               15      363  38.5       50.1         9.7         13.9        7.7         0  cover 7.7  0.7 4.8  main 46%  codec 26%  covers 8%
+19 cover in            3       36  54.3       21.9         5.4          5.8        0.4         0  np-meta 1.6  0.6 2.5  codec 63%  main 32%  buffering 4%
+20 np fly back        17      374  42.7       30.4        10.1         14.2        7.7         0  cover 7.7  0.8 4.8  main 52%  codec 26%  idle 20%
+21 back               13      277  43.2       29.5         6.2          7.7        0.6         0  list 2.6  0.8 4.8  main 36%  codec 32%  idle 29%
+22 back               18      407  41.7       30.1         8.5         13.0        6.1         0  cover 5.8  0.6 5.3  main 44%  codec 28%  idle 26%
+23 back               18      400  42.4       30.4         5.2          7.8        0.0         0  list 3.5  0.6 5.3  idle 38%  main 31%  codec 29%
+24 home back          19      418  43.0       29.8         9.7         13.9        0.0         0  home-panel 8.8  0.4 3.7  main 50%  codec 25%  idle 23%
+25 idle               30      712  40.6       30.4        16.0         22.1        4.5         0  home-panel 8.9  0.5 4.6  main 74%  codec 17%  idle 8%
+26 scroll             16      370  40.4       28.6        18.8         21.9        4.2         0  home-panel 8.9  0.4 4.4  main 84%  codec 15%  backlight 0%
+27 scroll             19      446  40.3       30.2        19.1         22.2        4.5         0  home-panel 8.9  0.4 4.6  main 85%  codec 14%  backlight 0%
+28 scroll             17      392  40.7       28.7        19.0         21.9        4.3         0  home-panel 8.9  0.4 4.5  main 85%  codec 13%  backlight 0%
+29 idle               44     1058  40.6       30.5        12.7         24.4        8.0         0  home-panel 18.7  0.5 6.0  main 60%  codec 28%  idle 10%
+30 home open          19      418  43.0       30.2         8.8         13.1        1.7         0  list 4.6  1.2 7.9  main 47%  codec 27%  idle 23%
+31 scroll             20      446  42.5       28.7         7.5          8.7        0.2         0  list 4.7  1.1 5.2  main 41%  codec 36%  idle 20%
+32 scroll             14      305  42.6       28.9         8.6          8.8        0.1         0  list 5.3  1.2 5.7  main 47%  codec 31%  idle 20%
+33 enter 3ms          19      422  42.5       29.9         9.8         14.0        6.9         0  cover 6.9  1.1 5.7  main 51%  codec 27%  idle 21%
+34 play               17      389  41.1       31.9        10.5         15.8        7.7         0  cover 7.7  0.8 6.5  main 52%  codec 24%  idle 13%
+35 np fly back        17      381  41.8       29.1        12.5         16.9        7.7         0  cover 7.7  0.8 6.9  main 60%  codec 29%  buffering 4%
+36 back               17      402  39.7       29.2        10.3         14.1        5.3         0  list 5.7  1.2 7.5  main 50%  codec 39%  buffering 4%
+37 home back          18      412  41.2       29.2         9.1         11.9        1.7         0  list 5.4  1.2 6.8  main 46%  codec 41%  idle 11%
+38 np open            14      313  41.4       27.6        12.6         20.2        8.8         0  cover 7.5  0.8 7.0  main 61%  codec 38%  covers 0%
+39 queue open         15      329  42.4       26.9        13.2         15.2        1.0         0  queue 8.4  0.8 8.7  main 67%  codec 31%  covers 0%
+40 scroll             16      362  41.3       27.2        13.9         14.1        0.6         0  queue 7.4  0.8 8.7  main 67%  codec 32%  covers 0%
+41 queue close        13      280  42.7       31.7        10.7         17.0        8.6         0  cover 8.6  0.8 8.9  main 55%  codec 31%  covers 4%
+42 cover in            8      167  41.8       29.2         8.4         13.4        8.3         0  cover 8.5  0.7 3.3  codec 50%  main 43%  buffering 4%
+43 cover in            4      137  21.7       53.1         5.3          5.3        0.3         0  np-meta 2.1  0.7 3.3  codec 80%  main 17%  buffering 2%
+44 cover in            7      142  42.0       26.5         8.6         13.5        8.3         0  cover 8.5  0.7 3.3  codec 51%  main 45%  covers 2%
+45 cover in            8      158  44.1       25.9         6.4          6.6        0.4         0  np-meta 2.2  0.8 3.3  codec 62%  main 37%  covers 0%
+46 cover in            8      165  42.3       28.1         8.4         13.5        8.3         0  cover 8.5  0.8 3.4  codec 50%  main 43%  buffering 4%
+47 cover in            7      125  47.7       23.9         6.4          7.0        0.3         0  np-meta 2.2  0.7 3.3  main 40%  idle 22%  buffering 22%
+48 cover in            8      169  41.2       27.8         8.8         13.9        8.3         0  cover 8.5  0.8 3.7  main 47%  codec 46%  buffering 5%
+49 cover in            4      159  18.8      126.3         6.5          7.2        0.3         0  np-meta 2.6  0.8 3.7  codec 81%  main 16%  buffering 1%
+50 np close           11      237  42.1       28.4        11.6         14.6        2.6         0  home-panel 4.6  0.8 7.3  main 58%  codec 41%  covers 0%
+51 scroll             32      786  39.4       32.0        18.2         22.0        4.5         0  home-panel 12.3  0.5 5.7  main 80%  codec 17%  covers 1%
+52 scroll             26      609  40.9       30.6        16.9         21.7        4.1         0  home-panel 12.5  0.6 6.0  main 78%  idle 15%  covers 5%
+53 scroll             20      446  42.5       23.6        14.5         21.3        9.5         0  home-panel 14.9  0.5 8.8  main 71%  idle 28%  covers 0%
+54 home open          19      408  44.0       23.7        11.3         16.2        1.5         0  list 6.9  1.3 10.4  main 59%  idle 39%  covers 1%
+55 play               13      381  31.4      123.8        10.8         15.5        6.5         0  cover 6.5  1.3 10.8  main 42%  codec 26%  buffering 14%
+56 np fly back        16      363  41.2       31.7        13.8         15.8        5.4         0  list 6.4  1.3 10.8  main 66%  codec 23%  idle 6%
+57 home back           9      434  18.4       63.7         8.2         10.3        1.5         0  list 6.4  1.1 7.6  codec 76%  main 19%  buffering 2%
+58 home open          18      418  40.6       29.6        11.7         15.9        1.5         0  list 6.8  1.3 10.1  main 57%  codec 37%  buffering 4%
+59 menu               18      417  40.6       28.9        10.2         11.4        0.1         0  list 7.1  1.5 8.3  main 50%  codec 43%  buffering 4%
+60 enter 1ms          18      414  41.0       29.0        10.8         14.3        6.9         0  cover 6.9  1.2 6.8  main 53%  codec 39%  buffering 5%
+61 back               18      409  41.5       27.9        11.8         15.1        6.5         0  list 7.3  1.4 8.4  main 58%  codec 38%  buffering 2%
+62 home back          18      406  41.7       28.6         9.3         11.4        1.5         0  list 6.3  1.1 7.6  main 48%  codec 41%  idle 10%
+63 np open            14      319  40.7       27.4        14.5         22.4        8.8         0  cover 7.5  0.9 8.6  main 67%  codec 31%  idle 0%
+64 np close           11      234  42.6       26.2        12.8         16.2        2.5         0  home-panel 5.0  0.9 8.3  main 64%  codec 35%  audio 0%
+65 np open            14      318  40.8       28.3        14.5         22.3        8.8         0  cover 7.5  0.9 8.6  main 67%  codec 31%  backlight 0%
+66 np close           11      234  42.6       30.1        12.8         16.2        2.5         0  home-panel 5.0  0.9 8.4  main 64%  codec 35%  backlight 0%
+
+late frames (gap > 40 ms), ms: gap = draw + lcd_update + after + outside + input + update + get_time
+#0 frame 4: 54.0 = 51.9 + 1.9 + 0.1 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 47.3, buffer 0/50 MB, drive on, covers ran 0.0, codec priority 16
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 53.9 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 6), cpu 216 MHz
+#0 frame 5: 54.8 = 52.9 + 1.7 + 0.1 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 47.2, buffer 0/50 MB, drive on, covers ran 0.0, codec priority 16
+    lcd: lock 0.0, copy 1.6, wait 0.0 (transfer 54.7 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 5), cpu 216 MHz
+#18 frame 5: 50.1 = 12.8 + 37.2 + 0.0 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 0.0s, covers 7.7, buffer 0/50 MB, drive on, audio ran 28.7, codec priority 16
+    lcd: lock 0.0, copy 2.1, wait 35.0 (transfer 15.6 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: audio 28.7, covers 4.7, main 2.1; interrupts 0.0
+    gap interrupts 0.1 (timer 8: 0.0 in 5), cpu 216 MHz
+#43 frame 1: 50.6 = 5.3 + 1.7 + 43.4 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 3 at 0.3s, covers 0.3, buffer 44/50 MB, drive on, codec ran 42.2, codec priority 12
+    lcd: lock 0.0, copy 1.6, wait 0.0 (transfer 129.5 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.4 (dma0 16: 0.4 in 20), cpu 216 MHz
+#43 frame 2: 53.1 = 5.3 + 2.0 + 45.6 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 3 at 0.6s, covers 0.3, buffer 44/50 MB, drive on, codec ran 44.3, codec priority 12
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 50.8 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 2.0; interrupts 0.0
+    gap interrupts 0.5 (dma0 16: 0.4 in 21), cpu 216 MHz
+#49 frame 3: 126.3 = 7.2 + 73.6 + 45.4 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 6 at 0.9s, covers 0.3, buffer 24/50 MB, drive on, codec ran 115.6, codec priority 12
+    lcd: lock 0.0, copy 2.1, wait 71.3 (transfer 9.6 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: codec 71.3, main 2.2, buffering 0.0; interrupts 0.7
+    gap interrupts 1.2 (dma0 16: 1.0 in 49), cpu 216 MHz
+#55 frame 2: 123.8 = 15.5 + 107.4 + 0.8 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 1.1, buffer 0/50 MB, drive on, codec ran 106.2, codec priority 16
+    lcd: lock 0.0, copy 1.8, wait 105.5 (transfer 17.5 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: codec 105.4, main 1.9, audio 0.0; interrupts 0.1
+    gap interrupts 0.2 (timer 8: 0.1 in 13), cpu 216 MHz
+#57 frame 1: 63.2 = 10.0 + 1.7 + 51.3 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 1884.9s, covers 0.0, buffer 5/50 MB, drive on, codec ran 49.5, codec priority 12
+    lcd: lock 0.0, copy 1.6, wait 0.0 (transfer 226.4 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.6 (dma0 16: 0.5 in 25), cpu 216 MHz
+#57 frame 2: 52.4 = 6.5 + 1.9 + 43.4 + 0.0 + 0.0 + 0.0 + 0.3  audio 1, track 1 at 1884.9s, covers 0.2, buffer 5/50 MB, drive on, codec ran 41.7, codec priority 12
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 59.9 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.4 (dma0 16: 0.4 in 20), cpu 216 MHz
+#57 frame 3: 57.7 = 10.3 + 1.7 + 45.5 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 1884.9s, covers 1.4, buffer 5/50 MB, drive on, codec ran 41.8, codec priority 12
+    lcd: lock 0.0, copy 1.7, wait 0.0 (transfer 55.9 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.6 (dma0 16: 0.4 in 23), cpu 216 MHz
+#57 frame 4: 60.0 = 10.3 + 1.9 + 47.6 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 1884.9s, covers 1.5, buffer 5/50 MB, drive on, codec ran 46.3, codec priority 12
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 57.9 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.5 (dma0 16: 0.4 in 23), cpu 216 MHz
+#57 frame 5: 63.7 = 10.1 + 1.7 + 51.7 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 1884.9s, covers 1.4, buffer 5/50 MB, drive on, codec ran 50.5, codec priority 12
+    lcd: lock 0.0, copy 1.7, wait 0.0 (transfer 59.6 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.6 (dma0 16: 0.5 in 25), cpu 216 MHz
+#57 frame 6: 55.7 = 7.1 + 1.9 + 46.5 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 1884.9s, covers 0.3, buffer 5/50 MB, drive on, codec ran 44.3, codec priority 12
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 60.8 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.5 (dma0 16: 0.4 in 22), cpu 216 MHz
+#57 frame 7: 43.0 = 6.5 + 1.7 + 34.6 + 0.0 + 0.0 + 0.0 + 0.0  audio 1, track 1 at 1884.9s, covers 0.3, buffer 5/50 MB, drive on, codec ran 33.2, codec priority 13
+    lcd: lock 0.0, copy 1.7, wait 0.0 (transfer 54.8 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.4 (dma0 16: 0.3 in 17), cpu 216 MHz
+
+freezes (one loop pass > 100 ms, input included): 4 since boot
+up=428s 186.7 ms after "queue close", view 0, NP, transition, audio 1, buffer 0 MB, drive on
+    handle 170.2, steps 0.0, update 0.0, clock 0.0, draw 12.4, lcd 1.9, after 1.9; slowest node queue 6.6; btn 2000001
+up=448s 120.0 ms after "idle", view 0, NP, audio 1, buffer 29 MB, drive on
+    handle 0.0, steps 0.0, update 0.0, clock 0.0, draw 5.5, lcd 1.9, after 112.4; slowest node np-meta 2.1; slowest watcher podcasts 0.0; btn 2000008
+up=450s 126.3 ms after "cover in", view 0, NP, audio 1, buffer 24 MB, drive on
+    handle 0.0, steps 0.0, update 0.0, clock 0.0, draw 7.2, lcd 73.6, after 45.4; slowest node np-meta 2.6
+up=467s 123.8 ms after "play", view 0, NP, transition, audio 3, buffer 50 MB, drive on
+    handle 0.0, steps 0.0, update 0.0, clock 0.0, draw 15.5, lcd 107.4, after 0.8; slowest node list 6.3
+grid: 25 tiles from the boot file, 25 in the last save (3 saves), 1 bag walks (503 albums), 0 slots swept
+panels: restored at boot, 11 saves
+covers on screen: longest wait 129.2 ms for one in the cache (at up=424s; 0 of half a second and more), 0.0 ms for one to decode; the loader's longest job in the way: a full-size cover read, 18.3 ms
+full-size covers: 507 in the cache, 0 added by the filling (album 503 of 503), 10 read (max 656.2 ms), 1 decoded (max 4822.2 ms), 1 written (max 66.7 ms), 0 not
+database: auto update on, 0 scans changed it, 0 redone, 0 rebuilds
+database: 3 scans, last 1970 ms; commit nothing new, buffer 0 KB (0 KB wanted)
+database: now idle for 0 s (commit step 0/11); last full scan ms: boot commit 0, deleted check 260, scan 1710, commit 0, searches wait 0, dircache wait 0, RAM load 0, audio hold 0 (0 holds)
+database: last scan 4461 same, 0 changed, 0 new, 0 not looked up (not ready), 0 checked for removal; ready dropped 0 times, last: never (tag 0, rc 0), ready now yes
+database: 0 column loads deferred while it worked; 0 section lists waited for the RAM copy, 0 ms at most
+database: RAM copy on, 5 loads, last loaded; it takes 1221 KB, in a 1477 KB block (256 KB to grow)
+database: files looked up by path: 34 on the RAM copy, 0 not in it, 0 by reading the filename tag on disk
+list loads, slowest ms with the drive up / down as they began (loads): artists 1.7 / 0.0 (1); albums 5.7 / 0.0 (1); tracks 2.5 / 0.0 (1); shows 3.7 / 0.0 (2); episodes 4.0 / 0.0 (2); playlists 65.4 / 0.0 (2); books 2.7 / 0.0 (3); chapters 1.7 / 0.0 (1);
+
+covers: 0 decoded (max 0.0 ms, total 0.0 ms), 0 without art, 46 read from the cache (max 65.8 ms, avg 6.2 ms), 555 in the index, 0 found changed at their source
+covers without art: 2 known from earlier sessions, 1 found still so, 0 looked for again; longest lookup that found none 0.0 ms; 0 files read looking for an embedded picture
+sound: 3 starts, the press or the silence to the first sample: last 4400 ms, max 4400 ms from silence, 1290 ms over a track
+  up=292s launch from silence, drive up: 650 ms, its pass 152 ms
+  up=414s launch over a track, drive up: 1290 ms, its pass 509 ms
+  up=467s launch from silence, drive up: 4400 ms, its pass 364 ms
+launch: the queue made and its track started under the opening: last 364 ms, max 364 ms from silence, 509 ms over a track
+home: database state 0.0 ms, podcasts 0.0 ms, resume 399.9 ms (playlist 328.0, tags 71.8 worst)
+queue: 18 rows read, 18 of them from the playlist's file (slowest read 1.2 ms), slowest step 5.4 ms; 0 passes over the database (a path it does not hold as written, or no copy of it in RAM)
+walks (podcasts, books): 2 over every file, 27 over those found
+walk slowest: entry 0.9 ms, end 8.0 ms, begin 0.0 ms
+walk slowest read past other files: 8.0 ms
+drive: 11 wakes since boot (by the loader: 0 for the loop, 3 as the user came back), last 660 ms; 0 error resets
+drive commands: 25641, 1.4 ms each on average, 89.2 ms at most; 703568 yields waiting for the drive past the 2 ms polled on the spot
+budget v2: freezes=4 freeze_worst_ms=186 gap_max_ms=126 sound_starts=3 sound_silence_max_ms=4400 sound_over_max_ms=1290 launch_silence_max_ms=364 launch_over_max_ms=509 cover_wait_max_ms=129 cover_late=0 ready_drops=0 deferred=0 drive_resets=0 scan_last_ms=1970
+usb: 103.09 s (+0 ms) cable in 0 [usb]
+usb: 104.11 s (+1020 ms) threads asked 7 [usb]
+usb: 104.11 s (+0 ms) ack sent 0 [backlight]
+usb: 104.11 s (+0 ms) ack counted, left 6 [usb]
+usb: 104.11 s (+0 ms) ack sent 0 [ata]
+usb: 104.11 s (+0 ms) ack counted, left 5 [usb]
+usb: 104.11 s (+0 ms) ack sent 0 [iap]
+usb: 104.11 s (+0 ms) ack counted, left 4 [usb]
+usb: 104.11 s (+0 ms) ack sent 0 [tagcache]
+usb: 104.11 s (+0 ms) ack counted, left 3 [usb]
+usb: 104.11 s (+0 ms) ack sent 0 [playlist cache]
+usb: 104.11 s (+0 ms) ack counted, left 2 [usb]
+usb: 104.11 s (+0 ms) ack sent 0 [audio]
+usb: 104.11 s (+0 ms) ack counted, left 1 [usb]
+usb: 104.18 s (+70 ms) ack sent 0 [main]
+usb: 104.19 s (+10 ms) ack counted, left 0 [usb]
+usb: 104.19 s (+0 ms) all in, unmounting 0 [usb]
+usb: 104.19 s (+0 ms) disk handed to the host 0 [usb]
+usb: 155.93 s (+51740 ms) released, threads told 7 [usb]
+usb: 283.71 s (+127780 ms) cable out 0 [usb]
+usb: 515.43 s (+231720 ms) cable in 0 [usb]
+usb: 516.49 s (+1060 ms) threads asked 7 [usb]
+usb: 516.50 s (+10 ms) ack sent 0 [backlight]
+usb: 516.50 s (+0 ms) ack counted, left 6 [usb]
+usb: 516.50 s (+0 ms) ack sent 0 [ata]
+usb: 516.50 s (+0 ms) ack counted, left 5 [usb]
+usb: 516.50 s (+0 ms) ack sent 0 [iap]
+usb: 516.50 s (+0 ms) ack counted, left 4 [usb]
+usb: 516.50 s (+0 ms) ack sent 0 [tagcache]
+usb: 516.50 s (+0 ms) ack counted, left 3 [usb]
+usb: 516.50 s (+0 ms) ack sent 0 [playlist cache]
+usb: 516.50 s (+0 ms) ack counted, left 2 [usb]
