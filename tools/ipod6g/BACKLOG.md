@@ -2040,6 +2040,18 @@ couronne, deux divisions logicielles par pixel, pour un arc de 16°).
 Second coup posé le jour même : le balayage borné à la boîte du
 secteur (CHANGES.md, même entrée). Reste à confirmer sur l'appareil.
 
+## Relevé du 01/01, cinquième branchement (verdict du clavier)
+
+`readings/frames-20270101e.txt` : session clavier sur le build du
+secteur borné (`b3614ee22a`). **Verdict tout vert, le premier depuis
+l'instauration des budgets** : `freezes` 0 (23 au matin),
+`gap_max_ms` 54, ouverture et fermeture du clavier à 43,6 et
+44,2 images/s (11,5 au matin), le nœud `view` à 9,5 ms (79 au
+départ). L'entrée CHANGES du clavier est confirmée. Les postes
+encore ouverts ne vivent que sous la lecture : le lancement sur le
+fil des pochettes (`queue_new()`, 1 680 ms mesurés au second
+branchement) et la reprise de l'accueil (`home_refresh()`).
+
 ## Publication (décidé le 23/12)
 
 Une seule version, complète, à prix libre (minimum zéro) ; dépôt public

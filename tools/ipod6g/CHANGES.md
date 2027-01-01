@@ -44,8 +44,11 @@ Le champ **Portée** dit à qui la modification profite :
   coup mesuré au quatrième branchement : `gap_max_ms` 87 → 55 (sous
   le budget), transitions 11,6 → 20 images/s, dessin 79 → 43 ms
   boosté, mais 14 gels de ~186 ms au repos restaient — l'arc allumé.
-  Appareil : à confirmer pour le second coup (les clés `freezes` et
-  `gap_max_ms` du prochain relevé avec clavier).
+  Confirmé sur l'appareil le 01/01, cinquième branchement
+  (`frames-20270101e.txt`, session clavier) : **verdict tout vert,
+  le premier depuis l'instauration des budgets** — `freezes` 0,
+  `gap_max_ms` 54, l'ouverture et la fermeture à 43,6 et
+  44,2 images/s, le nœud `view` à 9,5 et 8,7 ms (79 au départ).
 
 ### Modifier une grande playlist gelait une seconde
 
