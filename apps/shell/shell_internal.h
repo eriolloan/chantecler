@@ -343,10 +343,12 @@ enum { V_NONE, V_CLOCK, V_STORAGE, V_EQ, V_INFO, V_KB, V_LEGAL };
    or the keyboard (each takes every button, never both up) > full views
    (clock, storage, EQ, info, legal; Track Info opened from Up next
    keeps its keys over Now Playing, all but MENU, PLAY, PREV and NEXT; views.h,
-   VO_*) > quick screen > Now Playing (queue > chips > seek > volume) >
-   home > a panel slider (editing) > the browser's list. handle() offers
-   each button down this order; a handler may decline and let it fall
-   through. Owned by the main loop; the covers' thread never writes it. */
+   VO_*) > quick screen > Now Playing (on Up next: the note > its menu >
+   the list; then chips > seek > volume) > home > a panel slider
+   (editing) > the browser's list. MENU alone asks the slider before
+   home; the two are never up together. handle() offers each button
+   down this order; a handler may decline and let it fall through.
+   Owned by the main loop; the covers' thread never writes it. */
 struct shell_ui {
     bool home_on;       /* home is the screen, target state */
     int section;        /* what the browser shows (H_*) */

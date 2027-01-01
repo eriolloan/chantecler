@@ -94,25 +94,6 @@ du 31/12 : `input` » et « … : `shell` ».
   l'appareil, le relevé.
 - **Sondé** : 29/12, `input`
 
-### `np_select()` — la préséance est écrite six fois, et les six ne disent pas la même chose
-- **Classe** : sonde B
-- **Constat** : l'ordre est au-dessus de `struct shell_ui`, puis une
-  fois par bouton dans `handle()`, puis encore dans `np_select()`.
-  Les écarts : MENU met le curseur d'un réglage avant l'accueil, la
-  molette et SELECT après (sans effet tant que les deux ne coexistent
-  pas) ; le menu d'Up next et sa note ont leur rang dans le code, pas
-  dans le commentaire ; une rangée d'Up next soulevée laisse passer
-  PLAY, qui referme Up next et abandonne le déplacement, là où
-  `pl_move_handle()` garde tout ; un appui long sur PLAY, le quick
-  screen ouvert, ouvre Now Playing ou Up next sous la bande.
-- **Vérifié** : lu, bouton par bouton.
-- **Remède** : aucun dessin d'ensemble (décision 40). Le commentaire
-  mis d'accord avec le code, et les deux écarts qui se voient
-  corrigés chacun pour lui.
-- **Risque** : tout changement d'ordre se voit sur l'appareil. Sans
-  filet : ni l'accueil ni Now Playing n'ont de scénario.
-- **Sondé** : 29/12, `input`
-
 ## `art`
 
 Aucun constat ouvert.

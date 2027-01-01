@@ -2145,6 +2145,11 @@ void handle(long b)
                 sel_long = true;    /* the release belongs to this press */
             break;
         case BUTTON_PLAY:
+            /* a lifted Up next row keeps every button, as pl_move_handle
+               does for a list's: PLAY neither closes Up next nor
+               abandons the move */
+            if (np && ui.q_open && lift.c == &qcol)
+                break;
             /* nothing loaded (after a restart, at a playlist's end): a
                press plays the selected row, if it is one to play; in Now
                Playing it starts where playback stopped, as Home's Resume
@@ -2154,6 +2159,10 @@ void handle(long b)
             if (rep && !play_long)
             {
                 play_long = true;
+                /* the quick screen is a band over everything: nothing
+                   opens under it */
+                if (ui.qs_open)
+                    break;
                 if (!playing_id3() && !resume_pending)
                     resume_scan = true;
                 if (!np) np_toggle(true);

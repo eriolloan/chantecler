@@ -22,7 +22,7 @@ so many others.
 | `loaders.c` | Where a column's rows come from, and the walks the panels share | 1108 | 38 + 6 | 14 | 5 | yes |
 | `scene.c` | The scene graph and the frame | 1297 | 8 + 7 | 14 | 14 | yes |
 | `npdraw.c` | Now Playing, Up next over it, and the quick screen | 516 | 15 + 0 | 12 | 11 | yes |
-| `input.c` | What a button does | 2243 | 13 + 0 | 11 | 28 | yes |
+| `input.c` | What a button does | 2252 | 13 + 0 | 11 | 28 | yes |
 | `stats.c` | The interface's measurement | 715 | 21 + 23 | 11 | 4 | yes |
 | `art.c` | The covers and the thread that loads them | 2199 | 14 + 22 | 10 | 8 | yes |
 | `chrome.c` | The status bar, the title and header, the database's bar in it, and the toasts | 268 | 18 + 0 | 10 | 6 | yes |
@@ -121,7 +121,7 @@ and where the sources define it.
 | `ep_marks_step()` | `apps/shell/marks.c:99` | ARCHITECTURE |
 | `fill()` | `apps/shell/widgets.c:280` | ARCHITECTURE |
 | `go()` | `apps/shell/scene.c:102` | ARCHITECTURE |
-| `handle()` | `apps/shell/input.c:1933` | ARCHITECTURE, DECISIONS, FINDINGS |
+| `handle()` | `apps/shell/input.c:1933` | ARCHITECTURE, DECISIONS |
 | `handle_event()` | `apps/shell/input.c:1899` | ARCHITECTURE |
 | `header_for()` | `apps/shell/shell.c:403` | ARCHITECTURE |
 | `hg_step()` | `apps/shell/grid.c:143` | ARCHITECTURE |
@@ -143,10 +143,8 @@ and where the sources define it.
 | `makeup_step()` | `apps/shell/shell.c:685` | ARCHITECTURE |
 | `menu_confirm()` | `apps/shell/input.c:405` | FINDINGS |
 | `np_resume_open()` | `apps/shell/input.c:1508` | FINDINGS |
-| `np_select()` | `apps/shell/input.c:1879` | FINDINGS |
 | `panel_open()` | `apps/shell/prefs.c:389` | ARCHITECTURE |
 | `pend_watch()` | `apps/shell/launch.c:206` | ARCHITECTURE |
-| `pl_move_handle()` | `apps/shell/playlists.c:1610` | FINDINGS |
 | `plf_step()` | `apps/shell/playlists.c:684` | ARCHITECTURE |
 | `plf_stop()` | `apps/shell/playlists.c:654` | ARCHITECTURE, FINDINGS |
 | `pod_watch()` | `apps/shell/shows.c:128` | ARCHITECTURE |
@@ -178,7 +176,7 @@ and where the sources define it.
 | `stor_pass()` | `apps/shell/diskuse.c:273` | ARCHITECTURE, FINDINGS |
 | `stor_step()` | `apps/shell/diskuse.c:80` | FINDINGS |
 | `stor_stop()` | `apps/shell/diskuse.c:59` | FINDINGS |
-| `struct shell_ui` | `apps/shell/shell_internal.h:350` | ARCHITECTURE, FINDINGS |
+| `struct shell_ui` | `apps/shell/shell_internal.h:352` | ARCHITECTURE, FINDINGS |
 | `struct view` | `apps/shell/views.h:43` | ARCHITECTURE |
 | `sw_step()` | `apps/shell/home.c:516` | ARCHITECTURE |
 | `sw_stop()` | `apps/shell/home.c:342` | ARCHITECTURE, FINDINGS |

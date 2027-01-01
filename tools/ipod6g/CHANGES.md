@@ -675,6 +675,29 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Corrections de plantages et de défauts du cœur
 
+### PLAY ne passe plus sous une rangée soulevée ni sous le quick screen
+
+- **Portée** : interface. `apps/shell/input.c` (`handle()`, le cas
+  PLAY), `shell_internal.h` (le commentaire de la préséance).
+- **Défaut** (fiche `np_select()`, sondé le 29/12, bouton par
+  bouton) : une rangée d'Up next soulevée laissait passer PLAY, qui
+  refermait Up next et abandonnait le déplacement — là où
+  `pl_move_handle()` garde tout pour une rangée de liste ; et un
+  appui long sur PLAY, le quick screen ouvert, ouvrait Now Playing ou
+  Up next sous la bande.
+- **Correction** : PLAY est gardé entier par la rangée soulevée
+  (appui, répétition, relâche), et l'appui long ne fait rien tant que
+  la bande est ouverte (la relâche y garde pause/lecture). Le
+  commentaire de la préséance au-dessus de `struct shell_ui` est mis
+  d'accord avec le code : le rang de la note et du menu d'Up next, et
+  l'écart MENU/molette sur réglage-avant-accueil, dit tel quel (les
+  deux états ne coexistent pas).
+- **Résultat** : preuve visuelle au simulateur (la rangée soulevée
+  identique au pixel avant/après PLAY ; la bande identique avant/
+  après PLAY long) ; scénarios `queue`, `queue-disk`, `wind`, `skip`,
+  `launch`, `playshow` au pixel près (29 captures). Appareil : à
+  confirmer (les deux gestes).
+
 ### Marquer une émission ou un livre refuse, et le dit, pendant une mise à jour
 
 - **Portée** : interface. `apps/shell/input.c` (`book_mark()`,
