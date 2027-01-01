@@ -1,0 +1,125 @@
+frame log v1 (Red Hat Display)
+#  what           frames  span_ms  fps   max_gap_ms  draw_avg_ms  draw_max_ms  art_max_ms  decoding  slowest_node  text: one_call frame  cpu
+0  open               17      420  38.0       56.9        11.3         54.2       47.7         0  cover 50.7  0.3 2.0  main 51%  dircache 28%  idle 10%
+1  scroll             30      694  41.7       29.5        15.5         21.3        4.3         0  home-panel 8.8  0.3 3.8  main 74%  tagcache 23%  covers 1%
+2  scroll             19      429  41.9       26.0        15.5         24.1        8.0         0  home-panel 18.6  0.5 5.9  main 74%  tagcache 25%  covers 0%
+3  scroll             14      302  43.0       24.5        14.4         22.2        9.4         0  home-panel 16.0  0.5 8.8  main 71%  tagcache 27%  covers 0%
+4  scroll             62     1447  42.1       24.8         9.8         11.6        1.5         0  home-panel 5.5  0.3 7.2  main 50%  tagcache 46%  idle 2%
+5  home open          19      405  44.4       23.5         6.6          9.0        0.6         0  list 3.6  0.9 4.8  idle 53%  main 45%  covers 0%
+6  scroll             16      337  44.4       23.5         7.1          7.3        0.2         0  list 3.9  0.9 3.6  idle 57%  main 41%  covers 0%
+7  enter 11ms         19      408  44.1       23.5         7.1          8.6        0.3         0  list 5.2  1.2 5.1  main 54%  idle 42%  covers 2%
+8  back               19      407  44.1       23.8         7.5          8.7        0.4         0  list 4.6  1.1 5.6  idle 56%  main 42%  covers 0%
+9  menu               19      408  44.1       23.8         7.6          8.1        0.3         0  list 4.0  0.9 4.6  idle 56%  main 43%  covers 0%
+10 back               19      408  44.0       23.8         7.5          8.3        0.3         0  list 4.1  0.9 4.6  idle 56%  main 42%  covers 0%
+11 scroll             37      831  43.3       23.8         6.9          7.4        0.3         0  list 4.1  0.9 3.8  idle 59%  main 39%  covers 1%
+12 menu               19      407  44.2       23.5         6.0          6.5        0.1         0  list 3.0  0.9 3.5  idle 63%  main 36%  covers 0%
+13 scroll             36      806  43.3       23.8         5.9          6.4        0.1         0  list 2.0  0.5 3.3  idle 64%  main 35%  covers 0%
+14 scroll             19      406  44.2       23.5         6.0          6.1        0.1         0  list 1.9  0.4 3.0  idle 63%  main 36%  covers 0%
+15 keyboard open       5      339  11.7       87.1        82.2         84.9        0.1         0  view 78.9  0.5 4.0  main 99%  covers 0%  backlight 0%
+16 keyboard close      5      343  11.6       87.3        68.1         85.0        0.5         0  view 78.3  0.9 3.7  main 95%  idle 4%  backlight 0%
+
+late frames (gap > 40 ms), ms: gap = draw + lcd_update + after + outside + input + update + get_time
+#0 frame 5: 55.1 = 52.8 + 1.9 + 0.2 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 47.7, buffer 0/0 MB, drive on, covers ran 0.1, codec priority 16
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 54.9 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 6), cpu 216 MHz
+#0 frame 6: 56.9 = 54.2 + 1.7 + 0.9 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 47.7, buffer 0/0 MB, drive on, covers ran 0.8, codec priority 16
+    lcd: lock 0.0, copy 1.6, wait 0.0 (transfer 56.2 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 6), cpu 216 MHz
+#15 frame 1: 86.1 = 84.0 + 1.7 + 0.3 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 0.1, buffer 0/0 MB, drive on, backlight ran 0.1, codec priority 16
+    lcd: lock 0.0, copy 1.6, wait 0.0 (transfer 317.8 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 8), cpu 216 MHz
+#15 frame 2: 87.1 = 84.9 + 1.9 + 0.1 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 0.0, buffer 0/0 MB, drive on, covers ran 0.0, codec priority 16
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 87.2 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 9), cpu 216 MHz
+#15 frame 3: 82.9 = 81.0 + 1.7 + 0.0 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 0.0, buffer 0/0 MB, drive on, scroll ran 0.0, codec priority 16
+    lcd: lock 0.0, copy 1.6, wait 0.0 (transfer 82.9 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 8), cpu 216 MHz
+#15 frame 4: 83.2 = 81.0 + 1.9 + 0.1 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 0.0, buffer 0/0 MB, drive on, covers ran 0.0, codec priority 16
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 83.1 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 8), cpu 216 MHz
+#16 frame 1: 82.0 = 80.1 + 1.7 + 0.0 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 0.0, buffer 0/0 MB, drive on, scroll ran 0.0, codec priority 16
+    lcd: lock 0.0, copy 1.6, wait 0.0 (transfer 162.7 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 8), cpu 216 MHz
+#16 frame 2: 87.3 = 85.0 + 1.9 + 0.2 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 0.5, buffer 0/0 MB, drive on, backlight ran 0.1, codec priority 16
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 87.1 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 9), cpu 216 MHz
+#16 frame 3: 87.0 = 84.9 + 1.7 + 0.3 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 0.5, buffer 0/0 MB, drive on, backlight ran 0.1, codec priority 16
+    lcd: lock 0.0, copy 1.6, wait 0.0 (transfer 87.0 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.7; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 9), cpu 216 MHz
+#16 frame 4: 86.7 = 84.3 + 1.9 + 0.3 + 0.0 + 0.0 + 0.0 + 0.0  audio 0, track 1 at 0.0s, covers 0.1, buffer 0/0 MB, drive on, backlight ran 0.1, codec priority 16
+    lcd: lock 0.0, copy 1.9, wait 0.0 (transfer 86.7 old, not seen ending, irq lag 0.0), setup 0.0, mode 0.0, queue 0.0, unlock 0.0
+    during lcd_update: main 1.9; interrupts 0.0
+    gap interrupts 0.0 (timer 8: 0.0 in 9), cpu 216 MHz
+
+freezes (one loop pass > 100 ms, input included): 2 since boot
+up=774s 338.1 ms after "idle", view 5, audio 0, buffer 0 MB, drive on
+    handle 0.0, steps 0.0, update 0.0, clock 0.0, draw 333.4, lcd 4.2, after 0.4; slowest node view 330.4; slowest watcher db 0.0
+up=791s 159.0 ms after "keyboard close", view 0, transition, audio 0, buffer 0 MB, drive on
+    handle 0.0, steps 77.0, update 0.0, clock 0.0, draw 80.1, lcd 1.7, after 0.0; slowest node view 78.3
+grid: 25 tiles from the boot file, 25 in the last save (1 saves), 1 bag walks (503 albums), 0 slots swept
+panels: restored at boot, 0 saves
+covers on screen: longest wait 65.3 ms for one in the cache (at up=753s; 0 of half a second and more), 0.0 ms for one to decode; the loader's longest job in the way: the grid's album walk, 36.2 ms
+full-size covers: 506 in the cache, 0 added by the filling (album 0 of 0), 1 read (max 14.3 ms), 0 decoded (max 0.0 ms), 0 written (max 0.0 ms), 0 not
+database: auto update on, 0 scans changed it, 0 redone, 0 rebuilds
+database: 1 scans, last 3690 ms; commit nothing new, buffer 0 KB (0 KB wanted)
+database: now idle for 0 s (commit step 0/11); last full scan ms: boot commit 0, deleted check 170, scan 3510, commit 0, searches wait 0, dircache wait 0, RAM load 0, audio hold 0 (0 holds)
+database: last scan 4461 same, 0 changed, 0 new, 0 not looked up (not ready), 0 checked for removal; ready dropped 0 times, last: never (tag 0, rc 0), ready now yes
+database: 0 column loads deferred while it worked; 0 section lists waited for the RAM copy, 0 ms at most
+database: RAM copy on, 2 loads, last loaded; it takes 1221 KB, in a 1477 KB block (256 KB to grow)
+database: files looked up by path: 24 on the RAM copy, 0 not in it, 0 by reading the filename tag on disk
+list loads, slowest ms with the drive up / down as they began (loads): playlists 65.5 / 0.0 (2); playlist tracks 11.4 / 0.0 (1);
+playlist opened, slowest 11.4 ms: file 5.3 (24 tracks, 2 KB); the rows on screen named 6.0, the rest a slice a frame
+
+covers: 0 decoded (max 0.0 ms, total 0.0 ms), 0 without art, 11 read from the cache (max 21.1 ms, avg 4.6 ms), 555 in the index, 0 found changed at their source
+covers without art: 2 known from earlier sessions, 0 found still so, 0 looked for again; longest lookup that found none 0.0 ms; 0 files read looking for an embedded picture
+home: database state 0.0 ms, podcasts 0.0 ms, resume 380.7 ms (playlist 325.0, tags 55.7 worst)
+queue: 0 rows read, 0 of them from the playlist's file (slowest read 0.0 ms), slowest step 0.0 ms; 0 passes over the database (a path it does not hold as written, or no copy of it in RAM)
+walks (podcasts, books): 2 over every file, 1 over those found
+walk slowest: entry 0.4 ms, end 0.3 ms, begin 0.0 ms
+walk slowest read past other files: 8.0 ms
+drive: 2 wakes since boot (by the loader: 0 for the loop, 0 as the user came back), last 630 ms; 0 error resets
+drive commands: 3219, 0.5 ms each on average, 57.7 ms at most; 172774 yields waiting for the drive past the 2 ms polled on the spot
+budget v2: freezes=2 freeze_worst_ms=338 gap_max_ms=87 sound_starts=0 sound_silence_max_ms=0 sound_over_max_ms=0 launch_silence_max_ms=0 launch_over_max_ms=0 cover_wait_max_ms=65 cover_late=0 ready_drops=0 deferred=0 drive_resets=0 scan_last_ms=3690
+usb: 0.94 s (+0 ms) cable in 0 [usb]
+usb: 1.32 s (+380 ms) threads asked 7 [usb]
+usb: 1.32 s (+0 ms) ack sent 0 [backlight]
+usb: 1.32 s (+0 ms) ack counted, left 6 [usb]
+usb: 1.32 s (+0 ms) ack sent 0 [ata]
+usb: 1.32 s (+0 ms) ack counted, left 5 [usb]
+usb: 1.33 s (+10 ms) ack sent 0 [iap]
+usb: 1.33 s (+0 ms) ack counted, left 4 [usb]
+usb: 1.33 s (+0 ms) ack sent 0 [playlist cache]
+usb: 1.33 s (+0 ms) ack counted, left 3 [usb]
+usb: 1.33 s (+0 ms) ack sent 0 [audio]
+usb: 1.33 s (+0 ms) ack counted, left 2 [usb]
+usb: 1.40 s (+70 ms) ack sent 0 [main]
+usb: 1.40 s (+0 ms) ack counted, left 1 [usb]
+usb: 1.66 s (+260 ms) ack sent 0 [tagcache]
+usb: 1.66 s (+0 ms) ack counted, left 0 [usb]
+usb: 1.66 s (+0 ms) all in, unmounting 0 [usb]
+usb: 1.66 s (+0 ms) disk handed to the host 0 [usb]
+usb: 753.55 s (+751890 ms) released, threads told 7 [usb]
+usb: 753.55 s (+0 ms) cable out 0 [usb]
+usb: 796.80 s (+43250 ms) cable in 0 [usb]
+usb: 797.17 s (+370 ms) threads asked 7 [usb]
+usb: 797.17 s (+0 ms) ack sent 0 [backlight]
+usb: 797.17 s (+0 ms) ack counted, left 6 [usb]
+usb: 797.17 s (+0 ms) ack sent 0 [ata]
+usb: 797.17 s (+0 ms) ack counted, left 5 [usb]
+usb: 797.17 s (+0 ms) ack sent 0 [iap]
+usb: 797.17 s (+0 ms) ack counted, left 4 [usb]
+usb: 797.17 s (+0 ms) ack sent 0 [tagcache]
+usb: 797.17 s (+0 ms) ack counted, left 3 [usb]
+usb: 797.17 s (+0 ms) ack sent 0 [playlist cache]
+usb: 797.17 s (+0 ms) ack counted, left 2 [usb]
+usb: 797.17 s (+0 ms) ack sent 0 [audio]
+usb: 797.17 s (+0 ms) ack counted, left 1 [usb]

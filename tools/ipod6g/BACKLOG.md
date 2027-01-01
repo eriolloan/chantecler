@@ -2018,6 +2018,17 @@ Ce que le relevé attribue :
   `launch_silence=0` ; `playlists` se charge en 190 ms disque levé
   (les rangées visibles d'abord, le relevé du 23/12 tient).
 
+## Relevé du 01/01, troisième branchement (avant le correctif du clavier)
+
+`readings/frames-20270101c.txt` : session sans lecture, un passage au
+clavier — relevé de **l'ancien build** (le correctif `b17f6fa3b0`
+était committé mais pas encore installé). Il isole le constat de tout
+le reste : les deux seuls gels sont au clavier (333 ms au repos en
+vue 5, 159 ms à la fermeture), l'ouverture et la fermeture à
+11,6 images/s (`view` 78,9 ms par image, main à 99 %), `gap_max_ms`
+87. Tout le reste au vert. Le correctif est installé à ce
+branchement ; sa confirmation attend le prochain relevé avec clavier.
+
 ## Publication (décidé le 23/12)
 
 Une seule version, complète, à prix libre (minimum zéro) ; dépôt public
