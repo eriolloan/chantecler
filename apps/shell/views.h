@@ -65,6 +65,8 @@ bool view_handle(long b);
 void view_draw(int view, int dx, int alpha);
 /* the view up still changes at now */
 bool view_moving(unsigned long now);
+/* what a view computes once, at boot (setup) */
+void views_init(void);
 /* every view's stop, for passes_stop */
 void views_stop(void);
 /* every view's pass, VS_* of them all */

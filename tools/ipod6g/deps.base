@@ -336,6 +336,7 @@ export input seek_apply
 export input seek_wheel
 export input seek_wind
 export input tick
+export keyboard kb_init
 export keyboard kb_open
 export keyboard kb_swallow
 export keyboard kb_view
@@ -713,6 +714,7 @@ export views view_draw
 export views view_handle
 export views view_moving
 export views view_over_np
+export views views_init
 export views views_step
 export views views_stop
 export widgets angle_cw

@@ -40,6 +40,12 @@ static const struct view *const views[] = {
     [V_LEGAL]   = &legal_view,
 };
 
+/* what a view computes once, at boot */
+void views_init(void)
+{
+    kb_init();
+}
+
 bool view_over_np(void)
 {
     const struct view *v = views[ui.view];

@@ -1999,7 +1999,11 @@ Ce que le relevé attribue :
 - **Le clavier (vue `V_KB`) porte 21 des 23 gels** : neuf dessins
   complets de ~335 ms au repos, l'ouverture et la fermeture à
   11 images/s, deux gels de ~350 ms à la fermeture, et le `gap_max`
-  de 91 ms. Fiche nouvelle `draw_kb()` (FINDINGS.md, classe relevé).
+  de 91 ms. Corrigé le 01/01 (CHANGES.md, « Le clavier dessinait son
+  anneau… ») : l'anneau en tables au boot, rendu au pixel près
+  (scénario `keyboard` — il existait, la fiche se trompait). Les deux
+  gels de la fermeture sont le rappel `done()` (disque dans l'appui)
+  et restent à part.
 - **Le lancement sur le fil des pochettes coûte ce que la fiche
   `queue_new()` annonçait** : sa passe tient le fil 683 ms, une
   pochette du cache attend 730 ms au même instant (`cover_late=2`),

@@ -12,6 +12,33 @@ Le champ **Portée** dit à qui la modification profite :
 
 ## Performances
 
+### Le clavier dessinait son anneau pixel par pixel à chaque image
+
+- **Portée** : interface. `apps/shell/keyboard.c`, `views.c` (+
+  `views_init()`), `shell.c` (l'appel au boot).
+- **Constat** (appareil, relevé du 01/01, `frames-20270101b.txt`) :
+  le clavier portait 21 des 23 gels de la session — neuf dessins
+  complets de ~335 ms au repos (vue `V_KB`, non boosté), l'ouverture
+  et la fermeture à 11 images/s (79–86 ms par image), et le
+  `gap_max_ms` de la session (91 ms).
+- **Cause** : `kb_arcs()` sur l'anneau entier, ~46 000 pixels avec
+  deux divisions entières par arc et par pixel, un `isqrt` par ligne
+  et un arctan par pixel dans les arcs angulaires — pour deux couches
+  (l'anneau passif, le segment pâle des touches spéciales) qui ne
+  bougent jamais.
+- **Correction** : leur couverture est calculée une fois au boot
+  (`kb_init()`, appelée par `views_init()`), avec l'arithmétique de
+  `kb_arcs()` même ; le dessin rejoue les mêmes `put_px` dans le même
+  ordre — au pixel près — depuis les tables (46 Ko + 4 Ko). Seul
+  l'arc de la touche allumée est encore calculé, sur son étroite
+  portée. Les deux gels de ~350 ms à la **fermeture** sont un autre
+  poste (le rappel `done()` écrit sur le disque dans l'appui) et
+  restent.
+- **Résultat** : scénario `keyboard` au pixel près (deux passages) —
+  le rendu est identique ; le coût ne se mesure que sur l'appareil.
+  Appareil : à confirmer (les clés `freezes` et `gap_max_ms` du
+  prochain relevé avec clavier).
+
 ### Modifier une grande playlist gelait une seconde
 
 - **Portée** : `apps/shell/playlists.c` (`pl_rewrite()`),

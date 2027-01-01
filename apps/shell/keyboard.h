@@ -31,6 +31,9 @@
    buffer on it */
 #define KB_MAX      48
 
+/* the ring's still coverage, computed once at boot (views_init) */
+void kb_init(void);
+
 /* the keyboard over the screen, text in it, selected when there is any
    (typing replaces it); done gets what was typed, and keeps the
    keyboard up returning false */

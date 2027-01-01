@@ -172,25 +172,6 @@ Aucun constat ouvert.
 - **Risque** : celui du lancement : l'appareil, le relevé.
 - **Sondé** : 29/12, `shell`
 
-### `draw_kb()` — le clavier dessine l'écran entier à chaque passe
-- **Classe** : relevé
-- **Constat** : relevé du 01/01 (`frames-20270101b.txt`), session
-  d'écoute sur l'appareil. Le clavier (vue `V_KB`) est le plus gros
-  poste du verdict : neuf gels de ~343 ms **au repos** (« idle,
-  view 5, draw ~335, slowest node view »), l'ouverture et la
-  fermeture à 11 images/s (dessin 79–86 ms par image), deux gels de
-  ~350 ms à la fermeture (`steps` 258–271 ms), et le `gap_max_ms` de
-  la session (91 ms). Vingt et un des vingt-trois gels de la session
-  sont à lui.
-- **Vérifié** : relevé seul ; le code n'est pas encore lu. Au repos
-  rien ne bouge à l'écran : un dessin complet répété suggère une
-  marche (`view_moving()`) ou un `VS_DIRTY` qui ne retombe pas, à
-  lire dans `keyboard.c`.
-- **Remède** : à lire d'abord (`keyboard.c`, `draw_kb()`/`kb_step()`).
-- **Risque** : l'écran n'a pas de scénario ; le simulateur dessine
-  trop vite pour voir les 335 ms. Filet : le relevé.
-- **Sondé** : relevé du 01/01
-
 ### `snd_start()` — la garde du premier son vit ce que vit sa mesure
 - **Classe** : sonde B
 - **Constat** : `ui.art_hold` est levée avec la mesure du départ et ne

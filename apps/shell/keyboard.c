@@ -229,6 +229,48 @@ static bool kb_has_text(void)
     return false;
 }
 
+/* The ring's passive coat and the special keys' paler span never move,
+   and kb_arcs over the whole ring is the dearest drawing the interface
+   does (a third of a second unboosted, measured on the device, relevé
+   du 01/01): their coverage is computed once, at boot, with kb_arcs's
+   own arithmetic — the blit lays the same put_px calls in the same
+   order, to the pixel. The span only lives in a small box at the top
+   of the ring. Only the lit key's arc is computed each frame. */
+#define KB_BOX  (2 * (KB_RO + 1))
+/* the span reaches KB_RO+1 px at ±3*KB_SPW/2 tenths (±24°): its box */
+#define KB_SB_W 100
+#define KB_SB_X ((KB_BOX - KB_SB_W) / 2)
+#define KB_SB_H 40
+static unsigned char kb_cov[KB_BOX * KB_BOX];
+static unsigned char kb_cov_sp[KB_SB_H * KB_SB_W];
+
+void kb_init(void)
+{
+    const int a0 = 3600 - 3 * KB_SPW / 2, span = 3 * KB_SPW;
+    for (int iy = 0; iy < KB_BOX; iy++)
+    {
+        int dy = 2 * (iy - KB_RO - 1) + 1;
+        unsigned char *row = kb_cov + iy * KB_BOX;
+        for (int ix = 0; ix < KB_BOX; ix++)
+        {
+            int dx = 2 * (ix - KB_RO - 1) + 1;
+            int d2 = dx * dx + dy * dy;
+            /* 32nds covered, as kb_arcs counts them */
+            int co = 16 - 4 * (d2 - 4 * KB_RO * KB_RO) / KB_RO;
+            int ci = 16 + 4 * (d2 - 4 * KB_RI * KB_RI) / KB_RI;
+            int cp = clampi(MIN(co, ci), 0, 32);
+            row[ix] = cp;
+            if (!cp || iy >= KB_SB_H
+                    || ix < KB_SB_X || ix >= KB_SB_X + KB_SB_W)
+                continue;
+            int u = (kb_angle(dx, dy) - a0 + 3600) % 3600;
+            int e = u <= span ? MIN(u, span - u) : -MIN(u - span, 3600 - u);
+            int ca = clampi(16 + e * (KB_RO + KB_RI) * 28 / 1000, 0, 32);
+            kb_cov_sp[iy * KB_SB_W + ix - KB_SB_X] = cp * ca / 32;
+        }
+    }
+}
+
 static void draw_kb(int dx, int alpha)
 {
     int cx = KB_CX + dx;
@@ -238,13 +280,30 @@ static void draw_kb(int dx, int alpha)
     unsigned onsel = mix(C_BG, C_ONSEL, alpha);
     text(10 + dx, SB_H + 4, kb.title, F_CAP, mix(C_BG, C_MUTED, alpha));
 
+    /* the still part of the ring from its tables; the lit key over it */
+    uint32_t sp = spread(pas), sps = spread(spec);
+    int ox = cx - KB_RO - 1, oy = KB_CY - KB_RO - 1;
+    int rx0 = MAX(ox, 0), rx1 = MIN(cx + KB_RO, LCD_WIDTH - 1);
+    for (int iy = 0; iy < KB_BOX; iy++)
+    {
+        fb_data *row = fb + (oy + iy) * fb_stride;
+        const unsigned char *cv = kb_cov + iy * KB_BOX - ox;
+        for (int x = rx0; x <= rx1; x++)
+            if (cv[x])
+                put_px(row + x, sp, cv[x]);
+        if (iy >= KB_SB_H)
+            continue;
+        const unsigned char *cw = kb_cov_sp + iy * KB_SB_W - ox - KB_SB_X;
+        int sx0 = MAX(ox + KB_SB_X, 0);
+        int sx1 = MIN(ox + KB_SB_X + KB_SB_W - 1, LCD_WIDTH - 1);
+        for (int x = sx0; x <= sx1; x++)
+            if (cw[x])
+                put_px(row + x, sps, cw[x]);
+    }
     int m = kb_mid(kb.hl), h = kb_half(kb.hl);
-    struct kb_arc ring[3] = {
-        { 0, 0, KB_RO, KB_RI, pas },
-        { 3600 - 3 * KB_SPW / 2, 3 * KB_SPW / 2, KB_RO, KB_RI, spec },
-        { (m - h + 3600) % 3600, (m + h) % 3600, KB_RO - 1, KB_RI + 1, sel },
-    };
-    kb_arcs(cx, KB_CY, ring, 3);
+    struct kb_arc lit = { (m - h + 3600) % 3600, (m + h) % 3600,
+                          KB_RO - 1, KB_RI + 1, sel };
+    kb_arcs(cx, KB_CY, &lit, 1);
 
     bool chars = kb.hl != KB_TOGGLE && kb.hl != KB_SPACE && kb.hl != KB_DEL;
     for (int k = 0; k < KB_N; k++)

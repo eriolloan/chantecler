@@ -917,6 +917,7 @@ static void setup(void)
 
     load_fonts();
     ring_init();
+    views_init();
     pcat_names();
     panels_restore();
     np_setup();
